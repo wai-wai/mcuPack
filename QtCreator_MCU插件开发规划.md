@@ -1297,6 +1297,47 @@ cmake --build --preset debug
 
 真正能用的是它的边界观：**电相关、时序精度、外部物理事件一律不模**。这与本节的实测结论一致（GPIO 写被丢弃、RCC 不建模、PLL 永远不就绪）。F103 的外设级仿真只有 Renode 这一条路。
 
+### 6.12.8 官方文档对账：QEMU 到底能给 MCU 插件做什么
+
+QEMU 官方文档 `docs/system/arm/stm32.html` 写得很清楚，逐条和本机实测对上了：
+
+| 官方文档 | 本机实测对账 |
+|---|---|
+| STM32F1 系列只有 `stm32vldiscovery`（STM32F100RBT6），其余 F1 机型没有 | `-M help` 里 F1 只有它；F103ZE 固件喂进去直接 `Lockup: can't escalate 3 to HardFault` |
+| **Missing devices 里第一项就是 GPIO controller** | GDB 在 `led_toggle` 断点命中 3 次，每次读 `0x4001100C`（GPIOC->ODR）都是 `0x00000000` —— 翻没翻根本看不见，是建模缺失，不是我们代码错 |
+| Serial ports (USART) 在 Supported | 我们 F100RB 固件串口真出数据（ready + 437 行 tick/3 秒） |
+| RCC 只对 **STM32F4** 建模（且仅 reset/enable） | F1 上 `HSERDY` 永不置位 → 走 `system_clock.c` 的 HSI 8 MHz 回退，打印 `core 8000000 Hz` |
+| SPI / TIMER / ADC / EXTI / SYSCFG 在 Supported | 可用：做定时器/SPI/ADC 的**逻辑**冒烟是可行的 |
+| DMA / Flash Interface / USB / CAN / I2C / GPIO / 看门狗 全在 Missing | 不能验：点灯、Flash 擦写、DMA 搬运、USB 枚举，一个都别指望 |
+
+**QEMU 的能力边界（对插件的实际定位）**
+
+| 能验 | 不能验 |
+|---|---|
+| 链接脚本是否让镜像落在正确地址、向量表前两个字对不对 | 点灯有没有亮（GPIO 不建模） |
+| 启动流程能不能跑到 `main`、`__libc_init_array` 有没有炸 | 主频是不是真的 72 MHz（RCC 不建模，恒退 8 MHz） |
+| `printf` → `_write` → USART 这条通路通不通 | Flash 擦写/选项字节/读保护 |
+| 中断向量挂没挂上、SysTick/TIMER 逻辑对不对 | DMA、USB、CAN、I2C 时序 |
+| GDB 断点/单步/读寄存器（见下） | 任何"电"相关（电平、驱动能力、噪声） |
+
+**GDB 预演结果（这条对 D20 自研 RunConfiguration 有用）**
+
+用 `-S -gdb tcp::1234,ipv4` 起 QEMU，再用 `arm-none-eabi-gdb` 连：
+
+- 连上即停在复位处：`pc 0x800021c <Reset_Handler>`、`sp 0x20002000`
+- `break main` → 命中 `main.c:41 SystemClock_Config();`，`print SystemCoreClock` 得 `8000000`
+- `break led_toggle` → 三次命中都在 `main.c:29 LED_PORT->ODR ^= ...`
+
+说明**「GDB Server + ELF + 符号 + 断点」这套链路在没有板子时就能先跑通**，P0-3 的调试接入可以拿它当第一道验证（真机只是把 `tcp::1234` 换成 J-Link/pyOCD 的端口）。
+
+**唯一能真跑 F103 的第三方分支**：`qemu-system-gnuarmeclipse`（GNU MCU Eclipse / xPack 打包）
+
+- 用法：`qemu-system-gnuarmeclipse --board BluePill --image xxx.elf`，`--board help` 里列了 `BluePill`(STM32F103C8T6)、`STM32-H103` / `STM32-P103`(F103RB)、`NUCLEO-F103RB`；它会画出板子、LED 真的闪，还支持 `-S -s` 接 GDB。
+- 障碍：该分支**已于 2022 年 deprecated**，二进制只在 GitHub Releases（本机不可达）；npm 上的 `@xpack-dev-tools/qemu-arm@8.2.6-1.1` 只有 8.9 KB 的空壳（二进制靠 postinstall 从 GitHub 拉）。**拿不到包，这条路暂时走不了**。
+- 拿到之后的用法（先记下）：生成 STM32F103C8 工程（64 KB/20 KB）→ `--board BluePill` → 按 §6.12.7 的 GDB 参数调试；要模拟我们的 ZET6 板子则没有对应 board，只能自己改 machine。
+
+**结论**：QEMU 这条线到此为止，别再往"让 QEMU 变真板"上投时间。冒烟验证用 `scripts/qemu-run.ps1`（F100RB profile）+ `tests/host_sim`（逻辑），真实外设留给上板；外设级仿真若要补，优先级排在 Renode 之后。
+
 ### 6.13 设置页与新建工程向导（字段级规格）
 
 > 回答两个必答问题：**插件有没有"必要参数"的设置入口？新建工程有没有引导？**
