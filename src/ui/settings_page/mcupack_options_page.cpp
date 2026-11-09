@@ -142,6 +142,7 @@ private:
 
     void loadFromStore();
     void pushToStore(SettingsStore &target) const;
+    void refreshDerivedFields();   // 工具根一改，把还空着的 gcc/头文件/pack 根就地填上
     void runDiagnostics();
 
     SettingsStore *m_store;
@@ -220,8 +221,38 @@ QWidget *McuPackOptionsWidget::buildPathsTab()
     QFormLayout *form = new QFormLayout(paths);
 
     m_toolsRoot = new QLineEdit(paths);
-    form->addRow(QStringLiteral("工具根目录"),
-                 pathRow(m_toolsRoot, true, paths));
+    {
+        QWidget *row = new QWidget(paths);
+        QHBoxLayout *layout = new QHBoxLayout(row);
+        layout->setContentsMargins(0, 0, 0, 0);
+        layout->addWidget(m_toolsRoot);
+        QToolButton *detect = new QToolButton(row);
+        detect->setText(QStringLiteral("探测"));
+        detect->setToolTip(QStringLiteral("在常见位置找含 sdk/gcc-* 的目录；找不到就留空手填"));
+        layout->addWidget(detect);
+        QToolButton *browse = new QToolButton(row);
+        browse->setText(QStringLiteral("..."));
+        layout->addWidget(browse);
+        connect(browse, &QToolButton::clicked, m_toolsRoot, [this] {
+            const QString start = m_toolsRoot->text().isEmpty() ? QDir::homePath() : m_toolsRoot->text();
+            const QString picked = QFileDialog::getExistingDirectory(
+                nullptr, QStringLiteral("选择工具根目录（其下应有 sdk/ 与 packs/）"), start);
+            if (!picked.isEmpty())
+                m_toolsRoot->setText(QDir::toNativeSeparators(picked));
+        });
+        connect(detect, &QToolButton::clicked, this, [this] {
+            const QString found = SettingsStore::guessToolsRoot();
+            if (found.isEmpty()) {
+                m_diagReport->setHtml(QStringLiteral(
+                    "<span style=\"color:#9a6700\">[警告]</span> 没探测到工具根："
+                    "请手动选择包含 <b>sdk/gcc-*/bin/arm-none-eabi-gcc.exe</b> 的目录"));
+                return;
+            }
+            m_toolsRoot->setText(QDir::toNativeSeparators(found));
+            refreshDerivedFields();
+        });
+        form->addRow(QStringLiteral("工具根目录"), row);
+    }
 
     m_packRoots = new QPlainTextEdit(paths);
     m_packRoots->setPlaceholderText(QStringLiteral("每行一个目录；留空则用 <工具根>/packs 与 <工具根>"));
@@ -525,6 +556,55 @@ bool McuPackOptionsWidget::isDirty() const
     SettingsStore tmp(&scratch);
     pushToStore(tmp);
     return tmp.snapshot() != m_snapshot;
+}
+
+void McuPackOptionsWidget::refreshDerivedFields()
+{
+    // 工具根一变，就把它下面能唯一确定的三个位置就地填上（只填空着的，不覆盖用户手填的值）
+    const QString roots = m_toolsRoot->text().trimmed();
+    if (roots.isEmpty())
+        return;
+    const QDir toolsDir(roots);
+
+    if (m_gccDir->text().trimmed().isEmpty()) {
+        // 优先用「优先工具链版本」指向的目录名；没有再取排序最大（目录名 gcc-12.3 < gcc-15.2 字典序已成立）
+        const QString prefer = m_gccPrefer->text().trimmed();
+        QStringList candidates;
+        if (!prefer.isEmpty()) {
+            candidates << QStringLiteral("gcc-%1").arg(prefer);
+            candidates << prefer;
+        }
+        const QStringList allGcc = toolsDir.entryList({QStringLiteral("gcc-*")}, QDir::Dirs | QDir::NoDotAndDotDot,
+                                                      QDir::Name);
+        for (const QString &name : allGcc) {
+            if (!candidates.contains(name))
+                candidates << name;
+        }
+        for (const QString &sub : candidates) {
+            const QString binDir = toolsDir.filePath(sub + QStringLiteral("/bin"));
+            if (QFile::exists(binDir + QStringLiteral("/arm-none-eabi-gcc.exe"))) {
+                m_gccDir->setText(QDir::toNativeSeparators(toolsDir.filePath(sub)));
+                break;
+            }
+        }
+    }
+
+    if (m_cmsisDir->text().trimmed().isEmpty()) {
+        const QString include = toolsDir.filePath(QStringLiteral("sdk/cmsis/Include"));
+        if (QFile::exists(include + QStringLiteral("/core_cm3.h")))
+            m_cmsisDir->setText(QDir::toNativeSeparators(include));
+    }
+
+    if (m_packRoots->toPlainText().trimmed().isEmpty()) {
+        QStringList roots2;
+        for (const QString &sub : {QStringLiteral("packs"), QString(), QStringLiteral("Pack")}) {
+            const QString candidate = sub.isEmpty() ? roots : toolsDir.filePath(sub);
+            if (QDir(candidate).exists())
+                roots2 << QDir::toNativeSeparators(candidate);
+        }
+        if (!roots2.isEmpty())
+            m_packRoots->setPlainText(roots2.join(QLatin1Char('\n')));
+    }
 }
 
 void McuPackOptionsWidget::runDiagnostics()

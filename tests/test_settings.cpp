@@ -35,10 +35,17 @@ void TestSettings::defaultsWithoutToolsRoot()
     QSettings ini(QDir(m_dir.path()).filePath(QStringLiteral("a.ini")), QSettings::IniFormat);
     SettingsStore store(&ini);
 
-    QVERIFY(store.toolsRoot().isEmpty());
-    QVERIFY(store.packRoots().isEmpty());
-    QVERIFY(store.gccDir().isEmpty());
-    QVERIFY(store.cmsisIncludeDir().isEmpty());
+    // toolsRoot 现在是三级来源：设置项 → 环境变量 MCUPACK_TOOLS_ROOT → 自动探测（D27：不写死盘符）。
+    // 本机可能真的探测到 tools 目录，所以这里只断言"设置项为空、结果要么空、要么是带 sdk/gcc-* 的真实工具根"。
+    const QString root = store.toolsRoot();
+    const bool detected = !QDir(root + QStringLiteral("/sdk"))
+                               .entryList({QStringLiteral("gcc-*")}, QDir::Dirs | QDir::NoDotAndDotDot)
+                               .isEmpty();
+    QVERIFY(root.isEmpty() || detected);
+    // 派生字段只能来自工具根：工具根为空时它们必须也为空
+    QVERIFY(!root.isEmpty() || store.packRoots().isEmpty());
+    QVERIFY(!root.isEmpty() || store.gccDir().isEmpty());
+    QVERIFY(!root.isEmpty() || store.cmsisIncludeDir().isEmpty());
 
     // 与路径无关的默认值必须与规划 §6.13.2 一致
     QCOMPARE(store.hseHz(), 8000000u);

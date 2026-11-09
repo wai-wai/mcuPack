@@ -2,6 +2,7 @@
 /build/
 /out/
 build.log
+build-install.log
 *.obj
 *.pdb
 *.ilk

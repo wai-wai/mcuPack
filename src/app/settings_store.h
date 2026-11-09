@@ -160,9 +160,14 @@ public:
 
     // ---------------------------------------------------------------- 默认值的来源
     // 路径类默认值需要一个参照物，否则 "空 = tools/packs" 无从推导。
-    // 优先设置项，其次环境变量 MCUPACK_TOOLS_ROOT，都没有就是“未配置”。
+    // 顺序：设置项 → 环境变量 MCUPACK_TOOLS_ROOT → 自动探测（见 guessToolsRoot）
     QString toolsRoot() const;
     void setToolsRoot(const QString &root);
+
+    // 探测工具根：要求目录下有 sdk/gcc-*/bin/arm-none-eabi-gcc.exe。
+    // 只在少数固定相对位置找（各盘的 mcuPlugin/tools、work/mcuPlugin/tools、tools、
+    // ~/mcuPlugin/tools 等），不写死盘符（D27）。
+    static QString guessToolsRoot();
 
     // 供页面判断“用户是否改过”：读一次全部键，比较用
     QByteArray snapshot() const;

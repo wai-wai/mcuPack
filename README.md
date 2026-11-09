@@ -8,21 +8,26 @@ Qt Creator 20.0.2 的 CMSIS-Pack 单片机插件（工程名 `McuPack`）。
 
 | 模块 | 状态 |
 |---|---|
-| 插件骨架（加载、菜单） | ✅ 已编译安装，IDE 内可点 |
+| 插件骨架（加载、菜单） | ✅ 已编译安装，IDE 内可点（工具 → MCU Pack → 环境诊断 / 设置… / 解析 Pack） |
 | pdsc 解析层（器件/内存/算法/SVD/宏） | ✅ F1 95 器件、F4 149 器件解析通过 |
-| pack 按需读取（Qt6Core 私有 `QZipReader`） | ✅ |
+| pack 按需读取（Qt6Core 私有 `QZipReader` + 36 字节 extra-field 的 bsdtar 兜底） | ✅ `tools` 下 21 个 pack 实测 17/21 可解析（其余 4 个是无 `<device>` 的驱动/中间件包） |
 | 工具链抽象 `ToolchainProfile` + 探测 `ToolchainProbe` | ✅ gcc 10.3 / 12.3 / 15.2 三版本实测通过 |
 | 生成工程工具链文件 `cmake/arm-none-eabi.cmake` | ✅ 最小 F103ZE 固件真编真链（elf/bin/hex 均产出） |
 | CMSIS 基础资产（`tools\sdk\cmsis`，30 个 Core 头 + 参考 startup/ld） | ✅ 本地已验证，不入库 |
 | 部署/探测脚本 `tools/setup/mcupack-setup.ps1` | ✅ 探测/安装/回滚/卸载/解压 五动作 |
-| SVD 中断抽取 / 链接脚本生成（domain） | ✅ F1 67 个中断 → 68 项向量表；`ld` 由器件内存生成 |
-| 工程生成器（REG 模板）+ CLI `mcupack_gen` | ✅ F103ZE 生成 17 个文件，`cmake --preset debug` 真编译（FLASH 5088 B / RAM 432 B） |
-| 单测基线（Qt Test + ctest） | ✅ 13 例全通过 |
+| SVD 中断抽取 / 链接脚本生成（domain） | ✅ F1 67 个中断 → 60 项去重向量；`ld` 由器件内存生成 |
+| 工程生成器（REG 模板）+ CLI `mcupack_gen` | ✅ F103ZE 生成 17 个文件，`cmake --preset debug` 真编译（FLASH 5040 B / RAM 432 B） |
+| **设置页（5 个子页）+ `SettingsStore`** | ✅ 已注册进 IDE「工具 → 选项 → MCU Pack」；`McuPack/` 30+ 键、持久化实测生效 |
+| **Pack 目录扫描 `PackLocator` + `mcupack_packs` CLI** | ✅ 递归扫根目录、器件索引按 (size,mtime) 缓存、跨 pack 查器件 |
+| **环境诊断 `EnvironmentCheck`** | ✅ 12 项分级（Error 阻断 / Warn 只提示），工具菜单与设置页共用 |
+| **工具根自动探测** | ✅ 设置项 → 环境变量 `MCUPACK_TOOLS_ROOT` → 扫常见位置（含 `sdk/gcc-*` 即命中） |
+| 单测基线（Qt Test + ctest） | ✅ **4 个用例、26 例断言全部通过**（domain 8 / generator 7 / settings 7 / pack_locator 4） |
 | 板级实测（德飞莱 LY-M3S / STM32F103ZET6，PE5 点灯 + USART1 打印） | ✅ `.hex` 15483 B / `.bin` 5480 B，基址 0x08000000 |
-| 仿真冒烟（QEMU + 主机桩，无需硬件） | ✅ `scripts\qemu-run.ps1`：F100RB 在 `-M stm32vldiscovery` 3 秒跑出 437 行 tick；`tests\host_sim` 验点灯翻转与极性 |
-| 设置页与新建工程向导（字段级规格已定，代码待写） | ⬜ P0-2 下一步（规格见规划 §6.13） |
+| 仿真冒烟（QEMU + 主机桩，无需硬件） | ✅ `scripts\qemu-run.ps1`：F100RB 在 `-M stm32vldiscovery` 3 秒跑出 437 行 tick |
+| 新建工程向导（字段级规格已定，代码待写） | ⬜ P0-2 第 3~4 步（规格见规划 §6.13） |
+| 调试接入（自研 RunConfiguration + GDB Server） | ⬜ P0-3（内置 `BareMetal` 插件零导出、不可复用，D20） |
 
-完整设计与决策见仓库根目录的 **`QtCreator_MCU插件开发规划.md`**（v2.11，含缺口表 M1~M55、决策表 D1~D32、编译链接全链路、pack 盘点）。
+完整设计与决策见仓库根目录的 **`QtCreator_MCU插件开发规划.md`**（v2.15，含缺口表 M1~M60、决策表 D1~D32、P0-1~P0-4 拆分、编译链接全链路、pack 盘点）。
 
 ## 目录
 
@@ -33,16 +38,18 @@ build.ps1                      本机构建脚本（配置/编译/安装）
 cmake/arm-none-eabi.cmake      生成的工程用的交叉工具链文件
 src/
   McuPack.json                 插件元数据（Id=mcupack）
-  mcupackplugin.{h,cpp}        插件入口
+  mcupackplugin.{h,cpp}        插件入口（只做 new + register）
   domain/                      器件模型、pdsc 解析、SVD 中断、链接脚本生成、工具链数据
   infra/                       pack 只读访问、工具链探测（进程/文件 IO）
-  app/                         生成器、模板目录、订购别名（编排层）
+  app/                         生成器、模板目录、订购别名、设置、pack 索引、环境诊断
+  ui/settings_page/            设置页（5 个子页）
   tools/pdsc_probe             解析层自检
   tools/toolchain_probe        工具链三版本自检
   tools/gen_probe              生成器 CLI（mcupack_gen）
-tests/                         Qt Test 用例 + ctest（test_domain / test_generator）
+  tools/packs_probe            pack 扫描与器件列举 CLI（mcupack_packs）
+tests/                         Qt Test 用例（domain / generator / settings / pack_locator）
 tools/setup/mcupack-setup.ps1  部署与探测（Check/Install/Rollback/Uninstall/Extract）
-docs 数据（_pack_survey.txt / _pack_detail.txt）  tools 下 20 个 pack 的实测盘点原始数据
+docs 数据（_pack_survey.txt / _pack_detail.txt）  tools 下 21 个 pack 的实测盘点原始数据
 ```
 
 分层纪律：`domain`（纯数据与规则）→ `infra`（外部世界：文件/进程）→ `app`（编排）→ `ui`（Qt 界面）→ `ide`（Qt Creator 适配）。上层可依赖下层，反向禁止。
@@ -68,7 +75,7 @@ docs 数据（_pack_survey.txt / _pack_detail.txt）  tools 下 20 个 pack 的�
 .\build.ps1 -Clean
 ```
 
-产物：`build\lib\qtcreator\plugins\McuPack.dll`，另带自检程序 `mcupack_pdsc_probe.exe`、`mcupack_toolchain_probe.exe`（在 `build\src\`）与测试程序 `test_domain.exe`、`test_generator.exe`（在 `build\tests\`）。
+产物：`build\lib\qtcreator\plugins\McuPack.dll`，另带自检程序 `mcupack_pdsc_probe.exe`、`mcupack_toolchain_probe.exe`、`mcupack_gen.exe`、`mcupack_packs.exe`（在 `build\src\`）与测试程序 `test_domain.exe`、`test_generator.exe`、`test_settings.exe`、`test_pack_locator.exe`（在 `build\tests\`）。
 
 三条约定的硬规范（少一条就配不过）：
 1. `PLUGIN_DEPENDS` 必须写 `QtCreator::Core`
@@ -78,12 +85,18 @@ docs 数据（_pack_survey.txt / _pack_detail.txt）  tools 下 20 个 pack 的�
 ## 自检
 
 ```powershell
-# 单测（domain 8 例 + 生成器 7 例；需 Qt bin 在 PATH）
+# 单测（domain 8 + generator 7 + settings 7 + pack_locator 4 = 26 例；需 Qt bin 在 PATH）
 $env:Path='D:\Qt\6.11.3\msvc2022_64\bin;'+$env:Path
 ctest --test-dir .\build --output-on-failure
+# 注：build.ps1 尚未接 -Test（规划 M11/M30 待补），目前需手工跑这一行
 
 # 解析层：给 pack 路径和器件名，打印内存/算法/SVD/宏
 & .\build\src\mcupack_pdsc_probe.exe '.\tools\Keil.STM32F1xx_DFP.2.4.0.pack' STM32F103ZE
+
+# pack 扫描：列出根目录下所有 pack 与器件数；--devices / --find 进一步查看
+& .\build\src\mcupack_packs.exe '.\tools'
+& .\build\src\mcupack_packs.exe --devices '.\tools\Keil.STM32F4xx_DFP.3.1.0.pack'
+& .\build\src\mcupack_packs.exe '.\tools' --find STM32F103
 
 # 工具链探测：三版本能力对比（预期 "OK 全部断言通过"）
 & .\build\src\mcupack_toolchain_probe.exe '.\tools\sdk\gcc-12.3' '.\tools\sdk\gcc-10.3' '.\tools\sdk\gcc-15.2'
@@ -100,6 +113,11 @@ cmake --build --preset debug
 # 部署工具：探测 IDE 环境是否齐备
 .\tools\setup\mcupack-setup.ps1 -Action Check -IdePath 'D:\Qt\qtcreator-20.0.2' -ToolsRoot '.'
 ```
+
+## 硬件口径
+
+- **上板实测只做 STM32F103ZET6**（LQFP144/512K，德飞莱 LY-M3S）。
+- **STM32F103VCT6**（LQFP100/256K）无板，只验"生成 + 编译"，不上板。
 
 ## 许可
 

@@ -6,6 +6,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QSettings>
+#include <QStorageInfo>
 #include <QVariant>
 
 namespace McuPack::App {
@@ -178,13 +179,53 @@ QByteArray SettingsStore::snapshot() const
 }
 
 // ---------------------------------------------------------------- toolsRoot
+QString SettingsStore::guessToolsRoot()
+{
+    // 1) 环境变量优先（安装器会写它，见 tools/setup）
+    const QString env = qEnvironmentVariable("MCUPACK_TOOLS_ROOT");
+    if (!env.isEmpty() && QFileInfo(env).isDir())
+        return QDir::cleanPath(env);
+
+    // 2) 按"有 sdk/gcc-*/bin/arm-none-eabi-gcc.exe"识别工具根，只在少数固定相对位置上试，
+    //    决不写死盘符（D27）。命中即返回，全部 stat 调用不超过十几个。
+    auto hasGcc = [](const QString &root) {
+        const QDir sdk(QDir(root).filePath(QStringLiteral("sdk")));
+        for (const QFileInfo &fi : sdk.entryInfoList({QStringLiteral("gcc-*")}, QDir::Dirs, QDir::Name)) {
+            if (QFileInfo(QDir(fi.absoluteFilePath())
+                              .filePath(QStringLiteral("bin/arm-none-eabi-gcc.exe"))).isFile())
+                return true;
+        }
+        return false;
+    };
+
+    QStringList bases;
+    for (const QStorageInfo &si : QStorageInfo::mountedVolumes()) {
+        if (!si.isValid() || !si.isReady())
+            continue;
+        const QString root = si.rootPath();
+        bases << QDir(root).filePath(QStringLiteral("mcuPlugin/tools"))
+              << QDir(root).filePath(QStringLiteral("work/mcuPlugin/tools"))
+              << QDir(root).filePath(QStringLiteral("tools"))
+              << QDir(root).filePath(QStringLiteral("mcupack/tools"));
+    }
+    const QString home = QDir::homePath();
+    bases << QDir(home).filePath(QStringLiteral("mcuPlugin/tools"))
+          << QDir(home).filePath(QStringLiteral("Documents/mcuPlugin/tools"))
+          << QDir(home).filePath(QStringLiteral(".mcupack/tools"));
+
+    for (const QString &base : bases) {
+        if (hasGcc(base))
+            return QDir::cleanPath(base);
+    }
+    return QString();
+}
+
 QString SettingsStore::toolsRoot() const
 {
     QString v = str(kToolsRoot);
     if (!v.isEmpty())
         return QDir::cleanPath(v);
-    v = qEnvironmentVariable("MCUPACK_TOOLS_ROOT");
-    return v.isEmpty() ? QString() : QDir::cleanPath(v);
+    return guessToolsRoot();
 }
 
 void SettingsStore::setToolsRoot(const QString &root)

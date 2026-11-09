@@ -1,9 +1,9 @@
 # Qt Creator 单片机（CMSIS-Pack）插件开发规划
 
-> 版本：v2.14（v2.13 之上：P0-2 第 1~2 步落地并实测 —— `SettingsStore` / `PackLocator` / `EnvironmentCheck` / 设置页五子页 / `mcupack_packs` CLI；`GenerationRequest` 补齐 `optLevelDebug`/`optLevelRelease`/`cStd`/`printfUart`/`debugBackend`/`portBase`/`freezeWatchdog`/`flashVerify`/`ninjaPath`；发现并绕开 `QZipReader` 对 36 字节 extra field 的解析限制；详见 §6.13.6.1。v2.13：§6.12.8 官方文档对账 + 外部资料五篇定级 + 自建 F103 机型成本评估；新增 `scripts/qemu-gdb.ps1` 并实测断点/符号/向量表。v2.12：§6.12.6 板级实测（德飞莱 LY-M3S / STM32F103ZET6 原理图核对 + 可烧固件真编译）、§6.13 设置页与新建工程向导字段级规格（5 个子页键表、6 页向导、字段↔GenerationRequest 映射、P0-2 四步验收）；生成器点灯脚改为可配置）
+> 版本：v2.15（**施工前口径校准**：① 清除 48 处“复用 BareMetal”旧口径并重写 §1.3 非目标，§3.4 改为“不可复用”证据表；② 重算 MVP 工期 11 周→**12 周**，删除“复用省 1.5~2 周”作废脚注；③ §9 P0 正式拆 P0-1~P0-4，调试验收整体移入 P0-3 且只要求 ZET6 上板；④ 新增 M56（PLL 死等）/ M57（SimulatorProfile 实验）/ M58（ICoreProfile 抽取）/ M59（模块归位）/ M60（诊断复用 ToolchainProbe），M11 升红；⑤ §5.6.2 加“生成器当前 F1 专用”前置声明并改写成本表；⑥ VCT6 验收口径改为“只验生成与编译”。v2.14：P0-2 第 1~2 步落地（`SettingsStore` / `PackLocator` / `EnvironmentCheck` / 设置页五子页 / `mcupack_packs`；补 9 个生成字段；`QZipReader` extra-field 兜底，详见 §6.13.6.1）。v2.13：§6.12.8 官方文档对账 + 外部资料定级 + 自建 F103 机型成本评估。v2.12：§6.12.6 板级实测 + §6.13 字段级规格）
 > 日期：2026-11-09
 > 基线：Qt Creator 20.0.2（实装于 `D:\Qt\qtcreator-20.0.2`）
-> 状态：**源码开发已启动**（P-1 环境 ✅、P0-1 解析 ✅、M1 REG 竖线 ✅、M24 presets ✅、**P0-2 第 1~2 步 ✅**；下一站 P0-2 第 3 步：向导 P1~P3）
+> 状态：**源码开发已启动**（P-1 环境 ✅、P0-1 解析 ✅、M1 REG 竖线 ✅、M24 presets ✅、P0-2 第 1~2 步 ✅；下一站 **P0-2 第 3 步：向导 P1~P3**；P0-3 调试接入按其独立验收推进）
 
 ---
 
@@ -26,10 +26,10 @@ v1.0 是在“不知道本机装了什么”的前提下写的通用规划。本
 | 2 | 插件构建方式 | “依赖 Qt Creator 的 plugin 宏”，语焉不详 | `find_package(QtCreator)` + `add_qtc_plugin(...)`；**C++20**、CMake ≥3.20、Qt ≥6.8.3、MSVC ≥19.30 |
 | 3 | 插件入口 | `bool initialize(QStringList&, QString*)` | **`void initialize()`**（另有返回 `Utils::Result<>` 的可重写版本） |
 | 4 | 项目注册 | `ProjectExplorer::IProjectManager` | 该接口在 20.x 已不存在（正确替代是 `ProjectManager::registerProjectType<T>()`）；**但本项目决定不注册自定义项目类型**，生成纯 CMake 工程交给 IDE 自带支持（§6.10） |
-| 5 | 调试链路 | 自研 OpenOCD/GDB 集成，排 3~4 周 | **复用内置 BareMetal 插件**（Device / GDB Server Provider / RunConfiguration 已成型），压到 1~2 周 |
+| 5 | 调试链路 | 自研 OpenOCD/GDB 集成，排 3~4 周 | **自研 RunConfiguration + GDB Server Provider**（D20）：内置 BareMetal 插件只导出 2 个符号、不可复用（§3.4），工作量维持 3~4 周 |
 | 6 | Qt 版本 | 未识别风险 | 插件必须用 **Qt 6.11.x msvc2022_64**（IDE 内置 Qt 6.11.2）；本机现装 6.12.0，**直接用会错配** |
 | 7 | 工具落位 | 无 | `tools/` 已有 10 类离线包，给出解压落位、路径与校验点（附录 A） |
-| 8 | 工作量 | 约 13 周（MVP） | 约 **9~10 周**（复用 BareMetal 节省 1.5~2 周，Keil 工具链解析也可复用） |
+| 8 | 工作量 | 约 13 周（MVP） | 约 **12~14 周**（调试链路自研、Keil 工具链解析同样不可复用（§3.4），不再有 1.5~2 周折扣） |
 | 9 | 调试配置体验 | “用户自己建 Device / 填 Provider / 选 cfg / 填端口” | **一键默认参数**：器件推导 → 工程生成即落位 → 工具栏一键调试（§6.6） |
 | 10 | 模板形态 | 裸寄存器 / LL / HAL 三选一待定 | **四套模板并存**：寄存器 / 标准库(SPL) / LL / HAL，向导内任选（§6.4.1） |
 | 11 | Pack 获取方式 | 本地目录 + 手动导入 | **内置 Pack 商店**：在线索引、主动取官网最新版、GitHub 加速、手动链接兜底（§6.8） |
@@ -75,7 +75,7 @@ v1.0 是在“不知道本机装了什么”的前提下写的通用规划。本
 - ❌ 不承诺 `.uvprojx` 无损迁移（最多尽力而为导入）
 - ❌ 不模拟 Keil 私有运行时（RTX 魔术寄存器、Keil 专有启动代码行为）
 - ❌ 不复刻完整 Pack Installer 的组件依赖解析（交给 `cbuild` 或后续版本）
-- ❌ **不重复实现 IDE 内置 BareMetal 插件的裸机调试能力**（设备、GDB Server Provider、Run/Debug 配置直接复用，见 §3.4）
+- ❌ **不自研调试协议栈**：GDB Remote 协议、flash 算法、target description XML 一律交给 pyOCD / JLinkGDBServerCL / OpenOCD 现成后端；但 **RunConfiguration、GDB Server 拉起与端口管理、断点/复位交互由本插件自己实现**（IDE 内置 BareMetal 插件零导出、不可复用，见 §3.4）
 - ❌ 首版不做 SVD 外设寄存器面板（列为加分项）
 
 ---
@@ -193,7 +193,7 @@ find_package(QtCreator REQUIRED)
 add_qtc_plugin(McuPack
   VERSION 0.1.0
   COMPAT_VERSION ${IDE_VERSION_COMPAT}
-  PLUGIN_DEPENDS Core ProjectExplorer BareMetal
+  PLUGIN_DEPENDS Core ProjectExplorer
   SOURCES
     mcupackplugin.h
     mcupackplugin.cpp
@@ -216,7 +216,7 @@ add_qtc_plugin(McuPack
   "License" : [ "MIT" ],
   "Description" : "CMSIS-Pack based MCU project wizard for bare-metal ARM targets.",
   "Url" : "",
-  "Dependencies" : [ { "Name" : "Core" }, { "Name" : "ProjectExplorer" }, { "Name" : "BareMetal" } ]
+  "Dependencies" : [ { "Name" : "Core" }, { "Name" : "ProjectExplorer" } ]
 }
 ```
 
@@ -231,7 +231,7 @@ add_qtc_plugin(McuPack
 | 项目类型注册 | `ProjectExplorer::ProjectManager::registerProjectType<T>(mimeType, issuesGenerator)` | v1 写的 `IProjectManager` 已不存在；**本期不注册**（§6.10），仅作知识记录 |
 | Project 子类 | `ProjectExplorer::Project` | 需实现文件树 / 构建系统挂接 |
 
-### 3.4 调试链路：直接复用内置 BareMetal（本次最重要的发现）
+### 3.4 调试链路：内置 BareMetal **不可复用**（dumpbin 实测，2026-11-09）
 
 > ⚠️ **2026-11-09 复审修正（本条推翻了本节的核心假设，务必先读）**
 >
@@ -246,23 +246,22 @@ add_qtc_plugin(McuPack
 > 调试服务器进程（默认 pyOCD、J-Link 走 JLinkGDBServerCL、OpenOCD 兜底，见 D12）由 `ide/debugserver` 自己拉起。
 
 
-IDE 实装插件列表里有 `BareMetal.dll`，并且 `include/qtcreator/src/plugins/baremetal/` 头文件齐全，`QtCreator::BareMetal` 也是导出目标（`BareMetal.lib` 在 `lib/qtcreator/plugins`）。它已经提供：
+`BareMetal.dll` 在盘上、头文件齐全、`QtCreator::BareMetal` 也是导出目标（`BareMetal.lib`），但 **dll 里没有可用的 C++ 符号**。下表列出它“有什么”，同时标明**能不能用**——留在这里只为防止后人再走一遍这条死路：
 
-| BareMetal 已有 | 接口 / 文件 | 我们能怎么用 |
+| 内置 BareMetal 有 | 接口 / 文件 | 能不能用 |
 |---|---|---|
-| 裸机设备类型 | `BareMetalDevice`（`create()`、`setDebugServerProviderId()`） | 生成工程时直接建/绑定设备，不用自研 IDevice |
-| 调试服务器抽象 | `IDebugServerProvider`（`channel()`、`setupDebuggerRunParameters()`、`targetProcess()`） | 写一个 **自动 cfg 的 Provider 子类**（由器件推导 OpenOCD 参数） |
-| 现成 GDB Provider | `generic` / `openocd` / `jlink` / `stlinkutil` / `eblink`，另有 `uvsc`（J-Link/ST-Link 直连） | OpenOCD、J-Link 两路基本开箱即用 |
-| Provider 注册表 | `DebugServerProviderManager::registerProvider()`（public static） | 插件可动态注册“按器件预配置”的 Provider |
-| 运行/调试配置 | `setupBareMetalDeployAndRunConfigurations()` + `BareMetalRunConfiguration` | 断点、下载、reset 全部现成 |
-| Keil / IAR / SDCC 工具链 | `keiltoolchain.h`、`keilparser.h`、`iarewtoolchain.h`、`sdcctoolchain.h` | armclang 分支可复用 Keil 工具链解析，不必从零写 |
-| 串口终端 | `SerialTerminal.dll` | printf 输出直接可用 |
+| 裸机设备类型 | `BareMetalDevice`（`create()`、`setDebugServerProviderId()`） | ❌ 不可链接（36 个头文件无一个导出宏） |
+| 调试服务器抽象 | `IDebugServerProvider` | ❌ 同上 |
+| 现成 GDB Provider | `generic` / `openocd` / `jlink` / `stlinkutil` / `eblink` / `uvsc` | ❌ 注册表 `DebugServerProviderManager::registerProvider()` 同样不可链接 |
+| 运行/调试配置 | `setupBareMetalDeployAndRunConfigurations()` + `BareMetalRunConfiguration` | ❌ 同上 |
+| Keil / IAR / SDCC 工具链 | `keiltoolchain.h`、`keilparser.h`、`iarewtoolchain.h`、`sdcctoolchain.h` | ❌ 同上 → armclang 分支**自己解析 MDK 安装目录/注册表** |
+| 串口终端 | `SerialTerminal.dll` | ✅ 独立插件，走 IDE 通用设施，可直接用（不是 BareMetal 的类） |
 
-**结论**：本插件的调试章节从“自研集成”改为“**配置生成 + 注册 + 自检**”。
+**结论（D20，2026-11-09 定案）**：调试章节的口径是 **“参数推导 + 自研 RunConfiguration + 拉起现成 server”**，不是“复用 BareMetal”。
 
-- 复用：设备、Provider 框架、Run/Debug 配置、串口、Keil 工具链解析
-- 自建：Pack → 器件模型 → OpenOCD 参数（interface/target/flash bank）→ 注册 Provider → 自检与错误分类
-- 风险：`BareMetal::Internal` 属内部命名空间，**API 无稳定性承诺** → 锁 20.0.2；升级 IDE 必编译回归
+- 自建（本插件）：`DebugPreset` 推导 → `McuRunConfiguration` + `McuDebugWorker` → `Debugger::debuggerRecipe()` → `DebugServerSupervisor` 拉起 pyOCD / JLinkGDBServerCL / OpenOCD（D12）
+- 可复用（合法且实测可用）：`Debugger` 公开导出（`DEBUGGER_EXPORT`）、`SerialTerminal.dll`、PE 的 `Device` 抽象
+- 风险：`Debugger` 公开 API 有导出但**无稳定性承诺** → 锁 20.0.2；升级 IDE 必做编译回归
 
 > 命名避坑：`McuSupport.dll`、`QmlProjectManager` 中的 MCU module 是 **Qt for MCUs（QUL）** 专用，和本插件的“通用裸机 CMSIS-Pack”不是一回事。插件 Id 用 `mcupack`，别用 `mcusupport`。
 
@@ -281,13 +280,13 @@ IDE 实装插件列表里有 `BareMetal.dll`，并且 `include/qtcreator/src/plu
 
 ### 4.1 结论
 
-**技术可行、价值明确，属于中型工程。** 相比 v1.0 判断，工作量下降：调试链路与 Keil 工具链解析可复用内置 BareMetal。
+**技术可行、价值明确，属于中型工程。** 相比 v1.0 判断工作量**上升**：调试链路必须自研（内置 BareMetal 零导出，§3.4）、Keil 工具链解析也不可复用；实测拿到的收益只有工具链探测与构建双通道（§6.12 / M24）。
 
 ### 4.2 支撑事实
 
 1. CMSIS-Pack 规范公开（zip + pdsc + 头文件 + 启动汇编 + SVD + Flash 算法），无需逆向 Keil 私有库。
 2. IDE 提供完整插件开发面：导出目标 + 头文件 + CMake 宏（实测可编译）。
-3. 调试链路复用 BareMetal，OpenOCD / J-Link 两条路都已有 Provider。
+3. 调试链路走**自研 RunConfiguration + `Debugger::debuggerRecipe()`**（`DEBUGGER_EXPORT` 公开导出，实测可用）；server 由 pyOCD / JLinkGDBServerCL / OpenOCD 三个现成 exe 承担（D12）。
 4. GCC 完全开源可自动化；armclang 仅做命令封装。
 
 ### 4.3 主要风险
@@ -300,7 +299,7 @@ IDE 实装插件列表里有 `BareMetal.dll`，并且 `include/qtcreator/src/plu
 | R4 | 工具链版本错配导致调试失败 | 用户放弃 | 兼容矩阵 + 强制同套装 + 自检（§7） |
 | R5 | 芯片量巨大，全量解析慢 | 启动卡顿 | 惰性加载 + 持久缓存 |
 | R6 | 组件/依赖勾选难做 | 与 Keil 差距大 | 首版不做；中期接 `cbuild` |
-| R7 | 复用 `BareMetal::Internal` 内部 API | 无稳定性承诺，升级易断 | 集中在 `ide/baremetal_bridge.*` 单文件隔离，便于改 |
+| R7 | 自研 `RunConfiguration` / `McuDebugWorker` 吃 `Debugger` 公开 API（`debuggerRecipe()`、`DebuggerRunParameters`） | 公开 API 有导出但无稳定性承诺，IDE 升级易断 | 收敛到 `ide/runconfig` + `ide/debugserver` 两处，升级只改这里 |
 | R8 | **Qt 版本错配（6.12 建 / 6.11.2 跑）** | 插件加载失败或随机崩溃 | §2.4 锁定 6.11.x；配置阶段加版本校验 |
 | R9 | 先有 Keil 用户预期过高（寄存器视图） | 心理落差 | 文档明示边界；SVD 面板列后续 |
 | R10 | **内置插件只有 Keil/IAR/SDCC 工具链，没有 ARM GCC**；`CustomToolchain` 只有内部 `setupCustomToolchain()`、`GccToolchainFactory` 类未导出 → 无法 new 现成工具链 | 用户打开工程“无可用 Kit，无法构建”，比调试更早卡住 | §6.9 路线 A（引导页 + 自包含 `arm-none-eabi.cmake` + presets，命令行也能编）；P3 再评估自注册 |
@@ -322,7 +321,7 @@ IDE 实装插件列表里有 `BareMetal.dll`，并且 `include/qtcreator/src/plu
 ├───────────────────────────────────────────────────────────────┤
 │ L1  基础设施层   infra/     文件 / zip / HTTP / 进程 / 缓存     │  只做"与外界打交道"
 ├───────────────────────────────────────────────────────────────┤
-│ L0  边界适配层   ide/       唯一接触 Qt Creator API 的地方      │  Core / PE / BareMetal 只在这里
+│ L0  边界适配层   ide/       唯一接触 Qt Creator API 的地方      │  Core / PE 只在这里
 └───────────────────────────────────────────────────────────────┘
 ```
 
@@ -334,7 +333,7 @@ IDE 实装插件列表里有 `BareMetal.dll`，并且 `include/qtcreator/src/plu
 | `app → domain`、`app → infra`、`app → ide` | 用例是唯一"同时知道领域与外界"的层 |
 | `infra → domain` | 基础设施把原始数据（pdsc/zip/json）翻译成领域值对象 |
 | `ide → app`、`ide → domain` | 适配器调用用例/读值对象 |
-| `domain → 仅 QtCore` | **领域层禁止** include QtWidgets / QtNetwork / QProcess / BareMetal / ProjectExplorer |
+| `domain → 仅 QtCore` | **领域层禁止** include QtWidgets / QtNetwork / QProcess / ProjectExplorer，也不许开文件（见 M59） |
 | **禁止反向** | `domain` 不得依赖 `app/infra/ide/ui`；`ui` 不得直接 include `infra/ide`；`ide` 不得 include `ui` |
 
 ### 5.2 模块清单（一句话职责 + 边界）
@@ -356,7 +355,7 @@ IDE 实装插件列表里有 `BareMetal.dll`，并且 `include/qtcreator/src/plu
 | L2 | `domain/linker` | 由内存映射推导 `.ld` | `LdBuilder` | 读 pack 文件 |
 | L2 | `domain/debug` | 由器件 + 探针推导 `DebugPreset` | `PresetDeriver` | 起进程 |
 | L2 | `domain/compat` | 工具链组合白/黑名单 | `CompatMatrix` | 探测动作（交 infra） |
-| L1 | `infra/pack` | 定位、解压、读 pdsc、入库 | `PackLocator` / `PackArchive` / `PdscReader` / `PackInstaller` | 生成工程、碰 BareMetal |
+| L1 | `infra/pack` | 定位、解压、读 pdsc、入库 | `PackLocator` / `PackArchive` / `PdscReader` / `PackInstaller` | 生成工程、解析（读文件动作必须在本层，见 M59） |
 | L1 | `infra/assets` | Cube / SPL 资产定位与裁剪 | `AssetResolver` | 解析 pdsc |
 | L1 | `infra/net` | 索引拉取、下载引擎、完整性与哈希校验 | `IndexSource` / `DownloadEngine` / `Verifier` | UI |
 | L1 | `infra/fs` | 模板渲染、原子写盘 | `TemplateRenderer` / `FileWriter` | 决定模板内容 |
@@ -365,7 +364,7 @@ IDE 实装插件列表里有 `BareMetal.dll`，并且 `include/qtcreator/src/plu
 | L1 | `infra/cache` | 器件索引缓存（版本号 + 失效重建，M31） | `IndexCache` | 拥有器件模型 |
 | L0 | `ide/wizard_factory` | 注册 `Core::IWizardFactory` | `WizardFactoryAdapter` | 业务逻辑 |
 | L0 | `ide/project_type`（**待验证，可能砍掉**） | 仅当 Run 配置无法挂到 CMake 工程时才补的薄 `Project` 子类 | `ProjectTypeAdapter` | 解析/生成 |
-| L0 | `ide/kit_binding` | 给 Kit 绑 BareMetal 设备、指 CMake toolchain file（§6.9） | `KitBinding` | 建编译器、改全局默认 Kit |
+| L0 | `ide/kit_binding` | 指 CMake toolchain file、按器件名绑定 PE Device（§6.9） | `KitBinding` | 建编译器、改全局默认 Kit |
 | L0 | `ide/runconfig` | 注册 `McuRunConfiguration` + `McuDebugWorker`，调 `Debugger::debuggerRecipe()` 起调试会话 | `McuRunConfigurationFactory` / `McuDebugWorker` | 推导参数（交 `domain/debug`） |
 | L0 | `ide/debugserver` | 拉起/守护 pyOCD / JLinkGDBServerCL / OpenOCD 进程，端口占用检测与退出清理 | `DebugServerSupervisor` | 解析 pdsc、决定器件参数 |
 | L0 | `ide/options_page` | 注册 `Core::IOptionsPage` | `OptionsPageAdapter` | 业务逻辑 |
@@ -400,8 +399,8 @@ Wizard 5 页 ──► CreateProjectRequest（值对象）
           ⑤ PresetDeriver.derive(desc, probe) → DebugPreset
           ⑥ TemplateRenderer.render()         → 原子写入工程目录
           ⑦ ProjectWriter 写 mcupack/project.json
-          ⑧ ide::KitBinding.apply()   → 绑 BareMetal 设备 + 指 toolchain file
-          ⑨ 打开工程（CMake 支持接管）+ BareMetalBridge.apply(preset)
+          ⑧ ide::KitBinding.apply()   → 指 toolchain file + 绑 PE Device
+          ⑨ 打开工程（CMake 支持接管）+ ide::runconfig 落地 Run 配置（McuRunConfiguration）
 ```
 
 **C. Pack 商店安装**
@@ -422,7 +421,7 @@ StorePage ──► app::InstallPackUseCase
 ToolbarAction ──► app::LaunchDebugUseCase
                    ① SelfCheck（工具链同套装 / 探针在位 / 端口可用）
                    ② PresetDeriver（优先读 mcu_project.json，缺失则重算）
-                   ③ BareMetalBridge.ensureDevice() + registerProvider()
+                   ③ ide::runconfig 建 McuRunConfiguration + 起 DebugServer（M29）
                    ④ RunConfigurator.apply()  → 选中 Debug Run 配置
                    ⑤ IDE 启动 Debugger（失败则退 CLI 起 server + 手连）
                    失败 → ui/actions 诊断面板（错误分类 + 可跳转到具体设置项）
@@ -435,7 +434,7 @@ ToolbarAction ──► app::LaunchDebugUseCase
 3. **每模块只一个聚合头**（`xxxmodule.h`）：跨模块只能 include 这个头，内部类不出模块。
 4. **值对象传参**：`DeviceDescriptor` / `CreateProjectRequest` / `DebugPreset` 都是不可变值对象，**禁止全局单例传状态**。
 5. **插件入口只组装**：`McuPackPlugin::initialize()` 只注册向导/设置/动作，不解析、不生成。
-6. **IDE 耦合收敛**：除 `ide/` 外，任何文件出现 `#include <baremetal/...>`、`<coreplugin/...>`、`<projectexplorer/...>` 即视为越界。
+6. **IDE 耦合收敛**：除 `ide/` 外，任何文件出现 `#include <coreplugin/...>`、`<projectexplorer/...>`、`<debugger/...>` 即视为越界。
 7. **domain 必须可脱机测试**：`domain/` + `infra/` 的纯函数部分要能在 `ctest` 里脱离 IDE 跑（不加载 Qt Creator）。
 8. **用例一个文件一个**：入参是请求对象，出参是 `Result<产出, 错误>`；不允许"一个函数干七件事"。
 
@@ -449,7 +448,7 @@ ToolbarAction ──► app::LaunchDebugUseCase
 | C. 拆两个 Qt Creator 插件（core service + ui） | Qt 官方机制（`PLUGIN_DEPENDS`），可单独禁用 | 两个 plugin id、两套 metadata、版本耦合、加载顺序敏感 | ⏳ 仅当"外部项目要复用 core"时再评估 |
 | D. 独立 CLI（如 `pdsc2json`） | 完全解耦，可单独发版 | 与插件有重复代码风险 → 共用 `mcupack_domain` 静态库 | ✅ 保留（P2 再做） |
 
-**为什么不靠拆 dll 省编译时间**：Ninja 增量只编改动文件，单插件全量约 1~2 分钟、增量 5~20 秒 —— 拆 dll 的收益远小于它带来的版本耦合风险。而且"基础模块不用重编"这个想法在 IDE 升级时会直接失效：**Qt Creator 不承诺插件 ABI 稳定**（`BareMetal::Internal` 更是内部 API），旧 dll 换到新 IDE 上就会错符号。
+**为什么不靠拆 dll 省编译时间**：Ninja 增量只编改动文件，单插件全量约 1~2 分钟、增量 5~20 秒 —— 拆 dll 的收益远小于它带来的版本耦合风险。而且"基础模块不用重编"这个想法在 IDE 升级时会直接失效：**Qt Creator 不承诺插件 ABI 稳定**（`Debugger` 公开 API 也只是“有导出”，无稳定性承诺），旧 dll 换到新 IDE 上就会错符号。
 
 **落地方式（编译期合并，运行期只有一个 dll）**：
 
@@ -461,7 +460,7 @@ add_qtc_library(mcupack_app    STATIC ...)   # 依赖上两个
 add_qtc_plugin(McuPack
   VERSION 0.1.0
   COMPAT_VERSION ${IDE_VERSION_COMPAT}
-  PLUGIN_DEPENDS Core ProjectExplorer BareMetal
+  PLUGIN_DEPENDS Core ProjectExplorer
   DEPENDS mcupack_app mcupack_domain mcupack_infra
   SOURCES ide/... mcupackplugin.h mcupackplugin.cpp)
 ```
@@ -506,17 +505,19 @@ add_qtc_plugin(McuPack
 
 #### 5.6.2 扩展成本
 
+**前置声明（2026-11-09 修正）**：**当前生成器是 F1 专用的** —— 时钟树（`RCC->APB2ENR` 位名）、GPIO CRL/CRH 选择、printf 串口方案（`kUartPlans` 只列 USART1/2/3）、启动文件与 `stm32f10x.h` 全部写死 F1。下表“新增系列 ≈0.5 天”的成本**以 `ICoreProfile` 已就位为前提**；这个抽取本身是独立任务 **M58（2~3 天）**，不做它，加 F4 就不是 0.5 天而是重写生成器。
+
 | 场景 | 要改什么 | 成本 |
 |---|---|---|
-| 同系列再加一颗（如 F103C8T6） | **零代码**：商店装 pack 即出现 | 0 |
-| 新增系列（如 F407，M4） | 加 pack 资产 + 补 `CM4` 的 `ICoreProfile`（若尚无） | ≈0.5 天 |
+| 同系列再加一颗（如 F103C8T6） | 商店装 pack 即出现；**但要手工核对容量与 startup**（F1 pack 无 `<variant>`，别名靠 M38 规则） | 0 代码 + 约 0.5 h 核对 |
+| 新增系列（如 F407，M4） | **前提：M58 已完成**；之后 = 加 pack 资产 + 新增 `CM4F4` 档案 | ≈0.5 天（前提任务 2~3 天） |
 | 新增内核（如 M33 / RISC-V） | 新增 `ICoreProfile` 实现 + startup 模板 + 参数默认值 | 1~2 天 |
 | 新增一套模板（如 CubeMX 风格） | 新增 `ITemplateProvider` + `templates/<name>/` 资产 | 2~3 天 |
 | 新增下载引擎 / 商店源 / 调试后端 | 各加一个实现类 | 0.5 天 / 个 |
 
 #### 5.6.3 验证范围
 
-- **上板验证只做 2 颗**：`STM32F103ZET6`（LQFP144/512K）与 `STM32F103VCT6`（LQFP100/256K）—— 同系列、不同封装与容量，正好覆盖“引脚数/Flash 大小不同”的生成分支。
+- **上板验证只做 1 颗**：`STM32F103ZET6`（LQFP144/512K，德飞莱 LY-M3S 实物在手）；`STM32F103VCT6`（LQFP100/256K）**无板，只验生成与编译**——用它的 `0x40000/0xC000` 覆盖“Flash/RAM 容量不同”的生成分支。
 - 其余器件：只保证“出现在列表 / 能生成工程 / 能编译”，**不承诺上板**。
 - **F4 系列本期不做**：器件表、模板资产、回归用例都不含；接口已预留（补 `STM32CubeF4` 资产 + `CM4` profile 即可接入）。
 
@@ -648,19 +649,19 @@ project/
 
 ### 6.5 Keil armclang 分支（P2）
 
-- 复用 BareMetal 自带 Keil 工具链解析（`keilparser.h` / `keiltoolchain.h`）识别 MDK 安装与 armclang 路径
+- **自己解析 MDK 安装**：读注册表 `HKLM\SOFTWARE\Keil\Products\MDK` + `ARMCC`/`ARMCLANG` 目录（内置 `keilparser.h` 零导出，不可复用）；只做路径发现，不做工程转换
 - 生成 `.sct` 分散加载 + 命令行构建（`armclang` / `armlink` / `fromelf`）
 - **GCC 的 `.ld` 与 armclang 的 `.sct` 不互通**，两套独立模板，不做自动转换
 - 合法性：只调本机已授权 MDK 的命令行，不内置、不绕过
 
-### 6.6 调试与烧录：一键默认参数（复用 BareMetal）
+### 6.6 调试与烧录：一键默认参数（自研 RunConfiguration，D20）
 
 > ⚠️ 2026-11-09 复审修正：BareMetal 插件**没有任何导出符号**（见 §3.4 顶部），"复用 BareMetal" 不成立。
 > 本节参数推导逻辑（`DebugPreset`、三层优先级、后端矩阵、探针差异）**全部继续有效**，
 > 只是落位方式从"注册 Provider / 写 BareMetal 设备"改为"自研 RunConfiguration 读同一份 preset 并拉起 server"。
 
 
-**为什么必须做这一层**：BareMetal 的能力已经齐了，但它是“手动配置驱动”的体验——用户要依次完成
+**为什么必须做这一层**：IDE 原生的裸机调试是“手动配置驱动”的体验（设备 + Provider + Kit + GDB 命令四道手工）——用户要依次完成
 
 1. 在 Options → Devices 里新建/选中裸机设备；
 2. 在 Debug Server Providers 里**新建一个 Provider**，手填可执行文件路径、端口、interface cfg、target cfg、额外命令；
@@ -693,17 +694,17 @@ project/
    ├─ ProjectGenerator 写 mcupack/mcu_project.json
    │      { device, probe, DebugPreset{...}, pack@version, toolchain@version }
    ├─ 生成 debug/mcu_openocd.cfg（带注释头：来源器件/下载器/生成时间，可手工改）
-   └─ BareMetalBridge.apply(project)
-          ├─ 确保存在 BareMetalDevice（按 deviceName+probe 去重，避免每建一次工程多一条设备）
-          ├─ 注册/更新 Provider（id = mcupack.<packid>.<device>，已存在则就地更新）
-          └─ 绑定 Kit 的设备 + 预选 Debug Run 配置 + 预填 GDB 命令
+   └─ ide::KitBinding.apply(project)
+          ├─ 指 CMake toolchain file（§6.9）
+          ├─ 绑定/复用 PE Device（按 deviceName+probe 去重，避免每建一次工程多一条设备）
+          └─ 预选 Run 配置 + 预填 GDB 命令（McuRunConfiguration，id = mcupack.<packid>.<device>）
 ```
 
 结果：工程一打开，Run 配置下拉里“调试”直接可用，按 F5 就停在 `main`。
 
 > 渐进实现（降低风险）：
-> - **P0**：用内置 `openocd` Provider 类型，但**由插件把全部字段预填好**（不写自定义 C++ 类，风险最低，先验证“零手工”体验成立）。
-> - **P3**：再落地自定义 `McuDebugProvider`（`BareMetal::IDebugServerProvider` 子类），负责 cfg 生成/校验与更细的错误诊断。
+> - **P0-3**：先只做“参数全预填 + 起 pyOCD + attach”，不碰任何 IDE 内部类，先验证“零手工”成立。
+> - **P3**：再补自定义错误诊断（cfg 校验、端口冲突归因、驱动缺失指引），仍走 `Debugger` 公开 API，不碰内部命名空间。
 
 #### 6.6.3 一键动作（工具栏 + 右键菜单）
 
@@ -737,7 +738,7 @@ project/
 
 | 后端 | 实现路径 | 定位 |
 |---|---|---|
-| **pyOCD**（`pyocd.exe`，独立包免装 Python） | `pyocd gdbserver --target <device> [--pack <path>] -p <port>`，走 BareMetal `generic` Provider | ✅ **DAPLink / ST-Link 的默认**（P0 就要冒烟） |
+| **pyOCD**（`pyocd.exe`，独立包免装 Python） | `pyocd gdbserver --target <device> [--pack <path>] -p <port>`，由 `DebugServerSupervisor` 直接拉起 | ✅ **DAPLink / ST-Link 的默认**（P0-3 冒烟） |
 | **OpenOCD 0.12** | 预填 Provider（P0）→ 自定义 auto-cfg Provider（P3） | ⚠️ **兜底**：老芯片、无 pack 目标、老 ST-Link 固件、需要特殊 transport |
 | **JLinkGDBServerCL** | 内置 `jlink` Provider（可执行文件 `JLinkGDBServerCL.exe` 已在 V8.12g 包里） | ⭐ **本机首选（P0 首个上板路径）**：SEGGER 闭环最稳，不依赖 pack 也能按器件名识别 |
 | UVSC（Keil 直连） | 内置 `uvsc` Provider，需 MDK | ⏳ 观察 |
@@ -851,7 +852,7 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 | 项目模型 | **不自定义**：直接交给 `CMakeProjectManager`（IDE 自带） | 见 §6.10：生成纯 CMake 工程即可；`registerProjectType` 只在 Run 配置挂不上时才补 |
 | Kit | `ProjectExplorer::Kit` + GCC 编译器（`gcctoolchain.h`） | **插件不能 new 现成工具链**（`GccToolchainFactory` 未导出，见 §6.9）；P0 走“引导用户加一次 + 自动绑设备” |
 | 构建执行 | 直接复用 `CMakeProjectManager` | 我们不重写构建流程，只生成正确的 CMake 工程 |
-| 设备 | **自研 `DebugPreset`**（不建 `IDevice`）；确实需要设备面板时再包一层 `ProjectExplorer::IDevice` | §3.4 修正后 BareMetal 已不可链接 |
+| 设备 | **自研 `DebugPreset`**（不建 `IDevice`）；确实需要设备面板时再包一层 `ProjectExplorer::IDevice` | §3.4 已实测：BareMetal 不可链接（零导出） |
 | 调试 | `Debugger::debuggerRecipe()` + `DebuggerRunParameters`（`AttachToRemoteServer`） | D20 已定；见 §6.6.8 |
 | 串口 | `SerialTerminal` | printf 观察 |
 | 设置页 | `Core::IOptionsPage` | Pack 目录、工具链目录、默认后端、端口起始值 |
@@ -942,7 +943,7 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 
 ### 6.9 构建接入：Kit 与 arm-none-eabi-gcc（比调试更早的卡点）
 
-**问题**：生成的是纯 CMake 工程，但 Qt Creator 打开工程必须有一个 Kit；而**内置 BareMetal 插件只带 Keil / IAR / SDCC 三种工具链，没有 ARM GCC**。不做处理，用户第一步就会看到“没有可用 Kit，无法构建”。
+**问题**：生成的是纯 CMake 工程，但 Qt Creator 打开工程必须有一个 Kit；而 **IDE 内置组件里没有 ARM GCC 工具链**（内置插件只提供 Keil / IAR / SDCC 三种）。不做处理，用户第一步就会看到“没有可用 Kit，无法构建”。
 
 **实测（`D:\Qt\qtcreator-20.0.2` 头文件，20.0.2）**：
 
@@ -951,17 +952,17 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 | `ToolchainManager::registerToolchains(Toolchains)` | ✅ exported | 插件可以注册“自己构造的”工具链对象 |
 | `KitManager::registerKit(init, id)` / `KitManager::kits()` | ✅ exported | 插件可以建 Kit、查 Kit |
 | `ToolchainKitAspect::setToolchain(Kit*, Toolchain*)` | ✅ exported | 能把工具链塞进 Kit |
-| `RunDeviceKitAspect::setDevice(Kit*, IDeviceConstPtr)` | ✅ exported | 能把 BareMetal 设备绑到 Kit（自动化的一半） |
+| `RunDeviceKitAspect::setDevice(Kit*, IDeviceConstPtr)` | ✅ exported | 能把 `ProjectExplorer::Device` 绑到 Kit（自动化的一半） |
 | `BuildDeviceTypeKitAspect::setDeviceTypeId(Kit*, Id)` | ✅ exported | 能指定构建设备类型 |
 | `ProjectExplorer::CustomToolchain` | ❌ 仅导出内部 `setupCustomToolchain()` | **不能 new** |
 | `GccToolchainFactory` | ❌ 类未导出（`GccToolchain` 类导出但构造受 `friend` 限制） | **不能复用现成工厂** |
-| BareMetal 自带工具链 | 仅 `KeilToolchain` / `IarEwToolchain` / `SdccToolchain` | **没有 ARM GCC** |
+| IDE 内置工具链 | 仅 `KeilToolchain` / `IarEwToolchain` / `SdccToolchain` | **没有 ARM GCC** |
 
 **三条路线与取舍**：
 
 | 路线 | 做法 | 成本 | 风险 | 采用 |
 |---|---|---|---|---|
-| **A. 引导式半自动（P0）** | 首次使用给一页“一次性配置”（图文 3 步：加 GCC 编译器 → 指 `arm-none-eabi-g++.exe`、ABI `arm-none-eabi`、语言 C/C++；新建 Kit；选 BareMetal 设备）；插件用 `RunDeviceKitAspect::setDevice()` 自动绑设备，省掉一半手工 | 1~2 天 | 用户仍需点几下 | ✅ P0 |
+| **A. 引导式半自动（P0）** | 首次使用给一页“一次性配置”（图文 3 步：加 GCC 编译器 → 指 `arm-none-eabi-g++.exe`、ABI `arm-none-eabi`、语言 C/C++；新建 Kit；选设备）；插件用 `RunDeviceKitAspect::setDevice()` 自动绑设备，省掉一半手工 | 1~2 天 | 用户仍需点几下 | ✅ P0 |
 | **B. 自实现 `ArmGccToolchain` + 工厂（P3）** | 继承 `ProjectExplorer::Toolchain`，实现 8 个纯虚（`languageExtensions` / `warningFlags` / `createMacroInspectionRunner` / `createBuiltInHeaderPathsRunner` / `addToEnvironment` / `makeCommand` / `createOutputParsers` …），再 `registerToolchains()` + `registerKit()` | 3~5 天 | 基类构造可访问性需编译验证；IDE 升级易断 | ⏳ P3 |
 | C. 绕过 Kit，只用命令行构建 | 插件提供“CLI 构建”动作 | 0.5 天 | 与 IDE 构建/调试按键割裂 | ❌ 只作兜底 |
 
@@ -969,7 +970,7 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 
 1. **工程自带 `cmake/arm-none-eabi.cmake`**：`CMAKE_SYSTEM_NAME Generic`、`CMAKE_SYSTEM_PROCESSOR arm`、`CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY`、编译器前缀、`-mcpu/-mthumb/-mfloat-abi`。**Kit 只是加速器，工具链事实来源永远在工程文件里** → 换机器、换人、命令行都能编。
 2. **工程自带 `CMakePresets.json`**（`mcu-debug` / `mcu-release` 两个 preset，含 `toolchainFile`、`generator=Ninja`）。Qt Creator 原生识别 presets，做到“打开即可构建”，用户不必手填 CMake 参数。
-3. Kit 侧只做三件事：绑 BareMetal 设备、指 toolchain file、生成器设 Ninja；**不改用户全局默认 Kit**，也不写 `CMakeLists.txt.user`（IDE 会重新生成，写了必被覆盖）。
+3. Kit 侧只做三件事：绑 PE Device、指 toolchain file、生成器设 Ninja；**不改用户全局默认 Kit**，也不写 `CMakeLists.txt.user`（IDE 会重新生成，写了必被覆盖）。
 
 ### 6.10 是否需要自定义 ProjectType？（建议：**不做**）
 
@@ -981,7 +982,7 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 | 纯 CMake 工程（IDE 自带支持） | 0 | 依赖 CMake 插件（IDE 自带，无需安装） | ✅ 采用 |
 | 只注册 `.mcupack` 文件类型做“标记识别” | 小 | 无 | ⏳ 需要“认出这是 MCU 工程”时再加 |
 
-**P0 必做的一条冒烟**：手工生成一个工程 → 在 IDE 里选带 BareMetal 设备的 Kit → 确认 `BareMetalRunConfiguration` 能挂到这个 CMake 工程上并可 F5。**挂不上**才补最薄的 `Project` 子类（`ide/project_type.cpp` 因此从“P0 必做”降为“待验证”）。
+**P0-3 必做的一条冒烟**：手工生成一个工程 → 在 IDE 里选带 PE Device 的 Kit → 确认**自研 `McuRunConfiguration`** 能挂到这个 CMake 工程上并可 F5。**挂不上**才补最薄的 `Project` 子类（`ide/project_type.cpp` 因此从“P0 必做”降为“待验证”）。
 
 ---
 
@@ -1483,7 +1484,7 @@ QEMU 官方文档 `docs/system/arm/stm32.html` 写得很清楚，逐条和本机
 |---|---|---|
 | `app/SettingsStore` | 唯一读写 `McuPack/` 键的入口，提供强类型 getter/setter + 变更信号 | 页面/生成器直接读 QSettings |
 | `app/GenerationDefaults` | 由"设置页值 + 器件事实"推出建议值 | 页面自己算默认值 |
-| `app/PackLocator` | 扫 `packs/roots` 建 pack 列表与器件索引 | 页面里解压/读 zip |
+| `infra/pack` `PackLocator` | 扫 `packs/roots` 建 pack 列表与器件索引 | 页面里解压/读 zip（**归属裁定 2026-11-09**：按 §5.4 归 `infra/pack`；代码当前仍在 `app/`，搬迁见 M59） |
 | `app/ProjectGenerator` | 纯函数：Request → 文件 | 认识 QWizardPage / 弹窗 |
 | `ui/settings_page/*` | 三个 `IOptionsPage` 子类，只绑字段 + 校验 | 拼 CMake 文本、写工程文件 |
 | `ui/wizard/*` | 每页一个 `QWizardPage` 子类，只收集字段 | 跨页直接互相调用内部状态 |
@@ -1527,6 +1528,7 @@ QEMU 官方文档 `docs/system/arm/stm32.html` 写得很清楚，逐条和本机
 
 **第 1~2 步仍留的口子（不影响验收，写进待办）：**
 
+- 工具根默认值现在有三级来源：设置项 `McuPack/paths/toolsRoot` → 环境变量 `MCUPACK_TOOLS_ROOT` → **自动探测**（各盘的 `mcuPlugin/tools`、`work/mcuPlugin/tools`、`tools`、`~/mcuPlugin/tools` 等处找含 `sdk/gcc-*/bin/arm-none-eabi-gcc.exe` 的目录）。实测 IDE 进程没有环境变量，靠自动探测命中 `E:\work\mcuPlugin\tools`；仍然不做“首次启动写回设置项”，只做派生。
 - 4 个"非器件包"（`ARM.CMSIS-Driver.2.6.1`、`LVGL.lvgl.8.3.11/8.4.0/9.5.0`）在列表里显示为 `pdsc 内没有解析到任何 <device>` —— 这是正确结论（它们是驱动/中间件包），但后续商店里应加一列"包类型"，避免看起来像解析失败。
 - `packsContaining` 只能按"器件名"命中；F1 pack 整包无 `<variant>` 节点，所以输入订购型号 `STM32F103ZET6` 命中 0 个 —— 向导里的"订购型号 → 器件"换算要靠 `DeviceResolver` 的别名规则，不能指望 pack。
 - 设置页的 `apply()` 还没接"改完立即刷新向导默认值"（等第 3 步向导落地后用 `SettingsStore::changed()` 订阅）。
@@ -1643,7 +1645,7 @@ E:\work\mcuPlugin\
 │  │  ├─ wizard_factory.cpp
 │  │  ├─ project_type.cpp            # 待验证，可能砍（§6.10）
 │  │  ├─ kit_binding.cpp             # §6.9：绑设备 + 指 toolchain file
-│  │  ├─ baremetal_bridge.cpp        # 全项目只此一处 include baremetal/
+│  │  ├─ runconfig.cpp              # 全项目只此一处 include debugger/
 │  │  └─ options_page_adapter.cpp
 │  └─ resources\                     # 模板静态文件（非二进制）
 │     └─ templates\{reg,spl,ll,hal}\ + {cmake,linker,startup,armclang}
@@ -1655,14 +1657,14 @@ E:\work\mcuPlugin\
 ### 8.2 关键设计约束
 
 1. `domain/` **不包含任何** Qt Creator 头文件（只用 Qt Core）→ 可在普通 Qt 工程里跑单测，也给未来移植留路。
-2. `ide/baremetal_bridge.*` 是唯一引用 `BareMetal::Internal` 的文件 → IDE 升级时只改这一处（对应风险 R7）。
+2. `ide/runconfig.*` + `ide/debugserver.*` 是唯一引用 `Debugger` 公开 API 与 `QProcess` 起服的文件 → IDE 升级时只改这两处（对应风险 R7）。
 3. 模板文件全部是“可读的纯文本 + 变量占位”，用户可覆盖，不允许二进制模板。
-4. **依赖方向由 CI 扫描强制**：`ui→app`、`app→domain/infra/ide`、`infra→domain`；出现反向 include（如 `domain` 里 include `ui/` 或 `baremetal/`）即失败。
+4. **依赖方向由 CI 扫描强制**：`ui→app`、`app→domain/infra/ide`、`infra→domain`；出现反向 include（如 `domain` 里 include `ui/` 或 `coreplugin/`）即失败。
 5. **单 dll 交付**：`mcupack_domain / mcupack_infra / mcupack_app` 一律编成 **STATIC**，只允许 `McuPack.dll` 一个产物进 `plugins/`（§5.5）。
 
 ---
 
-### 8.3 模块就绪矩阵（P0-1 + M44 之后，用于开工前自查）
+### 8.3 模块就绪矩阵（P0-2 第 1~2 步之后，2026-11-09）
 
 **已落地：有代码、有实测证据**
 
@@ -1678,20 +1680,24 @@ E:\work\mcuPlugin\
 | infra | CMSIS 基础资产 | `tools\sdk\cmsis` | ✅ Core 头 30 个 + ARMCM3/4 参考 startup/ld，实测编译与链接均通过（§6.12.4） |
 | domain | SVD 中断抽取 | `svd_interrupts` | F1 SVD 67 个 `<interrupt>` → 68 项向量表；单测 2 例 |
 | domain | 链接脚本生成 | `ld_script_builder` | 由 IROM/IRAM 生成 `.ld`，F103ZE 真链通过（§6.12.5） |
-| app | 生成器竖线（REG） | `template_catalog` / `device_resolver` / `project_generator` | F103ZE 工程 17 文件 + `cmake --preset debug` 真编译；FLASH 5088 B / RAM 432 B |
-| tests | 单测基线 | `tests/test_domain` / `tests/test_generator` | ctest 13 例全通过（8 + 7） |
+| app | 生成器竖线（REG） | `template_catalog` / `device_resolver` / `project_generator` | F103ZE 工程 17 文件 + `cmake --preset debug` 真编译；FLASH 5040 B / RAM 432 B |
+| app | 设置与持久化 | `settings_store` | `McuPack/` 30+ 键、接口化后端（单测脱 IDE）、越界钳制；IDE 内持久化实测生效 |
+| app | pack 目录与索引 | `pack_locator` | `mcupack_packs tools` 实测 **17/21** 可解析；F4 3.1.0 走 bsdtar 兜底 |
+| app | 环境诊断 | `environment_check` | 12 项分级检查，IDE 内实跑（3 错 8 警 → 配好路径后转绿） |
+| ui | 设置页五子页 | `ui/settings_page/mcupack_options_page` | 已注册「工具 → MCU Pack → 设置…」，实机截图确认 5 个子页与持久化 |
+| tests | 单测基线 | `test_domain` / `test_generator` / `test_settings` / `test_pack_locator` | ctest **4/4 通过**（8 + 7 + 7 + 4 = 26 例） |
 
 **未落地：目录都还没建**（这是下一阶段的实打实工作量，不是"再补点代码"）
 
 | 层 | 模块 | 目录 | 卡在谁身上 |
 |---|---|---|---|
-| ui | 器件树、向导页、设置页、SVD dock、串口终端 | `src/ui/` | 字段级规格见 §6.13；实现待 P0-2（先做设置页再做向导页） |
-| app | 向导编排、调试预设、Kit 引导、诊断包 | `src/app/` | 生成器（REG）已通；设置/向导规格见 §6.13，实现待 P0-2；调试预设待 P0-3 |
+| ui | 器件树、向导页、SVD dock、串口终端 | `src/ui/wizard/` 等 | **设置页已完成（P0-2 第 1 步）**；向导页待 P0-2 第 3 步，其余待 P3+ |
+| app | 向导编排、调试预设、Kit 引导、诊断包 | `src/app/` | 生成器 + 设置 + 索引已通；**向导编排待 P0-2 第 3 步，调试预设待 P0-3** |
 | ide | runconfig、debugserver、QtC 适配 | `src/ide/` | D20 已定，但需先有 M46 的产物路径约定 |
 | infra | 缓存、下载引擎、探针枚举 | `src/infra/` | 枚举/下载均未开工 |
 | domain | 模板引擎（SPL/LL/HAL 裁剪规则） | — | REG 已通；其余三套要等 Cube 资产落位（D23） |
 
-**一句话结论**：地基（domain + infra）**已就绪 8/10**（新增 SVD 抽取、LdBuilder），app **1/3**（生成器竖线通了，向导编排与调试预设未开工），ui/ide **0/2**。现在已经能从 pack 一路走到"能烧的 elf"，缺的是把这条竖线接到 IDE：P0-2 向导、P0-3 Kit/调试、P0-4 模板扩展。
+**一句话结论**：地基（domain + infra）**9/11**（新增 `pack_locator`、`settings_store`、`environment_check`），app **4/5**（生成器竖线、设置、索引、诊断已通，只差向导编排），ui **1/3**（设置页上线，器件树/向导仍空），ide **0/3**（runconfig / debugserver 待 P0-3）。已经从 pack 一路走到"能烧的 elf"，也在 IDE 里有了可配置、可自检的入口；**下一步是 P0-2 第 3 步（向导 P1~P3）**。
 
 ## 9. 分阶段实施路线
 
@@ -1708,22 +1714,34 @@ E:\work\mcuPlugin\
 
 **验收**：插件出现在“帮助 → 已安装插件”，无加载错误；`%APPDATA%\QtProject\qtcreator` 日志无 `.dll` 加载失败。
 
-### P0 — 原型打通（1~2 周）— **P0-1 解析层已完成**，P0-2 向导待做
+### P0 — 原型打通（1~2 周）— 拆成 P0-1~P0-4 四个子阶段；**P0-1 ✅、P0-2 第 1~2 步 ✅**
 
-**目标**：能生成一个真能编译下载的工程。
+**总目标**：能生成一个真能编译、烧录、并在断点上停住的工程。四个子阶段的验收互不牵连，谁完成谁打勾。
 
-- [ ] 注册空壳“新建 MCU 工程”向导（`IWizardFactory`）
-- [ ] `ToolchainProbe`：探测 gcc 套件 / OpenOCD / pyOCD / J-Link（含同套装校验）
-- [ ] 硬编码首批 2 颗（**STM32F103ZET6（LQFP144）/ STM32F103VCT6（LQFP100）**，均为 M3；F4 暂不做）
-- [ ] **用真实 pack 解析**：`tools\Keil.STM32F1xx_DFP.2.3.0.pack` 已在手，P0 直接读它（`BuiltinDeviceSource` 仅作解析器未就绪时的回退）
-- [ ] **先立接口再写实现**：`IDeviceSource` / `ICoreProfile` / `ITemplateProvider` / `IAssetSource` / `IDebugBackend` 五个抽象类 + `Registry`（P0 落地，避免后期大重构）
-- [ ] 先落地 **REG（寄存器）模板**：生成 CMake + GCC 工程（ld / startup / cmsis / main）
-- [ ] `BareMetalBridge`：创建设备 + **预填好全部字段的 OpenOCD Provider**（P0 用内置类型 + 默认参数，见 §6.6.2）
-- [ ] 工程生成即写出 `mcupack/mcu_project.json` 与 `debug/mcu_openocd.cfg`，打开即可 F5
-- [ ] **pyOCD 冒烟**：`pyocd gdbserver --target <device> --pack <pack路径> -p 3333` 起 server 并 attach 成功（验证“免 cfg”路线）
-- [ ] 手动跑通：编译 → 下载 → GDB 断点
+#### P0-1 解析与生成竖线 ✅ 已完成（2026-11-09）
+- [x] `PackArchive`（`QZipReader`，含 36 字节 extra-field 的 bsdtar 兜底）→ `PdscReader` 解析器件/内存/算法/SVD/编译宏
+- [x] `DeviceResolver`（订购型号 → 器件名别名，M38）→ `LdBuilder` 由 IROM/IRAM 生成 `.ld`
+- [x] `ProjectGenerator` 产出 REG 工程 17 个文件 + `CMakePresets.json` + `cmake/arm-none-eabi.cmake`
+- **验收（已达成）**：`mcupack_gen` 生成 F103ZE 工程 → `cmake --preset debug` + `--build` 全绿（FLASH 5040 B / RAM 432 B）；板级 `out\board-m3s` 产出 hex/bin
 
-**验收**：F103ZET6 与 F103VCT6 两块板上 `break main` + `continue` 停住（同系列不同封装，可顺带验证“引脚数/Flash 大小不同”的生成分支）。
+#### P0-2 设置页 + 新建工程向导（四步，见 §6.13.6）
+- [x] 第 1 步 `SettingsStore`（`McuPack/` 全部键 + 接口化后端）+ 设置页 5 子页 + `EnvironmentCheck` 诊断
+- [x] 第 2 步 `PackLocator` 扫目录 + 器件索引 + `mcupack_packs` CLI（实测 17/21 可解析）
+- [ ] 第 3 步 向导 P1~P3（器件 → 模板/内存 → 输出目录）直接调 `ProjectGenerator`
+- [ ] 第 4 步 向导 P4~P6 + 写 `mcupack/mcu_project.json` + 预填 Run 配置参数
+- **验收**：向导产出的工程 `cmake --preset debug` 一次通过（不依赖 IDE Kit）；设置页改 gcc 路径后诊断由红转绿
+
+#### P0-3 调试接入（自研，D20 / M29）
+- [ ] `McuRunConfiguration` + `McuDebugWorker`：组装 `DebuggerRunParameters`（`AttachToRemoteServer` + channel + symbolFile + reset 命令）→ `Debugger::debuggerRecipe()`
+- [ ] `DebugServerSupervisor`：起 pyOCD（默认）/ JLinkGDBServerCL / OpenOCD，进程随会话退出、端口冲突顺延
+- [ ] 由器件推导 interface / target / flash bank / SVD（§6.6.1 全字段）
+- **验收（真机口径）**：**STM32F103ZET6（德飞莱 LY-M3S）上板**，F5 → `break main` + `continue` 停住；server 进程随会话退出（`tasklist` 无残留）
+
+#### P0-4 模板扩展（SPL / LL / HAL）
+- [ ] 三套模板的资产来源与裁剪规则（M1 / M18 / D23）
+- **验收**：同一 ZET6 工程分别生成 4 套模板并 `cmake --build` 通过
+
+> 口径修正（2026-11-09）：原 P0 验收写作“ZET6 与 VCT6 **两块板**都 `break main`”，现**依赖调试的部分整体移入 P0-3**，且**只要求 ZET6 上板**；VCT6 无板，只验生成与编译（见 §11 硬件回归、M2）。
 
 ### P1 — CMSIS-Pack 接入 + Pack 商店 + 四套模板（3~4 周）
 
@@ -1745,7 +1763,7 @@ E:\work\mcuPlugin\
 - [ ] `LinkerTemplate`：`.data/.bss/heap/stack`、多 RAM 区、CCM RAM
 - [ ] CMake 模板库（CMAKE_PRESET 支持）
 - [ ] **模板资产裁剪器**：按外设勾选只拷必要 `.c/.h`（HAL/LL/SPL 各自规则）
-- [ ] armclang 分支：复用 BareMetal Keil 工具链 + `.sct` + 命令行构建
+- [ ] armclang 分支：自己解析 MDK 安装（注册表 + `ARMCLANG` 目录）+ `.sct` + 命令行构建
 - [ ] 构建输出解析、问题面板映射
 - [ ] 兼容矩阵 UI（绿/黄/红）+ 一键切推荐组合
 
@@ -1803,12 +1821,12 @@ E:\work\mcuPlugin\
 - ✅ **Pack 商店**：在线索引、下载/更新、加速线路、手动链接/本地文件兜底（不捆绑）
 - ✅ 下载引擎：Qt 原生为默认，**aria2 可选**（多源多连接，大包/弱网用）
 - ✅ 芯片搜索 / 树形选择 / 参数预览
-- ✅ **四套模板**：寄存器 / SPL / LL / HAL（按需裁剪；首批在 F103ZET6/VCT6 上验证）
+- ✅ **四套模板**：寄存器 / SPL / LL / HAL（按需裁剪；ZET6 上板验证，VCT6 只验生成与编译）
 - ✅ **可扩展结构**：器件 / 内核 / 模板 / 后端全走接口注册，加芯片不改架构（§5.6）
 - ✅ 生成 CMake + GCC 工程（ld + startup + cmsis + main）
 - ✅ 自动探测 gcc/gdb/openocd/pyOCD（同套装强制，不捆绑）
-- ✅ 一键编译 / 一键下载 / 一键调试（走 BareMetal）
-- ✅ **一键默认调试参数**：零手工配置，工程生成即带 Provider / 端口 / cfg / GDB 初始化命令
+- ✅ 一键编译 / 一键下载 / 一键调试（自研 RunConfiguration + 现成 GDB Server，D20）
+- ✅ **一键默认调试参数**：零手工配置，工程生成即带 Run 配置 / 端口 / cfg / GDB 初始化命令
 - ✅ 调试点前自检 + 可读错误提示
 - ✅ Options 页：工具链路径、Pack 路径、默认后端
 
@@ -1826,7 +1844,7 @@ E:\work\mcuPlugin\
 | 集成测试 | 生成工程 → cmake 配置 → 编译 → 产物校验 | 脚本化 |
 | 插件加载测试 | dll 放入 IDE 后能正常加载、卸载、二次启动 | 手工 + 日志检查 |
 | **运行配置回归（D20）** | 工程 → F5 → 断点停住 → 停会话 | server 进程必须随会话退出（`tasklist` 断言无残留） |
-| 硬件回归 | ≥2 块 F103 板：ZET6（LQFP144/512K）、VCT6（LQFP100/256K）；F4/GD32/nRF 后续补 | 人工 + 脚本 |
+| 硬件回归 | **ZET6 上板实测**（LQFP144/512K，德飞莱 LY-M3S）；**VCT6 只验生成 + 编译**（无板）；F4/GD32/nRF 后续补 | 人工 + 脚本 |
 | 工具链矩阵 | 白名单组合 × 2 后端 | 逐组合验证断点/单步/变量 |
 | **构建通道 A（IDE Kit）** | 新建工程 → 选 MCU Kit → 构建成功，elf 大小与 map 合理 | 手点一次 + 产物尺寸断言 |
 | **构建通道 B（纯 CLI）** | 在**没有 IDE** 的目录里 `cmake --preset mcu-debug` + `cmake --build` 成功 | CI 每次跑（防止“只靠 Kit 才能编”） |
@@ -1839,14 +1857,14 @@ E:\work\mcuPlugin\
 | 阶段 | 周期 | 累计 | 里程碑 |
 |---|---|---|---|
 | P-1 | 0.5~1 天 | 1 天 | 能编译并加载空插件 |
-| P0 | 1~2 周 | 2 周 | REG 模板 + 2 颗 F103 可调试 |
-| P1 | 3~4 周 | 6 周 | Pack 商店 + 四套模板（F103 验证） |
+| P0 | 1~2 周 | 2 周 | 解析 + 设置页 + 向导 + 调试验收（P0-1 ✅ / P0-2 进行中） |
+| P1 | 3~4 周 | 6 周 | Pack 商店 + 四套模板（ZET6 上板验证，VCT6 只编译） |
 | P2 | 2~3 周 | 9 周 | 双工具链 + HAL/LL/SPL 裁剪 |
-| P3 | 1~2 周 | **11 周** | 零配置调试打通（**MVP 完成**） |
-| P4 | 3~4 周 | 15 周 | 组件 / cbuild / SVD |
+| P3 | 2~3 周 | **12 周** | 零配置调试打通（**MVP 完成**） |
+| P4 | 3~4 周 | 16 周 | 组件 / cbuild / SVD |
 | P5 | 持续 | — | 生态与适配 |
 
-> 相比 v1.0（13 周）：复用 BareMetal 与 Keil 工具链解析省 1.5~2 周；但“四套模板 + Pack 商店”加回约 2 周，MVP 约 **11 周**。
+> 口径修正（2026-11-09）：**“复用 BareMetal 省 1.5~2 周”这条脚注作废**（内置 BareMetal 零导出，§3.4）。重算：P3 由 1~2 周恢复为 **2~3 周**，MVP 由 11 周改为 **12 周**（含 15% 缓冲约 14 周）；§1.2 工作量行的同口径已同步。
 
 ---
 
@@ -1905,7 +1923,7 @@ E:\work\mcuPlugin\
 8. **注册空向导** → 重启 → “新建项目”里出现入口（P0 第一个交付）
 9. **接 ToolchainProbe** → 设置页显示探测到的 gcc/openocd/J-Link
 10. **接 PdscReader → 真实 pack（`tools\Keil.STM32F1xx_DFP.2.3.0.pack`）** → 器件列表出现 F103ZE / F103VC → 生成 REG 模板工程能编译
-11. **接 BareMetal** → 生成设备 + Provider，断点停住
+11. **自研 RunConfiguration + 起 pyOCD server** → 断点停住（内置 BareMetal 零导出，不复用）
 12. 把上述每个结论回写本文档（版本号、命令、踩坑），滚动到 v2.x
 
 ---
@@ -1929,8 +1947,8 @@ E:\work\mcuPlugin\
 | M8 | **日志与诊断包**（日志目录、级别、一键导出 log+cfg+版本+探针信息） | 没它就只能靠用户截图，远程排障成本极高 | 加“MCU: 导出诊断包”动作 | 🟡 建议 |
 | M9 | **国际化**（`Tr::tr` 基础 + 中/英 `.ts`） | 后期补 i18n 要通改所有字符串 | 从 P0 起就用 `Tr::tr`，翻译文件后补 | 🟡 建议 |
 | M10 | **安装/升级/卸载与 IDE 版本校验**（dll 放哪、升级 IDE 后怎么办、CompatVersion 不匹配时给什么提示） | 20.0.x 非 LTS，升级冲突几乎必然发生 | 写“版本检测 + 明确提示 + 一键禁用”路径 | 🔴 必须 |
-| M11 | **CI 与工程规范**（Windows 编译插件 + 跑单测 + 冒烟脚本；分支/提交规范） | 无 CI 时“能编”只能靠人肉验证 | GitHub Actions/Gitee Go，跑 `cmake --build` + `ctest` | 🟡 建议 |
-| M12 | **测试数据资产**（真实 pdsc 样本：ST/GD/Nordic 各 1~2 包；脏数据样本：缺字段/错命名空间/多 variant） | 解析器质量全靠样本覆盖，临时找包会拖慢 P1 | 建 `tests/data/packs/` 清单与来源说明 | 🔴 必须 |
+| M11 | **CI 与工程规范**（Windows 编译插件 + 跑单测 + 冒烟脚本；分支/提交规范） | 无 CI 时“能编”只能靠人肉验证 | GitHub Actions/Gitee Go，跑 `cmake --build` + `ctest`；**现状：`build.ps1` 无 `-Test`、ctest 全靠手工，故升红** | 🔴 必须 |
+| M12 | **测试数据资产**（真实 pdsc 样本：ST/GD/Nordic 各 1~2 包；脏数据样本：缺字段/错命名空间/多 variant） | 解析器质量全靠样本覆盖，临时找包会拖慢 P1 | 建 `tests/data/packs/` 清单与来源说明；**现状：目录不存在，7 处 QSKIP 靠环境变量兜底、缺 pack 即静默跳过** | 🔴 必须 |
 | M13 | **竞品对照**（PlatformIO / EIDE(VSCode) / STM32CubeIDE / Keil / IAR）与定位口径 | 决定宣传话术与“为什么还要做这个”的说服力 | 一页五列对比表（配置成本、工具链、Pack、调试、授权） | 🟡 建议 |
 | M14 | **交付文档清单**（快速上手、FAQ、故障排查表、演示视频脚本） | P5 只写了“文档”两个字，实际是交付门槛 | 列清单 + 责任人 + 完成定义 | 🟡 建议 |
 | M15 | **printf 通道选择**（串口 / RTT / SWO / semihosting） | 影响工程模板与调试集成；RTT 需要 J-Link 或额外实现 | 建议首版：串口（SerialTerminal 现成）+ semihosting 兜底 | 🟡 建议 |
@@ -1942,15 +1960,15 @@ E:\work\mcuPlugin\
 | M21 | **接口稳定性回归**（新增器件/内核/模板时必须“只加实现不改调用方”） | 这是“后续方便增加”的唯一保证；否则一年后又是硬编码 | 建 3 条扩展用例：① 加一颗 F103C8T6（零代码）② 加一个假内核 profile ③ 加一套 stub 模板；进 CI | 🔴 必须 |
 | M23 | **Kit / 编译器接入**（内置无 ARM GCC；`CustomToolchain`/`GccToolchainFactory` 不可用） | 不解决则“打开工程无法构建”，比调试更早卡 | 按 §6.9 路线 A：引导页 3 步 + `RunDeviceKitAspect::setDevice()` 自动绑设备；验收 = 新机器从零到能点“构建”≤5 分钟 | 🔴 必须 |
 | M24 | **构建双通道**（`cmake/arm-none-eabi.cmake` + `CMakePresets.json`） | 只靠 Kit 才能编＝换机器就废；也挡住 CI 与团队协作 | 两个 preset（debug/release）；验收 = 无 IDE 环境纯 CLI 构建成功。**已产出** 工具链文件与生成器自动写出的 `CMakePresets.json`（`${sourceDir}` 宏 + 缓存变量），F103ZE 工程 `cmake --preset debug` 实测构建成功（§6.12.5） | 🔴 必须（✅ 已实现） |
-| M25 | **ProjectType 取舍验证**（§6.10） | 做错会与 CMake 支持抢工程，返工成本高 | 一条冒烟：BareMetal Run 配置能否挂 CMake 工程；挂不上再补薄子类 | 🔴 必须 |
-| M26 | **烧录（Flash-only）通道** | “只烧不调”是产线/量产场景刚需；`compare-sections` 校验也依赖它 | 先确认 BareMetal 是否提供 flash-only run；不支持则用 pyOCD/OpenOCD CLI 兜底并回读校验 | 🟡 建议 |
+| M25 | **ProjectType 取舍验证**（§6.10） | 做错会与 CMake 支持抢工程，返工成本高 | 一条冒烟：自研 `McuRunConfiguration` 能否挂 CMake 工程（P0-3 首件事）；挂不上再补薄子类 | 🔴 必须 |
+| M26 | **烧录（Flash-only）通道** | “只烧不调”是产线/量产场景刚需；`compare-sections` 校验也依赖它 | 自研 flash-only：直接调 `pyocd flash` / `openocd -c "program … verify reset exit"`，不经 IDE 内部类；回读校验用 `compare-sections` | 🟡 建议 |
 | M27 | **已有工程接入**（给现有 CMake 工程“加 MCU 支持”） | 用户常常已有工程，只能新建会流失 | 明确取舍：P1 前不做，文档写清“本期只做新建”；P4 加向导第二模式 | 🟡 建议 |
 | M28 | **错误码与诊断 ID**（`MCU-E0xx` 表） | 报障只能靠截图；诊断包、UI 提示、文档三处对不上 | 一张表：ID / 一句话原因 / 修复动作 / 文档锚点；UI 与诊断包共用同一 ID | 🟡 建议 |
 | M22 | **打包形态校验**（产物只允许 1 个插件 dll + resources；三个静态库不得被误装成 dll；`pdsc2json` 独立发布） | 一旦把基础模块装成独立 dll，用户只更新其中一个就崩溃 | 打包脚本断言：`plugins/` 下只有 `McuPack.dll`；CI 检查无第二个 `*.dll` 输出 | 🔴 必须 |
 | M29 | **调试运行配置自研**（D20 的落地物：`McuRunConfiguration` + `McuDebugWorker` + `SimpleDebugRunnerFactory`，server 进程生命周期与端口占用） | BareMetal 零导出（§3.4），不自研就没有"一键 F5"；这是 P3 的唯一可行路 | 一个 RunConfiguration + 一个 RunWorker，参数全部来自 `DebugPreset`；验收 = 点"调试"后断点停住，server 进程随会话退出 | 🔴 必须 |
-| M30 | **单元测试框架与目录**（Qt Test + ctest + `tests/data/` 假 pack 样本；"零代码加器件"回归用例） | 已有 `mcupack_pdsc_probe` 只是手工自检，不是回归；没有 ctest 就无法保证"加器件不改调用方"（M21） | `tests/` 目录 + `ctest` 接入 `build.ps1`；Qt6Test 已在本机（`D:\Qt\6.11.3\msvc2022_64\lib\Qt6Test.lib`） | 🔴 必须 |
+| M30 | **单元测试框架与目录**（Qt Test + ctest + `tests/data/` 假 pack 样本；"零代码加器件"回归用例） | 已有 `mcupack_pdsc_probe` 只是手工自检，不是回归；没有 ctest 就无法保证"加器件不改调用方"（M21） | `tests/` 目录 + `ctest` 接入 `build.ps1`；Qt6Test 已在本机（`D:\Qt\6.11.3\msvc2022_64\lib\Qt6Test.lib`）。**已落地 4 个用例（domain 8 / generator 7 / settings 7 / pack_locator 4 = 26 例，ctest 4/4 通过）**；仍缺 `tests/data/` 与 `-Test` 开关 | 🔴 必须（部分完成） |
 | M31 | **器件索引与缓存**（10 万器件的内存索引结构、搜索/别名匹配、pack 更新后的失效与重建、首扫放线程 + 进度） | M4 只定了指标，没定结构；器件数一多，"搜索卡 UI"是最常见的返工点 | **D22 已定落位**：JSON 缓存落 `ICore::userResourcePath("mcupack/cache/")`，键含 `pdscSha256`，失效即整包重建；归一化键 + 前缀索引；首扫在 worker 线程 | 🟡 建议 |
-| M32 | **设置与状态持久化**（QSettings 作用域与 key 命名、`mcupack/` 与 IDE 设置的职责边界、多版本 pack 共存） | 混着放会出现"卸载插件后残留"和"两个工程互相覆盖" | **D22 已定**：全局偏好走 `Core::ICore::settings()` 键前缀 `McuPack/`；工程态只进 `mcupack/mcu_project.json`；多版本 pack 以 `packId@version` 区分缓存。**键表已定**：§6.13.2 + §6.13.2 的归属规则表；实现集中到 `app/SettingsStore` | 🟡 建议（键表 ✅ / 实现待 P0-2） |
+| M32 | **设置与状态持久化**（QSettings 作用域与 key 命名、`mcupack/` 与 IDE 设置的职责边界、多版本 pack 共存） | 混着放会出现"卸载插件后残留"和"两个工程互相覆盖" | **D22 已定**：全局偏好走 `Core::ICore::settings()` 键前缀 `McuPack/`；工程态只进 `mcupack/mcu_project.json`；多版本 pack 以 `packId@version` 区分缓存。**键表已定**：§6.13.2 + §6.13.2 的归属规则表；实现集中到 `app/SettingsStore` | ✅ 已实现（P0-2 第 1 步：`SettingsStore` + 设置页 5 子页 + 持久化实测） |
 | M33 | **生成失败回滚与并发**（半成品工程目录清理、生成期间的进度与取消、解析/生成的线程边界） | 生成到一半失败会留半个工程，用户以为"插件坏了" | 先在临时目录生成，成功后原子重命名；解析与生成都在 worker 线程执行 | 🟡 建议 |
 | M34 | **分发与签名**（zip 结构、安装/卸载脚本、SmartScreen 提示、第三方声明随包） | 用户拿到裸 dll 不知道怎么装；未签名会被拦 | 发 `McuPack-<ver>.zip`（含 dll + LICENSE + THIRD-PARTY + install.ps1） | 🟡 建议 |
 | M35 | **探针驱动检测**（J-Link / ST-Link / DAPLink 驱动是否安装、设备是否被占用、端口冲突） | "一键"最常见的失败不是参数错，而是驱动没装/被别的进程占着 | `SelfCheck` 增探针检测项，失败时给"装哪个驱动/关哪个进程"的具体指引 | 🔴 必须 |
@@ -1974,6 +1992,11 @@ E:\work\mcuPlugin\
 | M53 | **部署工具**（`mcupack-setup.ps1` + `.cmd`：探测 / 安装 / 回滚 / 卸载 / **解压离线包**，含 hash 校验与备份） | 换机器靠手抄路径必然装错版本；装完不校验就会出现"半截 dll"；包不解压则工具链永远缺失 | **已落地并实测**（§15.8，含 `Extract`） | ✅ 已实现 |
 | M54 | **pack 资产分类与商店索引**（20 个包的"能不能编"判定：core 头 / GCC startup / `.ld` / SVD / FLM 有无，精简版与完整版区分） | 商店里混装"只有器件描述"的精简包，用户装完编不了，会被当成插件 bug | 商店条目加"可构建性"字段（器件描述 only / 含 HAL / 含 GCC startup / 含 SPL）；解析器按字段给出"还缺什么"提示（附录 J 已有 20 个包的实测值） | 🔴 必须（P1 商店开工前） |
 | M55 | **GUI（LVGL）与中间件（后期）**：middleware 类型 pack、叠加式组件、显示/触摸适配层、LVGL 8.x 与 9.x 接口差异 | "后期肯定有 GUI"，若现在把 GUI 写成"不做"，后期要重动生成器、商店分类与模板注册表 | **接口先留、工程后做**：① 商店 `kind` 字段；② 组件按"叠加层"注册（不进四套模板本体）；③ 排期 P6，首版不生成 LVGL 工程 | 🟢 后期（P6） |
+| M56 | **时钟起振失败的死等**（`system_clock.c` 里 `while (RCC->CR & RCC_CR_PLLRDY) == 0`、`while ((RCC->CFGR & RCC_CFGR_SWS) != RCC_CFGR_SWS_PLL)` 两处**无超时**） | 板子焊接/晶振不良时 PLL 永不起振 → 固件静默死循环，表现为“不亮、串口无输出”，是最难归因的一类 | 加约 10 ms 超时计数 → 失败**回退 HSI 8 MHz** 并置 `mcupack_clock_failed` 标志，`_write` 先把标志打出来；单测只验“超时分支可编译可走到” | 🔴 必须（P0 收尾） |
+| M57 | **SimulatorProfile（模拟器档案）**：机型名、内存覆盖参数、命令行模板、串口接法；QEMU / Renode / xPack 只是它背后的一个 exe | 仿真能省下“没板子时的回归”，但会诱发“自己造 F103 机型”的无底洞（§6.12.7~6.12.8 已实测：F103ZE 跑 `stm32vldiscovery` 直接 Lockup、`netduinoplus2` 静默） | **只做数据 + scripts，不进插件包**；首个 profile 固定 `stm32vldiscovery`（F100RB 128K/8K，实测可跑）；排期 P4 末，验收 = 模板拼出的命令能起服并连 GDB；**不承诺 F103 真机等价** | 🟡 建议（实验，P4 末） |
+| M58 | **ICoreProfile 抽取**（把时钟树、GPIO 初始化、printf 串口方案从生成器搬进内核/系列档案） | 现状：生成器 **100% F1 专用**（`kUartPlans` 只列 USART1/2/3、`RCC->APB2ENR` 位名、`GPIOA->CRL/CRH`、`stm32f10x.h`、`__ROM_SIZE`）；`ICoreProfile` 只在文字里、`src/` 下**没有实现**。不抽，加 F4 就是重写生成器 | 先立 `ICoreProfile`（`coreHeader()` / `startupVariants()` / `defaultFlags()` / `enableGpio()` / `enableUart()` / `uartPlan()`）→ 落 `CM3F1` 实现 → 三处硬编码搬空；验收 = 新增 F4 一颗只加档案、生成器不改 | 🔴 必须（P1 前） |
+| M59 | **模块归位**（`PackLocator` / `PdscReader` / `PackArchive` 统一归 `infra/pack`；`PdscReader::readFile` 的读文件动作移出 domain） | §5.4 说归 infra、§6.13.5 说归 app（**同一份文档两处打架**）；代码现状：`pdsc_reader` 在 `domain/` 且直接 `QFile` 读 pdsc、`pack_locator` 在 `app/`，与“domain 只做纯数据”冲突 | `readFile(path)` 改成 `parse(const QByteArray&)`；读文件搬到 `infra/pack/PackArchive`；三个类移到 `src/infra/pack/`；验收 = domain 层无 `QFile`/`QDir` 调用 | 🟡 建议（不阻塞功能，P0-2 后做） |
+| M60 | **诊断与生成共用工具链探测**（`EnvironmentCheck` 复用 `ToolchainProbe`；`ToolchainProfile` 打通到生成链路） | 现状：`EnvironmentCheck` 自己又跑一遍 `--version` 取首行；生成器只是 `copy` 一份静态 `cmake/arm-none-eabi.cmake`，`ToolchainProfile` 在 app 层**零使用** → 兼容矩阵永远落不了地 | 诊断项改调 `ToolchainProbe::probe()`（一份数据两处用）；生成器按 `ToolchainProfile` 把 `MCU_GCC_DIR` / `MCU_DWARF` / `MCU_OPT_LEVEL` 写进 preset 与工具链文件；验收 = 换 15.2 只改设置、不改模板 | 🔴 必须（P0-2 收尾） |
 
 
 
@@ -2075,8 +2098,8 @@ D4 产品命名、D5 受众与发布、D6 仓库托管、D7 IDE 版本策略、D
 | 位置 | 原状态 | 修正 |
 |---|---|---|
 | §9 P-1 | "当前阻塞点" | ✅ 已完成（附录 G 全流程） |
-| §9 P0 | 未标进度 | 标注 P0-1 解析层已完成、P0-2 向导待做 |
-| §3.4 / §6.6 | "复用 BareMetal" | 加 ⚠️ 修正块，改指 D20 |
+| §9 P0 | 未标进度、验收混着调试 | v2.15 正式拆 P0-1~P0-4，验收分开；调试验收移 P0-3 且只要求 ZET6 上板 |
+| §3.4 / §6.6 | "复用 BareMetal" | v2.15 全文改写：§3.4 换“不可复用”证据表，§1.3/§4/§5.4/§5.6.2/§6.5/§6.6/§9/§10/§15.1 共 48 处旧口径清除，统一改指 D20 |
 | §2.2 / §2.3 | 写 VS 2022 未装、Qt 6.11.x 缺失 | 已改写：VS 2026 18.12 + MSVC 14.44、Qt **6.11.3**；G1/G2 标 ✅ 已解决 |
 
 ### 15.5 第二轮方向审计（2026-11-09）：6 个方向、证据在手
