@@ -1,0 +1,84 @@
+/* 主机桩仿真：把生成工程的 src\system_clock.c 在 PC 上跑失败分支（M56 回归）。
+ *
+ * 背景：M56 的两处等待都要限时，而且第二处（等 SWS 切到 PLL）超时时 **必须把
+ *       RCC_CFGR 的 SW 位写回 HSI** —— 否则硬件稍后真正锁定时实际跑 72 MHz，
+ *       软件仍按 8 MHz 算波特率/延时，串口与延时全差 9 倍，现象像"芯片坏了"。
+ *
+ * 两个场景（都不需要真硬件，靠预置假 RCC 的位来制造故障）：
+ *   A. PLL 永不锁定      CR 只有 HSERDY          → 第一处等待超时
+ *   B. PLL 锁了但切不过   CR 有 HSERDY|PLLRDY，SWS 恒 0 → 第二处等待超时
+ *
+ * 判定（全部满足才算通过）：
+ *   - g_mcupack_clock_failed == 1
+ *   - SystemCoreClock == 8000000
+ *   - RCC->CFGR 的 SW 位 == HSI（B 场景是修复的回归点：旧代码这里残留 SW=PLL）
+ * 失败退出码 2；编译不过退出码 4（见 run-sim.ps1）。
+ */
+#include <stdio.h>
+#include <stdint.h>
+
+#include "stm32f10x.h"
+
+#define SIM_OK          0
+#define SIM_ASSERT_FAIL 2
+
+RCC_TypeDef sim_rcc;
+FLASH_TypeDef sim_flash;
+SCB_TypeDef sim_scb;
+
+extern uint32_t SystemCoreClock;
+extern volatile unsigned char g_mcupack_clock_failed;
+extern void SystemClock_Config(void);
+
+static int g_fails = 0;
+
+static void check(const char *scene, int cond, const char *what)
+{
+    if (!cond) {
+        fprintf(stderr, "SIM FAIL [%s] %s\n", scene, what);
+        g_fails++;
+    }
+}
+
+static void reset_state(void)
+{
+    sim_rcc.CR = 0u;
+    sim_rcc.CFGR = 0u;
+    sim_flash.ACR = 0u;
+    sim_scb.VTOR = 0u;
+    SystemCoreClock = 0xFFFFFFFFu;
+    g_mcupack_clock_failed = 0u;
+}
+
+/* 系统时钟源（SW[1:0]）：00 = HSI，01 = PLL */
+static uint32_t sw_bits(void)
+{
+    return sim_rcc.CFGR & RCC_CFGR_SW;
+}
+
+int main(void)
+{
+    /* ---- 场景 A：HSE 起振了，但 PLL 永远不 ready ---- */
+    reset_state();
+    sim_rcc.CR = RCC_CR_HSERDY;            /* 晶振 OK，PLLRDY 恒 0 */
+    SystemClock_Config();
+    check("pll-never-ready", g_mcupack_clock_failed == 1u, "g_mcupack_clock_failed 应为 1");
+    check("pll-never-ready", SystemCoreClock == 8000000u, "SystemCoreClock 应回退到 8 MHz");
+    check("pll-never-ready", sw_bits() == RCC_CFGR_SW_HSI, "SW 应仍是 HSI（此时还没写过 PLL）");
+
+    /* ---- 场景 B：PLL 锁上了，但 SWS 永远切不过去 ---- */
+    reset_state();
+    sim_rcc.CR = RCC_CR_HSERDY | RCC_CR_PLLRDY;   /* 第一处等待立即通过 */
+    /* CFGR 初值 0 → 写完 SW=PLL 后 SWS 仍读回 0，第二处等待必然超时 */
+    SystemClock_Config();
+    check("sws-never-pll", g_mcupack_clock_failed == 1u, "g_mcupack_clock_failed 应为 1");
+    check("sws-never-pll", SystemCoreClock == 8000000u, "SystemCoreClock 应回退到 8 MHz");
+    check("sws-never-pll", sw_bits() == RCC_CFGR_SW_HSI,
+          "超时后 SW 必须写回 HSI（旧代码残留 SW=PLL，会 72/8 MHz 不一致）");
+
+    if (g_fails != 0)
+        return SIM_ASSERT_FAIL;
+
+    printf("SIM OK: pll-never-ready + sws-never-pll 两条超时分支均回退 HSI 并置降级标志\n");
+    return SIM_OK;
+}

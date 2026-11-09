@@ -18,7 +18,25 @@ typedef struct {
     volatile uint32_t CR, CFGR, CIR, APB2RSTR, APB1RSTR, AHBENR, APB2ENR, APB1ENR, BDCR, CSR;
 } RCC_TypeDef;
 
+/* system_clock.c 还要写 Flash 等待周期与向量表偏移（sim_clock 用） */
+typedef struct {
+    volatile uint32_t ACR, KEYR, OPTKEYR, SR, CR, AR, RESERVED, OBR, WRPR;
+} FLASH_TypeDef;
+
+typedef struct {
+    volatile uint32_t CPUID, ICSR, VTOR, AIRCR, SCR, CCR;
+} SCB_TypeDef;
+
 extern RCC_TypeDef sim_rcc;
+extern FLASH_TypeDef sim_flash;
+extern SCB_TypeDef sim_scb;
+
+#define FLASH  (&sim_flash)
+#define SCB    (&sim_scb)
+
+#define FLASH_BASE                 0x08000000u
+#define FLASH_ACR_PRFTBE           (1u << 4)
+#define FLASH_ACR_LATENCY_2        (2u << 0)
 extern GPIO_TypeDef sim_gpioa, sim_gpiob, sim_gpioc, sim_gpiod, sim_gpioe, sim_gpiof, sim_gpiog;
 
 #define RCC    (&sim_rcc)
@@ -37,6 +55,27 @@ extern GPIO_TypeDef sim_gpioa, sim_gpiob, sim_gpioc, sim_gpiod, sim_gpioe, sim_g
 #define RCC_APB2ENR_IOPEEN (1u << 6)
 #define RCC_APB2ENR_IOPFEN (1u << 7)
 #define RCC_APB2ENR_IOPGEN (1u << 8)
+
+/* ---- RCC 时钟控制位（system_clock.c 用；数值与 RM0008 一致）---- */
+#define RCC_CR_HSION        (1u << 0)
+#define RCC_CR_HSIRDY       (1u << 1)
+#define RCC_CR_HSEON        (1u << 16)
+#define RCC_CR_HSERDY       (1u << 17)
+#define RCC_CR_PLLON        (1u << 24)
+#define RCC_CR_PLLRDY       (1u << 25)
+
+#define RCC_CFGR_SW         (3u << 0)
+#define RCC_CFGR_SW_HSI     (0u << 0)
+#define RCC_CFGR_SW_PLL     (2u << 0)
+#define RCC_CFGR_SWS        (3u << 2)
+#define RCC_CFGR_SWS_HSI    (0u << 2)
+#define RCC_CFGR_SWS_PLL    (2u << 2)
+#define RCC_CFGR_HPRE_DIV1  (0u << 4)
+#define RCC_CFGR_PPRE1_DIV2 (2u << 8)
+#define RCC_CFGR_PPRE2_DIV1 (0u << 11)
+#define RCC_CFGR_ADCPRE_DIV6 (2u << 14)
+#define RCC_CFGR_PLLSRC     (1u << 16)
+#define RCC_CFGR_PLLMULL9   (7u << 18)
 
 /* 生成代码的 delay() 用 CMSIS 的 __NOP() 做最小延时，这里换成计数桩：
  * sim_nop() 每被调用一次就前进一步，靠它把「delay 循环」变成可观测的时间轴。 */

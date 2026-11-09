@@ -14,14 +14,18 @@
 .PARAMETER Clean
     构建前删除 build 目录
 .PARAMETER Test
-    构建成功后跑 ctest（4 个用例 26 例断言；缺夹具即红灯，不再 skip）
+    构建成功后跑 ctest（4 个用例 26 例断言；缺夹具即红灯，不再 skip），
+    并用临时工程跑一遍 host_sim（main.c 的点灯/波特率 + system_clock.c 的两条超时分支）
+.PARAMETER NoSim
+    配合 -Test：跳过 host_sim（只跑 ctest），用于本机没有 MSVC cl 的场合
 .EXAMPLE
     .\build.ps1 -Install -Test
 #>
 param(
     [switch]$Install,
     [switch]$Clean,
-    [switch]$Test
+    [switch]$Test,
+    [switch]$NoSim
 )
 
 $ErrorActionPreference = 'Stop'
@@ -104,6 +108,30 @@ if ($Test) {
     Write-Host '[test] ctest ...' -ForegroundColor Cyan
     & $ctest --test-dir $BuildDir --output-on-failure
     if ($LASTEXITCODE -ne 0) { throw "ctest 失败（退出码 $LASTEXITCODE）" }
+
+    # 主机桩仿真：临时生成一份工程，跑 main.c（点灯/波特率）与 system_clock.c（两条超时分支）
+    # 这一步是真执行生成出来的 C 代码，ctest 只断言生成文本，代替不了它。
+    if (-not $NoSim) {
+        $GenExe = Join-Path $BuildDir 'src\mcupack_gen.exe'
+        if (-not (Test-Path -LiteralPath $GenExe)) { throw "缺少生成器: $GenExe" }
+        $SimOut = Join-Path $env:TEMP 'mcupack-build-sim'
+        if (Test-Path -LiteralPath $SimOut) { Remove-Item -LiteralPath $SimOut -Recurse -Force }
+        $SimPack = Join-Path $SrcDir 'tests\data\packs\mini-f1.pack'
+        if (-not (Test-Path -LiteralPath $SimPack)) { throw "缺少夹具: $SimPack" }
+
+        Write-Host '[test] host_sim 生成临时工程 ...' -ForegroundColor Cyan
+        & $GenExe $SimPack --device STM32F103ZET6 --out $SimOut --hse 8000000 --led E5 --led-active-low --force *> (Join-Path $BuildDir 'sim-gen.log')
+        if ($LASTEXITCODE -ne 0) { throw "host_sim 工程生成失败（退出码 $LASTEXITCODE，见 build\sim-gen.log）" }
+
+        $SimScript = Join-Path $SrcDir 'tests\host_sim\run-sim.ps1'
+        Write-Host '[test] host_sim main.c（点灯/波特率/端口时钟）...' -ForegroundColor Cyan
+        & $SimScript -Project $SimOut
+        if ($LASTEXITCODE -ne 0) { throw "host_sim main 失败（退出码 $LASTEXITCODE）" }
+
+        Write-Host '[test] host_sim system_clock.c（PLL 不锁 / SWS 切不过）...' -ForegroundColor Cyan
+        & $SimScript -Project $SimOut -Clock
+        if ($LASTEXITCODE -ne 0) { throw "host_sim 时钟分支失败（退出码 $LASTEXITCODE）" }
+    }
 }
 
 if ($Install) {

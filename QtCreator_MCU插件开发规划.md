@@ -1,6 +1,6 @@
 # Qt Creator 单片机（CMSIS-Pack）插件开发规划
 
-> 版本：v2.17（**批次 B 收尾**：⑩ `EnvironmentCheck` 改走 `Infra::ToolchainProbe`（不再自己跑 `--version`），生成器按 `ToolchainProfile` + 探测结果把 `MCU_CPU/MCU_FPU/MCU_FLOAT_ABI/MCU_THUMB/MCU_USE_NANO/MCU_USE_NOSYS` 写进 preset，并落进 `mcu_project.json` 的 toolchain 段；⑨ 模块归位：`PackArchive`/`PackLocator` 搬进 `src/infra/pack/`、命名空间 `App→Infra`，`PdscReader::readFile()` 删除（domain 层零 `QFile/QDir`）。v2.16（**批次 B 第一段落**：④ PLL 两处死等改成限时 + 回退 HSI 并置 `g_mcupack_clock_failed`（main 里打印降级提示）；⑤ 落 `tests/data/`（`mini-f1.pack` 105 KB + `core_cm3.h`），7 处 QSKIP 全部消除，`build.ps1` 新增 `-Test` 跑 ctest。v2.15（**施工前口径校准**：① 清除 48 处“复用 BareMetal”旧口径并重写 §1.3 非目标，§3.4 改为“不可复用”证据表；② 重算 MVP 工期 11 周→**12 周**，删除“复用省 1.5~2 周”作废脚注；③ §9 P0 正式拆 P0-1~P0-4，调试验收整体移入 P0-3 且只要求 ZET6 上板；④ 新增 M56（PLL 死等）/ M57（SimulatorProfile 实验）/ M58（ICoreProfile 抽取）/ M59（模块归位）/ M60（诊断复用 ToolchainProbe），M11 升红；⑤ §5.6.2 加“生成器当前 F1 专用”前置声明并改写成本表；⑥ VCT6 验收口径改为“只验生成与编译”。v2.14：P0-2 第 1~2 步落地（`SettingsStore` / `PackLocator` / `EnvironmentCheck` / 设置页五子页 / `mcupack_packs`；补 9 个生成字段；`QZipReader` extra-field 兜底，详见 §6.13.6.1）。v2.13：§6.12.8 官方文档对账 + 外部资料定级 + 自建 F103 机型成本评估。v2.12：§6.12.6 板级实测 + §6.13 字段级规格）
+> 版本：v2.18（**审计收口**：① M56 第二处超时补 `SW=HSI` 回写（先写 SW=PLL 再超时只置标志，会让硬件稍后锁定时实际 72 MHz 而软件按 8 MHz 算）；`host_sim` 新增 `-Clock` 桩真跑两条失败分支，回滚旧实现立即判红。② M11 拆 **M11a**（本地 `build.ps1 -Test` ✅）/ **M11b**（Gitee Go CI 🔴 未做，仓库确无任何 CI 配置），M21/M22/§11 的 CI 措辞同步。③ 补 `LICENSE`（GPLv3 全文）、`THIRD-PARTY.md`、`LICENSES/Apache-2.0.txt`、`tests/data/ST-SLA0044.txt`；改正 `tests/data/README.md` 里“不随产品分发”的错误说法（公开 Gitee 推送即分发）。④ 新增 **M61**（诊断与 pack 扫描不得占 UI 线程），并在 M40 记下核查结论（两个解析器现在零上限）。v2.17（**批次 B 收尾**：⑩ `EnvironmentCheck` 改走 `Infra::ToolchainProbe`（不再自己跑 `--version`），生成器按 `ToolchainProfile` + 探测结果把 `MCU_CPU/MCU_FPU/MCU_FLOAT_ABI/MCU_THUMB/MCU_USE_NANO/MCU_USE_NOSYS` 写进 preset，并落进 `mcu_project.json` 的 toolchain 段；⑨ 模块归位：`PackArchive`/`PackLocator` 搬进 `src/infra/pack/`、命名空间 `App→Infra`，`PdscReader::readFile()` 删除（domain 层零 `QFile/QDir`）。v2.16（**批次 B 第一段落**：④ PLL 两处死等改成限时 + 回退 HSI 并置 `g_mcupack_clock_failed`（main 里打印降级提示）；⑤ 落 `tests/data/`（`mini-f1.pack` 105 KB + `core_cm3.h`），7 处 QSKIP 全部消除，`build.ps1` 新增 `-Test` 跑 ctest。v2.15（**施工前口径校准**：① 清除 48 处“复用 BareMetal”旧口径并重写 §1.3 非目标，§3.4 改为“不可复用”证据表；② 重算 MVP 工期 11 周→**12 周**，删除“复用省 1.5~2 周”作废脚注；③ §9 P0 正式拆 P0-1~P0-4，调试验收整体移入 P0-3 且只要求 ZET6 上板；④ 新增 M56（PLL 死等）/ M57（SimulatorProfile 实验）/ M58（ICoreProfile 抽取）/ M59（模块归位）/ M60（诊断复用 ToolchainProbe），M11 升红；⑤ §5.6.2 加“生成器当前 F1 专用”前置声明并改写成本表；⑥ VCT6 验收口径改为“只验生成与编译”。v2.14：P0-2 第 1~2 步落地（`SettingsStore` / `PackLocator` / `EnvironmentCheck` / 设置页五子页 / `mcupack_packs`；补 9 个生成字段；`QZipReader` extra-field 兜底，详见 §6.13.6.1）。v2.13：§6.12.8 官方文档对账 + 外部资料定级 + 自建 F103 机型成本评估。v2.12：§6.12.6 板级实测 + §6.13 字段级规格）
 > 日期：2026-11-09
 > 基线：Qt Creator 20.0.2（实装于 `D:\Qt\qtcreator-20.0.2`）
 > 状态：**源码开发已启动**（P-1 环境 ✅、P0-1 解析 ✅、M1 REG 竖线 ✅、M24 presets ✅、P0-2 第 1~2 步 ✅；下一站 **P0-2 第 3 步：向导 P1~P3**；P0-3 调试接入按其独立验收推进）
@@ -1685,7 +1685,7 @@ E:\work\mcuPlugin\
 | infra | pack 目录与索引 | `pack/pack_locator` | `mcupack_packs tools` 实测 **17/21** 可解析；F4 3.1.0 走 bsdtar 兜底（M59 后从 app 迁入 infra/pack） |
 | app | 环境诊断 | `environment_check` | 13 项分级检查（M60 后工具链 3 项全部来自 `ToolchainProbe`），IDE 内实跑（3 错 8 警 → 配好路径后转绿） |
 | ui | 设置页五子页 | `ui/settings_page/mcupack_options_page` | 已注册「工具 → MCU Pack → 设置…」，实机截图确认 5 个子页与持久化 |
-| tests | 单测基线 | `test_domain` / `test_generator` / `test_settings` / `test_pack_locator` | ctest **4/4 通过**（8 + 7 + 7 + 4 = 26 例，0 skip）；夹具 `tests/data/` 入库，`build.ps1 -Test` 一键跑 |
+| tests | 单测基线 | `test_domain` / `test_generator` / `test_settings` / `test_pack_locator` | ctest **4/4 通过**（8 + 7 + 7 + 4 = 26 例，0 skip）；夹具 `tests/data/` 入库，`build.ps1 -Test` 一键跑；`tests/host_sim` 另有两类真跑：默认跑生成工程 `main.c`（点灯/波特率），`-Clock` 跑 `system_clock.c` 的两条超时分支（PLL 不锁 / SWS 切不过）；`build.ps1 -Test` 会自动生成临时工程把两种模式都跑一遍（`-NoSim` 可跳过） |
 
 **未落地：目录都还没建**（这是下一阶段的实打实工作量，不是"再补点代码"）
 
@@ -1847,7 +1847,7 @@ E:\work\mcuPlugin\
 | 硬件回归 | **ZET6 上板实测**（LQFP144/512K，德飞莱 LY-M3S）；**VCT6 只验生成 + 编译**（无板）；F4/GD32/nRF 后续补 | 人工 + 脚本 |
 | 工具链矩阵 | 白名单组合 × 2 后端 | 逐组合验证断点/单步/变量 |
 | **构建通道 A（IDE Kit）** | 新建工程 → 选 MCU Kit → 构建成功，elf 大小与 map 合理 | 手点一次 + 产物尺寸断言 |
-| **构建通道 B（纯 CLI）** | 在**没有 IDE** 的目录里 `cmake --preset mcu-debug` + `cmake --build` 成功 | CI 每次跑（防止“只靠 Kit 才能编”） |
+| **构建通道 B（纯 CLI）** | 在**没有 IDE** 的目录里 `cmake --preset mcu-debug` + `cmake --build` 成功 | 本地 `-Test` 与 M11b 的 CI 都跑（防止“只靠 Kit 才能编”） |
 | 体验测试 | 新用户 0→断点停住的耗时与成功率 | 3~5 人试用 |
 
 ---
@@ -1947,7 +1947,8 @@ E:\work\mcuPlugin\
 | M8 | **日志与诊断包**（日志目录、级别、一键导出 log+cfg+版本+探针信息） | 没它就只能靠用户截图，远程排障成本极高 | 加“MCU: 导出诊断包”动作 | 🟡 建议 |
 | M9 | **国际化**（`Tr::tr` 基础 + 中/英 `.ts`） | 后期补 i18n 要通改所有字符串 | 从 P0 起就用 `Tr::tr`，翻译文件后补 | 🟡 建议 |
 | M10 | **安装/升级/卸载与 IDE 版本校验**（dll 放哪、升级 IDE 后怎么办、CompatVersion 不匹配时给什么提示） | 20.0.x 非 LTS，升级冲突几乎必然发生 | 写“版本检测 + 明确提示 + 一键禁用”路径 | 🔴 必须 |
-| M11 | **CI 与工程规范**（Windows 编译插件 + 跑单测 + 冒烟脚本；分支/提交规范） | 无 CI 时“能编”只能靠人肉验证 | GitHub Actions/Gitee Go，跑 `cmake --build` + `ctest`；**本地入口已接：`build.ps1 -Test` 构建完即跑 ctest，夹具缺失直接红** | ✅ 已实现 |
+| M11a | **本地测试入口**（构建完即跑单测；夹具缺失直接红） | 没有入口时“能编/能跑”只能靠人肉验证 | 已接：`build.ps1 -Test` → `ctest --output-on-failure`，实测 4/4、26 例、0 skip | ✅ 已实现 |
+| M11b | **远端 CI**（push 自动编译 + 跑单测 + 冒烟） | 本地入口不等于 CI：**没人在 push 时自动跑**，回归要靠人记得敲命令 | Gitee Go 流水线：`build.ps1 -Clean -Test` + `mcupack_packs tools` 冒烟 | 🔴 必须（**未做**：仓库 `.github/`、`.gitee/`、`.gitlab-ci.yml` 均不存在） |
 | M12 | **测试数据资产**（真实 pdsc 样本：ST/GD/Nordic 各 1~2 包；脏数据样本：缺字段/错命名空间/多 variant） | 解析器质量全靠样本覆盖，临时找包会拖慢 P1 | 建 `tests/data/packs/` 清单与来源说明；**已落地**：`mini-f1.pack`（pdsc + F103 SVD + 器件头，105 KB）与 `core_cm3.h`，路径自带说明与再生成脚本，**7 处 QSKIP 已全部删除**（缺夹具就是红灯） | ✅ 已完成 |
 | M13 | **竞品对照**（PlatformIO / EIDE(VSCode) / STM32CubeIDE / Keil / IAR）与定位口径 | 决定宣传话术与“为什么还要做这个”的说服力 | 一页五列对比表（配置成本、工具链、Pack、调试、授权） | 🟡 建议 |
 | M14 | **交付文档清单**（快速上手、FAQ、故障排查表、演示视频脚本） | P5 只写了“文档”两个字，实际是交付门槛 | 列清单 + 责任人 + 完成定义 | 🟡 建议 |
@@ -1957,14 +1958,14 @@ E:\work\mcuPlugin\
 | M18 | **四套模板的资产来源与许可**（Cube 包（LL+HAL 同源）、SPL 包（经典系列）、各自许可文本） | 不写清楚，生成器就不知道去哪取 `.c`，也不知道能不能随工程分发 | 定目录约定 + 首次使用时的许可提示 | 🔴 必须 |
 | M19 | **内网/离线场景**（公司防火墙、无外网、只允许白名单域名） | 目标用户大量在企业内网，联网下载会直接失败 | “全手动模式”：选本地 zip / 填内网镜像 URL，商店页降级不报错 | 🟡 建议 |
 | M20 | **aria2 集成与回退链**（RPC 提交多源、进度解析、进程清理、失败退 Qt 原生、GPL 声明） | 大包（Cube 300~600 MB）用单连接下载极易中断；aria2 又能显著提速 | 写成 `DownloadEngine` 抽象（Qt / aria2 两后端）+ 集成测试（拉 200 MB 假包） | 🔴 必须 |
-| M21 | **接口稳定性回归**（新增器件/内核/模板时必须“只加实现不改调用方”） | 这是“后续方便增加”的唯一保证；否则一年后又是硬编码 | 建 3 条扩展用例：① 加一颗 F103C8T6（零代码）② 加一个假内核 profile ③ 加一套 stub 模板；进 CI | 🔴 必须 |
+| M21 | **接口稳定性回归**（新增器件/内核/模板时必须“只加实现不改调用方”） | 这是“后续方便增加”的唯一保证；否则一年后又是硬编码 | 建 3 条扩展用例：① 加一颗 F103C8T6（零代码）② 加一个假内核 profile ③ 加一套 stub 模板；进 ctest（本地 `-Test` 已接），远端 CI 见 M11b | 🔴 必须 |
 | M23 | **Kit / 编译器接入**（内置无 ARM GCC；`CustomToolchain`/`GccToolchainFactory` 不可用） | 不解决则“打开工程无法构建”，比调试更早卡 | 按 §6.9 路线 A：引导页 3 步 + `RunDeviceKitAspect::setDevice()` 自动绑设备；验收 = 新机器从零到能点“构建”≤5 分钟 | 🔴 必须 |
 | M24 | **构建双通道**（`cmake/arm-none-eabi.cmake` + `CMakePresets.json`） | 只靠 Kit 才能编＝换机器就废；也挡住 CI 与团队协作 | 两个 preset（debug/release）；验收 = 无 IDE 环境纯 CLI 构建成功。**已产出** 工具链文件与生成器自动写出的 `CMakePresets.json`（`${sourceDir}` 宏 + 缓存变量），F103ZE 工程 `cmake --preset debug` 实测构建成功（§6.12.5） | 🔴 必须（✅ 已实现） |
 | M25 | **ProjectType 取舍验证**（§6.10） | 做错会与 CMake 支持抢工程，返工成本高 | 一条冒烟：自研 `McuRunConfiguration` 能否挂 CMake 工程（P0-3 首件事）；挂不上再补薄子类 | 🔴 必须 |
 | M26 | **烧录（Flash-only）通道** | “只烧不调”是产线/量产场景刚需；`compare-sections` 校验也依赖它 | 自研 flash-only：直接调 `pyocd flash` / `openocd -c "program … verify reset exit"`，不经 IDE 内部类；回读校验用 `compare-sections` | 🟡 建议 |
 | M27 | **已有工程接入**（给现有 CMake 工程“加 MCU 支持”） | 用户常常已有工程，只能新建会流失 | 明确取舍：P1 前不做，文档写清“本期只做新建”；P4 加向导第二模式 | 🟡 建议 |
 | M28 | **错误码与诊断 ID**（`MCU-E0xx` 表） | 报障只能靠截图；诊断包、UI 提示、文档三处对不上 | 一张表：ID / 一句话原因 / 修复动作 / 文档锚点；UI 与诊断包共用同一 ID | 🟡 建议 |
-| M22 | **打包形态校验**（产物只允许 1 个插件 dll + resources；三个静态库不得被误装成 dll；`pdsc2json` 独立发布） | 一旦把基础模块装成独立 dll，用户只更新其中一个就崩溃 | 打包脚本断言：`plugins/` 下只有 `McuPack.dll`；CI 检查无第二个 `*.dll` 输出 | 🔴 必须 |
+| M22 | **打包形态校验**（产物只允许 1 个插件 dll + resources；三个静态库不得被误装成 dll；`pdsc2json` 独立发布） | 一旦把基础模块装成独立 dll，用户只更新其中一个就崩溃 | 打包脚本断言：`plugins/` 下只有 `McuPack.dll`；打包脚本断言 `plugins/` 下只有 `McuPack.dll`（本地可跑；M11b 落地后进 CI） | 🔴 必须 |
 | M29 | **调试运行配置自研**（D20 的落地物：`McuRunConfiguration` + `McuDebugWorker` + `SimpleDebugRunnerFactory`，server 进程生命周期与端口占用） | BareMetal 零导出（§3.4），不自研就没有"一键 F5"；这是 P3 的唯一可行路 | 一个 RunConfiguration + 一个 RunWorker，参数全部来自 `DebugPreset`；验收 = 点"调试"后断点停住，server 进程随会话退出 | 🔴 必须 |
 | M30 | **单元测试框架与目录**（Qt Test + ctest + `tests/data/` 假 pack 样本；"零代码加器件"回归用例） | 已有 `mcupack_pdsc_probe` 只是手工自检，不是回归；没有 ctest 就无法保证"加器件不改调用方"（M21） | `tests/` 目录 + `ctest` 接入 `build.ps1`；Qt6Test 已在本机（`D:\Qt\6.11.3\msvc2022_64\lib\Qt6Test.lib`）。**已落地 4 个用例（domain 8 / generator 7 / settings 7 / pack_locator 4 = 26 例，ctest 4/4 通过）**；`-Test` 开关与 `tests/data/` 已补齐（夹具到位后 26 例 0 skip，整套 0.34 s） | ✅ 已完成 |
 | M31 | **器件索引与缓存**（10 万器件的内存索引结构、搜索/别名匹配、pack 更新后的失效与重建、首扫放线程 + 进度） | M4 只定了指标，没定结构；器件数一多，"搜索卡 UI"是最常见的返工点 | **D22 已定落位**：JSON 缓存落 `ICore::userResourcePath("mcupack/cache/")`，键含 `pdscSha256`，失效即整包重建；归一化键 + 前缀索引；首扫在 worker 线程 | 🟡 建议 |
@@ -1976,7 +1977,7 @@ E:\work\mcuPlugin\
 | M37 | **板级参数**（HSE 晶振频率、PLL 目标、Flash latency、向量表偏移、上电延时） | "一键"必须有个"默认板"的假设；用户板是 12 MHz 晶振时，按 8 MHz 推导会**跑飞且现象诡异**（串口波特率全错） | 默认 HSE=8 MHz、目标=器件 `Dclock`、VTOR=0x08000000；向导加一页"板级参数"（默认折叠，展开可改）；落到 `SystemInit` 里 | 🔴 必须 |
 | M38 | **订购型号 ↔ 器件名 别名规则**（`STM32F103ZET6` → `STM32F103ZE`） | P0-2 向导立刻要用；F1 在 pdsc 里**没有 `<variant>`**，别名只能靠规则推导 | 规则已实现：器件名全等 → `variant` 全等 → 最长器件名前缀（残差 ≤4 字符）；命中前缀时生成结果带"按前缀匹配"告警让用户确认。实测 `STM32F103VCT6→STM32F103VC`、`ZET6→ZE` 均命中 | 🔴 必须（✅ 已实现） |
 | M39 | **同一器件多来源冲突**（Keil pack / 厂商 pack / 手工导入） | 装两个 pack 后同一 `STM32F103ZE` 出现两份，静默取后者 = 内存映射可能错 | 优先级：厂商官方包 > Keil 包 > 手工；UI 标"多来源"并允许手选；**不静默覆盖** | 🟡 建议 |
-| M40 | **健壮性隔离**（畸形 pdsc 不崩 IDE、zip bomb、XML 实体炸弹、残留进程/临时文件回收） | M5 只写了 zip-slip；解析炸在 IDE 主线程里就是"整个 IDE 崩了" | 解析全程 `try/catch` + 条目数/解压总量/XML 嵌套深度上限；server 进程由 `DebugServerSupervisor` 兜底回收；临时目录用 `QTemporaryDir` | 🔴 必须 |
+| M40 | **健壮性隔离**（畸形 pdsc 不崩 IDE、zip bomb、XML 实体炸弹、残留进程/临时文件回收） | M5 只写了 zip-slip；解析炸在 IDE 主线程里就是"整个 IDE 崩了" | 解析全程 `try/catch` + 条目数/解压总量/XML 嵌套深度上限（**2026-11-09 核查：`PackArchive` 只有 zip-slip，`PdscReader` 的 `depthInVariant` 是业务计数 —— 三个上限一个都还没落**）；server 进程由 `DebugServerSupervisor` 兜底回收；临时目录用 `QTemporaryDir` | 🔴 必须 |
 | M41 | **UI 与 IDE 一致性**（暗色主题/高 DPI/主题色、空状态、首次引导） | 风格不统一会被当成"外挂软件"；没有 pack 时若什么都不显示，用户以为插件坏了 | 全部用 `Utils::Theme` 取色 + IDE 图标；空状态给"导入本地 pack / 打开商店"两个按钮 | 🟡 建议 |
 | M42 | **链接期要件**（`nano.specs` / `nosys.specs` / 自写 `syscalls.c` / `--gc-sections` / `CMAKE_TRY_COMPILE_TARGET_TYPE` / `.map` / 体积断言） | 少一个就是"编过了但 flash 翻倍"或"一堆 undefined reference"；try_compile 不绕就是"编译器坏了"的假象 | 固化进 `cmake/arm-none-eabi.cmake` + 模板 `syscalls.c`；`size` 做上限断言，见附录 I.2/I.3 | 🔴 必须 |
 | M43 | **后处理与产物规范**（`.elf/.hex/.bin/.map/.lst` 命名与生成时机、`POST_BUILD`、`CMAKE_EXECUTABLE_SUFFIX`） | 没有 hex/bin，产线与"交付镜像"缺一半；没有 map，出问题只能猜 | `POST_BUILD` 调 `objcopy`/`size`，产物统一落 `build/<preset>/` | 🟡 建议 |
@@ -1992,10 +1993,11 @@ E:\work\mcuPlugin\
 | M53 | **部署工具**（`mcupack-setup.ps1` + `.cmd`：探测 / 安装 / 回滚 / 卸载 / **解压离线包**，含 hash 校验与备份） | 换机器靠手抄路径必然装错版本；装完不校验就会出现"半截 dll"；包不解压则工具链永远缺失 | **已落地并实测**（§15.8，含 `Extract`） | ✅ 已实现 |
 | M54 | **pack 资产分类与商店索引**（20 个包的"能不能编"判定：core 头 / GCC startup / `.ld` / SVD / FLM 有无，精简版与完整版区分） | 商店里混装"只有器件描述"的精简包，用户装完编不了，会被当成插件 bug | 商店条目加"可构建性"字段（器件描述 only / 含 HAL / 含 GCC startup / 含 SPL）；解析器按字段给出"还缺什么"提示（附录 J 已有 20 个包的实测值） | 🔴 必须（P1 商店开工前） |
 | M55 | **GUI（LVGL）与中间件（后期）**：middleware 类型 pack、叠加式组件、显示/触摸适配层、LVGL 8.x 与 9.x 接口差异 | "后期肯定有 GUI"，若现在把 GUI 写成"不做"，后期要重动生成器、商店分类与模板注册表 | **接口先留、工程后做**：① 商店 `kind` 字段；② 组件按"叠加层"注册（不进四套模板本体）；③ 排期 P6，首版不生成 LVGL 工程 | 🟢 后期（P6） |
-| M56 | **时钟起振失败的死等**（`system_clock.c` 里 `while (RCC->CR & RCC_CR_PLLRDY) == 0`、`while ((RCC->CFGR & RCC_CFGR_SWS) != RCC_CFGR_SWS_PLL)` 两处**无超时**） | 板子焊接/晶振不良时 PLL 永不起振 → 固件静默死循环，表现为“不亮、串口无输出”，是最难归因的一类 | 加约 10 ms 超时计数 → 失败**回退 HSI 8 MHz** 并置 `mcupack_clock_failed` 标志，`_write` 先把标志打出来；单测只验“超时分支可编译可走到” | 🔴 必须（P0 收尾） |
+| M56 | **时钟起振/切换失败的死等**（`system_clock.c` 里 `while ((RCC->CR & RCC_CR_PLLRDY) == 0)`、`while ((RCC->CFGR & RCC_CFGR_SWS) != RCC_CFGR_SWS_PLL)` 两处**无超时**） | 板子焊接/晶振不良时 PLL 永不起振 → 固件静默死循环，表现为“不亮、串口无输出”，是最难归因的一类 | 两处各限 131072 次循环（@ HSI 8 MHz 实测 **100~160 ms**）→ 超时置 `g_mcupack_clock_failed` 并回退 HSI 8 MHz；**第二处（SW 已写成 PLL）超时必须把 `RCC_CFGR.SW` 写回 HSI 并等 `SWS=HSI`**，否则硬件稍后真正锁定时实际跑 72 MHz 而软件按 8 MHz 算，波特率/延时全差 9 倍；`tests/host_sim/run-sim.ps1 -Clock` 新增两条失败分支的桩（PLL 不锁 / SWS 切不过），把旧实现回滚进桩立即判红 | ✅ 已实现（2026-11-09；SWS 回写补丁 + 桩回归） |
 | M57 | **SimulatorProfile（模拟器档案）**：机型名、内存覆盖参数、命令行模板、串口接法；QEMU / Renode / xPack 只是它背后的一个 exe | 仿真能省下“没板子时的回归”，但会诱发“自己造 F103 机型”的无底洞（§6.12.7~6.12.8 已实测：F103ZE 跑 `stm32vldiscovery` 直接 Lockup、`netduinoplus2` 静默） | **只做数据 + scripts，不进插件包**；首个 profile 固定 `stm32vldiscovery`（F100RB 128K/8K，实测可跑）；排期 P4 末，验收 = 模板拼出的命令能起服并连 GDB；**不承诺 F103 真机等价** | 🟡 建议（实验，P4 末） |
 | M58 | **ICoreProfile 抽取**（把时钟树、GPIO 初始化、printf 串口方案从生成器搬进内核/系列档案） | 现状：生成器 **100% F1 专用**（`kUartPlans` 只列 USART1/2/3、`RCC->APB2ENR` 位名、`GPIOA->CRL/CRH`、`stm32f10x.h`、`__ROM_SIZE`）；`ICoreProfile` 只在文字里、`src/` 下**没有实现**。不抽，加 F4 就是重写生成器 | 先立 `ICoreProfile`（`coreHeader()` / `startupVariants()` / `defaultFlags()` / `enableGpio()` / `enableUart()` / `uartPlan()`）→ 落 `CM3F1` 实现 → 三处硬编码搬空；验收 = 新增 F4 一颗只加档案、生成器不改 | 🔴 必须（P1 前） |
 | M59 | **模块归位**（`PackLocator` / `PackArchive` 归 `infra/pack`；`PdscReader` 纯化并留在 domain） | §5.4 说归 infra、§6.13.5 说归 app（同一份文档两处打架）；改造前 `pdsc_reader` 在 `domain/` 且直接 `QFile` 读 pdsc、`pack_locator` 在 `app/` | 已落地：`pack_archive` / `pack_locator` 移入 `src/infra/pack/`，命名空间 `McuPack::App → McuPack::Infra`；`PdscReader::readFile()` 删除，只剩 `parse(bytes)`（读文件由调用方/PackArchive 负责）。**裁定**：`PdscReader` 是纯解析器，留 `domain/device`，§5.4 表已同步。验收 = `grep QFile\|QDir src/domain/*.cpp` 为空（已实测） | ✅ 已完成 |
+| M61 | **诊断与 pack 扫描不得占用 UI 线程**（`mcupackplugin.cpp` 动作 lambda 里直接 `EnvironmentCheck::run()` 再 `box.exec()`；`ToolchainProbe` 内部 `waitForStarted/waitForFinished` 同步；`PackLocator` 同步递归扫描+解析；全仓库 `QThread/QtConcurrent/QFuture/QRunnable` 命中 **0**） | 工具缺失、网络盘、杀毒拦截时一次诊断就卡数秒；向导第 3 步一接 `PackLocator` 就是“点开就卡”，M4「不阻塞 UI」当场失效 | 扫描/解析搬 `QThread`（或 `QtConcurrent::run` + `QFutureWatcher`），UI 只收进度与结果，诊断可取消、结果回主线程再 `exec()`；验收 = 10 万器件首扫期间 IDE 菜单可用（M4 的指针指标） | 🔴 必须（**P0-2 第 3 步前置**，否则向导落地即卡顿） |
 | M60 | **诊断与生成共用工具链探测**（`EnvironmentCheck` 复用 `ToolchainProbe`；`ToolchainProfile` 打通到生成链路） | 改造前：`EnvironmentCheck` 自己跑一遍 `--version` 取首行；生成器只 copy 静态 `cmake/arm-none-eabi.cmake`，`ToolchainProfile` 在 app 层零使用 | 已落地：诊断的 gcc 版本/程序完整性/newlib 能力三项全部来自 `ToolchainProbe::probe()`；生成器按探测结果把 `MCU_CPU/MCU_FPU/MCU_FLOAT_ABI/MCU_THUMB/MCU_USE_NANO/MCU_USE_NOSYS` 写进两套 preset，并写进 `mcu_project.json` 的 `toolchain` 段（含 profile/version/capabilities）。**验收已跑**：同一模板只把 `--gcc` 换成 `tools/sdk/gcc-15.2` → configure+build rc=0（FLASH 5564 B / RAM 436 B，text 5543） | ✅ 已完成 |
 
 

@@ -18,6 +18,8 @@ GPIO_TypeDef sim_gpioa, sim_gpiob, sim_gpioc, sim_gpiod, sim_gpioe, sim_gpiof, s
 
 uint32_t SystemCoreClock = 72000000u;
 void SystemClock_Config(void) {}
+/* main.c 会 extern 这个标志（M56 时钟降级时会打印）；桩里时钟视为正常，置 0 */
+volatile unsigned char g_mcupack_clock_failed = 0u;
 
 static uint32_t g_baud = 0;
 void mcupack_uart_baud(uint32_t baud) { g_baud = baud; }
@@ -45,11 +47,12 @@ void sim_nop(void)
                 if (g_samp[i] == g_samp[i - 1]) bad++;
             }
             const int clockBit = (int)((sim_rcc.APB2ENR >> 6) & 1u);
-            const int ok = (bad == 0) && (g_samp[0] == 0) && (g_baud == 115200u) && (clockBit == 1);
+            const int clockOk = (g_mcupack_clock_failed == 0u);
+            const int ok = (bad == 0) && (g_samp[0] == 0) && (g_baud == 115200u) && (clockBit == 1) && clockOk;
             fprintf(stderr,
-                    "SIM samples=%d%d%d%d bad=%d first=%d baud=%u clockBit=%d APB2ENR=0x%08X GPIOE_CRL=0x%08X\n",
+                    "SIM samples=%d%d%d%d bad=%d first=%d baud=%u clockBit=%d clockFailed=%u APB2ENR=0x%08X GPIOE_CRL=0x%08X\n",
                     g_samp[0], g_samp[1], g_samp[2], g_samp[3], bad, g_samp[0],
-                    g_baud, clockBit, sim_rcc.APB2ENR, sim_gpioe.CRL);
+                    g_baud, clockBit, (unsigned)g_mcupack_clock_failed, sim_rcc.APB2ENR, sim_gpioe.CRL);
             exit(ok ? 0 : 2);
         }
     }

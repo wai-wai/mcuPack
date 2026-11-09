@@ -19,15 +19,15 @@ Qt Creator 20.0.2 的 CMSIS-Pack 单片机插件（工程名 `McuPack`）。
 | 工程生成器（REG 模板）+ CLI `mcupack_gen` | ✅ F103ZE 生成 17 个文件，`cmake --preset debug` 真编译（FLASH 5588 B / RAM 436 B）；preset 的内核/newlib 开关由工具链探测结果决定 |
 | **设置页（5 个子页）+ `SettingsStore`** | ✅ 已注册进 IDE「工具 → 选项 → MCU Pack」；`McuPack/` 30+ 键、持久化实测生效 |
 | **Pack 目录扫描 `PackLocator` + `mcupack_packs` CLI** | ✅ 递归扫根目录、器件索引按 (size,mtime) 缓存、跨 pack 查器件（模块在 `infra/pack/`） |
-| **环境诊断 `EnvironmentCheck`** | ✅ 12 项分级（Error 阻断 / Warn 只提示），工具菜单与设置页共用 |
+| **环境诊断 `EnvironmentCheck`** | ✅ 13 项分级（Error 阻断 / Warn 只提示），工具链三项来自 `ToolchainProbe`，工具菜单与设置页共用 |
 | **工具根自动探测** | ✅ 设置项 → 环境变量 `MCUPACK_TOOLS_ROOT` → 扫常见位置（含 `sdk/gcc-*` 即命中） |
-| 单测基线（Qt Test + ctest） | ✅ **4 个用例、26 例断言全部通过、0 skip**（domain 8 / generator 7 / settings 7 / pack_locator 4）；夹具已入库 `tests/data/` |
+| 单测基线（Qt Test + ctest） | ✅ **4 个用例、26 例断言全部通过、0 skip**（domain 8 / generator 7 / settings 7 / pack_locator 4）；夹具已入库 `tests/data/`；`tests/host_sim -Clock` 真跑时钟失败分支 |
 | 板级实测（德飞莱 LY-M3S / STM32F103ZET6，PE5 点灯 + USART1 打印） | ✅ `.hex` 15483 B / `.bin` 5480 B，基址 0x08000000 |
-| 仿真冒烟（QEMU + 主机桩，无需硬件） | ✅ `scripts\qemu-run.ps1`：F100RB 在 `-M stm32vldiscovery` 3 秒跑出 437 行 tick |
+| 仿真冒烟（QEMU + 主机桩，无需硬件） | ✅ `scripts\qemu-run.ps1`：F100RB 在 `-M stm32vldiscovery` 3 秒跑出 437 行 tick；`tests/host_sim/run-sim.ps1` 在 PC 上跑生成工程的 `main.c` 与 `system_clock.c` 失败分支 |
 | 新建工程向导（字段级规格已定，代码待写） | ⬜ P0-2 第 3~4 步（规格见规划 §6.13） |
 | 调试接入（自研 RunConfiguration + GDB Server） | ⬜ P0-3（内置 `BareMetal` 插件零导出、不可复用，D20） |
 
-完整设计与决策见仓库根目录的 **`QtCreator_MCU插件开发规划.md`**（v2.17，含缺口表 M1~M60、决策表 D1~D32、P0-1~P0-4 拆分、编译链接全链路、pack 盘点）。
+完整设计与决策见仓库根目录的 **`QtCreator_MCU插件开发规划.md`**（v2.18，含缺口表 M1~M60、决策表 D1~D32、P0-1~P0-4 拆分、编译链接全链路、pack 盘点）。
 
 ## 目录
 
@@ -86,6 +86,7 @@ docs 数据（_pack_survey.txt / _pack_detail.txt）  tools 下 21 个 pack 的�
 
 ```powershell
 # 单测（domain 8 + generator 7 + settings 7 + pack_locator 4 = 26 例，0 skip）
+# -Test 还会生成临时工程跑 host_sim 两个模式；-NoSim 可跳过仿真只跑 ctest
 .\build.ps1 -Test
 # 或手工：
 $env:Path='D:\Qt\6.11.3\msvc2022_64\bin;'+$env:Path
@@ -111,6 +112,12 @@ cmake --build --preset debug
 & .\build\src\mcupack_gen.exe '.\tools\Keil.STM32F1xx_DFP.2.4.0.pack' `
     --device STM32F103ZET6 --out .\out\board-m3s --hse 8000000 --led E5 --led-active-low
 
+# 主机桩仿真（不需要硬件/模拟器）：点灯翻转 + 波特率 + 端口时钟
+.\tests\host_sim\run-sim.ps1 -Project .\out\board-m3s
+
+# 时钟失败分支回归（PLL 不锁 / SWS 切不过 → 必须回退 HSI 且把 SW 写回 HSI）
+.\tests\host_sim\run-sim.ps1 -Project .\out\board-m3s -Clock
+
 # 部署工具：探测 IDE 环境是否齐备
 .\tools\setup\mcupack-setup.ps1 -Action Check -IdePath 'D:\Qt\qtcreator-20.0.2' -ToolsRoot '.'
 ```
@@ -122,7 +129,11 @@ cmake --build --preset debug
 
 ## 许可
 
-待定（规划中倾向 GPLv3 兼容，见决策 D9）。第三方资产（CMSIS、厂商 pack、SPL/HAL）各自的许可证随包保留，不并入本仓库。
+本仓库源码以 **GPL-3.0-or-later** 发布（全文见 `LICENSE`）。第三方组件与测试夹具的许可、条款副本见
+`THIRD-PARTY.md`：Arm CMSIS 头为 Apache-2.0（`LICENSES/Apache-2.0.txt`），`tests/data/packs/mini-f1.pack`
+内的 ST 器件头与 SVD 适用 **ST SLA0044 Rev5**（全文随仓库提供 `tests/data/ST-SLA0044.txt`）。
+
+注意：仓库托管在公开 Gitee，**推送即分发**，所以夹具按上述条款随附副本，不能再用"仅内部使用"免责。
 
 ## 说明
 

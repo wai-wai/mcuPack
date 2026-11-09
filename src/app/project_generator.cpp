@@ -256,7 +256,7 @@ QString systemClockSource(const QString &deviceHeader, quint32 hseHz)
     out << QStringLiteral("               | RCC_CFGR_ADCPRE_DIV6 | RCC_CFGR_PLLSRC | RCC_CFGR_PLLMULL9;");
     out << QStringLiteral("    RCC->CR |= RCC_CR_PLLON;");
     out << QStringLiteral("    {");
-    out << QStringLiteral("        uint32_t timeout = 0x20000u;   /* 约数 ms @ HSI 8 MHz，只为不把板子等死 */");
+    out << QStringLiteral("        uint32_t timeout = 0x20000u;   /* 131072 次循环：@ HSI 8 MHz 实测 100~160 ms，只为不把板子等死 */");
     out << QStringLiteral("        while ((RCC->CR & RCC_CR_PLLRDY) == 0u) {");
     out << QStringLiteral("            if ((--timeout) == 0u) {");
     out << QStringLiteral("                g_mcupack_clock_failed = 1u;   /* PLL 没锁上：保持 HSI，程序照跑 */");
@@ -270,6 +270,14 @@ QString systemClockSource(const QString &deviceHeader, quint32 hseHz)
     out << QStringLiteral("        uint32_t timeout = 0x20000u;   /* 切换 SWS 同样限时（M56） */");
     out << QStringLiteral("        while ((RCC->CFGR & RCC_CFGR_SWS) != RCC_CFGR_SWS_PLL) {");
     out << QStringLiteral("            if ((--timeout) == 0u) {");
+    out << QStringLiteral("                /* 关键：SW 已经写成 PLL，超时后必须写回 HSI。");
+    out << QStringLiteral("                   否则硬件稍后真正锁定时实际跑 72 MHz，而软件按 8 MHz 算波特率/延时，全差 9 倍。 */");
+    out << QStringLiteral("                RCC->CFGR = (RCC->CFGR & ~RCC_CFGR_SW) | RCC_CFGR_SW_HSI;");
+    out << QStringLiteral("                timeout = 0x2000u;");
+    out << QStringLiteral("                while ((RCC->CFGR & RCC_CFGR_SWS) != RCC_CFGR_SWS_HSI) {");
+    out << QStringLiteral("                    if ((--timeout) == 0u)");
+    out << QStringLiteral("                        break;   /* HSI 是复位默认源；切不回去就只留标志给上层 */");
+    out << QStringLiteral("                }");
     out << QStringLiteral("                g_mcupack_clock_failed = 1u;");
     out << QStringLiteral("                SystemCoreClock = 8000000u;");
     out << QStringLiteral("                return;");

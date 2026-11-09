@@ -151,6 +151,9 @@ void GeneratorTests::generateF103Ze()
     QVERIFY(clock.contains(QStringLiteral("g_mcupack_clock_failed = 0u")));
     QCOMPARE(clock.count(QStringLiteral("0x20000u")), 2);   // PLLRDY + SWS 两处各一个超时预算
     QVERIFY(!clock.contains(QStringLiteral("while ((RCC->CR & RCC_CR_PLLRDY) == 0u) {\n    }")));
+    // 第二处超时（等 SWS 切到 PLL）必须把 SW 写回 HSI，否则硬件稍后锁定就是 72/8 MHz 不一致
+    QVERIFY(clock.contains(QStringLiteral("(RCC->CFGR & ~RCC_CFGR_SW) | RCC_CFGR_SW_HSI")));
+    QVERIFY(clock.contains(QStringLiteral("RCC_CFGR_SWS_HSI")));
 
     const QString ld = readFile(out + QStringLiteral("/ld/stm32f103ze.ld"));
     QVERIFY(ld.contains(QStringLiteral("__ROM_SIZE = 0x00080000")));
