@@ -1,0 +1,4 @@
+# 许可证文本按原始字节入库（不做 CRLF/LF 归一化），保证与上游副本一致
+LICENSE                       -text
+LICENSES/*.txt                -text
+tests/data/ST-SLA0044.txt     -text
