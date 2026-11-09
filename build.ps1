@@ -34,7 +34,7 @@ $QtcRoot  = 'D:\Qt\qtcreator-20.0.2'
 $QtRoot   = 'D:\Qt\6.11.3\msvc2022_64'
 $CMake    = 'D:\Qt\Tools\CMake_64\bin\cmake.exe'
 $Ninja    = 'D:\Qt\Tools\Ninja\ninja.exe'
-$SrcDir   = 'E:\work\mcuPlugin\src'
+$SrcDir   = 'E:\work\mcuPlugin'            # 顶层 CMakeLists（src/ 与 tests/ 在其下）
 $BuildDir = 'E:\work\mcuPlugin\build'
 # ---------------------------------------------------------------------------
 

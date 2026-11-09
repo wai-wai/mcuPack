@@ -1,9 +1,9 @@
 # Qt Creator 单片机（CMSIS-Pack）插件开发规划
 
-> 版本：v2.10（v2.9 之上新增 §6.12.2~6.12.4 工具链抽象落地 / 构建接入 / CMSIS 实测，§8.3 模块就绪矩阵，附录 J 二十个 pack 盘点，M44 已实现、M54 新增、M55 与 P6 新增：GUI（LVGL）移出"明确不做"改为后期预留）
+> 版本：v2.11（v2.10 之上新增 §6.12.5：M1 起步落地——REG 模板三件套 + 生成器竖线 + 13 例单测，F103ZE 真编真链 FLASH 5088 B / RAM 432 B；M1/M24/M38 改「已实现」；§8.3 就绪矩阵补 4 行）
 > 日期：2026-11-09
 > 基线：Qt Creator 20.0.2（实装于 `D:\Qt\qtcreator-20.0.2`）
-> 状态：规划定稿；源码开发待 VS 2022（MSVC）安装完成后启动
+> 状态：**源码开发已启动**（P-1 环境 ✅、P0-1 解析 ✅、M1 REG 竖线 ✅、M24 presets ✅；下一站 P0-2 向导）
 
 ---
 
@@ -1160,6 +1160,59 @@ int _write(int fd, char *buf, int len)
 2. **`--defsym=__ROM_BASE=…` 覆盖不了脚本里的常量**：第一次链接产物落在 `0x00000000`（objdump 实证），因为脚本内 `__ROM_BASE = 0x00000000;` 的赋值优先。→ `LdBuilder` 必须**直接改写脚本里的 ROM/RAM/stack/heap 四个常量**再交给链接器，不能靠命令行。
 3. **CMSIS 的 startup 里是 `bl _start` 而不是 `bl main`**：加 `-nostartfiles` 会报 `undefined reference to '_start'`。两种正解：链接 newlib 的 crt0（去掉 `-nostartfiles`），或在自己产的模板里把这一条改成 `bl main` 并紧跟 `__libc_init_array`。
 
+### 6.12.5 M1 起步落地：REG 模板三件套 + 生成器竖线（2026-11-09）
+
+**已落代码（全部真编真跑，不是设计稿）**
+
+| 层 | 模块 | 职责 | 状态 |
+|---|---|---|---|
+| domain | `svd_interrupts` | 从 SVD 抽 `<interrupt>`（名字+序号），同号去重、按号排序、截断不丢数据 | ✅ 单测覆盖 |
+| domain | `ld_script_builder` | 由 IROM/IRAM 生成 `.ld`：6 个常量写进脚本本体 + copy/zero 表 + 栈堆断言 | ✅ 单测覆盖 |
+| app | `template_catalog` | 四套模板的**数据描述**（文件清单/资产要求/是否已实现），加模板不改代码 | ✅ REG 实现，SPL/LL/HAL 明确拒绝 |
+| app | `device_resolver` | 订购型号 → 器件名三级匹配：器件名 → variant → 最长前缀 | ✅ 单测覆盖 |
+| app | `project_generator` | pack + 器件 + 模板 → 可构建工程（17 个文件） | ✅ 端到端实测 |
+| tools | `mcupack_gen` | 生成器 CLI，不进 IDE 也能出工程 | ✅ |
+| tests | `test_domain` / `test_generator` | Qt Test + ctest，13 个用例 | ✅ 8+7 全通过 |
+
+**生成的工程结构（F103ZE / REG）**
+
+```
+<工程>/CMakeLists.txt          目标 + 头目录 + 器件宏（来自 pdsc compile@define）
+<工程>/CMakePresets.json       debug/release 两个 preset，工具链文件用 ${sourceDir} 宏
+<工程>/cmake/arm-none-eabi.cmake
+<工程>/ld/stm32f103ze.ld       4 个内存常量 + copy/zero 表
+<工程>/src/startup.c           68 项向量表（16 系统 + 52 外设，弱符号 alias）
+<工程>/src/system_clock.c      HSE 8 MHz → 72 MHz，起振失败自动退回 HSI
+<工程>/src/syscalls.c          _write → USART1（115200），printf 直接能打印
+<工程>/src/main.c              USART1 打印 + PA5 翻转
+<工程>/include/                器件头 2 个 + CMSIS Core 5 个
+<工程>/mcupack/mcu_project.json 器件/模板/工具链/中断数
+```
+
+**真编真链实测（`cmake --preset debug` → `cmake --build --preset debug`）**
+
+| 项 | 结果 |
+|---|---|
+| 配置 | CMake 3.30.5 + Ninja + arm-none-eabi-gcc 12.3.1，preset 的 `${sourceDir}` 宏正常展开 |
+| 编译 | 4 个 C 文件全部通过（`-std=gnu11 -Wall -Wextra`） |
+| 链接 | `FLASH 5088 B / 512 KB (0.97%)`、`RAM 432 B / 64 KB (0.66%)` |
+| 产物 | `stm32f103ze`(elf 35964 B)、`.bin` 5184 B、`.hex` 14644 B，POST_BUILD 自动产出 |
+| 向量表 | `g_pfnVectors = 0x08000000`（`nm` 实证），`__StackTop = 0x20010000` |
+| 弱符号 | `USART1_IRQHandler = 0x080001b8 (W)`，可被用户代码覆盖 |
+| 第二器件 | `STM32F103VCT6` → 器件 `STM32F103VC`，`__ROM_SIZE=0x00040000`、`__RAM_SIZE=0x0000C000` |
+
+**这次真编译暴露的 5 个坑（已修，都是"看着对、一编就错"）**
+
+1. **生成的源码不能照抄 pdsc 的 header 相对路径**：pdsc 写 `Device/Include/stm32f10x.h`，头拷到 `include/` 后必须 `#include "stm32f10x.h"`（basename）。否则 `fatal error: Device/Include/stm32f10x.h: No such file or directory`。
+2. **`compile@define` 必须落到 `target_compile_definitions`**：`stm32f10x.h` 靠 `STM32F10X_HD` 分派器件定义，漏了就是 `#error "Please select first the target STM32F10x device"`。
+3. **copy/zero 表符号不能用 CMSIS 的保留名**：`cmsis_gcc.h` 已声明 `extern const __copy_table_t __copy_table_start__`，若再声明 `uint32_t[]` 直接 `conflicting type qualifiers`。→ 链接脚本与 startup 统一改用 `__mcupack_copy_table_start__` 等前缀名。
+4. **`-nostartfiles` 下 `__libc_init_array` 找不到 `_init`**：crti.o 不参与链接，`undefined reference to '_init'`。→ startup.c 里给 `_init`/`_fini` 空实现（固定在模板里，不靠链接参数绕）。
+5. **`startup.c` 不要 include `core_cm3.h`**：§6.12.4 纪律①在这里第二次复现（`IRQn_Type` 未定义）。startup 只需要 `stdint.h`，器件头由其他 `.c` 负责引入。
+
+**另有一条 pack 事实（推翻原假设）**
+
+`Keil.STM32F1xx_DFP.2.4.0` 整包**没有任何 `<variant>` 节点**（全包搜索 `STM32F103VCT6` 零命中）。所以 M38 的别名规则不能依赖 pack，必须有"最长器件名前缀 + 残差 ≤4 字符"的推导兜底（实测 `STM32F103VCT6 → STM32F103VC`、`STM32F103ZET6 → STM32F103ZE` 均命中）；命中后必须**明确告知用户这是推导结果**，不能静默替换。
+
 ## 7. 工具链版本兼容策略
 
 ### 7.1 三条铁律
@@ -1305,18 +1358,22 @@ E:\work\mcuPlugin\
 | 入口 | 插件骨架 | `mcupackplugin` | 两个菜单动作在 IDE 里可点 |
 | 构建 | 工具链文件 | `cmake/arm-none-eabi.cmake` | 最小固件 elf/bin/hex 真产出 |
 | infra | CMSIS 基础资产 | `tools\sdk\cmsis` | ✅ Core 头 30 个 + ARMCM3/4 参考 startup/ld，实测编译与链接均通过（§6.12.4） |
+| domain | SVD 中断抽取 | `svd_interrupts` | F1 SVD 67 个 `<interrupt>` → 68 项向量表；单测 2 例 |
+| domain | 链接脚本生成 | `ld_script_builder` | 由 IROM/IRAM 生成 `.ld`，F103ZE 真链通过（§6.12.5） |
+| app | 生成器竖线（REG） | `template_catalog` / `device_resolver` / `project_generator` | F103ZE 工程 17 文件 + `cmake --preset debug` 真编译；FLASH 5088 B / RAM 432 B |
+| tests | 单测基线 | `tests/test_domain` / `tests/test_generator` | ctest 13 例全通过（8 + 7） |
 
 **未落地：目录都还没建**（这是下一阶段的实打实工作量，不是"再补点代码"）
 
 | 层 | 模块 | 目录 | 卡在谁身上 |
 |---|---|---|---|
 | ui | 器件树、向导页、设置页、SVD dock、串口终端 | `src/ui/` | 需要 app 层先给出"取什么数据"的接口 |
-| app | 向导编排、生成器、调试预设、Kit 引导、诊断包 | `src/app/` | **依赖 M1 四套模板规范定稿**，否则生成器写出来必重写 |
+| app | 向导编排、调试预设、Kit 引导、诊断包 | `src/app/` | 生成器（REG）已通；向导与调试预设待 P0-2/P0-3 |
 | ide | runconfig、debugserver、QtC 适配 | `src/ide/` | D20 已定，但需先有 M46 的产物路径约定 |
 | infra | 缓存、下载引擎、探针枚举 | `src/infra/` | 枚举/下载均未开工 |
-| domain | LdBuilder、模板引擎、订购别名索引 | — | 未开工 |
+| domain | 模板引擎（SPL/LL/HAL 裁剪规则） | — | REG 已通；其余三套要等 Cube 资产落位（D23） |
 
-**一句话结论**：地基（domain + infra）**已就绪 6/10**；上层（ui / app / ide）**0/3**。现在能独立验证的只有"解析 → 探测 → 构建文件"这条竖线；要做到"向导点几下就出一个能烧的工程"，必须先把 **M1（模板规范）** 钉死 —— 它是 app 层的输入契约，也是 §15.3 补齐顺序里的第 2 项。
+**一句话结论**：地基（domain + infra）**已就绪 8/10**（新增 SVD 抽取、LdBuilder），app **1/3**（生成器竖线通了，向导编排与调试预设未开工），ui/ide **0/2**。现在已经能从 pack 一路走到"能烧的 elf"，缺的是把这条竖线接到 IDE：P0-2 向导、P0-3 Kit/调试、P0-4 模板扩展。
 
 ## 9. 分阶段实施路线
 
@@ -1544,7 +1601,7 @@ E:\work\mcuPlugin\
 
 | # | 缺口 | 为什么重要 | 补法 | 优先级 |
 |---|---|---|---|---|
-| M1 | **模板规范（四套）**（REG/SPL/LL/HAL 各自的文件清单、`main.c` 结构、startup 用 `.s` 还是 `.c`、`system_xxx.c`/`msp`/`conf` 处理、裁剪规则） | 四套模板 × 裁剪规则，是本项目最重的资产层；改一次＝跑全量回归 | 一份《模板规范》+ 每套 1 个完整样例工程（F103ZET6、F407ZGT6） | 🔴 必须 |
+| M1 | **模板规范（四套）**（REG/SPL/LL/HAL 各自的文件清单、`main.c` 结构、startup 用 `.s` 还是 `.c`、`system_xxx.c`/`msp`/`conf` 处理、裁剪规则） | 四套模板 × 裁剪规则，是本项目最重的资产层；改一次＝跑全量回归 | 一份《模板规范》+ 每套 1 个完整样例工程（F103ZET6、F407ZGT6） | 🔴 必须（**REG ✅ 已实现**：`startup.c`（C 形态，非 `.s`）+`system_clock.c`+`syscalls.c`+`ld`，F103ZE 真编真链通过；SPL/LL/HAL 待 Cube 资产） |
 | M2 | **首批器件清单（已定，仅 M3）**：`STM32F103ZET6`（LQFP144，512K Flash/64K RAM）、`STM32F103VCT6`（LQFP100，256K Flash/48K RAM）；**F4 本期不做** | 两款同系列、不同封装与容量，覆盖“引脚数/Flash 大小”两条生成分支 | 补 Pack 版本与探针型号即可开工 | 🔴 必须 |
 | M3 | **UI 原型**（向导 5 页字段、芯片树布局、搜索与预览、设置页、首次启动引导） | 现在只有文字流程，没有字段级设计；边写边改 UI 是最常见返工 | 一页线框图（手绘/Figma 均可）+ 字段清单 | 🔴 必须 |
 | M4 | **非功能指标**（向导打开 ≤2s（命中缓存）；首扫 10 万器件 ≤30s 且不阻塞 UI；内存 ≤300MB；插件包 ≤15MB） | 没有阈值就没有“通过/不通过”，性能问题只能事后补救 | 写进 §11 测试表，做成可测项 | 🔴 必须 |
@@ -1566,7 +1623,7 @@ E:\work\mcuPlugin\
 | M20 | **aria2 集成与回退链**（RPC 提交多源、进度解析、进程清理、失败退 Qt 原生、GPL 声明） | 大包（Cube 300~600 MB）用单连接下载极易中断；aria2 又能显著提速 | 写成 `DownloadEngine` 抽象（Qt / aria2 两后端）+ 集成测试（拉 200 MB 假包） | 🔴 必须 |
 | M21 | **接口稳定性回归**（新增器件/内核/模板时必须“只加实现不改调用方”） | 这是“后续方便增加”的唯一保证；否则一年后又是硬编码 | 建 3 条扩展用例：① 加一颗 F103C8T6（零代码）② 加一个假内核 profile ③ 加一套 stub 模板；进 CI | 🔴 必须 |
 | M23 | **Kit / 编译器接入**（内置无 ARM GCC；`CustomToolchain`/`GccToolchainFactory` 不可用） | 不解决则“打开工程无法构建”，比调试更早卡 | 按 §6.9 路线 A：引导页 3 步 + `RunDeviceKitAspect::setDevice()` 自动绑设备；验收 = 新机器从零到能点“构建”≤5 分钟 | 🔴 必须 |
-| M24 | **构建双通道**（`cmake/arm-none-eabi.cmake` + `CMakePresets.json`） | 只靠 Kit 才能编＝换机器就废；也挡住 CI 与团队协作 | 两个 preset（debug/release）；验收 = 无 IDE 环境纯 CLI 构建成功。**已产出** `cmake/arm-none-eabi.cmake`，F103ZE 最小工程真编真链（elf 5368 B / bin 136 B / hex 440 B，§6.12.3）；`CMakePresets.json` 待模板定稿后随生成器一起出| 🔴 必须（工具链文件 ✅ / presets 待做） |
+| M24 | **构建双通道**（`cmake/arm-none-eabi.cmake` + `CMakePresets.json`） | 只靠 Kit 才能编＝换机器就废；也挡住 CI 与团队协作 | 两个 preset（debug/release）；验收 = 无 IDE 环境纯 CLI 构建成功。**已产出** 工具链文件与生成器自动写出的 `CMakePresets.json`（`${sourceDir}` 宏 + 缓存变量），F103ZE 工程 `cmake --preset debug` 实测构建成功（§6.12.5） | 🔴 必须（✅ 已实现） |
 | M25 | **ProjectType 取舍验证**（§6.10） | 做错会与 CMake 支持抢工程，返工成本高 | 一条冒烟：BareMetal Run 配置能否挂 CMake 工程；挂不上再补薄子类 | 🔴 必须 |
 | M26 | **烧录（Flash-only）通道** | “只烧不调”是产线/量产场景刚需；`compare-sections` 校验也依赖它 | 先确认 BareMetal 是否提供 flash-only run；不支持则用 pyOCD/OpenOCD CLI 兜底并回读校验 | 🟡 建议 |
 | M27 | **已有工程接入**（给现有 CMake 工程“加 MCU 支持”） | 用户常常已有工程，只能新建会流失 | 明确取舍：P1 前不做，文档写清“本期只做新建”；P4 加向导第二模式 | 🟡 建议 |
@@ -1581,7 +1638,7 @@ E:\work\mcuPlugin\
 | M35 | **探针驱动检测**（J-Link / ST-Link / DAPLink 驱动是否安装、设备是否被占用、端口冲突） | "一键"最常见的失败不是参数错，而是驱动没装/被别的进程占着 | `SelfCheck` 增探针检测项，失败时给"装哪个驱动/关哪个进程"的具体指引 | 🔴 必须 |
 | M36 | **基础运行资产来源**（GCC startup `.s`、`system_stm32f10x.c`、CMSIS core 头 `core_cm3.h`） | **实测**：F1 pack 里 `core_cm3.h` **0 个**、`gcc` 条目 **0 个**、42 个 startup 全是 Keil ARM 语法，`system_stm32f10x.c` 只在 Keil 板级例程目录里 —— 即"只吃 pack"生成不出 GCC 工程 | 从 STM32CubeF1 的 `Drivers/CMSIS/Device/ST/STM32F1xx/Source/Templates/{gcc,system_stm32f10x.c}` + `Drivers/CMSIS/Include` 取，pack 只供 `stm32f10x.h`；**首次取回后缓存到 `tools\sdk\cmsis\`，之后离线可用**。**2026-11-09 再实测**：`ARM.CMSIS.5.9.0` 提供 30 个 core 头（含 `core_cm3/4.h`）与 ARMCM3/4 的 GCC startup+`.ld`，已落 `tools\sdk\cmsis`；`Keil.STM32F4xx_DFP.2.13/2.17` 自带 23 个 GCC startup（F1 仍是 0）| 🔴 必须（P1 立刻撞） |
 | M37 | **板级参数**（HSE 晶振频率、PLL 目标、Flash latency、向量表偏移、上电延时） | "一键"必须有个"默认板"的假设；用户板是 12 MHz 晶振时，按 8 MHz 推导会**跑飞且现象诡异**（串口波特率全错） | 默认 HSE=8 MHz、目标=器件 `Dclock`、VTOR=0x08000000；向导加一页"板级参数"（默认折叠，展开可改）；落到 `SystemInit` 里 | 🔴 必须 |
-| M38 | **订购型号 ↔ 器件名 别名规则**（`STM32F103ZET6` → `STM32F103ZE`） | P0-2 向导立刻要用；F103 在 pdsc 里**没有 `<variant>`**，别名只能靠规则推导 | 规则：优先 `variants` 精确命中；否则按"去掉封装+温度两位后缀"匹配（`^(STM32[A-Z]\d{3}[A-Z])[A-Z][67]$`）；再不中做前缀/包含匹配并标"猜测"，让用户确认 | 🔴 必须（P0-2 立即需要） |
+| M38 | **订购型号 ↔ 器件名 别名规则**（`STM32F103ZET6` → `STM32F103ZE`） | P0-2 向导立刻要用；F1 在 pdsc 里**没有 `<variant>`**，别名只能靠规则推导 | 规则已实现：器件名全等 → `variant` 全等 → 最长器件名前缀（残差 ≤4 字符）；命中前缀时生成结果带"按前缀匹配"告警让用户确认。实测 `STM32F103VCT6→STM32F103VC`、`ZET6→ZE` 均命中 | 🔴 必须（✅ 已实现） |
 | M39 | **同一器件多来源冲突**（Keil pack / 厂商 pack / 手工导入） | 装两个 pack 后同一 `STM32F103ZE` 出现两份，静默取后者 = 内存映射可能错 | 优先级：厂商官方包 > Keil 包 > 手工；UI 标"多来源"并允许手选；**不静默覆盖** | 🟡 建议 |
 | M40 | **健壮性隔离**（畸形 pdsc 不崩 IDE、zip bomb、XML 实体炸弹、残留进程/临时文件回收） | M5 只写了 zip-slip；解析炸在 IDE 主线程里就是"整个 IDE 崩了" | 解析全程 `try/catch` + 条目数/解压总量/XML 嵌套深度上限；server 进程由 `DebugServerSupervisor` 兜底回收；临时目录用 `QTemporaryDir` | 🔴 必须 |
 | M41 | **UI 与 IDE 一致性**（暗色主题/高 DPI/主题色、空状态、首次引导） | 风格不统一会被当成"外挂软件"；没有 pack 时若什么都不显示，用户以为插件坏了 | 全部用 `Utils::Theme` 取色 + IDE 图标；空状态给"导入本地 pack / 打开商店"两个按钮 | 🟡 建议 |

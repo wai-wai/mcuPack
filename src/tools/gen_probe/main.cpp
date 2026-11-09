@@ -1,0 +1,136 @@
+// Copyright (C) 2026 mcuPlugin project
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// 生成器 CLI（M1）：不依赖 IDE，直接由 pack 产出可构建工程。
+// 用途：① 回归（ctest 之外的真编译验证）② 用户机器上“手工救砖”。
+//
+// 用法：
+//   mcupack_gen <pack> --device STM32F103ZE --out D:/tmp/f103 [--template reg]
+//               [--gcc <工具链根>] [--toolchain <arm-none-eabi.cmake>]
+//               [--cmsis <Include 目录>] [--cpu cortex-m3] [--hse 8000000]
+//               [--stack 0x400] [--heap 0xC00] [--force]
+
+#include "project_generator.h"
+#include "template_catalog.h"
+
+#include <QCoreApplication>
+#include <QDir>
+#include <QStringList>
+
+#include <cstdio>
+
+using namespace McuPack;
+
+static quint32 parseSize(const QString &s, bool *ok)
+{
+    QString t = s;
+    bool hex = t.startsWith(QLatin1String("0x"), Qt::CaseInsensitive);
+    if (hex)
+        t = t.mid(2);
+    const auto v = t.toUInt(ok, hex ? 16 : 10);
+    return *ok ? v : 0;
+}
+
+int main(int argc, char **argv)
+{
+    QCoreApplication app(argc, argv);
+    const QStringList args = app.arguments();
+
+    QString pack;
+    QString device;
+    QString out;
+    QString tmpl = QStringLiteral("reg");
+    QString gcc = QStringLiteral("E:/work/mcuPlugin/tools/sdk/gcc-12.3");
+    QString toolchain = QStringLiteral("E:/work/mcuPlugin/cmake/arm-none-eabi.cmake");
+    QString cmsis = QStringLiteral("E:/work/mcuPlugin/tools/sdk/cmsis/Include");
+    QString cpu = QStringLiteral("cortex-m3");
+    quint32 stack = 0x400;
+    quint32 heap = 0xC00;
+    quint32 hse = 8000000;
+    bool force = false;
+
+    for (int i = 1; i < args.size(); ++i) {
+        const QString a = args.at(i);
+        auto next = [&]() -> QString { return (i + 1 < args.size()) ? args.at(++i) : QString(); };
+        bool ok = true;
+        if (a == QLatin1String("--device"))
+            device = next();
+        else if (a == QLatin1String("--out"))
+            out = next();
+        else if (a == QLatin1String("--template"))
+            tmpl = next();
+        else if (a == QLatin1String("--gcc"))
+            gcc = next();
+        else if (a == QLatin1String("--toolchain"))
+            toolchain = next();
+        else if (a == QLatin1String("--cmsis"))
+            cmsis = next();
+        else if (a == QLatin1String("--cpu"))
+            cpu = next();
+        else if (a == QLatin1String("--stack"))
+            stack = parseSize(next(), &ok);
+        else if (a == QLatin1String("--heap"))
+            heap = parseSize(next(), &ok);
+        else if (a == QLatin1String("--hse"))
+            hse = parseSize(next(), &ok);
+        else if (a == QLatin1String("--force"))
+            force = true;
+        else if (a == QLatin1String("--list-templates")) {
+            for (const auto &t : App::TemplateCatalog::all()) {
+                std::printf("[%s] %-10s implemented=%s %s\n", qPrintable(t.id),
+                            qPrintable(t.displayName), t.implemented ? "yes" : "no",
+                            qPrintable(t.implementedNote));
+            }
+            return 0;
+        } else if (!a.startsWith(QLatin1String("--"))) {
+            pack = a;
+        } else {
+            std::fprintf(stderr, "[ERR] 未知参数：%s\n", qPrintable(a));
+            return 2;
+        }
+    }
+
+    if (pack.isEmpty() || device.isEmpty() || out.isEmpty()) {
+        std::fprintf(stderr,
+                     "用法：mcupack_gen <pack> --device <器件名|订购型号> --out <目录> "
+                     "[--template reg|spl|ll|hal] [--gcc <dir>] [--toolchain <file>] "
+                     "[--cmsis <Include>] [--cpu cortex-m3] [--hse N] [--stack N] [--heap N] [--force]\n"
+                     "      mcupack_gen --list-templates\n");
+        return 2;
+    }
+
+    App::GenerationRequest req;
+    req.packPath = pack;
+    req.deviceName = device;
+    req.outputDir = out;
+    req.projectName = QString();
+    req.gccDir = gcc;
+    req.toolchainFile = toolchain;
+    req.cmsisIncludeDir = cmsis;
+    req.cpu = cpu;
+    req.stackSize = stack;
+    req.heapSize = heap;
+    req.hseHz = hse;
+    req.force = force;
+    App::TemplateSpec spec;
+    if (!App::TemplateCatalog::findById(tmpl, &spec)) {
+        std::fprintf(stderr, "[ERR] 未知模板：%s\n", qPrintable(tmpl));
+        return 2;
+    }
+    req.kind = spec.kind;
+
+    const App::GenerationResult res = App::ProjectGenerator::generate(req);
+    if (!res.ok) {
+        std::fprintf(stderr, "[ERR] %s\n", qPrintable(res.message));
+        return 3;
+    }
+    std::printf("[OK] %s\n", qPrintable(res.message));
+    std::printf("     device=%s core=%s interrupts=%d\n", qPrintable(res.device),
+                qPrintable(res.coreHeader), res.interruptCount);
+    for (const QString &w : res.warnings)
+        std::printf("[WARN] %s\n", qPrintable(w));
+    std::printf("     files=%d\n", static_cast<int>(res.files.size()));
+    for (const QString &f : res.files)
+        std::printf("     %s\n", qPrintable(f));
+    return 0;
+}

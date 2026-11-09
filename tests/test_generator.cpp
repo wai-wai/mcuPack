@@ -1,0 +1,186 @@
+// Copyright (C) 2026 mcuPlugin project
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// 生成器端到端用例：拿本机真实的 F1 pack 生成一份工程，检查“事实有没有落到文件里”。
+// pack 不在（新机器 clone 后没解压）就 skip —— 不让缺资产变成红灯。
+
+#include "test_generator.h"
+
+#include "device_resolver.h"
+#include "project_generator.h"
+#include "template_catalog.h"
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QTemporaryDir>
+#include <QTest>
+
+using namespace McuPack;
+
+namespace {
+
+QString repoRoot()
+{
+    return qEnvironmentVariable("MCUPACK_REPO", QStringLiteral("E:/work/mcuPlugin"));
+}
+
+QString f1Pack()
+{
+    const QString env = qEnvironmentVariable("MCUPACK_F1_PACK");
+    if (!env.isEmpty())
+        return env;
+    return repoRoot() + QStringLiteral("/tools/Keil.STM32F1xx_DFP.2.4.0.pack");
+}
+
+QString readFile(const QString &path)
+{
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly))
+        return QString();
+    return QString::fromUtf8(f.readAll());
+}
+
+} // namespace
+
+void GeneratorTests::templateCatalogIsConsistent()
+{
+    const auto all = App::TemplateCatalog::all();
+    QCOMPARE(all.size(), 4);
+    QCOMPARE(App::TemplateCatalog::id(App::TemplateKind::Reg), QStringLiteral("reg"));
+    App::TemplateSpec reg;
+    QVERIFY(App::TemplateCatalog::find(App::TemplateKind::Reg, &reg));
+    QVERIFY(reg.implemented);   // 本期只承诺 REG
+    App::TemplateSpec spl;
+    QVERIFY(App::TemplateCatalog::findById(QStringLiteral("spl"), &spl));
+    QVERIFY(!spl.implemented);
+}
+
+void GeneratorTests::deviceResolverPrefersLongestPrefix()
+{
+    Domain::DeviceIndex idx;
+    Domain::DeviceDescriptor a;
+    a.name = QStringLiteral("STM32F103VC");
+    Domain::DeviceDescriptor b;
+    b.name = QStringLiteral("STM32F103V");
+    b.variants = {QStringLiteral("STM32F103VBT6")};
+    idx.devices = {a, b};
+
+    QCOMPARE(App::DeviceResolver::resolve(idx, QStringLiteral("STM32F103VC")).strategy,
+             QStringLiteral("exact-name"));
+    QCOMPARE(App::DeviceResolver::resolve(idx, QStringLiteral("STM32F103VBT6")).strategy,
+             QStringLiteral("exact-variant"));
+
+    const auto order = App::DeviceResolver::resolve(idx, QStringLiteral("STM32F103VCT6"));
+    QVERIFY(order.device != nullptr);
+    QCOMPARE(order.strategy, QStringLiteral("order-code-prefix"));
+    QCOMPARE(order.device->name, QStringLiteral("STM32F103VC"));   // 最长前缀胜出
+
+    QVERIFY(App::DeviceResolver::resolve(idx, QStringLiteral("ATMEGA328")).device == nullptr);
+}
+
+void GeneratorTests::generateF103Ze()
+{
+    const QString pack = f1Pack();
+    if (!QFileInfo::exists(pack))
+        QSKIP("本机没有 F1 pack，跳过端到端用例");
+
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+
+    App::GenerationRequest req;
+    req.packPath = pack;
+    req.deviceName = QStringLiteral("STM32F103ZE");
+    req.outputDir = tmp.path();
+    req.kind = App::TemplateKind::Reg;
+    req.gccDir = repoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+    req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+    req.cmsisIncludeDir = repoRoot() + QStringLiteral("/tools/sdk/cmsis/Include");
+
+    const App::GenerationResult res = App::ProjectGenerator::generate(req);
+    QVERIFY2(res.ok, qPrintable(res.message));
+    QCOMPARE(res.device, QStringLiteral("STM32F103ZE"));
+    QCOMPARE(res.coreHeader, QStringLiteral("core_cm3.h"));
+    QVERIFY(res.interruptCount >= 60);   // F1 实测 68 项（0..67）
+
+    const QString out = tmp.path();
+    const QStringList expected = {QStringLiteral("/CMakeLists.txt"),
+                                  QStringLiteral("/CMakePresets.json"),
+                                  QStringLiteral("/src/startup.c"),
+                                  QStringLiteral("/src/main.c"),
+                                  QStringLiteral("/src/syscalls.c"),
+                                  QStringLiteral("/src/system_clock.c"),
+                                  QStringLiteral("/ld/stm32f103ze.ld"),
+                                  QStringLiteral("/include/stm32f10x.h"),
+                                  QStringLiteral("/include/core_cm3.h"),
+                                  QStringLiteral("/cmake/arm-none-eabi.cmake"),
+                                  QStringLiteral("/mcupack/mcu_project.json")};
+    for (const QString &rel : expected)
+        QVERIFY2(QFileInfo::exists(out + rel), qPrintable(rel));
+
+    const QString startup = readFile(out + QStringLiteral("/src/startup.c"));
+    QVERIFY(startup.contains(QStringLiteral("g_pfnVectors")));
+    QVERIFY(startup.contains(QStringLiteral("USART1_IRQHandler")));
+    QVERIFY(startup.contains(QStringLiteral("__StackTop")));
+
+    const QString ld = readFile(out + QStringLiteral("/ld/stm32f103ze.ld"));
+    QVERIFY(ld.contains(QStringLiteral("__ROM_SIZE = 0x00080000")));
+    QVERIFY(ld.contains(QStringLiteral("__RAM_SIZE = 0x00010000")));
+
+    const QJsonDocument doc = QJsonDocument::fromJson(
+        readFile(out + QStringLiteral("/mcupack/mcu_project.json")).toUtf8());
+    QVERIFY(doc.isObject());
+    const QJsonObject dev = doc.object().value(QStringLiteral("device")).toObject();
+    QCOMPARE(dev.value(QStringLiteral("name")).toString(), QStringLiteral("STM32F103ZE"));
+    QCOMPARE(doc.object().value(QStringLiteral("template")).toString(), QStringLiteral("reg"));
+}
+
+void GeneratorTests::generateVct6UsesSmallerMemory()
+{
+    const QString pack = f1Pack();
+    if (!QFileInfo::exists(pack))
+        QSKIP("本机没有 F1 pack，跳过端到端用例");
+
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+
+    App::GenerationRequest req;
+    req.packPath = pack;
+    req.deviceName = QStringLiteral("STM32F103VCT6");   // 用订购型号走别名匹配
+    req.outputDir = tmp.path();
+    req.gccDir = repoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+    req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+    req.cmsisIncludeDir = repoRoot() + QStringLiteral("/tools/sdk/cmsis/Include");
+
+    const App::GenerationResult res = App::ProjectGenerator::generate(req);
+    QVERIFY2(res.ok, qPrintable(res.message));
+    QCOMPARE(res.device, QStringLiteral("STM32F103VC"));
+    // F1 2.4.0 没有 <variant>，必须走前缀推导并明确告知用户
+    QVERIFY(res.warnings.join(QLatin1Char('|')).contains(QStringLiteral("前缀匹配")));
+
+    const QString ld = readFile(tmp.path() + QStringLiteral("/ld/stm32f103vc.ld"));
+    QVERIFY(ld.contains(QStringLiteral("__ROM_SIZE = 0x00040000")));   // 256 KB
+    QVERIFY(ld.contains(QStringLiteral("__RAM_SIZE = 0x0000C000")));   // 48 KB
+}
+
+void GeneratorTests::unimplementedTemplateRejected()
+{
+    const QString pack = f1Pack();
+    if (!QFileInfo::exists(pack))
+        QSKIP("本机没有 F1 pack，跳过");
+
+    QTemporaryDir tmp;
+    App::GenerationRequest req;
+    req.packPath = pack;
+    req.deviceName = QStringLiteral("STM32F103ZE");
+    req.outputDir = tmp.path();
+    req.kind = App::TemplateKind::Hal;
+
+    const App::GenerationResult res = App::ProjectGenerator::generate(req);
+    QVERIFY(!res.ok);
+    QVERIFY(res.message.contains(QStringLiteral("未实现")));
+}
+
+QTEST_MAIN(GeneratorTests)

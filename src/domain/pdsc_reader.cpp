@@ -205,10 +205,12 @@ DeviceIndex PdscReader::parse(const QByteArray &xml, QString *error)
     }
 
     // 回填 pack 名/版本（<release> 在包尾，设备在包中，故解析完统一补）
+    // 注意：设备创建时拿到的是“还没拼 vendor 前缀”的名字，所以这里必须无条件覆盖，
+    // 只在为空时回填会留下 "STM32F1xx_DFP" 而不是 "Keil.STM32F1xx_DFP"（实测踩过）。
     for (DeviceDescriptor &d : index.devices) {
-        if (d.packName.isEmpty())
+        if (!index.packName.isEmpty())
             d.packName = index.packName;
-        if (d.packVersion.isEmpty())
+        if (!index.packVersion.isEmpty())
             d.packVersion = index.packVersion;
     }
 

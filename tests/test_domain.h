@@ -1,0 +1,23 @@
+// Copyright (C) 2026 mcuPlugin project
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// 说明：测试类放在头文件里，是因为 moc 处理 .cpp 时会先做预处理，
+// 而 .cpp 里嵌着 XML 原文串（R"XML(...)XML"），实测会让 moc 报
+// "No relevant classes found" 并生成 0 字节 .moc（已踩过）。
+
+#pragma once
+
+#include <QObject>
+
+class DomainTests : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void pdscReadsDeviceFacts();
+    void pdscInheritsSubFamilyFacts();
+    void ldScriptUsesDeviceMemory();
+    void ldScriptWithoutMemoryFails();
+    void svdInterruptsParsedAndDeduped();
+    void svdTruncatedKeepsEntries();
+};

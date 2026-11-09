@@ -15,23 +15,30 @@ Qt Creator 20.0.2 的 CMSIS-Pack 单片机插件（工程名 `McuPack`）。
 | 生成工程工具链文件 `cmake/arm-none-eabi.cmake` | ✅ 最小 F103ZE 固件真编真链（elf/bin/hex 均产出） |
 | CMSIS 基础资产（`tools\sdk\cmsis`，30 个 Core 头 + 参考 startup/ld） | ✅ 本地已验证，不入库 |
 | 部署/探测脚本 `tools/setup/mcupack-setup.ps1` | ✅ 探测/安装/回滚/卸载/解压 五动作 |
-| 新建工程向导、四套模板生成器、调试集成 | ⬜ 下一步 |
+| SVD 中断抽取 / 链接脚本生成（domain） | ✅ F1 67 个中断 → 68 项向量表；`ld` 由器件内存生成 |
+| 工程生成器（REG 模板）+ CLI `mcupack_gen` | ✅ F103ZE 生成 17 个文件，`cmake --preset debug` 真编译（FLASH 5088 B / RAM 432 B） |
+| 单测基线（Qt Test + ctest） | ✅ 13 例全通过 |
+| 新建工程向导、SPL/LL/HAL 模板、调试集成 | ⬜ 下一步 |
 
-完整设计与决策见仓库根目录的 **`QtCreator_MCU插件开发规划.md`**（v2.10，含缺口表 M1~M55、决策表 D1~D32、编译链接全链路、pack 盘点）。
+完整设计与决策见仓库根目录的 **`QtCreator_MCU插件开发规划.md`**（v2.11，含缺口表 M1~M55、决策表 D1~D32、编译链接全链路、pack 盘点）。
 
 ## 目录
 
 ```
 QtCreator_MCU插件开发规划.md    规划文档（唯一主产物）
+CMakeLists.txt                 工作区顶层（src/ + tests/）
 build.ps1                      本机构建脚本（配置/编译/安装）
 cmake/arm-none-eabi.cmake      生成的工程用的交叉工具链文件
 src/
   McuPack.json                 插件元数据（Id=mcupack）
   mcupackplugin.{h,cpp}        插件入口
-  domain/                      器件模型、pdsc 解析、工具链数据（纯逻辑，无 Qt UI 依赖）
+  domain/                      器件模型、pdsc 解析、SVD 中断、链接脚本生成、工具链数据
   infra/                       pack 只读访问、工具链探测（进程/文件 IO）
+  app/                         生成器、模板目录、订购别名（编排层）
   tools/pdsc_probe             解析层自检
   tools/toolchain_probe        工具链三版本自检
+  tools/gen_probe              生成器 CLI（mcupack_gen）
+tests/                         Qt Test 用例 + ctest（test_domain / test_generator）
 tools/setup/mcupack-setup.ps1  部署与探测（Check/Install/Rollback/Uninstall/Extract）
 docs 数据（_pack_survey.txt / _pack_detail.txt）  tools 下 20 个 pack 的实测盘点原始数据
 ```
@@ -59,7 +66,7 @@ docs 数据（_pack_survey.txt / _pack_detail.txt）  tools 下 20 个 pack 的�
 .\build.ps1 -Clean
 ```
 
-产物：`build\lib\qtcreator\plugins\McuPack.dll`，另带两个自检程序 `mcupack_pdsc_probe.exe`、`mcupack_toolchain_probe.exe`。
+产物：`build\lib\qtcreator\plugins\McuPack.dll`，另带自检程序 `mcupack_pdsc_probe.exe`、`mcupack_toolchain_probe.exe`（在 `build\src\`）与测试程序 `test_domain.exe`、`test_generator.exe`（在 `build\tests\`）。
 
 三条约定的硬规范（少一条就配不过）：
 1. `PLUGIN_DEPENDS` 必须写 `QtCreator::Core`
@@ -69,11 +76,20 @@ docs 数据（_pack_survey.txt / _pack_detail.txt）  tools 下 20 个 pack 的�
 ## 自检
 
 ```powershell
+# 单测（domain 8 例 + 生成器 7 例；需 Qt bin 在 PATH）
+$env:Path='D:\Qt\6.11.3\msvc2022_64\bin;'+$env:Path
+ctest --test-dir .\build --output-on-failure
+
 # 解析层：给 pack 路径和器件名，打印内存/算法/SVD/宏
-& .\build\mcupack_pdsc_probe.exe '.\tools\Keil.STM32F1xx_DFP.2.4.0.pack' STM32F103ZE
+& .\build\src\mcupack_pdsc_probe.exe '.\tools\Keil.STM32F1xx_DFP.2.4.0.pack' STM32F103ZE
 
 # 工具链探测：三版本能力对比（预期 "OK 全部断言通过"）
-& .\build\mcupack_toolchain_probe.exe '.\tools\sdk\gcc-12.3' '.\tools\sdk\gcc-10.3' '.\tools\sdk\gcc-15.2'
+& .\build\src\mcupack_toolchain_probe.exe '.\tools\sdk\gcc-12.3' '.\tools\sdk\gcc-10.3' '.\tools\sdk\gcc-15.2'
+
+# 生成工程（REG），再用 preset 真编译
+& .\build\src\mcupack_gen.exe '.\tools\Keil.STM32F1xx_DFP.2.4.0.pack' --device STM32F103ZE --out D:\tmp\f103
+cmake --preset debug          # 在 D:\tmp\f103 下
+cmake --build --preset debug
 
 # 部署工具：探测 IDE 环境是否齐备
 .\tools\setup\mcupack-setup.ps1 -Action Check -IdePath 'D:\Qt\qtcreator-20.0.2' -ToolsRoot '.'

@@ -1,0 +1,711 @@
+// Copyright (C) 2026 mcuPlugin project
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "project_generator.h"
+
+#include "device_resolver.h"
+#include "ld_script_builder.h"
+#include "pdsc_reader.h"
+#include "svd_interrupts.h"
+
+#include "pack_archive.h"
+
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QRegularExpression>
+#include <QSet>
+#include <QStringList>
+
+namespace McuPack::App {
+
+namespace {
+
+const QString kCrLf = QStringLiteral("\r\n");
+
+QString toSlash(QString p)
+{
+    p.replace(QLatin1Char('\\'), QLatin1Char('/'));
+    return p;
+}
+
+QString coreHeaderFor(const QString &cpu)
+{
+    const QString c = cpu.toLower();
+    if (c.contains(QLatin1String("m0plus")))
+        return QStringLiteral("core_cm0plus.h");
+    if (c.contains(QLatin1String("m0")))
+        return QStringLiteral("core_cm0.h");
+    if (c.contains(QLatin1String("m4")))
+        return QStringLiteral("core_cm4.h");
+    if (c.contains(QLatin1String("m7")))
+        return QStringLiteral("core_cm7.h");
+    return QStringLiteral("core_cm3.h");
+}
+
+QString sanitizeIdentifier(const QString &raw)
+{
+    QString out;
+    out.reserve(raw.size());
+    for (const QChar ch : raw) {
+        out.append(ch.isLetterOrNumber() || ch == QLatin1Char('_') ? ch : QLatin1Char('_'));
+    }
+    if (out.isEmpty())
+        out = QStringLiteral("Unknown");
+    if (!out.at(0).isLetter())
+        out.prepend(QLatin1Char('_'));
+    return out;
+}
+
+bool writeText(const QString &path, const QString &text, GenerationResult &res)
+{
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QFile f(path);
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        res.message = QStringLiteral("写文件失败：%1（%2）").arg(path, f.errorString());
+        return false;
+    }
+    const QByteArray bytes = text.toUtf8();
+    if (f.write(bytes) != bytes.size()) {
+        res.message = QStringLiteral("写文件不完整：%1").arg(path);
+        return false;
+    }
+    res.files << toSlash(path);
+    return true;
+}
+
+QString startupSources(const QVector<QString> &vectors, const QString &device)
+{
+    QStringList out;
+    out << QStringLiteral("/*");
+    out << QStringLiteral(" * startup.c —— 由 McuPack 生成，请勿手改（重新生成会覆盖）");
+    out << QStringLiteral(" * 器件：%1").arg(device);
+    out << QStringLiteral(" * 向量表来源：SVD 的 <interrupt> 列表；系统异常 16 项固定");
+    out << QStringLiteral(" */");
+    out << QString();
+    out << QStringLiteral("#include <stdint.h>");
+    out << QString();
+    out << QStringLiteral("/* 链接脚本提供（见 ld 目录） */");
+    out << QStringLiteral("extern uint32_t __StackTop;");
+    out << QStringLiteral("extern uint32_t __mcupack_copy_table_start__[];");
+    out << QStringLiteral("extern uint32_t __mcupack_copy_table_end__[];");
+    out << QStringLiteral("extern uint32_t __mcupack_zero_table_start__[];");
+    out << QStringLiteral("extern uint32_t __mcupack_zero_table_end__[];");
+    out << QString();
+    out << QStringLiteral("extern void SystemInit(void);");
+    out << QStringLiteral("extern void __libc_init_array(void);");
+    out << QStringLiteral("extern int main(void);");
+    out << QString();
+    out << QStringLiteral("typedef void (*vector_t)(void);");
+    out << QString();
+    out << QStringLiteral("void Default_Handler(void);");
+    out << QStringLiteral("void Reset_Handler(void);");
+    out << QString();
+
+    // 系统异常的弱符号声明
+    static const char *kSysHandlers[] = {"NMI_Handler",        "HardFault_Handler",
+                                         "MemManage_Handler",  "BusFault_Handler",
+                                         "UsageFault_Handler", "SVC_Handler",
+                                         "DebugMon_Handler",   "PendSV_Handler",
+                                         "SysTick_Handler"};
+    for (const char *h : kSysHandlers) {
+        out << QStringLiteral("void %1(void) __attribute__((weak, alias(\"Default_Handler\")));")
+                   .arg(QLatin1String(h));
+    }
+    for (const QString &v : vectors) {
+        if (v.isEmpty())
+            continue;
+        out << QStringLiteral("void %1_IRQHandler(void) __attribute__((weak, alias(\"Default_Handler\")));")
+                   .arg(sanitizeIdentifier(v));
+    }
+    out << QString();
+
+    // 向量表本体
+    out << QStringLiteral("__attribute__((section(\".isr_vector\"), used))");
+    out << QStringLiteral("const vector_t g_pfnVectors[] = {");
+    out << QStringLiteral("    (vector_t)&__StackTop,        /* 0x00 初始 MSP */");
+    out << QStringLiteral("    Reset_Handler,                /* 0x04 Reset */");
+    out << QStringLiteral("    NMI_Handler,");
+    out << QStringLiteral("    HardFault_Handler,");
+    out << QStringLiteral("    MemManage_Handler,");
+    out << QStringLiteral("    BusFault_Handler,");
+    out << QStringLiteral("    UsageFault_Handler,");
+    out << QStringLiteral("    Default_Handler,              /* 保留 */");
+    out << QStringLiteral("    Default_Handler,              /* 保留 */");
+    out << QStringLiteral("    Default_Handler,              /* 保留 */");
+    out << QStringLiteral("    Default_Handler,              /* 保留 */");
+    out << QStringLiteral("    SVC_Handler,");
+    out << QStringLiteral("    DebugMon_Handler,");
+    out << QStringLiteral("    Default_Handler,              /* 保留 */");
+    out << QStringLiteral("    PendSV_Handler,");
+    out << QStringLiteral("    SysTick_Handler,");
+    for (const QString &v : vectors) {
+        if (v.isEmpty()) {
+            out << QStringLiteral("    Default_Handler,");
+            continue;
+        }
+        out << QStringLiteral("    %1_IRQHandler,").arg(sanitizeIdentifier(v));
+    }
+    out << QStringLiteral("};");
+    out << QString();
+    out << QStringLiteral("void Default_Handler(void)");
+    out << QStringLiteral("{");
+    out << QStringLiteral("    for (;;) {");
+    out << QStringLiteral("    }");
+    out << QStringLiteral("}");
+    out << QString();
+    out << QStringLiteral("/* -nostartfiles 下 crti.o 不参与链接，newlib 的 __libc_init_array 会引用");
+    out << QStringLiteral(" * _init/_fini，这里给空实现（否则链接报 undefined reference to `_init'）。 */");
+    out << QStringLiteral("void _init(void) {}");
+    out << QStringLiteral("void _fini(void) {}");
+    out << QString();
+    out << QStringLiteral("void Reset_Handler(void)");
+    out << QStringLiteral("{");
+    out << QStringLiteral("    /* .data 从 Flash 搬到 RAM（表由链接脚本生成） */");
+    out << QStringLiteral("    uint32_t *ct = __mcupack_copy_table_start__;");
+    out << QStringLiteral("    while (ct < __mcupack_copy_table_end__) {");
+    out << QStringLiteral("        uint32_t *src = (uint32_t *)ct[0];");
+    out << QStringLiteral("        uint32_t *dst = (uint32_t *)ct[1];");
+    out << QStringLiteral("        uint32_t words = ct[2];");
+    out << QStringLiteral("        while (words--) {");
+    out << QStringLiteral("            *dst++ = *src++;");
+    out << QStringLiteral("        }");
+    out << QStringLiteral("        ct += 3;");
+    out << QStringLiteral("    }");
+    out << QString();
+    out << QStringLiteral("    /* .bss 清零 */");
+    out << QStringLiteral("    uint32_t *zt = __mcupack_zero_table_start__;");
+    out << QStringLiteral("    while (zt < __mcupack_zero_table_end__) {");
+    out << QStringLiteral("        uint32_t *dst = (uint32_t *)zt[0];");
+    out << QStringLiteral("        uint32_t words = zt[1];");
+    out << QStringLiteral("        while (words--) {");
+    out << QStringLiteral("            *dst++ = 0;");
+    out << QStringLiteral("        }");
+    out << QStringLiteral("        zt += 2;");
+    out << QStringLiteral("    }");
+    out << QString();
+    out << QStringLiteral("    SystemInit();");
+    out << QStringLiteral("    __libc_init_array();");
+    out << QStringLiteral("    (void)main();");
+    out << QStringLiteral("    for (;;) {");
+    out << QStringLiteral("    }");
+    out << QStringLiteral("}");
+    return out.join(kCrLf) + kCrLf;
+}
+
+QString systemClockSource(const QString &deviceHeader, quint32 hseHz)
+{
+    QStringList out;
+    out << QStringLiteral("/*");
+    out << QStringLiteral(" * system_clock.c —— 由 McuPack 生成，请勿手改");
+    out << QStringLiteral(" * 默认参数：HSE = %1 Hz，PLL 拉到 72 MHz（F1 上限）；HSE 起振失败自动退回 HSI 8 MHz。")
+               .arg(hseHz);
+    out << QStringLiteral(" * 改主频请改这里，或重新生成时指定 -DHSE 参数。");
+    out << QStringLiteral(" */");
+    out << QString();
+    out << QStringLiteral("#include \"%1\"").arg(deviceHeader);
+    out << QString();
+    out << QStringLiteral("#define MCU_HSE_HZ %1u").arg(hseHz);
+    out << QString();
+    out << QStringLiteral("uint32_t SystemCoreClock = 8000000u;");
+    out << QString();
+    out << QStringLiteral("void SystemInit(void)");
+    out << QStringLiteral("{");
+    out << QStringLiteral("    /* 重定位向量表到 Flash 起始（bootloader 场景下由外部改） */");
+    out << QStringLiteral("    SCB->VTOR = FLASH_BASE;");
+    out << QStringLiteral("}");
+    out << QString();
+    out << QStringLiteral("/* 8 MHz HSE → 72 MHz：Flash 2 等待、PLL 9 倍、APB1 二分频 */");
+    out << QStringLiteral("void SystemCoreClockUpdate(void)");
+    out << QStringLiteral("{");
+    out << QStringLiteral("    SystemCoreClock = 72000000u;");
+    out << QStringLiteral("}");
+    out << QString();
+    out << QStringLiteral("void SystemClock_Config(void)");
+    out << QStringLiteral("{");
+    out << QStringLiteral("    if (MCU_HSE_HZ != 8000000u) {");
+    out << QStringLiteral("        /* 非 8 MHz 晶振需要按 PLL 倍数另算，模板不猜，直接停在 HSI */");
+    out << QStringLiteral("        SystemCoreClock = 8000000u;");
+    out << QStringLiteral("        return;");
+    out << QStringLiteral("    }");
+    out << QString();
+    out << QStringLiteral("    RCC->CR |= RCC_CR_HSEON;");
+    out << QStringLiteral("    for (uint32_t i = 0; i < 0x2000u; ++i) {");
+    out << QStringLiteral("        if (RCC->CR & RCC_CR_HSERDY) {");
+    out << QStringLiteral("            break;");
+    out << QStringLiteral("        }");
+    out << QStringLiteral("    }");
+    out << QStringLiteral("    if ((RCC->CR & RCC_CR_HSERDY) == 0u) {");
+    out << QStringLiteral("        /* 晶振没起振：退回 HSI，保证程序还能跑（串口打印会提示） */");
+    out << QStringLiteral("        RCC->CFGR &= ~RCC_CFGR_SW;");
+    out << QStringLiteral("        SystemCoreClock = 8000000u;");
+    out << QStringLiteral("        return;");
+    out << QStringLiteral("    }");
+    out << QString();
+    out << QStringLiteral("    FLASH->ACR = FLASH_ACR_PRFTBE | FLASH_ACR_LATENCY_2;");
+    out << QStringLiteral("    RCC->CFGR = RCC_CFGR_HPRE_DIV1 | RCC_CFGR_PPRE2_DIV1 | RCC_CFGR_PPRE1_DIV2");
+    out << QStringLiteral("               | RCC_CFGR_ADCPRE_DIV6 | RCC_CFGR_PLLSRC | RCC_CFGR_PLLMULL9;");
+    out << QStringLiteral("    RCC->CR |= RCC_CR_PLLON;");
+    out << QStringLiteral("    while ((RCC->CR & RCC_CR_PLLRDY) == 0u) {");
+    out << QStringLiteral("    }");
+    out << QStringLiteral("    RCC->CFGR = (RCC->CFGR & ~RCC_CFGR_SW) | RCC_CFGR_SW_PLL;");
+    out << QStringLiteral("    while ((RCC->CFGR & RCC_CFGR_SWS) != RCC_CFGR_SWS_PLL) {");
+    out << QStringLiteral("    }");
+    out << QStringLiteral("    SystemCoreClock = 72000000u;");
+    out << QStringLiteral("}");
+    return out.join(kCrLf) + kCrLf;
+}
+
+QString syscallsSource(const QString &deviceHeader)
+{
+    QStringList out;
+    out << QStringLiteral("/*");
+    out << QStringLiteral(" * syscalls.c —— newlib 的最小系统调用实现（D25：_write 走 USART1，PA9/PA10）");
+    out << QStringLiteral(" * printf() 因此在真实板子上能看到输出，不需要 semihosting。");
+    out << QStringLiteral(" */");
+    out << QString();
+    out << QStringLiteral("#include \"%1\"").arg(deviceHeader);
+    out << QString();
+    out << QStringLiteral("#include <errno.h>");
+    out << QStringLiteral("#include <stdint.h>");
+    out << QStringLiteral("#include <sys/stat.h>");
+    out << QString();
+    out << QStringLiteral("extern uint32_t SystemCoreClock;");
+    out << QStringLiteral("extern char __end__;");
+    out << QStringLiteral("extern char __HeapLimit;");
+    out << QString();
+    out << QStringLiteral("void mcupack_uart_baud(uint32_t baud);");
+    out << QString();
+    out << QStringLiteral("void mcupack_uart_baud(uint32_t baud)");
+    out << QStringLiteral("{");
+    out << QStringLiteral("    RCC->APB2ENR |= RCC_APB2ENR_IOPAEN | RCC_APB2ENR_USART1EN;");
+    out << QStringLiteral("    /* PA9 复用推挽 50MHz */");
+    out << QStringLiteral("    GPIOA->CRH = (GPIOA->CRH & ~(0xFu << 4)) | (0xBu << 4);");
+    out << QStringLiteral("    /* PA10 上拉输入 */");
+    out << QStringLiteral("    GPIOA->CRH = (GPIOA->CRH & ~(0xFu << 8)) | (0x4u << 8);");
+    out << QStringLiteral("    USART1->BRR = (SystemCoreClock + baud / 2u) / baud;");
+    out << QStringLiteral("    USART1->CR1 = USART_CR1_UE | USART_CR1_TE | USART_CR1_RE;");
+    out << QStringLiteral("}");
+    out << QString();
+    out << QStringLiteral("int _write(int fd, char *ptr, int len)");
+    out << QStringLiteral("{");
+    out << QStringLiteral("    (void)fd;");
+    out << QStringLiteral("    for (int i = 0; i < len; ++i) {");
+    out << QStringLiteral("        while ((USART1->SR & USART_SR_TXE) == 0u) {");
+    out << QStringLiteral("        }");
+    out << QStringLiteral("        USART1->DR = (uint8_t)ptr[i];");
+    out << QStringLiteral("    }");
+    out << QStringLiteral("    return len;");
+    out << QStringLiteral("}");
+    out << QString();
+    out << QStringLiteral("int _read(int fd, char *ptr, int len)");
+    out << QStringLiteral("{");
+    out << QStringLiteral("    (void)fd; (void)ptr; (void)len;");
+    out << QStringLiteral("    return 0;");
+    out << QStringLiteral("}");
+    out << QString();
+    out << QStringLiteral("void *_sbrk(int incr)");
+    out << QStringLiteral("{");
+    out << QStringLiteral("    static char *brk = 0;");
+    out << QStringLiteral("    if (brk == 0) {");
+    out << QStringLiteral("        brk = &__end__;");
+    out << QStringLiteral("    }");
+    out << QStringLiteral("    char *prev = brk;");
+    out << QStringLiteral("    if (brk + incr > &__HeapLimit) {");
+    out << QStringLiteral("        errno = ENOMEM;");
+    out << QStringLiteral("        return (void *)-1;");
+    out << QStringLiteral("    }");
+    out << QStringLiteral("    brk += incr;");
+    out << QStringLiteral("    return (void *)prev;");
+    out << QStringLiteral("}");
+    out << QString();
+    out << QStringLiteral("int _close(int fd) { (void)fd; return -1; }");
+    out << QStringLiteral("int _fstat(int fd, struct stat *st)");
+    out << QStringLiteral("{");
+    out << QStringLiteral("    (void)fd;");
+    out << QStringLiteral("    st->st_mode = S_IFCHR;");
+    out << QStringLiteral("    return 0;");
+    out << QStringLiteral("}");
+    out << QStringLiteral("int _isatty(int fd) { (void)fd; return 1; }");
+    out << QStringLiteral("int _lseek(int fd, int off, int whence) { (void)fd; (void)off; (void)whence; return 0; }");
+    out << QStringLiteral("int _kill(int pid, int sig) { (void)pid; (void)sig; errno = EINVAL; return -1; }");
+    out << QStringLiteral("int _getpid(void) { return 1; }");
+    return out.join(kCrLf) + kCrLf;
+}
+
+QString mainSource(const QString &deviceHeader, const QString &device)
+{
+    QStringList out;
+    out << QStringLiteral("/*");
+    out << QStringLiteral(" * main.c —— 由 McuPack 生成的最小可跑工程（%1）").arg(device);
+    out << QStringLiteral(" * 默认行为：72 MHz 主频 + USART1 115200 打印一行 + PA5 翻转（按你的板子改引脚）");
+    out << QStringLiteral(" */");
+    out << QString();
+    out << QStringLiteral("#include \"%1\"").arg(deviceHeader);
+    out << QString();
+    out << QStringLiteral("#include <stdio.h>");
+    out << QString();
+    out << QStringLiteral("extern uint32_t SystemCoreClock;");
+    out << QStringLiteral("extern void SystemClock_Config(void);");
+    out << QStringLiteral("void mcupack_uart_baud(uint32_t baud);");
+    out << QString();
+    out << QStringLiteral("static void delay(volatile uint32_t n)");
+    out << QStringLiteral("{");
+    out << QStringLiteral("    while (n--) {");
+    out << QStringLiteral("        __asm volatile (\"nop\");");
+    out << QStringLiteral("    }");
+    out << QStringLiteral("}");
+    out << QString();
+    out << QStringLiteral("int main(void)");
+    out << QStringLiteral("{");
+    out << QStringLiteral("    SystemClock_Config();");
+    out << QStringLiteral("    mcupack_uart_baud(115200u);");
+    out << QString();
+    out << QStringLiteral("    printf(\"\\r\\n[mcupack] %1 ready, core %lu Hz\\r\\n\", (unsigned long)SystemCoreClock);")
+               .arg(device);
+    out << QString();
+    out << QStringLiteral("    RCC->APB2ENR |= RCC_APB2ENR_IOPAEN;");
+    out << QStringLiteral("    GPIOA->CRL = (GPIOA->CRL & ~(0xFu << 20)) | (0x2u << 20); /* PA5 推挽 2MHz */");
+    out << QString();
+    out << QStringLiteral("    for (;;) {");
+    out << QStringLiteral("        GPIOA->ODR ^= (1u << 5);");
+    out << QStringLiteral("        delay(200000u);");
+    out << QStringLiteral("    }");
+    out << QStringLiteral("}");
+    return out.join(kCrLf) + kCrLf;
+}
+
+QString cmakeListsSource(const QString &projectName, const QStringList &defines)
+{
+    QStringList out;
+    out << QStringLiteral("# 由 McuPack 生成，请勿手改（重新生成会覆盖）");
+    out << QStringLiteral("cmake_minimum_required(VERSION 3.20)");
+    out << QStringLiteral("project(%1 LANGUAGES C ASM)").arg(projectName);
+    out << QString();
+    out << QStringLiteral("if (NOT CMAKE_TOOLCHAIN_FILE)");
+    out << QStringLiteral("    message(FATAL_ERROR \"请用 cmake --preset debug 构建（preset 里带了工具链文件）\")");
+    out << QStringLiteral("endif ()");
+    out << QString();
+    out << QStringLiteral("add_executable(${PROJECT_NAME}");
+    out << QStringLiteral("    src/main.c");
+    out << QStringLiteral("    src/startup.c");
+    out << QStringLiteral("    src/system_clock.c");
+    out << QStringLiteral("    src/syscalls.c");
+    out << QStringLiteral(")");
+    out << QString();
+    out << QStringLiteral("target_include_directories(${PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)");
+    // 器件头靠宏分派（stm32f10x.h 的 STM32F10X_HD）：宏必须来自 pdsc 的 compile@define，
+    // 漏了就会报 "Please select first the target STM32F10x device"（实测）
+    if (!defines.isEmpty()) {
+        out << QString();
+        out << QStringLiteral("target_compile_definitions(${PROJECT_NAME} PRIVATE");
+        for (const QString &d : defines)
+            out << QStringLiteral("    %1").arg(d);
+        out << QStringLiteral(")");
+    }
+    out << QString();
+    out << QStringLiteral("# 产物：elf / hex / bin + size（M43 的后处理最小版）");
+    out << QStringLiteral("add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD");
+    out << QStringLiteral("    COMMAND ${CMAKE_OBJCOPY} -O ihex $<TARGET_FILE:${PROJECT_NAME}>");
+    out << QStringLiteral("            ${CMAKE_CURRENT_BINARY_DIR}/${PROJECT_NAME}.hex");
+    out << QStringLiteral("    COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:${PROJECT_NAME}>");
+    out << QStringLiteral("            ${CMAKE_CURRENT_BINARY_DIR}/${PROJECT_NAME}.bin");
+    out << QStringLiteral("    COMMAND ${CMAKE_SIZE} $<TARGET_FILE:${PROJECT_NAME}>");
+    out << QStringLiteral("    COMMENT \"生成 hex/bin 并打印 size\")");
+    return out.join(kCrLf) + kCrLf;
+}
+
+QString presetsSource(const QString &projectName, const QString &gccDir)
+{
+    const QString gcc = toSlash(gccDir);
+    QStringList out;
+    out << QStringLiteral("{");
+    out << QStringLiteral("  \"version\": 3,");
+    out << QStringLiteral("  \"cmakeMinimumRequired\": { \"major\": 3, \"minor\": 20, \"patch\": 0 },");
+    out << QStringLiteral("  \"configurePresets\": [");
+    out << QStringLiteral("    {");
+    out << QStringLiteral("      \"name\": \"debug\",");
+    out << QStringLiteral("      \"displayName\": \"%1 (Debug)\",").arg(projectName);
+    out << QStringLiteral("      \"binaryDir\": \"${sourceDir}/build/debug\",");
+    out << QStringLiteral("      \"generator\": \"Ninja\",");
+    out << QStringLiteral("      \"cacheVariables\": {");
+    out << QStringLiteral("        \"CMAKE_BUILD_TYPE\": \"Debug\",");
+    out << QStringLiteral("        \"CMAKE_TOOLCHAIN_FILE\": \"${sourceDir}/cmake/arm-none-eabi.cmake\",");
+    out << QStringLiteral("        \"CMAKE_MAKE_PROGRAM\": \"D:/Qt/Tools/Ninja/ninja.exe\",");
+    out << QStringLiteral("        \"MCU_GCC_DIR\": \"%1\",").arg(gcc);
+    out << QStringLiteral("        \"MCU_LD_SCRIPT\": \"${sourceDir}/ld/%1.ld\"").arg(projectName);
+    out << QStringLiteral("      }");
+    out << QStringLiteral("    },");
+    out << QStringLiteral("    {");
+    out << QStringLiteral("      \"name\": \"release\",");
+    out << QStringLiteral("      \"displayName\": \"%1 (Release)\",").arg(projectName);
+    out << QStringLiteral("      \"binaryDir\": \"${sourceDir}/build/release\",");
+    out << QStringLiteral("      \"generator\": \"Ninja\",");
+    out << QStringLiteral("      \"cacheVariables\": {");
+    out << QStringLiteral("        \"CMAKE_BUILD_TYPE\": \"Release\",");
+    out << QStringLiteral("        \"CMAKE_TOOLCHAIN_FILE\": \"${sourceDir}/cmake/arm-none-eabi.cmake\",");
+    out << QStringLiteral("        \"CMAKE_MAKE_PROGRAM\": \"D:/Qt/Tools/Ninja/ninja.exe\",");
+    out << QStringLiteral("        \"MCU_GCC_DIR\": \"%1\",").arg(gcc);
+    out << QStringLiteral("        \"MCU_LD_SCRIPT\": \"${sourceDir}/ld/%1.ld\"").arg(projectName);
+    out << QStringLiteral("      }");
+    out << QStringLiteral("    }");
+    out << QStringLiteral("  ],");
+    out << QStringLiteral("  \"buildPresets\": [");
+    out << QStringLiteral("    { \"name\": \"debug\", \"configurePreset\": \"debug\" },");
+    out << QStringLiteral("    { \"name\": \"release\", \"configurePreset\": \"release\" }");
+    out << QStringLiteral("  ]");
+    out << QStringLiteral("}");
+    return out.join(kCrLf) + kCrLf;
+}
+
+QString readmeSource(const QString &projectName, const QString &device, const QString &pack,
+                     int interrupts)
+{
+    QStringList out;
+    out << QStringLiteral("# %1").arg(projectName);
+    out << QString();
+    out << QStringLiteral("由 McuPack 生成：器件 `%1`，pack `%2`，REG 模板，%3 个外设中断。").arg(device, pack).arg(interrupts);
+    out << QString();
+    out << QStringLiteral("## 构建");
+    out << QString();
+    out << QStringLiteral("```powershell");
+    out << QStringLiteral("cmake --preset debug");
+    out << QStringLiteral("cmake --build --preset debug");
+    out << QStringLiteral("```");
+    out << QString();
+    out << QStringLiteral("产物在 `build/debug/`：`.elf`、`.hex`、`.bin`。");
+    out << QString();
+    out << QStringLiteral("> 换机器构建：把 `CMakePresets.json` 里的 `MCU_GCC_DIR` 指到本机的 arm-none-eabi 根目录，");
+    out << QStringLiteral("> 或设置环境变量 `MCU_GCC_DIR`（工具链文件会回退到它）。");
+    out << QString();
+    out << QStringLiteral("## 不要手改");
+    out << QString();
+    out << QStringLiteral("`startup.c` / `system_clock.c` / `syscalls.c` / `ld/*.ld` / `cmake/*.cmake` 都是生成物，");
+    out << QStringLiteral("改器件或参数请重新生成。可以随意改的是 `src/main.c`。");
+    return out.join(kCrLf) + kCrLf;
+}
+
+} // namespace
+
+GenerationResult ProjectGenerator::generate(const GenerationRequest &req)
+{
+    GenerationResult res;
+
+    if (req.packPath.isEmpty() || !QFileInfo::exists(req.packPath)) {
+        res.message = QStringLiteral("pack 不存在：%1").arg(req.packPath);
+        return res;
+    }
+    if (req.outputDir.isEmpty()) {
+        res.message = QStringLiteral("未指定输出目录");
+        return res;
+    }
+    TemplateSpec spec;
+    if (!TemplateCatalog::find(req.kind, &spec)) {
+        res.message = QStringLiteral("未知模板");
+        return res;
+    }
+    if (!spec.implemented) {
+        res.message = QStringLiteral("%1 模板本期未实现：%2").arg(spec.displayName, spec.implementedNote);
+        return res;
+    }
+
+    // ---- 1. 读 pack → 器件事实 ----
+    Infra::PackArchive pack(req.packPath);
+    if (!pack.isOpen()) {
+        res.message = QStringLiteral("打不开 pack：%1").arg(pack.errorString());
+        return res;
+    }
+    const QString pdscEntry = pack.findPdsc();
+    if (pdscEntry.isEmpty()) {
+        res.message = QStringLiteral("pack 里没有 .pdsc：%1").arg(req.packPath);
+        return res;
+    }
+    QString parseError;
+    const Domain::DeviceIndex idx = Domain::PdscReader::parse(pack.read(pdscEntry), &parseError);
+    if (idx.count() == 0) {
+        res.message = QStringLiteral("pdsc 解析失败：%1").arg(parseError);
+        return res;
+    }
+    const ResolvedDevice resolved = DeviceResolver::resolve(idx, req.deviceName);
+    if (!resolved.device) {
+        res.message = QStringLiteral("pack 里没有器件 %1（已按器件名/订购型号/前缀三级匹配）")
+                          .arg(req.deviceName);
+        return res;
+    }
+    const Domain::DeviceDescriptor *dev = resolved.device;
+    res.device = dev->name;
+    if (resolved.strategy.startsWith(QLatin1String("order-code")))
+        res.warnings << QStringLiteral("订购型号 %1 按前缀匹配到器件 %2")
+                            .arg(req.deviceName, dev->name);
+
+    const QString projectName =
+        req.projectName.isEmpty() ? dev->name.toLower() : req.projectName;
+    res.projectName = projectName;
+
+    const QString outDir = QDir(req.outputDir).absolutePath();
+    const bool nonEmpty = !QDir(outDir).isEmpty();
+    if (nonEmpty && !req.force) {
+        res.message = QStringLiteral("输出目录非空，未指定 force：%1").arg(outDir);
+        return res;
+    }
+
+    // ---- 2. 内核/头文件 ----
+    QString cpu = req.cpu;
+    if (!dev->processorName.isEmpty())
+        cpu = dev->processorName.toLower();
+    res.coreHeader = coreHeaderFor(cpu);
+
+    // ---- 3. SVD → 中断向量 ----
+    QVector<Domain::InterruptEntry> ints;
+    if (!dev->svdPath.isEmpty()) {
+        QString svdError;
+        ints = Domain::SvdInterrupts::parse(pack.read(dev->svdPath), &svdError);
+        if (ints.isEmpty())
+            res.warnings << QStringLiteral("SVD 没抽到中断（%1）：%2")
+                                .arg(dev->svdPath, svdError);
+    } else {
+        res.warnings << QStringLiteral("pdsc 未给出 SVD，startup 只有 16 个系统异常");
+    }
+    int peripheralCount = 0;
+    const QVector<QString> vectors = Domain::SvdInterrupts::vectorNames(ints, &peripheralCount);
+    res.interruptCount = peripheralCount;
+
+    // ---- 4. 链接脚本 ----
+    QString ldError;
+    const QString ld = Domain::LdScriptBuilder::buildFor(*dev, &ldError, req.stackSize, req.heapSize);
+    if (ld.isEmpty()) {
+        res.message = QStringLiteral("生成链接脚本失败：%1").arg(ldError);
+        return res;
+    }
+
+    // ---- 5. 落文件 ----
+    const QString ldName = projectName + QStringLiteral(".ld");
+    if (!writeText(outDir + QStringLiteral("/ld/") + ldName, ld, res))
+        return res;
+    // 器件头在 pack 里是 `Device/Include/stm32f10x.h`，拷出来后是 `include/stm32f10x.h`，
+    // 生成的源码必须用 basename（用 pack 里的相对路径会 include 不到，实测编译失败）。
+    const QString headerName = QFileInfo(dev->compileHeader).fileName();
+
+    if (!writeText(outDir + QStringLiteral("/src/startup.c"),
+                   startupSources(vectors, dev->name), res))
+        return res;
+    if (!writeText(outDir + QStringLiteral("/src/system_clock.c"),
+                   systemClockSource(headerName, req.hseHz), res))
+        return res;
+    if (!writeText(outDir + QStringLiteral("/src/syscalls.c"), syscallsSource(headerName), res))
+        return res;
+    if (!writeText(outDir + QStringLiteral("/src/main.c"), mainSource(headerName, dev->name), res))
+        return res;
+    if (!writeText(outDir + QStringLiteral("/CMakeLists.txt"),
+                   cmakeListsSource(projectName, dev->compileDefines), res))
+        return res;
+    if (!writeText(outDir + QStringLiteral("/CMakePresets.json"),
+                   presetsSource(projectName, req.gccDir), res))
+        return res;
+    if (!writeText(outDir + QStringLiteral("/README.md"),
+                   readmeSource(projectName, dev->name,
+                                dev->packName + QLatin1Char('@') + dev->packVersion,
+                                peripheralCount),
+                   res))
+        return res;
+
+    // ---- 6. 拷资产：设备头 + CMSIS Core ----
+    QStringList headerEntries;
+    for (const QString &entry : pack.filePaths()) {
+        if (entry.startsWith(QLatin1String("Device/Include/"), Qt::CaseInsensitive)
+            && entry.endsWith(QLatin1String(".h"), Qt::CaseInsensitive)) {
+            headerEntries << entry;
+        }
+    }
+    if (headerEntries.isEmpty())
+        res.warnings << QStringLiteral("pack 的 Device/Include 下没有头文件，生成工程可能编不过");
+    for (const QString &entry : headerEntries) {
+        const QString name = QFileInfo(entry).fileName();
+        if (!writeText(outDir + QStringLiteral("/include/") + name, QString::fromUtf8(pack.read(entry)), res))
+            return res;
+    }
+
+    const QString cmsisDir = req.cmsisIncludeDir;
+    const QStringList coreFiles = {res.coreHeader, QStringLiteral("cmsis_gcc.h"),
+                                   QStringLiteral("cmsis_compiler.h"),
+                                   QStringLiteral("cmsis_version.h"),
+                                   QStringLiteral("mpu_armv7.h")};
+    for (const QString &f : coreFiles) {
+        const QString src = toSlash(cmsisDir + QLatin1Char('/') + f);
+        if (!QFileInfo::exists(src)) {
+            res.warnings << QStringLiteral("CMSIS Core 头缺失：%1").arg(src);
+            continue;
+        }
+        QFile in(src);
+        if (!in.open(QIODevice::ReadOnly)) {
+            res.message = QStringLiteral("读 CMSIS 头失败：%1").arg(src);
+            return res;
+        }
+        if (!writeText(outDir + QStringLiteral("/include/") + f, QString::fromUtf8(in.readAll()), res))
+            return res;
+    }
+
+    // ---- 7. 拷贝工具链文件 ----
+    if (!req.toolchainFile.isEmpty() && QFileInfo::exists(req.toolchainFile)) {
+        QFile in(req.toolchainFile);
+        if (in.open(QIODevice::ReadOnly)) {
+            if (!writeText(outDir + QStringLiteral("/cmake/arm-none-eabi.cmake"),
+                           QString::fromUtf8(in.readAll()), res))
+                return res;
+        }
+    } else {
+        res.warnings << QStringLiteral("没找到工具链文件（%1），生成工程无法交叉编译").arg(req.toolchainFile);
+    }
+
+    // ---- 8. 工程元数据 ----
+    QJsonObject root;
+    root[QStringLiteral("schema")] = QStringLiteral("mcupack/1");
+    root[QStringLiteral("generatedBy")] = QStringLiteral("McuPack 0.1.0");
+    root[QStringLiteral("generatedAt")] = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
+    QJsonObject deviceObj;
+    deviceObj[QStringLiteral("name")] = dev->name;
+    deviceObj[QStringLiteral("variants")] = QJsonArray::fromStringList(dev->variants);
+    deviceObj[QStringLiteral("vendor")] = dev->vendor;
+    deviceObj[QStringLiteral("family")] = dev->family;
+    deviceObj[QStringLiteral("subFamily")] = dev->subFamily;
+    deviceObj[QStringLiteral("cpu")] = cpu;
+    deviceObj[QStringLiteral("coreHeader")] = res.coreHeader;
+    deviceObj[QStringLiteral("pack")] = dev->packName + QLatin1Char('@') + dev->packVersion;
+    deviceObj[QStringLiteral("svd")] = dev->svdPath;
+    deviceObj[QStringLiteral("clockHz")] = static_cast<double>(dev->clockHz);
+    root[QStringLiteral("device")] = deviceObj;
+    root[QStringLiteral("template")] = spec.id;
+    QJsonObject tool;
+    tool[QStringLiteral("kind")] = QStringLiteral("gcc");
+    tool[QStringLiteral("gccDir")] = toSlash(req.gccDir);
+    tool[QStringLiteral("cpu")] = cpu;
+    tool[QStringLiteral("std")] = QStringLiteral("gnu11");
+    root[QStringLiteral("toolchain")] = tool;
+    QJsonObject ldObj;
+    ldObj[QStringLiteral("script")] = QStringLiteral("ld/%1").arg(ldName);
+    ldObj[QStringLiteral("stackSize")] = static_cast<double>(req.stackSize);
+    ldObj[QStringLiteral("heapSize")] = static_cast<double>(req.heapSize);
+    root[QStringLiteral("link")] = ldObj;
+    QJsonObject rt;
+    rt[QStringLiteral("hseHz")] = static_cast<double>(req.hseHz);
+    rt[QStringLiteral("interrupts")] = peripheralCount;
+    root[QStringLiteral("runtime")] = rt;
+
+    const QString json = QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Indented))
+                             .replace(QLatin1String("\n"), kCrLf);
+    if (!writeText(outDir + QStringLiteral("/mcupack/mcu_project.json"), json, res))
+        return res;
+
+    res.ok = true;
+    res.message = QStringLiteral("已生成 %1（%2，%3 个外设中断，%4 个文件）")
+                      .arg(projectName, dev->name)
+                      .arg(peripheralCount)
+                      .arg(res.files.size());
+    return res;
+}
+
+} // namespace McuPack::App
