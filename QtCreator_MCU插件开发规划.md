@@ -1248,6 +1248,55 @@ cmake --build --preset debug
 
 **顺手修掉的一处写死**：生成器原来把点灯脚写死成 `PA5` —— 而这块板 PA5 是 **SPI1_SCK**（接 W25Q64 与 nRF24L01），点它没有任何可见效果。现改为 `GenerationRequest.ledPort/ledPin/ledActiveLow` + CLI `--led <Pn>` / `--led-active-low`，默认仍 A5（不破坏既有工程），板级值由调用方给。
 
+### 6.12.7 仿真链路：QEMU 实测（本机 D:\Program Files\qemu）
+
+**先给结论**：QEMU 能当「编译 → 链接 → 启动 → 串口打印」的冒烟台，但**不能替代上板**。原因是它没有 STM32F103 机型，且不建模 GPIO/RCC。
+
+| 事实 | 实测证据 |
+|---|---|
+| QEMU 版本/路径 | `D:\Program Files\qemu\qemu-system-arm.exe`（用户自装） |
+| 可用 ARM 机型里的 STM32 家族 | `microbit`(M0)、`netduino2`(M3/F205)、`netduinoplus2`(M4/F405)、`olimex-stm32-h405`(M4/F405)、`stm32vldiscovery`(M3/F100, 128 KB/8 KB) |
+| **没有 F103 机型** | `-M help` 全表无 stm32f103；F103ZE 固件（512 KB/64 KB）喂给 `stm32vldiscovery` → `qemu: fatal: Lockup: can't escalate 3 to HardFault (current priority -1)` |
+| F103ZE 喂给 F4 机型 | `netduinoplus2` / `olimex-stm32-h405`：**无任何输出、也不崩**（F1 的 RCC(0x40021000)/GPIO(0x40010800) 在 F4 地址空间不成立，写被丢弃） |
+| **能跑通的组合** | 用同一个 pack 生成 **STM32F100RB**（128 KB/8 KB，LED=PC8 低有效）→ `-M stm32vldiscovery` 真启动，串口输出 `[mcupack] STM32F100RB ready, core 8000000 Hz` + `LED = PC8` + 3 秒内 **437 行 tick** |
+
+**为什么主频打印成 8 MHz**：QEMU 不建模 RCC，`RCC->CR` 读回 0 → `HSERDY` 永不为 1 → `system_clock.c` 里那段 `for (i<0x2000)` 超时回退分支生效 → HSI 8 MHz。副作用是好事：这条「晶振没起振就退回 HSI」的保命路径被真跑过一次（板上晶振虚焊/没焊时走的就是它）。
+
+**由此暴露的两个待办**（已记入 M 表）：
+
+1. `system_clock.c` 里 `while ((RCC->CR & RCC_CR_PLLRDY) == 0u) {}` 与 `while ((RCC->CFGR & RCC_CFGR_SWS) != RCC_CFGR_SWS_PLL) {}` 是**无超时死等**。QEMU 里因为 HSE 先失败没走到；但真实板上若 HSE 起振而 PLL 不就绪（供电不足/晶振抖动），固件会永久卡在这里。→ 两处都加超时 + 退回 HSI。
+2. QEMU 不建模 GPIO：写 `ODR` 被丢弃、不 fault，所以**灯看不到**。仿真只能验「启动 + 串口 + 主循环在转」，不能验点灯。
+
+**工具与用法**（已落地脚本，可直接跑）：
+
+```powershell
+# 生成与 QEMU stm32vldiscovery 内存完全对齐的 F100RB 工程 → 编译 → 跑 3 秒 → 截串口
+.\scripts\qemu-run.ps1                 # 退出码 0 = 看到 ready 且 tick >= 2
+.\scripts\qemu-run.ps1 -Seconds 6 -Keep # 跑 6 秒，保留生成工程和日志
+.\scripts\qemu-run.ps1 -Device STM32F103ZET6 -Machine netduinoplus2   # 反例：机型不匹配，退出码 2
+```
+
+**零依赖的补充：主机桩仿真**（`tests/host_sim/`，不需要 QEMU、不需要硬件）
+
+- 做法：把生成的 `main.c` 用 MSVC 编到 PC 上，`stm32f10x.h` 换成假寄存器头，`__NOP()` 换计数桩，每跑满一次 `delay(200000)` 采样一次 LED 端口 `ODR`。
+- 实测：`SIM samples=0101 bad=0 first=0 baud=115200 clockBit=1 APB2ENR=0x00000040 GPIOE_CRL=0x00200000` —— 点灯真的在翻转、首拍是低电平（低有效一致）、波特率传对、GPIOE 时钟位已置、CRL 的 MODE=10 推挽 2 MHz 也对。
+- 定位：它验的是**代码逻辑**（极性/翻转/参数），QEMU 验的是**镜像能不能启动 + 串口通路**，两者都不能替代板上的时序与外设。
+
+**想要 F103 的外设级仿真**：只有 Renode（官方支持板列表里有 `ST Micro STM32F103 Blue Pill` / `stm32f103.resc`）。本机 `github.com` 直连不通、`ghproxy.net` 403、`gh-proxy.com` 502，安装包暂时拿不到；等有可用通道再装，届时在这里补一节实测。
+
+**已知小噪音**：gcc 12 链接时报 `warning: stm32f103ze has a LOAD segment with RWX permissions`——`.ld` 没写 `PHDRS`，不影响功能，后续在 `ld_script_builder` 里补上收掉。
+
+**外部资料辨伪（2026-11-09）**：网上那篇《Qemu 模拟 STM32F103》给的整套命令在**官方 QEMU 上跑不通**，别照抄：
+
+| 文中说法 | 本机实测 |
+|---|---|
+| `-M stm32f103 -cpu cortex-m3 -bios bios.bin -dtb stm32f103.dtb` | `unsupported machine type: "stm32f103"`（rc=1）——上游 QEMU 从来没有 F103 机型，也没有哪个机身会为 STM32 吃 `-dtb` |
+| “社区 dts 把 SYSCFG 错标 0x40010000，真实是 0x40013000” | 恰好反了：F1 的 **AFIO 就是 0x40010000**（重映射就在 AFIO_MAPR 里），0x40013000 在 F1 上是空的 |
+| “`-s` 会自动带上 `-S`” | 也反了：`-s` 只是 `-gdb tcp::1234` 的缩写，**不会暂停 CPU**，要暂停得自己加 `-S` |
+| “QEMU 对 GPIO/USART 四星可靠” | 只在**存在该机型的芯片**上成立；F103 压根没有机身，谈不上可靠 |
+
+真正能用的是它的边界观：**电相关、时序精度、外部物理事件一律不模**。这与本节的实测结论一致（GPIO 写被丢弃、RCC 不建模、PLL 永远不就绪）。F103 的外设级仿真只有 Renode 这一条路。
+
 ### 6.13 设置页与新建工程向导（字段级规格）
 
 > 回答两个必答问题：**插件有没有"必要参数"的设置入口？新建工程有没有引导？**

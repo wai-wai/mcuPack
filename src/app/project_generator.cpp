@@ -389,7 +389,7 @@ QString mainSource(const QString &deviceHeader, const QString &device, const Gen
     out << QStringLiteral("static void delay(volatile uint32_t n)");
     out << QStringLiteral("{");
     out << QStringLiteral("    while (n--) {");
-    out << QStringLiteral("        __asm volatile (\"nop\");");
+    out << QStringLiteral("        __NOP();");
     out << QStringLiteral("    }");
     out << QStringLiteral("}");
     out << QString();
@@ -403,7 +403,7 @@ QString mainSource(const QString &deviceHeader, const QString &device, const Gen
     if (hasLed) {
         out << QString();
         out << QStringLiteral("    led_init();");
-        out << QStringLiteral("    printf(\"[mcupack] LED = P%1P%2\\r\\n\");").arg(port).arg(pin);
+        out << QStringLiteral("    printf(\"[mcupack] LED = P%1%2\\r\\n\");").arg(port).arg(pin);
     }
     out << QString();
     out << QStringLiteral("    for (;;) {");

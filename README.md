@@ -19,6 +19,7 @@ Qt Creator 20.0.2 的 CMSIS-Pack 单片机插件（工程名 `McuPack`）。
 | 工程生成器（REG 模板）+ CLI `mcupack_gen` | ✅ F103ZE 生成 17 个文件，`cmake --preset debug` 真编译（FLASH 5088 B / RAM 432 B） |
 | 单测基线（Qt Test + ctest） | ✅ 13 例全通过 |
 | 板级实测（德飞莱 LY-M3S / STM32F103ZET6，PE5 点灯 + USART1 打印） | ✅ `.hex` 15483 B / `.bin` 5480 B，基址 0x08000000 |
+| 仿真冒烟（QEMU + 主机桩，无需硬件） | ✅ `scripts\qemu-run.ps1`：F100RB 在 `-M stm32vldiscovery` 3 秒跑出 437 行 tick；`tests\host_sim` 验点灯翻转与极性 |
 | 设置页与新建工程向导（字段级规格已定，代码待写） | ⬜ P0-2 下一步（规格见规划 §6.13） |
 
 完整设计与决策见仓库根目录的 **`QtCreator_MCU插件开发规划.md`**（v2.11，含缺口表 M1~M55、决策表 D1~D32、编译链接全链路、pack 盘点）。
