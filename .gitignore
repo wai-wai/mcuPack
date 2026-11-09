@@ -18,6 +18,9 @@ build.log
 /probe_*.txt
 /unarchiver_src.txt
 
+# 开发板资料（用户本地资料，不入库；D11）
+/开发板原理图/
+
 # IDE / 编辑器
 .vs/
 .vscode/
