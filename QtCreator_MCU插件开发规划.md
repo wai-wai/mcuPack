@@ -1360,6 +1360,20 @@ QEMU 官方文档 `docs/system/arm/stm32.html` 写得很清楚，逐条和本机
 | 5 | USART 复用现成 `stm32f4xx-usart`，改基址表 | 0.5 天 |
 | 合计 | 到"能点灯 + 串口 + 主频对"约 **1~2 周**，且要长期跟着上游 QEMU 维护 | — |
 
+#### 6.12.8.3 直接把 Qemu-STM32 系列补丁套到现版 QEMU 上：三处硬伤
+
+那套补丁给的是 **QEMU 5.0 时代**的写法，贴到我们这台 8.x/9.x 上是不通的：
+
+| 硬伤 | 具体位置 | 后果 |
+|---|---|---|
+| ① 设备模型 API 过期 | `sysbus_init_child_obj()`（5.0 后改为 `object_initialize_child()`）、`qdev_create()`（已废弃为 `qdev_new()`/`qdev_realize()`）、`.props`/`dc->props`（已改为 `device_class_set_props()`） | 直接编译报错，要按新 API 逐处改写 |
+| ② 构建体系过期 | 改 `hw/arm/Makefile.objs` + `default-configs/*.mak` | 现在全是 meson + `hw/arm/Kconfig`，这部分要重写成 `meson.build` 里的 `arm_ss.add(when: 'CONFIG_STM32F103_SOC', ...)` |
+| ③ 只有骨架、没有外设 | 这篇（十二）只加了 `stm32f103_soc.{h,c}` 和板级内存映射 | 照做完只能"启动、跑、**无输出、无灯**"——USART/GPIO/RCC 在后续篇（十三…）才有 |
+
+另外两处与我们目标不符：内存 **写死 128 KB / 20 KB**（作者板子是 F103C8/RB 档），要模拟我们的 **ZET6（512 KB/64 KB）** 就得把这四个宏改成按机型参数传入；工程源码仓库在 GitHub（`yanl1229/qemu-5.0`），本机同样拿不到。
+
+**判定**：值得收藏当"自建机型"的思路参考，**不能当可复用补丁**；真要做得按 §6.12.8.2 重新实现一遍。优先级仍排在 Renode 之后。
+
 **结论（架构层面，比省不省事更重要）**：模拟器**不进插件包**。插件只维护一份 `SimulatorProfile` 数据（机型名、内存覆盖参数、启动命令行模板、串口怎么接），QEMU / Renode / xPack 都只是它背后的一个可执行文件——和 pyOCD、J-Link GDB Server 的定位一样。这样"QEMU 只有 F100 机型"这种上游限制，就只是 profile 表里一行数据的问题，不会把插件绑死在某一个模拟器版本上。
 
 ### 6.13 设置页与新建工程向导（字段级规格）
