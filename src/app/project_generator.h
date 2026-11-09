@@ -38,6 +38,21 @@ struct GenerationRequest
     QString ledPort = QStringLiteral("A"); // GPIOA..GPIOG，空 = 不生成 LED 点灯代码
     int ledPin = 5;                        // 0..15
     bool ledActiveLow = false;             // 板子上 LED 阳极接 3.3V 时为 true
+
+    // ---- §6.13.4 补齐的 6 个字段（原先只有 CLI 默认值，向导/设置页需要能改）----
+    QString optLevelDebug = QStringLiteral("-O0");    // 写进 preset 的 MCU_OPT_LEVEL
+    QString optLevelRelease = QStringLiteral("-Os");
+    QString cStd = QStringLiteral("gnu11");           // 写进 preset 的 MCU_C_STD（D26）
+    QString printfUart = QStringLiteral("USART1");    // syscalls.c 的 _write 走哪个串口；"-" = 关闭
+    QString debugBackend = QStringLiteral("pyocd");   // pyocd / jlink / openocd（P0-3 用）
+    QString probeSerial;                              // 探针序列号，空 = 自动选
+    int portBase = 3333;                              // GDB Server 起始端口（§6.6.4）
+    bool freezeWatchdog = true;                       // 调试时冻结 IWDG（D31 建议③）
+    bool flashVerify = true;                          // 烧录后校验
+
+    // 空 = 不写进 preset（让 CMake 从 PATH 找 ninja）；非空才会覆盖。
+    // 早先这里写死了 D:/Qt/Tools/Ninja/ninja.exe，换台机器就崩，违反 D27。
+    QString ninjaPath;
 };
 
 struct GenerationResult

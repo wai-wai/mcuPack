@@ -1,0 +1,244 @@
+// Copyright (C) 2026 mcuPlugin project
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "environment_check.h"
+
+#include "settings_store.h"
+
+#include <QDir>
+#include <QFileInfo>
+#include <QProcess>
+#include <QStandardPaths>
+
+namespace McuPack::App {
+
+namespace {
+
+QString runVersion(const QString &exe, QStringList args, int timeoutMs = 5000)
+{
+    QProcess p;
+    p.setProgram(exe);
+    p.setArguments(args);
+    p.start();
+    if (!p.waitForFinished(timeoutMs)) {
+        p.kill();
+        p.waitForFinished(1000);
+        return QString();
+    }
+    QString out = QString::fromLocal8Bit(p.readAllStandardOutput()).trimmed();
+    if (out.isEmpty())
+        out = QString::fromLocal8Bit(p.readAllStandardError()).trimmed();
+    return out;
+}
+
+CheckItem make(const char *id, const QString &label, CheckLevel level, const QString &detail)
+{
+    CheckItem item;
+    item.id = QString::fromLatin1(id);
+    item.label = label;
+    item.level = level;
+    item.detail = detail;
+    return item;
+}
+
+} // namespace
+
+QString CheckItem::levelText() const
+{
+    switch (level) {
+    case CheckLevel::Ok:
+        return QStringLiteral("OK");
+    case CheckLevel::Warn:
+        return QStringLiteral("警告");
+    case CheckLevel::Error:
+        return QStringLiteral("错误");
+    }
+    return QStringLiteral("?");
+}
+
+QString CheckItem::oneLine() const
+{
+    return QStringLiteral("[%1] %2：%3").arg(levelText(), label, detail);
+}
+
+int EnvironmentReport::errors() const
+{
+    int n = 0;
+    for (const CheckItem &i : items) {
+        if (i.level == CheckLevel::Error)
+            ++n;
+    }
+    return n;
+}
+
+int EnvironmentReport::warnings() const
+{
+    int n = 0;
+    for (const CheckItem &i : items) {
+        if (i.level == CheckLevel::Warn)
+            ++n;
+    }
+    return n;
+}
+
+QString EnvironmentReport::toPlainText() const
+{
+    QStringList lines;
+    for (const CheckItem &i : items)
+        lines << i.oneLine();
+    lines << QString();
+    lines << QStringLiteral("结论：%1 个错误，%2 个警告。%3")
+                 .arg(errors())
+                 .arg(warnings())
+                 .arg(ok() ? QStringLiteral("可以生成工程。")
+                           : QStringLiteral("先修掉错误项再生成。"));
+    return lines.join(QLatin1Char('\n'));
+}
+
+const CheckItem *EnvironmentReport::find(const QString &id) const
+{
+    for (const CheckItem &i : items) {
+        if (i.id == id)
+            return &i;
+    }
+    return nullptr;
+}
+
+EnvironmentReport EnvironmentCheck::run(const SettingsStore &settings)
+{
+    EnvironmentReport report;
+
+    // ---- tools 根目录 ----
+    const QString toolsRoot = settings.toolsRoot();
+    if (toolsRoot.isEmpty()) {
+        report.items << make("toolsRoot", QStringLiteral("工具根目录"), CheckLevel::Warn,
+                             QStringLiteral("未设置（设置项 McuPack/paths/toolsRoot 或环境变量 "
+                                            "MCUPACK_TOOLS_ROOT）；pack/gcc/cmsis 的默认值无从推导"));
+    } else if (!QFileInfo(toolsRoot).isDir()) {
+        report.items << make("toolsRoot", QStringLiteral("工具根目录"), CheckLevel::Error,
+                             QStringLiteral("目录不存在：%1").arg(toolsRoot));
+    } else {
+        report.items << make("toolsRoot", QStringLiteral("工具根目录"), CheckLevel::Ok, toolsRoot);
+    }
+
+    // ---- pack 根目录 ----
+    const QStringList roots = settings.packRoots();
+    if (roots.isEmpty()) {
+        report.items << make("packRoots", QStringLiteral("Pack 根目录"), CheckLevel::Error,
+                             QStringLiteral("没有任何 pack 根目录；生成器拿不到器件事实"));
+    } else {
+        QStringList missing;
+        int packCount = 0;
+        for (const QString &root : roots) {
+            const QFileInfo fi(root);
+            if (!fi.isDir()) {
+                missing << root;
+                continue;
+            }
+            const QDir dir(fi.absoluteFilePath());
+            packCount += dir.entryList({QStringLiteral("*.pack")}, QDir::Files).size();
+        }
+        if (!missing.isEmpty()) {
+            report.items << make("packRoots", QStringLiteral("Pack 根目录"), CheckLevel::Error,
+                                 QStringLiteral("不存在：%1").arg(missing.join(QStringLiteral("；"))));
+        } else if (packCount == 0) {
+            report.items << make("packRoots", QStringLiteral("Pack 根目录"), CheckLevel::Warn,
+                                 QStringLiteral("目录可访问，但没找到 *.pack：%1")
+                                     .arg(roots.join(QStringLiteral("；"))));
+        } else {
+            report.items << make("packRoots", QStringLiteral("Pack 根目录"), CheckLevel::Ok,
+                                 QStringLiteral("%1 个目录，%2 个 .pack").arg(roots.size()).arg(packCount));
+        }
+    }
+
+    // ---- 工具链 ----
+    const QString gccDir = settings.gccDir();
+    const QString gccExe = QDir(gccDir).filePath(QStringLiteral("bin/arm-none-eabi-gcc.exe"));
+    if (gccDir.isEmpty()) {
+        report.items << make("gccDir", QStringLiteral("arm-none-eabi 工具链"), CheckLevel::Error,
+                             QStringLiteral("未探测到；请指定 gcc 根目录（其下有 bin/ 与 arm-none-eabi/）"));
+    } else if (!QFileInfo(gccExe).isFile()) {
+        report.items << make("gccDir", QStringLiteral("arm-none-eabi 工具链"), CheckLevel::Error,
+                             QStringLiteral("缺少 bin/arm-none-eabi-gcc.exe：%1").arg(gccDir));
+    } else {
+        const QString version = runVersion(gccExe, {QStringLiteral("--version")});
+        const QString firstLine = version.section(QLatin1Char('\n'), 0, 0);
+        report.items << make("gccDir", QStringLiteral("arm-none-eabi 工具链"),
+                             firstLine.isEmpty() ? CheckLevel::Warn : CheckLevel::Ok,
+                             firstLine.isEmpty()
+                                 ? QStringLiteral("可执行存在，但 --version 无输出：%1").arg(gccExe)
+                                 : QStringLiteral("%1（%2）").arg(firstLine, gccDir));
+    }
+
+    QStringList missingPrograms;
+    for (const char *prog : {"g++.exe", "objcopy.exe", "size.exe", "gdb.exe", "ld.exe"}) {
+        if (!QFileInfo(QDir(gccDir).filePath(QStringLiteral("bin/arm-none-eabi-") + prog)).isFile())
+            missingPrograms << QString::fromLatin1(prog);
+    }
+    report.items << make("gccPrograms", QStringLiteral("工具链程序完整性"),
+                         missingPrograms.isEmpty() ? CheckLevel::Ok : CheckLevel::Error,
+                         missingPrograms.isEmpty()
+                             ? QStringLiteral("g++/objcopy/size/gdb/ld 齐全")
+                             : QStringLiteral("缺少：%1").arg(missingPrograms.join(QStringLiteral(", "))));
+
+    // ---- CMSIS Core ----
+    const QString cmsis = settings.cmsisIncludeDir();
+    const QString coreHeader = QDir(cmsis).filePath(QStringLiteral("core_cm3.h"));
+    if (cmsis.isEmpty()) {
+        report.items << make("cmsis", QStringLiteral("CMSIS Core 头"), CheckLevel::Warn,
+                             QStringLiteral("未设置（M4 内核的工程会用到 core_cm4.h）"));
+    } else if (!QFileInfo(coreHeader).isFile()) {
+        report.items << make("cmsis", QStringLiteral("CMSIS Core 头"), CheckLevel::Warn,
+                             QStringLiteral("目录里没有 core_cm3.h：%1").arg(cmsis));
+    } else {
+        report.items << make("cmsis", QStringLiteral("CMSIS Core 头"), CheckLevel::Ok, cmsis);
+    }
+
+    // ---- 构建工具（presets 要 Ninja；configure 要 cmake）----
+    const QString ninja = QStandardPaths::findExecutable(QStringLiteral("ninja"));
+    const QString ninjaFallback = QDir(toolsRoot).filePath(QStringLiteral("ninja-win/ninja.exe"));
+    if (!ninja.isEmpty()) {
+        report.items << make("ninja", QStringLiteral("Ninja"), CheckLevel::Ok, ninja);
+    } else if (QFileInfo(ninjaFallback).isFile()) {
+        report.items << make("ninja", QStringLiteral("Ninja"), CheckLevel::Ok, ninjaFallback);
+    } else {
+        report.items << make("ninja", QStringLiteral("Ninja"), CheckLevel::Warn,
+                             QStringLiteral("PATH 与工具目录里都没有 ninja.exe；generator 为 Ninja 时会失败"));
+    }
+
+    const QString cmake = QStandardPaths::findExecutable(QStringLiteral("cmake"));
+    report.items << make("cmake", QStringLiteral("CMake"),
+                         cmake.isEmpty() ? CheckLevel::Warn : CheckLevel::Ok,
+                         cmake.isEmpty() ? QStringLiteral("PATH 里没有 cmake；生成后无法一键构建")
+                                         : cmake);
+
+    // ---- 下载/烧录工具（可选，缺了只是对应功能不可用）----
+    auto optionalTool = [&report](const char *id, const QString &label, const QString &dir,
+                                  const QString &exe, const QString &hint) {
+        const QString candidate = QDir(dir).filePath(exe);
+        if (!dir.isEmpty() && QFileInfo(candidate).isFile()) {
+            report.items << make(id, label, CheckLevel::Ok, candidate);
+            return;
+        }
+        const QString inPath = QStandardPaths::findExecutable(exe);
+        if (!inPath.isEmpty()) {
+            report.items << make(id, label, CheckLevel::Ok, inPath);
+            return;
+        }
+        report.items << make(id, label, CheckLevel::Warn, hint);
+    };
+
+    optionalTool("pyocd", QStringLiteral("pyOCD"), settings.pyocdDir(), QStringLiteral("pyocd.exe"),
+                 QStringLiteral("未找到（默认烧录后端）；可用 pip 安装或指定目录"));
+    optionalTool("jlink", QStringLiteral("J-Link GDB Server"), settings.jlinkDir(),
+                 QStringLiteral("JLinkGDBServerCL.exe"),
+                 QStringLiteral("未找到（J-Link 探针需要它；只影响该后端"));
+    optionalTool("openocd", QStringLiteral("OpenOCD"), settings.openocdDir(),
+                 QStringLiteral("openocd.exe"), QStringLiteral("未找到（兜底后端）"));
+    optionalTool("aria2", QStringLiteral("aria2"), QString(), QStringLiteral("aria2c.exe"),
+                 QStringLiteral("未找到（下载器；缺了走 Qt 原生下载）"));
+
+    return report;
+}
+
+} // namespace McuPack::App

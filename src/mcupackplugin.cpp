@@ -3,14 +3,20 @@
 #include "mcupacktr.h"
 
 #include "devicedescriptor.h"
+#include "environment_check.h"
+#include "settings_page/mcupack_options_page.h"
 #include "pack_archive.h"
 #include "pdsc_reader.h"
+#include "settings_store.h"
 
 #include <coreplugin/actionmanager/actioncontainer.h>
 #include <coreplugin/actionmanager/actionmanager.h>
 #include <coreplugin/coreconstants.h>
+#include <coreplugin/icore.h>
 
 #include <utils/id.h>
+#include <utils/qtcsettings.h>
+#include <utils/store.h>
 
 #include <QDebug>
 #include <QFileDialog>
@@ -19,14 +25,67 @@
 
 namespace McuPack::Internal {
 
+// Utils::QtcSettings 是 **私有继承** QSettings（实测传 QSettings* 形参报 C2243），
+// 所以设置页与向导只认 App::ISettingsBackend，这里做一层 5 个函数的适配。
+class QtcSettingsBackend final : public App::ISettingsBackend
+{
+public:
+    explicit QtcSettingsBackend(Utils::QtcSettings *settings)
+        : m_settings(settings)
+    {}
+
+    QVariant value(const QString &key, const QVariant &fallback = {}) const override
+    {
+        return m_settings ? m_settings->value(Utils::keyFromString(key), fallback) : fallback;
+    }
+    void setValue(const QString &key, const QVariant &v) override
+    {
+        if (m_settings)
+            m_settings->setValue(Utils::keyFromString(key), v);
+    }
+    bool contains(const QString &key) const override
+    {
+        return m_settings && m_settings->contains(Utils::keyFromString(key));
+    }
+    QStringList allKeys() const override
+    {
+        return m_settings ? m_settings->allKeys() : QStringList();   // QtcSettings::allKeys 复用 QSettings 的实现
+    }
+    void sync() override
+    {
+        if (m_settings)
+            m_settings->sync();
+    }
+
+private:
+    Utils::QtcSettings *m_settings;
+};
+
 McuPackPlugin::McuPackPlugin() = default;
-McuPackPlugin::~McuPackPlugin() = default;
+McuPackPlugin::~McuPackPlugin()
+{
+    delete m_optionsPage;   // IOptionsPage 不归插件池所有
+    m_optionsPage = nullptr;
+    delete m_backend;       // SettingsStore 不持有注入的后端
+    m_backend = nullptr;
+}
+
+void McuPackPlugin::registerSettingsPage()
+{
+    // §6.13.2：工具 → 选项 → MCU Pack（5 个子页）
+    m_optionsPage = new McuPackOptionsPage(m_settings);
+}
 
 void McuPackPlugin::initialize()
 {
     // P-1 目标：证明“能编译、能加载、能挂菜单”。
     // P0-1 追加：菜单里能真的打开一个 .pack 并解析出器件（读包用 QZipReader，
     // 不依赖外部解压工具，见 infra/pack_archive.h）。
+    // P0-2 追加：设置页（唯一 SettingsStore）+「环境诊断」（设置页与菜单同一份检查）。
+    m_backend = new QtcSettingsBackend(Core::ICore::settings());
+    m_settings = new App::SettingsStore(m_backend, this);
+    registerSettingsPage();
+
     const Utils::Id menuId = "McuPack.Menu";
 
     Core::ActionContainer *menu = Core::ActionManager::createMenu(menuId);
@@ -36,14 +95,31 @@ void McuPackPlugin::initialize()
     // 必须用全局 context：绑到自定义 context（如 "McuPack.MainView"）而该 context
     // 从未 activate()，动作会永久处于 disabled，连父菜单都会显示成灰色。
     Core::ActionBuilder selfCheck(this, "McuPack.SelfCheck");
-    selfCheck.setText(Tr::tr("环境自检（P-1 骨架）"));
+    selfCheck.setText(Tr::tr("环境诊断（P0-2）"));
     selfCheck.setContext(Core::Context(Core::Constants::C_GLOBAL));
     selfCheck.addToContainer(menuId);
-    selfCheck.addOnTriggered(this, [] {
-        QMessageBox::information(
-            nullptr,
-            Tr::tr("MCU Pack"),
-            Tr::tr("插件骨架已加载。\n下一步：Pack 解析 → 新建工程向导 → 工程生成 → 一键调试。"));
+    selfCheck.addOnTriggered(this, [this] {
+        const App::EnvironmentReport report = App::EnvironmentCheck::run(*m_settings);
+        m_settings->setLastDiagCheck(report.toPlainText());
+        QMessageBox box(QMessageBox::Information,
+                        Tr::tr("MCU Pack 环境诊断"),
+                        report.toPlainText(),
+                        QMessageBox::Ok);
+        if (!report.ok())
+            box.setIcon(QMessageBox::Warning);
+        else if (report.warnings() > 0)
+            box.setIcon(QMessageBox::Information);
+        box.exec();
+    });
+
+    // 设置页也挂一个菜单入口：工具菜单直达，不必记"选项 → MCU Pack"的路径
+    Core::ActionBuilder openSettings(this, "McuPack.OpenSettings");
+    openSettings.setText(Tr::tr("设置…（P0-2）"));
+    openSettings.setContext(Core::Context(Core::Constants::C_GLOBAL));
+    openSettings.addToContainer(menuId);
+    openSettings.addOnTriggered(this, [] {
+        Core::ICore::showSettings(Utils::Id::fromString(QStringLiteral("McuPack.Environment")),
+                                  Utils::Id::fromString(QStringLiteral("McuPack.Settings")));
     });
 
     Core::ActionBuilder parsePack(this, "McuPack.ParsePack");

@@ -33,7 +33,7 @@ add_library(mcupack_infra STATIC
 target_include_directories(mcupack_infra PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/infra)
 target_link_libraries(mcupack_infra PUBLIC mcupack_domain Qt6::Core)
 
-# app 层：编排（生成器 / 模板目录 / 订购别名），不认识具体型号，也不碰 UI
+# app 层：编排（生成器 / 模板目录 / 订购别名 / 设置与包索引），不认识具体型号，也不碰 UI
 add_library(mcupack_app STATIC
   app/template_catalog.h
   app/template_catalog.cpp
@@ -41,9 +41,23 @@ add_library(mcupack_app STATIC
   app/device_resolver.cpp
   app/project_generator.h
   app/project_generator.cpp
+  app/settings_store.h
+  app/settings_store.cpp
+  app/pack_locator.h
+  app/pack_locator.cpp
+  app/environment_check.h
+  app/environment_check.cpp
 )
 target_include_directories(mcupack_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/app)
 target_link_libraries(mcupack_app PUBLIC mcupack_infra)
+
+# ui 层：只摆控件 + 校验 + 写回 SettingsStore；不认识 cmake、不写工程文件
+add_library(mcupack_ui STATIC
+  ui/settings_page/mcupack_options_page.h
+  ui/settings_page/mcupack_options_page.cpp
+)
+target_include_directories(mcupack_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/ui)
+target_link_libraries(mcupack_ui PUBLIC mcupack_app QtCreator::Core Qt6::Widgets)
 
 # QZipReader 在 Qt6 的私有头里（QtCore模块内），且该类是 Q_CORE_EXPORT，可直接用。
 # 当前 Qt 安装没有导出 Qt6::CorePrivate 目标，这里从头目录推算私有头路径：
@@ -72,6 +86,10 @@ target_link_libraries(mcupack_toolchain_probe PRIVATE mcupack_infra)
 add_executable(mcupack_gen tools/gen_probe/main.cpp)
 target_link_libraries(mcupack_gen PRIVATE mcupack_app)
 
+# Pack 索引 CLI（P0-2 第 2 步验收）：不传 --pack 也能列出全部 pack 与器件
+add_executable(mcupack_packs tools/packs_probe/main.cpp)
+target_link_libraries(mcupack_packs PRIVATE mcupack_app)
+
 # 注意：外部构建必须写 QtCreator:: 前缀。
 # IDE 内部构建时目标名是裸 `Core`，而 QtCreatorAPI.cmake 是先 get_property(TARGET)
 # 再剥前缀，所以外部构建写 `Core` 会报 “could not find TARGET Core”。
@@ -85,12 +103,12 @@ add_qtc_plugin(McuPack
 )
 
 # 插件本体链接内部静态库（§5.5：单 dll + 内部静态库，运行期只有 McuPack.dll）
-target_link_libraries(McuPack PRIVATE mcupack_app)
+target_link_libraries(McuPack PRIVATE mcupack_ui)
 
 # 源码含中文注释：MSVC 必须显式 /utf-8，否则按本地代码页解析会乱码甚至报错
 if (MSVC)
-  foreach (tgt McuPack mcupack_domain mcupack_infra mcupack_app
-               mcupack_pdsc_probe mcupack_toolchain_probe mcupack_gen)
+  foreach (tgt McuPack mcupack_domain mcupack_infra mcupack_app mcupack_ui
+               mcupack_pdsc_probe mcupack_toolchain_probe mcupack_gen mcupack_packs)
     if (TARGET ${tgt})
       target_compile_options(${tgt} PRIVATE /utf-8 /W3 /permissive-)
     endif ()

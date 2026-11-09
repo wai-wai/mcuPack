@@ -1,9 +1,9 @@
 # Qt Creator 单片机（CMSIS-Pack）插件开发规划
 
-> 版本：v2.13（v2.12 之上新增 §6.12.8 官方文档对账 + 外部资料五篇定级 + 自建 F103 机型成本评估；新增 `scripts/qemu-gdb.ps1` 并实测断点/符号/向量表；v2.12 新增 §6.12.6 板级实测（德飞莱 LY-M3S / STM32F103ZET6 原理图核对 + 可烧固件真编译）、§6.13 设置页与新建工程向导的字段级规格（5 个子页键表、6 页向导、字段↔GenerationRequest 映射、P0-2 四步验收）；生成器点灯脚改为可配置）
+> 版本：v2.14（v2.13 之上：P0-2 第 1~2 步落地并实测 —— `SettingsStore` / `PackLocator` / `EnvironmentCheck` / 设置页五子页 / `mcupack_packs` CLI；`GenerationRequest` 补齐 `optLevelDebug`/`optLevelRelease`/`cStd`/`printfUart`/`debugBackend`/`portBase`/`freezeWatchdog`/`flashVerify`/`ninjaPath`；发现并绕开 `QZipReader` 对 36 字节 extra field 的解析限制；详见 §6.13.6.1。v2.13：§6.12.8 官方文档对账 + 外部资料五篇定级 + 自建 F103 机型成本评估；新增 `scripts/qemu-gdb.ps1` 并实测断点/符号/向量表。v2.12：§6.12.6 板级实测（德飞莱 LY-M3S / STM32F103ZET6 原理图核对 + 可烧固件真编译）、§6.13 设置页与新建工程向导字段级规格（5 个子页键表、6 页向导、字段↔GenerationRequest 映射、P0-2 四步验收）；生成器点灯脚改为可配置）
 > 日期：2026-11-09
 > 基线：Qt Creator 20.0.2（实装于 `D:\Qt\qtcreator-20.0.2`）
-> 状态：**源码开发已启动**（P-1 环境 ✅、P0-1 解析 ✅、M1 REG 竖线 ✅、M24 presets ✅；下一站 P0-2 向导）
+> 状态：**源码开发已启动**（P-1 环境 ✅、P0-1 解析 ✅、M1 REG 竖线 ✅、M24 presets ✅、**P0-2 第 1~2 步 ✅**；下一站 P0-2 第 3 步：向导 P1~P3）
 
 ---
 
@@ -1389,19 +1389,22 @@ QEMU 官方文档 `docs/system/arm/stm32.html` 写得很清楚，逐条和本机
 | 没有向导 | 器件选择、模板、时钟、栈堆、调试参数全靠命令行猜，P0-2 这个里程碑根本不存在 |
 | 两者边界不清 | 全局设置和每工程参数混在一个文件里 → 两个工程互相覆盖（D22 已经踩过一次） |
 
-#### 6.13.2 设置页（工具 → 选项 → **MCU Pack**，`Core::IOptionsPage`，三个子页）
+#### 6.13.2 设置页（工具 → 选项 → **MCU Pack**，`Core::IOptionsPage`，**五个子页**）
+
+> 口径修正（2026-11-09）：本节早先写作"三个子页"，实际字段表列了 5 组，
+> 实现按 **5 个子页**走（环境与路径 / 生成默认 / 调试与烧录 / 网络与下载 / 诊断与日志）。
 
 **子页 1「环境与路径」**
 
 | 键（前缀 `McuPack/`） | 类型 | 默认 | 校验 | 现状 |
 |---|---|---|---|---|
-| `packs/roots` | stringList | 空 → 用 `tools/packs` | 目录存在，重复自动去重 | 待实现（CLI 现靠 `--pack` 显式给） |
-| `packs/autoScan` | bool | true | — | 待实现（启动时扫根目录建索引） |
-| `toolchain/gccDir` | string | 自动探测（PATH + `tools/sdk/gcc-*`） | 存在 `bin/arm-none-eabi-gcc.exe` | 部分（`build.ps1` 写死，插件内没有） |
-| `toolchain/gccPrefer` | string | `12.3` | 必须在已探测列表里 | 待实现（多版本共存时选谁，D27） |
-| `cmsis/includeDir` | string | `tools/sdk/cmsis/Include` | 含 `core_cm3.h` | 待实现（CLI 用 `--cmsis`） |
-| `tools/pyocdDir` / `jlinkDir` / `openocdDir` | string | 空 = 自动探测 | 可执行文件存在 | 待实现 |
-| `tools/aria2Path` | string | 空 = 用 Qt 原生下载 | 存在 `aria2c.exe` | 待实现（§6.8.6） |
+| `packs/roots` | stringList | 空 → 用 `tools/packs` | 目录存在，重复自动去重 | ✅ 已实现（`PackLocator`，实测 17/21 可解析） |
+| `packs/autoScan` | bool | true | — | ✅ 已实现（`PackLocator` 懒扫描 + (size,mtime) 缓存） |
+| `toolchain/gccDir` | string | 自动探测（PATH + `tools/sdk/gcc-*`） | 存在 `bin/arm-none-eabi-gcc.exe` | ✅ 已实现（`<工具根>/sdk/gcc-<prefer>` → 回退扫 `gcc-*`） |
+| `toolchain/gccPrefer` | string | `12.3` | 必须在已探测列表里 | ✅ 已实现（只当目录名用，不做版本比较，D27） |
+| `cmsis/includeDir` | string | `tools/sdk/cmsis/Include` | 含 `core_cm3.h` | ✅ 已实现 |
+| `tools/pyocdDir` / `jlinkDir` / `openocdDir` | string | 空 = 自动探测 | 可执行文件存在 | ✅ 键与诊断已实现（P0-3 消费） |
+| `tools/aria2Path` | string | 空 = 用 Qt 原生下载 | 存在 `aria2c.exe` | ✅ 键与诊断已实现（§6.8.6 消费） |
 
 **子页 2「生成默认」**
 
@@ -1410,11 +1413,11 @@ QEMU 官方文档 `docs/system/arm/stm32.html` 写得很清楚，逐条和本机
 | `gen/defaultTemplate` | `reg` | 必须是 `implemented=true` 的模板，否则下拉里置灰 | ✅ 已支持（`TemplateCatalog.implemented`） |
 | `gen/hseHz` | `8000000` | D24；生成 `system_clock.c` 用 | ✅ 已支持（`hseHz`） |
 | `gen/stackSize` / `heapSize` | `0x400` / `0xC00` | 压到 RAM 的 1/4 以内 | ✅ 已支持 |
-| `gen/optLevel` | `-O0`（debug）/ `-Os`（release） | 写进 preset | 待补字段 |
-| `gen/cStd` | `gnu11` | D26 | 已在工具链文件里固定 |
-| `gen/printfUart` | `USART1` | `syscalls.c` 的 `_write` 走哪个串口 | 待补字段（现在写死 USART1） |
+| `gen/optLevel` | `-O0`（debug）/ `-Os`（release） | 写进 preset | ✅ 已补（`MCU_OPT_LEVEL`） |
+| `gen/cStd` | `gnu11` | D26 | ✅ 已补（`MCU_C_STD`，默认 gnu11） |
+| `gen/printfUart` | `USART1` | `syscalls.c` 的 `_write` 走哪个串口 | ✅ 已补（USART1/2/3；`-` = 关闭） |
 | `gen/led` | `A5` | 示例代码点灯脚（`A5`/`E5`/`-`） | ✅ 已支持（`ledPort/ledPin/ledActiveLow`） |
-| `gen/autoBuildAfterGenerate` | true | 生成后自动 configure + build | 待实现 |
+| `gen/autoBuildAfterGenerate` | true | 生成后自动 configure + build | 键已实现（执行留给向导第 3 步） |
 | `gen/force` | false | 目标目录非空是否覆盖 | ✅ 已支持 |
 
 **子页 3「调试与烧录默认」**
@@ -1466,10 +1469,11 @@ QEMU 官方文档 `docs/system/arm/stm32.html` 写得很清楚，逐条和本机
 | gcc 目录 / 工具链文件 / CMSIS 目录 | `gccDir` / `toolchainFile` / `cmsisIncludeDir` | ✅ 已有 |
 | HSE / 栈 / 堆 | `hseHz` / `stackSize` / `heapSize` | ✅ 已有 |
 | 点灯脚 | `ledPort`/`ledPin`/`ledActiveLow` | ✅ 本轮新增 |
-| 优化等级 / C 标准 | — | **待补** `optLevel`、`cStd` |
-| printf 串口 | — | **待补** `printfUart` |
-| 后端 / 探针 / 端口 | — | **待补** `backend`、`probeSerial`、`portBase` |
-| 冻结看门狗 / 烧录校验 | — | **待补** `freezeWatchdog`、`flashVerify` |
+| 优化等级 / C 标准 | `optLevelDebug` / `optLevelRelease` / `cStd` | ✅ 2026-11-09 补齐（写进 preset 的 `MCU_OPT_LEVEL` / `MCU_C_STD`） |
+| printf 串口 | `printfUart` | ✅ 2026-11-09 补齐（USART1/2/3，选错当场 warning 并回退） |
+| 后端 / 探针 / 端口 | `debugBackend` / `probeSerial` / `portBase` | ✅ 字段已补（P0-3 消费） |
+| 冻结看门狗 / 烧录校验 | `freezeWatchdog` / `flashVerify` | ✅ 字段已补（P0-3 消费） |
+| Ninja 路径 | `ninjaPath` | ✅ 2026-11-09 新增（空 = 交给 PATH，不再写死 `D:/Qt`） |
 
 结论：**核心垂直链路（器件→内存→SVD→ld→源码→CMake）的字段已经齐了**，缺的都是"调试与构建偏好"，补 6 个字段即可，不需要重构生成器。
 
@@ -1494,6 +1498,38 @@ QEMU 官方文档 `docs/system/arm/stm32.html` 写得很清楚，逐条和本机
 | 2 | `PackLocator` 扫目录 + 器件索引 | 不传 `--pack` 也能列出 F1/F4 全部器件 |
 | 3 | 向导 P1~P3 + 直接调 `ProjectGenerator` | 向导产出的工程 `cmake --preset debug` 一次通过 |
 | 4 | 向导 P4~P6 + 写 `mcu_project.json` + 预填调试参数 | F5 停在 `main`（与 P0-3 合并验收） |
+
+##### 6.13.6.1 第 1~2 步实施记录（2026-11-09，已完成）
+
+落到仓库的模块（全部已进 `src/CMakeLists.txt`，不再是"只在磁盘上"的文件）：
+
+| 层 | 文件 | 职责 | 验收证据 |
+|---|---|---|---|
+| app | `settings_store.{h,cpp}` | §6.13.2 全部键的唯一入口；30+ 键名集中为 `.cpp` 里的 `constexpr` 常量，页面里不出现 `QSettings` | `ctest -R settings` 通过：默认值、`<工具根>` 推导、脏检查快照、越界钳制（端口 80→3333、并发 99→4） |
+| app | `pack_locator.{h,cpp}` | 扫根目录递归找 `*.pack`，按 (size, mtime) 缓存器件索引 | `mcupack_packs tools` 输出 **可用 pack 17/21**（F1 2.3.0/2.4.0 各 95 器件、F4 2.13.0/2.17.1/3.1.0 各 149、F2 38） |
+| app | `environment_check.{h,cpp}` | 设置页「诊断」与工具菜单「环境诊断」同一份检查：tools 根 / pack 根 / gcc 版本 / 7 个工具链程序 / CMSIS 头 / ninja / cmake / pyocd·jlink·openocd·aria2 | 分级规则 Error 阻断、Warn 不阻断；`ok() = errors()==0` |
+| ui | `ui/settings_page/mcupack_options_page.{h,cpp}` | 5 个子页；`apply/cancel/isDirty` 全走 `SettingsStore`；诊断前把界面待生效值灌进临时 `QSettings` 再跑检查 | 编译通过、随插件加载（工具菜单新增「设置…」直达 `Core::ICore::showSettings`） |
+| tools | `tools/packs_probe/main.cpp` | `mcupack_packs <根目录...> [--find 器件] [--devices pack]`，第 2 步的脱机验收 | `--devices Keil.STM32F4xx_DFP.3.1.0.pack` 列出 149 器件 |
+| plugin | `mcupackplugin.{h,cpp}` | 组装：`SettingsStore` + 设置页 + 「环境诊断」菜单（原「骨架已加载」弹窗删除） | 构建通过 |
+
+**实测踩到的三件事（已修，写进代码注释）：**
+
+1. **`Utils::QtcSettings` 私有继承 `QSettings`** —— 直接把 `Core::ICore::settings()` 传进 `QSettings*` 形参编译报 `C2243`。改法：`SettingsStore` 接收 `App::ISettingsBackend`（5 个纯虚函数），插件里用 `QtcSettingsBackend` 适配（键用 `Utils::keyFromString`，`allKeys()` 原样返回 `QStringList`）。好处顺带成立：单测/CLI 用临时 INI，完全脱离 IDE。
+2. **`QZipReader` 解不开某些 pack** —— 中央目录条目 `extra field` 为 36 字节的包会打 `QZip: .ZIP specification version 788` 并返回空数据，`ARM.CMSIS.5.9.0.pack` 与 `Keil.STM32F4xx_DFP.3.1.0.pack`（最新 F4 包）全中。Python `zipfile` 能正常读出（204024 / 238665 字节），确认是 Qt 读取器限制而不是包损坏。改法：`PackArchive::read()` 在"条目存在但数据为空"时退回单条抽取，**先钉 `%SystemRoot%\System32\tar.exe`（bsdtar），再按名字找 `bsdtar/tar/7z/7za/unzip`**，并把用了哪个工具记进 `PackEntry.reader`。注意：PATH 上的 `tar` 可能是 GNU tar（不支持 zip），只按名字找会静默失败 —— 这正是第一次修完仍 15/21 的原因。
+3. **`printfUart` 不能全串口支持** —— F103 高密度只有 USART1/2/3（USART6 属互联型、UART4/5 属超大容量）。生成器内置 `kUartPlans` 数据表，只列这三个；选到别的型号当场给 `warnings` 并回退 USART1，而不是生成一份编不过的代码。
+
+**同时清掉的两处写死（D27）：**
+
+- `CMakePresets.json` 的 `CMAKE_MAKE_PROGRAM` 不再写死 `D:/Qt/Tools/Ninja/ninja.exe`：默认不写（交给 CMake 从 PATH 找），只有用户显式给 `--ninja` / 设置项时才落盘。
+- 优化等级与 C 标准改由 preset 的 `MCU_OPT_LEVEL` / `MCU_C_STD` 传入，`cmake/arm-none-eabi.cmake` 里只做 `CACHE STRING` 声明并拼进 `CMAKE_C_FLAGS_INIT` —— 12.3.1 + `-std=gnu11` 是默认值，15.2 及以后换 preset 就行，工具链文件不用改。
+
+**端到端证据（不是推演）**：`mcupack_gen ... --device STM32F103ZET6 --printf-uart USART2 --opt-debug -Og --cstd c11` → 生成 → `cmake --preset debug` → `cmake --build --preset debug` 全绿；产物 `FLASH 5040 B / 512 KB (0.96%)`、`RAM 432 B / 64 KB (0.66%)`；`syscalls.c` 里是 `RCC->APB1ENR |= RCC_APB1ENR_USART2EN;`、`GPIOA->CRL` 的 PA2/PA3 位段、`USART2->BRR/CR1`；`CMakePresets.json` 里 `"MCU_C_STD": "c11"`、`"MCU_OPT_LEVEL": "-Og"`（release 为 `-Os`），且没有 `CMAKE_MAKE_PROGRAM`。
+
+**第 1~2 步仍留的口子（不影响验收，写进待办）：**
+
+- 4 个"非器件包"（`ARM.CMSIS-Driver.2.6.1`、`LVGL.lvgl.8.3.11/8.4.0/9.5.0`）在列表里显示为 `pdsc 内没有解析到任何 <device>` —— 这是正确结论（它们是驱动/中间件包），但后续商店里应加一列"包类型"，避免看起来像解析失败。
+- `packsContaining` 只能按"器件名"命中；F1 pack 整包无 `<variant>` 节点，所以输入订购型号 `STM32F103ZET6` 命中 0 个 —— 向导里的"订购型号 → 器件"换算要靠 `DeviceResolver` 的别名规则，不能指望 pack。
+- 设置页的 `apply()` 还没接"改完立即刷新向导默认值"（等第 3 步向导落地后用 `SettingsStore::changed()` 订阅）。
 
 ## 7. 工具链版本兼容策略
 

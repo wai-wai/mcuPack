@@ -1,0 +1,209 @@
+// Copyright (C) 2026 mcuPlugin project
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "pack_locator.h"
+
+#include "pack_archive.h"
+#include "pdsc_reader.h"
+
+#include <QDir>
+#include <QDirIterator>
+#include <QFileInfo>
+
+#include <algorithm>
+
+namespace McuPack::App {
+
+QString PackEntry::displayName() const
+{
+    if (!error.isEmpty())
+        return fileName + QStringLiteral("（") + error + QStringLiteral("）");
+    return QStringLiteral("%1 %2（%3 器件）").arg(packName, version).arg(deviceCount);
+}
+
+QString PackEntry::summary() const
+{
+    if (!error.isEmpty())
+        return QStringLiteral("%1：%2").arg(fileName, error);
+    return QStringLiteral("%1 %2  vendor=%3  器件=%4  %5%6")
+        .arg(packName, version, vendor)
+        .arg(deviceCount)
+        .arg(path)
+        .arg(reader.isEmpty() ? QString()
+                              : QStringLiteral("（pdsc 由 %1 解出）").arg(reader));
+}
+
+PackLocator::PackLocator(const QStringList &roots)
+    : m_roots(roots)
+{
+}
+
+void PackLocator::setRoots(const QStringList &roots)
+{
+    if (m_roots == roots)
+        return;
+    m_roots = roots;
+    m_scanned = false;
+    m_packs.clear();
+    m_cache.clear();
+}
+
+void PackLocator::ensureScanned()
+{
+    if (m_scanned)
+        return;
+
+    m_packs.clear();
+    m_lastError.clear();
+
+    QStringList seen;
+    for (const QString &root : m_roots) {
+        const QFileInfo rootInfo(root);
+        if (!rootInfo.isDir()) {
+            m_lastError += QStringLiteral("%1 不是目录；").arg(root);
+            continue;
+        }
+        QDirIterator it(rootInfo.absoluteFilePath(), {QStringLiteral("*.pack")},
+                        QDir::Files | QDir::Readable, QDirIterator::Subdirectories);
+        while (it.hasNext()) {
+            const QString path = QFileInfo(it.next()).absoluteFilePath();
+            if (seen.contains(path))
+                continue;
+            seen << path;
+
+            PackEntry entry;
+            entry.path = path;
+            entry.fileName = QFileInfo(path).fileName();
+
+            Infra::PackArchive archive(path);
+            if (!archive.isOpen()) {
+                entry.error = archive.errorString().isEmpty() ? QStringLiteral("无法打开")
+                                                              : archive.errorString();
+                m_packs << entry;
+                continue;
+            }
+            const QString pdsc = archive.findPdsc();
+            if (pdsc.isEmpty()) {
+                entry.error = QStringLiteral("包内无 .pdsc");
+                m_packs << entry;
+                continue;
+            }
+            QString parseError;
+            const QByteArray pdscData = archive.read(pdsc);
+            if (pdscData.isEmpty()) {
+                entry.error = archive.lastError().isEmpty()
+                    ? QStringLiteral("pdsc 读取为空")
+                    : archive.lastError();
+                m_packs << entry;
+                continue;
+            }
+            entry.reader = archive.lastReadMethod();
+            const Domain::DeviceIndex index = Domain::PdscReader::parse(pdscData, &parseError);
+            if (!parseError.isEmpty()) {
+                entry.error = parseError;
+                m_packs << entry;
+                continue;
+            }
+            entry.packName = index.packName;
+            entry.version = index.packVersion;
+            entry.vendor = index.vendor.isEmpty() ? QString() : index.vendor;
+            entry.deviceCount = index.count();
+            if (entry.deviceCount == 0)
+                entry.error = QStringLiteral("pdsc 内没有解析到任何 <device>");
+
+            CachedIndex ci;
+            ci.size = QFileInfo(path).size();
+            ci.mtimeMs = QFileInfo(path).lastModified().toMSecsSinceEpoch();
+            ci.index = index;
+            ci.valid = true;
+            m_cache.insert(path, ci);
+
+            m_packs << entry;
+        }
+    }
+
+    std::sort(m_packs.begin(), m_packs.end(), [](const PackEntry &a, const PackEntry &b) {
+        if (a.packName != b.packName)
+            return a.packName < b.packName;
+        return a.path < b.path;
+    });
+    m_scanned = true;
+}
+
+QVector<PackEntry> PackLocator::packs(bool refresh)
+{
+    if (refresh)
+        m_scanned = false;
+    ensureScanned();
+    return m_packs;
+}
+
+const Domain::DeviceIndex *PackLocator::deviceIndex(const QString &packPath)
+{
+    const QString path = QFileInfo(packPath).absoluteFilePath();
+    const QFileInfo fi(path);
+    if (!fi.exists()) {
+        m_lastError = QStringLiteral("pack 不存在：%1").arg(path);
+        return nullptr;
+    }
+
+    const qint64 size = fi.size();
+    const qint64 mtimeMs = fi.lastModified().toMSecsSinceEpoch();
+
+    auto it = m_cache.find(path);
+    if (it != m_cache.end() && it->valid && it->size == size && it->mtimeMs == mtimeMs)
+        return &it->index;
+
+    Infra::PackArchive archive(path);
+    if (!archive.isOpen()) {
+        m_lastError = archive.errorString();
+        return nullptr;
+    }
+    const QString pdsc = archive.findPdsc();
+    if (pdsc.isEmpty()) {
+        m_lastError = QStringLiteral("包内无 .pdsc：%1").arg(path);
+        return nullptr;
+    }
+    QString parseError;
+    const Domain::DeviceIndex index = Domain::PdscReader::parse(archive.read(pdsc), &parseError);
+    if (!parseError.isEmpty()) {
+        m_lastError = parseError;
+        return nullptr;
+    }
+
+    CachedIndex ci;
+    ci.size = size;
+    ci.mtimeMs = mtimeMs;
+    ci.index = index;
+    ci.valid = true;
+    m_cache.insert(path, ci);
+    return &m_cache[path].index;
+}
+
+QStringList PackLocator::deviceNames(const QString &packPath)
+{
+    QStringList names;
+    if (const Domain::DeviceIndex *index = deviceIndex(packPath)) {
+        names.reserve(index->devices.size());
+        for (const Domain::DeviceDescriptor &d : index->devices)
+            names << d.name;
+    }
+    return names;
+}
+
+QStringList PackLocator::packsContaining(const QString &deviceNameOrVariant)
+{
+    QStringList hits;
+    ensureScanned();
+    for (const PackEntry &entry : m_packs) {
+        if (!entry.isUsable())
+            continue;
+        if (const Domain::DeviceIndex *index = deviceIndex(entry.path)) {
+            if (index->find(deviceNameOrVariant))
+                hits << entry.path;
+        }
+    }
+    return hits;
+}
+
+} // namespace McuPack::App

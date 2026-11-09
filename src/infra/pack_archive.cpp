@@ -6,6 +6,8 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QProcess>
+#include <QStandardPaths>
 
 #include <QtCore/private/qzipreader_p.h>
 
@@ -56,10 +58,76 @@ QByteArray PackArchive::read(const QString &entry)
         m_error = QStringLiteral("pack 未打开");
         return {};
     }
+    m_readMethod.clear();
     const QByteArray data = m_zip->fileData(entry);
-    if (data.isEmpty() && !contains(entry))
+    if (!data.isEmpty())
+        return data;
+    if (!contains(entry)) {
         m_error = QStringLiteral("pack 内不存在：%1").arg(entry);
-    return data;
+        return {};
+    }
+    // 条目在、数据空：QZipReader 解不开这种 zip（extra field 变体 / version 788 警告）
+    const QByteArray fallback = readExternal(entry);
+    if (!fallback.isEmpty())
+        return fallback;
+    if (m_error.isEmpty()) {
+        m_error = QStringLiteral("QZipReader 解不出 %1，且系统里找不到可用的解压工具"
+                                 "（tar / bsdtar / 7z）").arg(entry);
+    }
+    return {};
+}
+
+QByteArray PackArchive::readExternal(const QString &entry)
+{
+    const QString pack = QDir::fromNativeSeparators(m_packPath);
+    // PATH 上 "tar" 可能是 GNU tar（不支持 zip 抽取），实测这种顺序下会静默失败。
+    // 所以先钉死 Windows 自带的 bsdtar（System32\tar.exe），再退回按名字找。
+    QStringList candidates;
+#ifdef Q_OS_WIN
+    const QString systemRoot = qEnvironmentVariable("SystemRoot", QStringLiteral("C:/Windows"));
+    const QString bsdtar = QDir(systemRoot).filePath(QStringLiteral("System32/tar.exe"));
+    if (QFileInfo(bsdtar).isFile())
+        candidates << bsdtar;
+    const QString bsdtar2 = QDir(systemRoot).filePath(QStringLiteral("System32/bsdtar.exe"));
+    if (QFileInfo(bsdtar2).isFile())
+        candidates << bsdtar2;
+#endif
+    for (const char *name : {"bsdtar", "tar", "7z", "7za", "unzip"}) {
+        const QString exe = QStandardPaths::findExecutable(QString::fromLatin1(name));
+        if (!exe.isEmpty() && QFileInfo(exe).isFile() && !candidates.contains(exe))
+            candidates << exe;
+    }
+
+    QByteArray out;
+    for (const QString &exe : candidates) {
+        const QString base = QFileInfo(exe).fileName().toLower();
+        QStringList args;
+        if (base.startsWith(QLatin1String("7z")))
+            args = {QStringLiteral("x"), QStringLiteral("-so"), pack, entry};
+        else if (base.startsWith(QLatin1String("unzip")))
+            args = {QStringLiteral("-p"), pack, entry};   // Info-ZIP 抽到 stdout
+        else
+            args = {QStringLiteral("-xOf"), pack, entry}; // bsdtar
+
+        QProcess process;
+        process.setProgram(exe);
+        process.setArguments(args);
+        process.start();
+        if (!process.waitForFinished(60000)) {
+            process.kill();
+            process.waitForFinished(2000);
+            continue;
+        }
+        if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0)
+            continue;
+        out = process.readAllStandardOutput();
+        if (!out.isEmpty()) {
+            m_readMethod = base;
+            m_error.clear();
+            return out;
+        }
+    }
+    return out;
 }
 
 QString PackArchive::findPdsc() const
@@ -103,9 +171,9 @@ bool PackArchive::extractEntry(const QString &entry, const QString &destDir, QSt
     if (!cleaned.startsWith(targetRoot.absolutePath() + QLatin1Char('/')))
         return fail(QStringLiteral("目标路径越界：%1").arg(cleaned));
 
-    const QByteArray data = m_zip->fileData(entry);
-    if (data.isEmpty() && !contains(entry))
-        return fail(QStringLiteral("读取失败：%1").arg(entry));
+    const QByteArray data = read(entry);
+    if (data.isEmpty())
+        return fail(m_error.isEmpty() ? QStringLiteral("读取失败：%1").arg(entry) : m_error);
 
     QFile out(cleaned);
     QDir().mkpath(QFileInfo(cleaned).absolutePath());

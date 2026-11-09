@@ -260,11 +260,80 @@ QString systemClockSource(const QString &deviceHeader, quint32 hseHz)
     return out.join(kCrLf) + kCrLf;
 }
 
-QString syscallsSource(const QString &deviceHeader)
+// F1 REG 模板的串口事实表（只有"数据"，没有型号分支）。
+// F103 高密度只有 USART1/2/3；USART6 只在互联型(F105/107)、UART4/5 只在超大容量，
+// 所以这里只列这三个 —— 让用户选了不存在的串口是"生成后编译报错"，不如当场拒绝。
+struct UartPlan
 {
+    const char *name;          // USART1
+    const char *port;          // GPIOA
+    int txPin;
+    int rxPin;
+    const char *uartClockReg;  // APB2ENR / APB1ENR
+    const char *uartClockBit;  // RCC_APB2ENR_USART1EN
+    const char *portClockBit;  // RCC_APB2ENR_IOPAEN
+};
+
+const UartPlan kUartPlans[] = {
+    {"USART1", "GPIOA", 9, 10, "APB2ENR", "RCC_APB2ENR_USART1EN", "RCC_APB2ENR_IOPAEN"},
+    {"USART2", "GPIOA", 2, 3, "APB1ENR", "RCC_APB1ENR_USART2EN", "RCC_APB2ENR_IOPAEN"},
+    {"USART3", "GPIOB", 10, 11, "APB1ENR", "RCC_APB1ENR_USART3EN", "RCC_APB2ENR_IOPBEN"},
+};
+
+const UartPlan *findUartPlan(const QString &name)
+{
+    for (const UartPlan &p : kUartPlans) {
+        if (name.compare(QLatin1String(p.name), Qt::CaseInsensitive) == 0)
+            return &p;
+    }
+    return nullptr;
+}
+
+// 生成端口模式的那一行：pin<8 走 CRL，否则走 CRH；每脚 4 位
+QString pinConfigLine(const QString &port, int pin, unsigned mode)
+{
+    const bool low = pin < 8;
+    const int shift = (low ? pin : pin - 8) * 4;
+    const QString cr = low ? QStringLiteral("CRL") : QStringLiteral("CRH");
+    const QString hex = QString::number(mode, 16).toUpper();   // 0xB（16 进制，不留小写）
+    return QStringLiteral("    %1->%2 = (%1->%2 & ~(0xFu << %3)) | (0x%4 << %3);")
+        .arg(port, cr)
+        .arg(shift)
+        .arg(hex);
+}
+
+// GPIOA + 2 → "PA2"（写进注释，读代码时不用自己换算）
+QString pinLabel(const QString &port, int pin)
+{
+    QString letter = port;
+    if (letter.startsWith(QLatin1String("GPIO")))
+        letter.remove(0, 4);
+    return QStringLiteral("P%1%2").arg(letter).arg(pin);
+}
+
+QString syscallsSource(const QString &deviceHeader, const QString &uartName, QStringList *warnings)
+{
+    const QString requested = uartName.trimmed().isEmpty() ? QStringLiteral("USART1")
+                                                            : uartName.trimmed();
+    const bool disabled = requested == QStringLiteral("-");
+    const UartPlan *plan = disabled ? nullptr : findUartPlan(requested);
+    if (!disabled && !plan && warnings) {
+        *warnings << QStringLiteral("printfUart=%1 在 F1 模板里不支持（可用 USART1/USART2/USART3），"
+                                    "已回退 USART1").arg(requested);
+    }
+    if (!disabled && !plan)
+        plan = &kUartPlans[0];
+
     QStringList out;
     out << QStringLiteral("/*");
-    out << QStringLiteral(" * syscalls.c —— newlib 的最小系统调用实现（D25：_write 走 USART1，PA9/PA10）");
+    if (disabled) {
+        out << QStringLiteral(" * syscalls.c —— newlib 的最小系统调用实现（printf 输出已关闭）");
+    } else {
+        out << QStringLiteral(" * syscalls.c —— newlib 的最小系统调用实现（D25：_write 走 %1，TX=%2%3 / RX=%2%4）")
+                   .arg(QLatin1String(plan->name), QLatin1String(plan->port))
+                   .arg(plan->txPin)
+                   .arg(plan->rxPin);
+    }
     out << QStringLiteral(" * printf() 因此在真实板子上能看到输出，不需要 semihosting。");
     out << QStringLiteral(" */");
     out << QString();
@@ -278,27 +347,41 @@ QString syscallsSource(const QString &deviceHeader)
     out << QStringLiteral("extern char __end__;");
     out << QStringLiteral("extern char __HeapLimit;");
     out << QString();
-    out << QStringLiteral("void mcupack_uart_baud(uint32_t baud);");
-    out << QString();
     out << QStringLiteral("void mcupack_uart_baud(uint32_t baud)");
     out << QStringLiteral("{");
-    out << QStringLiteral("    RCC->APB2ENR |= RCC_APB2ENR_IOPAEN | RCC_APB2ENR_USART1EN;");
-    out << QStringLiteral("    /* PA9 复用推挽 50MHz */");
-    out << QStringLiteral("    GPIOA->CRH = (GPIOA->CRH & ~(0xFu << 4)) | (0xBu << 4);");
-    out << QStringLiteral("    /* PA10 上拉输入 */");
-    out << QStringLiteral("    GPIOA->CRH = (GPIOA->CRH & ~(0xFu << 8)) | (0x4u << 8);");
-    out << QStringLiteral("    USART1->BRR = (SystemCoreClock + baud / 2u) / baud;");
-    out << QStringLiteral("    USART1->CR1 = USART_CR1_UE | USART_CR1_TE | USART_CR1_RE;");
+    if (disabled) {
+        out << QStringLiteral("    (void)baud;");
+    } else {
+        out << QStringLiteral("    RCC->APB2ENR |= %1;").arg(QLatin1String(plan->portClockBit));
+        out << QStringLiteral("    RCC->%1 |= %2;")
+                   .arg(QLatin1String(plan->uartClockReg), QLatin1String(plan->uartClockBit));
+        out << QStringLiteral("    /* %1 复用推挽 50MHz（TX） */").arg(pinLabel(QLatin1String(plan->port), plan->txPin));
+        out << pinConfigLine(QLatin1String(plan->port), plan->txPin, 0xBu);
+        out << QStringLiteral("    /* %1 上拉输入（RX） */").arg(pinLabel(QLatin1String(plan->port), plan->rxPin));
+        out << pinConfigLine(QLatin1String(plan->port), plan->rxPin, 0x4u);
+        out << QStringLiteral("    %1->ODR |= (1u << %2);   /* 上拉，避免悬空收到噪声 */")
+                   .arg(QLatin1String(plan->port))
+                   .arg(plan->rxPin);
+        out << QStringLiteral("    %1->BRR = (SystemCoreClock + baud / 2u) / baud;")
+                   .arg(QLatin1String(plan->name));
+        out << QStringLiteral("    %1->CR1 = USART_CR1_UE | USART_CR1_TE | USART_CR1_RE;")
+                   .arg(QLatin1String(plan->name));
+    }
     out << QStringLiteral("}");
     out << QString();
     out << QStringLiteral("int _write(int fd, char *ptr, int len)");
     out << QStringLiteral("{");
     out << QStringLiteral("    (void)fd;");
-    out << QStringLiteral("    for (int i = 0; i < len; ++i) {");
-    out << QStringLiteral("        while ((USART1->SR & USART_SR_TXE) == 0u) {");
-    out << QStringLiteral("        }");
-    out << QStringLiteral("        USART1->DR = (uint8_t)ptr[i];");
-    out << QStringLiteral("    }");
+    if (disabled) {
+        out << QStringLiteral("    (void)ptr;   /* printf 输出关闭：不碰硬件 */");
+    } else {
+        out << QStringLiteral("    for (int i = 0; i < len; ++i) {");
+        out << QStringLiteral("        while ((%1->SR & USART_SR_TXE) == 0u) {")
+                   .arg(QLatin1String(plan->name));
+        out << QStringLiteral("        }");
+        out << QStringLiteral("        %1->DR = (uint8_t)ptr[i];").arg(QLatin1String(plan->name));
+        out << QStringLiteral("    }");
+    }
     out << QStringLiteral("    return len;");
     out << QStringLiteral("}");
     out << QString();
@@ -457,9 +540,14 @@ QString cmakeListsSource(const QString &projectName, const QStringList &defines)
     return out.join(kCrLf) + kCrLf;
 }
 
-QString presetsSource(const QString &projectName, const QString &gccDir)
+QString presetsSource(const QString &projectName, const GenerationRequest &req)
 {
-    const QString gcc = toSlash(gccDir);
+    const QString gcc = toSlash(req.gccDir);
+    // Ninja 路径只在用户显式给了才写死进 preset；否则交给 CMake 从 PATH 找（换机器不会崩）
+    const QString ninjaLine = req.ninjaPath.isEmpty()
+        ? QString()
+        : QStringLiteral("        \"CMAKE_MAKE_PROGRAM\": \"%1\",").arg(toSlash(req.ninjaPath));
+
     QStringList out;
     out << QStringLiteral("{");
     out << QStringLiteral("  \"version\": 3,");
@@ -473,8 +561,11 @@ QString presetsSource(const QString &projectName, const QString &gccDir)
     out << QStringLiteral("      \"cacheVariables\": {");
     out << QStringLiteral("        \"CMAKE_BUILD_TYPE\": \"Debug\",");
     out << QStringLiteral("        \"CMAKE_TOOLCHAIN_FILE\": \"${sourceDir}/cmake/arm-none-eabi.cmake\",");
-    out << QStringLiteral("        \"CMAKE_MAKE_PROGRAM\": \"D:/Qt/Tools/Ninja/ninja.exe\",");
+    if (!ninjaLine.isEmpty())
+        out << ninjaLine;
     out << QStringLiteral("        \"MCU_GCC_DIR\": \"%1\",").arg(gcc);
+    out << QStringLiteral("        \"MCU_C_STD\": \"%1\",").arg(req.cStd);
+    out << QStringLiteral("        \"MCU_OPT_LEVEL\": \"%1\",").arg(req.optLevelDebug);
     out << QStringLiteral("        \"MCU_LD_SCRIPT\": \"${sourceDir}/ld/%1.ld\"").arg(projectName);
     out << QStringLiteral("      }");
     out << QStringLiteral("    },");
@@ -486,8 +577,11 @@ QString presetsSource(const QString &projectName, const QString &gccDir)
     out << QStringLiteral("      \"cacheVariables\": {");
     out << QStringLiteral("        \"CMAKE_BUILD_TYPE\": \"Release\",");
     out << QStringLiteral("        \"CMAKE_TOOLCHAIN_FILE\": \"${sourceDir}/cmake/arm-none-eabi.cmake\",");
-    out << QStringLiteral("        \"CMAKE_MAKE_PROGRAM\": \"D:/Qt/Tools/Ninja/ninja.exe\",");
+    if (!ninjaLine.isEmpty())
+        out << ninjaLine;
     out << QStringLiteral("        \"MCU_GCC_DIR\": \"%1\",").arg(gcc);
+    out << QStringLiteral("        \"MCU_C_STD\": \"%1\",").arg(req.cStd);
+    out << QStringLiteral("        \"MCU_OPT_LEVEL\": \"%1\",").arg(req.optLevelRelease);
     out << QStringLiteral("        \"MCU_LD_SCRIPT\": \"${sourceDir}/ld/%1.ld\"").arg(projectName);
     out << QStringLiteral("      }");
     out << QStringLiteral("    }");
@@ -634,7 +728,8 @@ GenerationResult ProjectGenerator::generate(const GenerationRequest &req)
     if (!writeText(outDir + QStringLiteral("/src/system_clock.c"),
                    systemClockSource(headerName, req.hseHz), res))
         return res;
-    if (!writeText(outDir + QStringLiteral("/src/syscalls.c"), syscallsSource(headerName), res))
+    if (!writeText(outDir + QStringLiteral("/src/syscalls.c"),
+                   syscallsSource(headerName, req.printfUart, &res.warnings), res))
         return res;
     if (!writeText(outDir + QStringLiteral("/src/main.c"),
                    mainSource(headerName, dev->name, req), res))
@@ -643,7 +738,7 @@ GenerationResult ProjectGenerator::generate(const GenerationRequest &req)
                    cmakeListsSource(projectName, dev->compileDefines), res))
         return res;
     if (!writeText(outDir + QStringLiteral("/CMakePresets.json"),
-                   presetsSource(projectName, req.gccDir), res))
+                   presetsSource(projectName, req), res))
         return res;
     if (!writeText(outDir + QStringLiteral("/README.md"),
                    readmeSource(projectName, dev->name,

@@ -50,6 +50,11 @@ int main(int argc, char **argv)
     bool force = false;
     QString led = QStringLiteral("A5");   // <端口><引脚>，- 表示不生成点灯代码
     bool ledActiveLow = false;
+    QString printfUart = QStringLiteral("USART1");
+    QString cStd = QStringLiteral("gnu11");
+    QString optDebug = QStringLiteral("-O0");
+    QString optRelease = QStringLiteral("-Os");
+    QString ninja;
 
     for (int i = 1; i < args.size(); ++i) {
         const QString a = args.at(i);
@@ -77,6 +82,16 @@ int main(int argc, char **argv)
             hse = parseSize(next(), &ok);
         else if (a == QLatin1String("--led"))
             led = next();
+        else if (a == QLatin1String("--printf-uart"))
+            printfUart = next();
+        else if (a == QLatin1String("--cstd"))
+            cStd = next();
+        else if (a == QLatin1String("--opt-debug"))
+            optDebug = next();
+        else if (a == QLatin1String("--opt-release"))
+            optRelease = next();
+        else if (a == QLatin1String("--ninja"))
+            ninja = next();
         else if (a == QLatin1String("--led-active-low"))
             ledActiveLow = true;
         else if (a == QLatin1String("--force"))
@@ -102,6 +117,8 @@ int main(int argc, char **argv)
                      "[--template reg|spl|ll|hal] [--gcc <dir>] [--toolchain <file>] "
                      "[--cmsis <Include>] [--cpu cortex-m3] [--hse N] [--stack N] [--heap N]\n"
                      "                     [--led E5] [--led-active-low] [--force]\n"
+                     "                     [--printf-uart USART1|USART2|USART3|-] [--cstd gnu11]\n"
+                     "                     [--opt-debug -O0] [--opt-release -Os] [--ninja <exe>]\n"
                      "      mcupack_gen --list-templates\n");
         return 2;
     }
@@ -134,6 +151,11 @@ int main(int argc, char **argv)
         req.ledPin = pin;
     }
     req.ledActiveLow = ledActiveLow;
+    req.printfUart = printfUart;
+    req.cStd = cStd;
+    req.optLevelDebug = optDebug;
+    req.optLevelRelease = optRelease;
+    req.ninjaPath = ninja;
     App::TemplateSpec spec;
     if (!App::TemplateCatalog::findById(tmpl, &spec)) {
         std::fprintf(stderr, "[ERR] 未知模板：%s\n", qPrintable(tmpl));

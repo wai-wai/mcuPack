@@ -42,7 +42,8 @@ set(MCU_GCC_DIR "${MCU_GCC_DIR}" CACHE PATH "arm-none-eabi 工具链根目录" F
 # 就会报"未指定工具链目录 + CMAKE_C_COMPILER not set"（已实测撞到）。
 set(CMAKE_TRY_COMPILE_PLATFORM_VARIABLES
     MCU_GCC_DIR MCU_CPU MCU_FPU MCU_FLOAT_ABI MCU_THUMB
-    MCU_USE_NANO MCU_USE_NOSYS MCU_USE_SEMIHOSTING MCU_LD_SCRIPT)
+    MCU_USE_NANO MCU_USE_NOSYS MCU_USE_SEMIHOSTING MCU_LD_SCRIPT
+    MCU_C_STD MCU_OPT_LEVEL)
 if (NOT EXISTS "${MCU_GCC_DIR}/bin/arm-none-eabi-gcc.exe")
     message(FATAL_ERROR
         "MCU_GCC_DIR 下没有 bin/arm-none-eabi-gcc.exe：${MCU_GCC_DIR}\n"
@@ -103,8 +104,12 @@ set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
 # `unrecognized -mcpu target: cortex-m3;-mthumb;...`），所以必须先 join 成空格串。
 string(JOIN " " _mcu_arch ${_mcu_arch_flags})
 
+# ---- 语言标准与优化等级：由调用方（preset 的 cacheVariables）给，不写死在代码里（D26/D27）----
+set(MCU_C_STD    "gnu11" CACHE STRING "C 语言标准（gnu11 / c11 / gnu17）")
+set(MCU_OPT_LEVEL ""     CACHE STRING "优化等级（-O0 / -Og / -Os / -O2；空 = 不写，交给构建类型）")
+
 set(CMAKE_C_FLAGS_INIT
-    "${_mcu_arch} -std=gnu11 -ffunction-sections -fdata-sections -fno-common -Wall -Wextra -finput-charset=UTF-8 -fexec-charset=UTF-8")
+    "${_mcu_arch} -std=${MCU_C_STD} ${MCU_OPT_LEVEL} -ffunction-sections -fdata-sections -fno-common -Wall -Wextra -finput-charset=UTF-8 -fexec-charset=UTF-8")
 set(CMAKE_CXX_FLAGS_INIT
     "${_mcu_arch} -std=gnu++17 -fno-exceptions -fno-rtti -fno-use-cxa-atexit -ffunction-sections -fdata-sections")
 
