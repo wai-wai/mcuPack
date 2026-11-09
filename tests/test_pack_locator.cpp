@@ -4,14 +4,14 @@
 // §6.13.6 第 2 步的单测：只给根目录、不给 --pack，也要能列出 pack 与器件。
 // pack 路径取环境变量 MCUPACK_PACK_PATH，缺省用仓库 tools 下的 F1 pack；找不到就 skip。
 
-#include "pack_locator.h"
+#include "pack/pack_locator.h"
 
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
 #include <QtTest>
 
-using McuPack::App::PackLocator;
+using McuPack::Infra::PackLocator;
 
 namespace {
 // 夹具路径：优先环境变量，其次从可执行文件往上找 tests/data/packs（见 tests/data/README.md）

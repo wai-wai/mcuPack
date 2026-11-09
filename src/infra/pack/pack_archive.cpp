@@ -1,7 +1,7 @@
 // Copyright (C) 2026 mcuPlugin project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "pack_archive.h"
+#include "pack/pack_archive.h"
 
 #include <QDir>
 #include <QFile>

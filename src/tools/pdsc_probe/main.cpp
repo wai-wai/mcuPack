@@ -8,7 +8,7 @@
 // 用法：mcupack_pdsc_probe.exe <x.pack|y.pdsc> [器件名...]
 
 #include "devicedescriptor.h"
-#include "pack_archive.h"
+#include "pack/pack_archive.h"
 #include "pdsc_reader.h"
 
 #include <QCoreApplication>

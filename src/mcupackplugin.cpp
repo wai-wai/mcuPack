@@ -5,7 +5,7 @@
 #include "devicedescriptor.h"
 #include "environment_check.h"
 #include "settings_page/mcupack_options_page.h"
-#include "pack_archive.h"
+#include "pack/pack_archive.h"
 #include "pdsc_reader.h"
 #include "settings_store.h"
 

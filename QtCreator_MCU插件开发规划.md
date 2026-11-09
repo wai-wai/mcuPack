@@ -1,6 +1,6 @@
 # Qt Creator 单片机（CMSIS-Pack）插件开发规划
 
-> 版本：v2.16（**批次 B 第一段落**：④ PLL 两处死等改成限时 + 回退 HSI 并置 `g_mcupack_clock_failed`（main 里打印降级提示）；⑤ 落 `tests/data/`（`mini-f1.pack` 105 KB + `core_cm3.h`），7 处 QSKIP 全部消除，`build.ps1` 新增 `-Test` 跑 ctest。v2.15（**施工前口径校准**：① 清除 48 处“复用 BareMetal”旧口径并重写 §1.3 非目标，§3.4 改为“不可复用”证据表；② 重算 MVP 工期 11 周→**12 周**，删除“复用省 1.5~2 周”作废脚注；③ §9 P0 正式拆 P0-1~P0-4，调试验收整体移入 P0-3 且只要求 ZET6 上板；④ 新增 M56（PLL 死等）/ M57（SimulatorProfile 实验）/ M58（ICoreProfile 抽取）/ M59（模块归位）/ M60（诊断复用 ToolchainProbe），M11 升红；⑤ §5.6.2 加“生成器当前 F1 专用”前置声明并改写成本表；⑥ VCT6 验收口径改为“只验生成与编译”。v2.14：P0-2 第 1~2 步落地（`SettingsStore` / `PackLocator` / `EnvironmentCheck` / 设置页五子页 / `mcupack_packs`；补 9 个生成字段；`QZipReader` extra-field 兜底，详见 §6.13.6.1）。v2.13：§6.12.8 官方文档对账 + 外部资料定级 + 自建 F103 机型成本评估。v2.12：§6.12.6 板级实测 + §6.13 字段级规格）
+> 版本：v2.17（**批次 B 收尾**：⑩ `EnvironmentCheck` 改走 `Infra::ToolchainProbe`（不再自己跑 `--version`），生成器按 `ToolchainProfile` + 探测结果把 `MCU_CPU/MCU_FPU/MCU_FLOAT_ABI/MCU_THUMB/MCU_USE_NANO/MCU_USE_NOSYS` 写进 preset，并落进 `mcu_project.json` 的 toolchain 段；⑨ 模块归位：`PackArchive`/`PackLocator` 搬进 `src/infra/pack/`、命名空间 `App→Infra`，`PdscReader::readFile()` 删除（domain 层零 `QFile/QDir`）。v2.16（**批次 B 第一段落**：④ PLL 两处死等改成限时 + 回退 HSI 并置 `g_mcupack_clock_failed`（main 里打印降级提示）；⑤ 落 `tests/data/`（`mini-f1.pack` 105 KB + `core_cm3.h`），7 处 QSKIP 全部消除，`build.ps1` 新增 `-Test` 跑 ctest。v2.15（**施工前口径校准**：① 清除 48 处“复用 BareMetal”旧口径并重写 §1.3 非目标，§3.4 改为“不可复用”证据表；② 重算 MVP 工期 11 周→**12 周**，删除“复用省 1.5~2 周”作废脚注；③ §9 P0 正式拆 P0-1~P0-4，调试验收整体移入 P0-3 且只要求 ZET6 上板；④ 新增 M56（PLL 死等）/ M57（SimulatorProfile 实验）/ M58（ICoreProfile 抽取）/ M59（模块归位）/ M60（诊断复用 ToolchainProbe），M11 升红；⑤ §5.6.2 加“生成器当前 F1 专用”前置声明并改写成本表；⑥ VCT6 验收口径改为“只验生成与编译”。v2.14：P0-2 第 1~2 步落地（`SettingsStore` / `PackLocator` / `EnvironmentCheck` / 设置页五子页 / `mcupack_packs`；补 9 个生成字段；`QZipReader` extra-field 兜底，详见 §6.13.6.1）。v2.13：§6.12.8 官方文档对账 + 外部资料定级 + 自建 F103 机型成本评估。v2.12：§6.12.6 板级实测 + §6.13 字段级规格）
 > 日期：2026-11-09
 > 基线：Qt Creator 20.0.2（实装于 `D:\Qt\qtcreator-20.0.2`）
 > 状态：**源码开发已启动**（P-1 环境 ✅、P0-1 解析 ✅、M1 REG 竖线 ✅、M24 presets ✅、P0-2 第 1~2 步 ✅；下一站 **P0-2 第 3 步：向导 P1~P3**；P0-3 调试接入按其独立验收推进）
@@ -349,13 +349,13 @@ add_qtc_plugin(McuPack
 | L3 | `app/install_pack` | 下载→校验→安装→缓存失效 | `InstallPackUseCase` | 决定 UI 文案 |
 | L3 | `app/launch_debug` | 取 `DebugPreset` → 起 server → 挂调试会话（D20 路线①） | `LaunchDebugUseCase` | 自己拼 server 命令行（交 domain `PresetDeriver`）/ 直接碰 Debugger 内部 |
 | L3 | `app/run_selfcheck` | 七步自检与错误分类 | `SelfCheckUseCase` | 直接弹窗 |
-| L2 | `domain/device` | 器件描述符、索引、订购型号别名 | `DeviceIndex` / `DeviceDescriptor` | 文件、网络、IDE |
+| L2 | `domain/device` | 器件描述符、索引、订购型号别名、pdsc 纯解析 | `DeviceIndex` / `DeviceDescriptor` / `PdscReader`（`parse(bytes)`，不碰文件） | 文件、网络、IDE |
 | L2 | `domain/core` | 内核档案（CM0/CM3/CM4…） | `ICoreProfile` | 具体型号判断 |
 | L2 | `domain/template` | 四套模板的生成规则与资产清单 | `ITemplateProvider` | 写盘、调外部工具 |
 | L2 | `domain/linker` | 由内存映射推导 `.ld` | `LdBuilder` | 读 pack 文件 |
 | L2 | `domain/debug` | 由器件 + 探针推导 `DebugPreset` | `PresetDeriver` | 起进程 |
 | L2 | `domain/compat` | 工具链组合白/黑名单 | `CompatMatrix` | 探测动作（交 infra） |
-| L1 | `infra/pack` | 定位、解压、读 pdsc、入库 | `PackLocator` / `PackArchive` / `PdscReader` / `PackInstaller` | 生成工程、解析（读文件动作必须在本层，见 M59） |
+| L1 | `infra/pack` | 定位、解压、读 pack 条目、入库 | `PackLocator` / `PackArchive` / `PackInstaller` | 生成工程、解析（读文件动作必须在本层，见 M59） |
 | L1 | `infra/assets` | Cube / SPL 资产定位与裁剪 | `AssetResolver` | 解析 pdsc |
 | L1 | `infra/net` | 索引拉取、下载引擎、完整性与哈希校验 | `IndexSource` / `DownloadEngine` / `Verifier` | UI |
 | L1 | `infra/fs` | 模板渲染、原子写盘 | `TemplateRenderer` / `FileWriter` | 决定模板内容 |
@@ -1484,7 +1484,7 @@ QEMU 官方文档 `docs/system/arm/stm32.html` 写得很清楚，逐条和本机
 |---|---|---|
 | `app/SettingsStore` | 唯一读写 `McuPack/` 键的入口，提供强类型 getter/setter + 变更信号 | 页面/生成器直接读 QSettings |
 | `app/GenerationDefaults` | 由"设置页值 + 器件事实"推出建议值 | 页面自己算默认值 |
-| `infra/pack` `PackLocator` | 扫 `packs/roots` 建 pack 列表与器件索引 | 页面里解压/读 zip（**归属裁定 2026-11-09**：按 §5.4 归 `infra/pack`；代码当前仍在 `app/`，搬迁见 M59） |
+| `infra/pack` `PackLocator` | 扫 `packs/roots` 建 pack 列表与器件索引 | 页面里解压/读 zip（**归属已落地 2026-11-09（M59）**：代码在 `src/infra/pack/`，命名空间 `McuPack::Infra`） |
 | `app/ProjectGenerator` | 纯函数：Request → 文件 | 认识 QWizardPage / 弹窗 |
 | `ui/settings_page/*` | 三个 `IOptionsPage` 子类，只绑字段 + 校验 | 拼 CMake 文本、写工程文件 |
 | `ui/wizard/*` | 每页一个 `QWizardPage` 子类，只收集字段 | 跨页直接互相调用内部状态 |
@@ -1507,7 +1507,7 @@ QEMU 官方文档 `docs/system/arm/stm32.html` 写得很清楚，逐条和本机
 | 层 | 文件 | 职责 | 验收证据 |
 |---|---|---|---|
 | app | `settings_store.{h,cpp}` | §6.13.2 全部键的唯一入口；30+ 键名集中为 `.cpp` 里的 `constexpr` 常量，页面里不出现 `QSettings` | `ctest -R settings` 通过：默认值、`<工具根>` 推导、脏检查快照、越界钳制（端口 80→3333、并发 99→4） |
-| app | `pack_locator.{h,cpp}` | 扫根目录递归找 `*.pack`，按 (size, mtime) 缓存器件索引 | `mcupack_packs tools` 输出 **可用 pack 17/21**（F1 2.3.0/2.4.0 各 95 器件、F4 2.13.0/2.17.1/3.1.0 各 149、F2 38） |
+| infra | `pack/pack_locator.{h,cpp}` | 扫根目录递归找 `*.pack`，按 (size, mtime) 缓存器件索引（M59 后归 `infra/pack`） | `mcupack_packs tools` 输出 **可用 pack 17/21**（F1 2.3.0/2.4.0 各 95 器件、F4 2.13.0/2.17.1/3.1.0 各 149、F2 38） |
 | app | `environment_check.{h,cpp}` | 设置页「诊断」与工具菜单「环境诊断」同一份检查：tools 根 / pack 根 / gcc 版本 / 7 个工具链程序 / CMSIS 头 / ninja / cmake / pyocd·jlink·openocd·aria2 | 分级规则 Error 阻断、Warn 不阻断；`ok() = errors()==0` |
 | ui | `ui/settings_page/mcupack_options_page.{h,cpp}` | 5 个子页；`apply/cancel/isDirty` 全走 `SettingsStore`；诊断前把界面待生效值灌进临时 `QSettings` 再跑检查 | 编译通过、随插件加载（工具菜单新增「设置…」直达 `Core::ICore::showSettings`） |
 | tools | `tools/packs_probe/main.cpp` | `mcupack_packs <根目录...> [--find 器件] [--devices pack]`，第 2 步的脱机验收 | `--devices Keil.STM32F4xx_DFP.3.1.0.pack` 列出 149 器件 |
@@ -1625,7 +1625,7 @@ E:\work\mcuPlugin\
 │  │  ├─ debug\{debug_preset.h, preset_deriver.cpp}
 │  │  └─ compat\{compat_matrix.cpp}
 │  ├─ infra\                         # L1 与外界打交道
-│  │  ├─ pack\{pack_locator, pack_archive, pdsc_reader, pack_installer}
+│  │  ├─ pack\{pack_locator, pack_archive, pack_installer}   # pdsc_reader 在 domain/device（纯解析）
 │  │  ├─ assets\{asset_resolver, cube_asset_source, spl_asset_source}
 │  │  ├─ net\{index_source, download_engine.h, qt_downloader, aria2_downloader, verifier}
 │  │  ├─ fs\{template_renderer, file_writer}
@@ -1673,7 +1673,7 @@ E:\work\mcuPlugin\
 | domain | 器件事实模型 | `devicedescriptor` | F1 95 / F4 149 器件解析通过 |
 | domain | pdsc 解析 | `pdsc_reader` | 族/子族继承、variant 拼回均实测 |
 | domain | 工具链数据 | `toolchain_profile` | JSON 往返 + 三版本探测通过 |
-| infra | pack 只读访问 | `pack_archive` | QZipReader 按需读单文件 |
+| infra | pack 只读访问 | `pack/pack_archive` | QZipReader 按需读单文件；与 `pack/pack_locator` 同属 `src/infra/pack/`（M59） |
 | infra | 工具链探测 | `toolchain_probe` | 能力位 + 降级说明 |
 | 入口 | 插件骨架 | `mcupackplugin` | 两个菜单动作在 IDE 里可点 |
 | 构建 | 工具链文件 | `cmake/arm-none-eabi.cmake` | 最小固件 elf/bin/hex 真产出 |
@@ -1682,8 +1682,8 @@ E:\work\mcuPlugin\
 | domain | 链接脚本生成 | `ld_script_builder` | 由 IROM/IRAM 生成 `.ld`，F103ZE 真链通过（§6.12.5） |
 | app | 生成器竖线（REG） | `template_catalog` / `device_resolver` / `project_generator` | F103ZE 工程 17 文件 + `cmake --preset debug` 真编译；FLASH 5040 B / RAM 432 B |
 | app | 设置与持久化 | `settings_store` | `McuPack/` 30+ 键、接口化后端（单测脱 IDE）、越界钳制；IDE 内持久化实测生效 |
-| app | pack 目录与索引 | `pack_locator` | `mcupack_packs tools` 实测 **17/21** 可解析；F4 3.1.0 走 bsdtar 兜底 |
-| app | 环境诊断 | `environment_check` | 12 项分级检查，IDE 内实跑（3 错 8 警 → 配好路径后转绿） |
+| infra | pack 目录与索引 | `pack/pack_locator` | `mcupack_packs tools` 实测 **17/21** 可解析；F4 3.1.0 走 bsdtar 兜底（M59 后从 app 迁入 infra/pack） |
+| app | 环境诊断 | `environment_check` | 13 项分级检查（M60 后工具链 3 项全部来自 `ToolchainProbe`），IDE 内实跑（3 错 8 警 → 配好路径后转绿） |
 | ui | 设置页五子页 | `ui/settings_page/mcupack_options_page` | 已注册「工具 → MCU Pack → 设置…」，实机截图确认 5 个子页与持久化 |
 | tests | 单测基线 | `test_domain` / `test_generator` / `test_settings` / `test_pack_locator` | ctest **4/4 通过**（8 + 7 + 7 + 4 = 26 例，0 skip）；夹具 `tests/data/` 入库，`build.ps1 -Test` 一键跑 |
 
@@ -1697,7 +1697,7 @@ E:\work\mcuPlugin\
 | infra | 缓存、下载引擎、探针枚举 | `src/infra/` | 枚举/下载均未开工 |
 | domain | 模板引擎（SPL/LL/HAL 裁剪规则） | — | REG 已通；其余三套要等 Cube 资产落位（D23） |
 
-**一句话结论**：地基（domain + infra）**9/11**（新增 `pack_locator`、`settings_store`、`environment_check`），app **4/5**（生成器竖线、设置、索引、诊断已通，只差向导编排），ui **1/3**（设置页上线，器件树/向导仍空），ide **0/3**（runconfig / debugserver 待 P0-3）。已经从 pack 一路走到"能烧的 elf"，也在 IDE 里有了可配置、可自检的入口；**下一步是 P0-2 第 3 步（向导 P1~P3）**。
+**一句话结论**：地基（domain + infra）**10/11**（`pack_locator` 归位 infra/pack、`pdsc_reader` 纯化、`toolchain_probe` 已被诊断与生成两处共用），app **4/5**（生成器竖线、设置、诊断已通；索引已迁 infra；只差向导编排），ui **1/3**（设置页上线，器件树/向导仍空），ide **0/3**（runconfig / debugserver 待 P0-3）。已经从 pack 一路走到"能烧的 elf"，也在 IDE 里有了可配置、可自检的入口；**下一步是 P0-2 第 3 步（向导 P1~P3）**。
 
 ## 9. 分阶段实施路线
 
@@ -1995,8 +1995,8 @@ E:\work\mcuPlugin\
 | M56 | **时钟起振失败的死等**（`system_clock.c` 里 `while (RCC->CR & RCC_CR_PLLRDY) == 0`、`while ((RCC->CFGR & RCC_CFGR_SWS) != RCC_CFGR_SWS_PLL)` 两处**无超时**） | 板子焊接/晶振不良时 PLL 永不起振 → 固件静默死循环，表现为“不亮、串口无输出”，是最难归因的一类 | 加约 10 ms 超时计数 → 失败**回退 HSI 8 MHz** 并置 `mcupack_clock_failed` 标志，`_write` 先把标志打出来；单测只验“超时分支可编译可走到” | 🔴 必须（P0 收尾） |
 | M57 | **SimulatorProfile（模拟器档案）**：机型名、内存覆盖参数、命令行模板、串口接法；QEMU / Renode / xPack 只是它背后的一个 exe | 仿真能省下“没板子时的回归”，但会诱发“自己造 F103 机型”的无底洞（§6.12.7~6.12.8 已实测：F103ZE 跑 `stm32vldiscovery` 直接 Lockup、`netduinoplus2` 静默） | **只做数据 + scripts，不进插件包**；首个 profile 固定 `stm32vldiscovery`（F100RB 128K/8K，实测可跑）；排期 P4 末，验收 = 模板拼出的命令能起服并连 GDB；**不承诺 F103 真机等价** | 🟡 建议（实验，P4 末） |
 | M58 | **ICoreProfile 抽取**（把时钟树、GPIO 初始化、printf 串口方案从生成器搬进内核/系列档案） | 现状：生成器 **100% F1 专用**（`kUartPlans` 只列 USART1/2/3、`RCC->APB2ENR` 位名、`GPIOA->CRL/CRH`、`stm32f10x.h`、`__ROM_SIZE`）；`ICoreProfile` 只在文字里、`src/` 下**没有实现**。不抽，加 F4 就是重写生成器 | 先立 `ICoreProfile`（`coreHeader()` / `startupVariants()` / `defaultFlags()` / `enableGpio()` / `enableUart()` / `uartPlan()`）→ 落 `CM3F1` 实现 → 三处硬编码搬空；验收 = 新增 F4 一颗只加档案、生成器不改 | 🔴 必须（P1 前） |
-| M59 | **模块归位**（`PackLocator` / `PdscReader` / `PackArchive` 统一归 `infra/pack`；`PdscReader::readFile` 的读文件动作移出 domain） | §5.4 说归 infra、§6.13.5 说归 app（**同一份文档两处打架**）；代码现状：`pdsc_reader` 在 `domain/` 且直接 `QFile` 读 pdsc、`pack_locator` 在 `app/`，与“domain 只做纯数据”冲突 | `readFile(path)` 改成 `parse(const QByteArray&)`；读文件搬到 `infra/pack/PackArchive`；三个类移到 `src/infra/pack/`；验收 = domain 层无 `QFile`/`QDir` 调用 | 🟡 建议（不阻塞功能，P0-2 后做） |
-| M60 | **诊断与生成共用工具链探测**（`EnvironmentCheck` 复用 `ToolchainProbe`；`ToolchainProfile` 打通到生成链路） | 现状：`EnvironmentCheck` 自己又跑一遍 `--version` 取首行；生成器只是 `copy` 一份静态 `cmake/arm-none-eabi.cmake`，`ToolchainProfile` 在 app 层**零使用** → 兼容矩阵永远落不了地 | 诊断项改调 `ToolchainProbe::probe()`（一份数据两处用）；生成器按 `ToolchainProfile` 把 `MCU_GCC_DIR` / `MCU_DWARF` / `MCU_OPT_LEVEL` 写进 preset 与工具链文件；验收 = 换 15.2 只改设置、不改模板 | 🔴 必须（P0-2 收尾） |
+| M59 | **模块归位**（`PackLocator` / `PackArchive` 归 `infra/pack`；`PdscReader` 纯化并留在 domain） | §5.4 说归 infra、§6.13.5 说归 app（同一份文档两处打架）；改造前 `pdsc_reader` 在 `domain/` 且直接 `QFile` 读 pdsc、`pack_locator` 在 `app/` | 已落地：`pack_archive` / `pack_locator` 移入 `src/infra/pack/`，命名空间 `McuPack::App → McuPack::Infra`；`PdscReader::readFile()` 删除，只剩 `parse(bytes)`（读文件由调用方/PackArchive 负责）。**裁定**：`PdscReader` 是纯解析器，留 `domain/device`，§5.4 表已同步。验收 = `grep QFile\|QDir src/domain/*.cpp` 为空（已实测） | ✅ 已完成 |
+| M60 | **诊断与生成共用工具链探测**（`EnvironmentCheck` 复用 `ToolchainProbe`；`ToolchainProfile` 打通到生成链路） | 改造前：`EnvironmentCheck` 自己跑一遍 `--version` 取首行；生成器只 copy 静态 `cmake/arm-none-eabi.cmake`，`ToolchainProfile` 在 app 层零使用 | 已落地：诊断的 gcc 版本/程序完整性/newlib 能力三项全部来自 `ToolchainProbe::probe()`；生成器按探测结果把 `MCU_CPU/MCU_FPU/MCU_FLOAT_ABI/MCU_THUMB/MCU_USE_NANO/MCU_USE_NOSYS` 写进两套 preset，并写进 `mcu_project.json` 的 `toolchain` 段（含 profile/version/capabilities）。**验收已跑**：同一模板只把 `--gcc` 换成 `tools/sdk/gcc-15.2` → configure+build rc=0（FLASH 5564 B / RAM 436 B，text 5543） | ✅ 已完成 |
 
 
 

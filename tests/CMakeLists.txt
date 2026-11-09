@@ -10,7 +10,7 @@ add_executable(test_domain
 target_link_libraries(test_domain PRIVATE mcupack_domain Qt6::Test Qt6::Core)
 add_test(NAME domain COMMAND test_domain)
 
-# 生成器端到端用例：需要本机 pack（tools/ 不入库，缺失时用例自动 skip）
+# 生成器端到端用例：用 tests/data 里的 mini pack（缺夹具即失败，不再 skip）
 add_executable(test_generator
   test_generator.cpp
   test_generator.h
@@ -23,9 +23,10 @@ add_executable(test_settings test_settings.cpp)
 target_link_libraries(test_settings PRIVATE mcupack_app Qt6::Test Qt6::Core)
 add_test(NAME settings COMMAND test_settings)
 
-# §6.13.6 第 2 步：Pack 索引（只给根目录也能列出 pack 与器件；无 pack 时自动 skip）
+# §6.13.6 第 2 步：Pack 索引（只给根目录也能列出 pack 与器件；夹具缺失即失败）
+# M59 后 PackLocator 属 infra/pack，故这里只链 mcupack_infra，不再依赖 app
 add_executable(test_pack_locator test_pack_locator.cpp)
-target_link_libraries(test_pack_locator PRIVATE mcupack_app Qt6::Test Qt6::Core)
+target_link_libraries(test_pack_locator PRIVATE mcupack_infra Qt6::Test Qt6::Core)
 add_test(NAME pack_locator COMMAND test_pack_locator)
 
 if (MSVC)

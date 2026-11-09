@@ -5,31 +5,16 @@
 
 #include "settings_store.h"
 
+#include "toolchain_profile.h"
+#include "toolchain_probe.h"
+
 #include <QDir>
 #include <QFileInfo>
-#include <QProcess>
 #include <QStandardPaths>
 
 namespace McuPack::App {
 
 namespace {
-
-QString runVersion(const QString &exe, QStringList args, int timeoutMs = 5000)
-{
-    QProcess p;
-    p.setProgram(exe);
-    p.setArguments(args);
-    p.start();
-    if (!p.waitForFinished(timeoutMs)) {
-        p.kill();
-        p.waitForFinished(1000);
-        return QString();
-    }
-    QString out = QString::fromLocal8Bit(p.readAllStandardOutput()).trimmed();
-    if (out.isEmpty())
-        out = QString::fromLocal8Bit(p.readAllStandardError()).trimmed();
-    return out;
-}
 
 CheckItem make(const char *id, const QString &label, CheckLevel level, const QString &detail)
 {
@@ -152,34 +137,56 @@ EnvironmentReport EnvironmentCheck::run(const SettingsStore &settings)
     }
 
     // ---- 工具链 ----
+    // M60：一律走 Infra::ToolchainProbe，本层不再自己起 QProcess 跑 --version，
+    // 也不再手写 exe 名单——程序表与能力候选都来自 Domain::ToolchainProfile（D27）。
+    // 生成器用的是同一份探针结果，所以这里报的"能不能用"与真生成时一致。
     const QString gccDir = settings.gccDir();
     const QString gccExe = QDir(gccDir).filePath(QStringLiteral("bin/arm-none-eabi-gcc.exe"));
+    const bool gccPresent = !gccDir.isEmpty() && QFileInfo(gccExe).isFile();
+
+    const Domain::ToolchainProfile profile = Domain::ToolchainProfile::gccArm();
+    Infra::ToolchainReport tc;
+    if (gccPresent)
+        tc = Infra::ToolchainProbe::probe(gccDir, profile);
+
     if (gccDir.isEmpty()) {
         report.items << make("gccDir", QStringLiteral("arm-none-eabi 工具链"), CheckLevel::Error,
                              QStringLiteral("未探测到；请指定 gcc 根目录（其下有 bin/ 与 arm-none-eabi/）"));
-    } else if (!QFileInfo(gccExe).isFile()) {
+    } else if (!gccPresent) {
         report.items << make("gccDir", QStringLiteral("arm-none-eabi 工具链"), CheckLevel::Error,
                              QStringLiteral("缺少 bin/arm-none-eabi-gcc.exe：%1").arg(gccDir));
     } else {
-        const QString version = runVersion(gccExe, {QStringLiteral("--version")});
-        const QString firstLine = version.section(QLatin1Char('\n'), 0, 0);
+        const QString ver = tc.compilerVersion.isEmpty()
+                                ? QStringLiteral("版本未取到")
+                                : QStringLiteral("gcc %1").arg(tc.compilerVersion);
+        const QString triple = tc.targetTriple.isEmpty()
+                                   ? QString()
+                                   : QStringLiteral(" · %1").arg(tc.targetTriple);
         report.items << make("gccDir", QStringLiteral("arm-none-eabi 工具链"),
-                             firstLine.isEmpty() ? CheckLevel::Warn : CheckLevel::Ok,
-                             firstLine.isEmpty()
-                                 ? QStringLiteral("可执行存在，但 --version 无输出：%1").arg(gccExe)
-                                 : QStringLiteral("%1（%2）").arg(firstLine, gccDir));
+                             tc.compilerVersion.isEmpty() ? CheckLevel::Warn : CheckLevel::Ok,
+                             QStringLiteral("%1%2（%3）").arg(ver, triple, gccDir));
     }
 
-    QStringList missingPrograms;
-    for (const char *prog : {"g++.exe", "objcopy.exe", "size.exe", "gdb.exe", "ld.exe"}) {
-        if (!QFileInfo(QDir(gccDir).filePath(QStringLiteral("bin/arm-none-eabi-") + prog)).isFile())
-            missingPrograms << QString::fromLatin1(prog);
+    if (gccPresent) {
+        report.items << make("gccPrograms", QStringLiteral("工具链程序完整性"),
+                             tc.missingPrograms.isEmpty() ? CheckLevel::Ok : CheckLevel::Error,
+                             tc.missingPrograms.isEmpty()
+                                 ? QStringLiteral("必需程序齐全（%1 个：cc/cxx/ar/ld/objcopy/size）")
+                                       .arg(profile.requiredPrograms().size())
+                                 : QStringLiteral("缺少：%1")
+                                       .arg(tc.missingPrograms.join(QStringLiteral(", "))));
+
+        const bool nano = tc.capabilities.contains(QStringLiteral("nanoSpecs"));
+        const bool nosys = tc.capabilities.contains(QStringLiteral("nosysSpecs"));
+        QStringList caps;
+        caps << (nano ? QStringLiteral("nano.specs 有") : QStringLiteral("nano.specs 缺"));
+        caps << (nosys ? QStringLiteral("nosys.specs 有") : QStringLiteral("nosys.specs 缺"));
+        for (const QString &d : tc.degradations)
+            caps << d;
+        report.items << make("gccCaps", QStringLiteral("newlib 能力（生成器据此开关）"),
+                             (nano && nosys) ? CheckLevel::Ok : CheckLevel::Warn,
+                             caps.join(QStringLiteral("；")));
     }
-    report.items << make("gccPrograms", QStringLiteral("工具链程序完整性"),
-                         missingPrograms.isEmpty() ? CheckLevel::Ok : CheckLevel::Error,
-                         missingPrograms.isEmpty()
-                             ? QStringLiteral("g++/objcopy/size/gdb/ld 齐全")
-                             : QStringLiteral("缺少：%1").arg(missingPrograms.join(QStringLiteral(", "))));
 
     // ---- CMSIS Core ----
     const QString cmsis = settings.cmsisIncludeDir();

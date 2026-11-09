@@ -1,9 +1,9 @@
 // Copyright (C) 2026 mcuPlugin project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "pack_locator.h"
+#include "pack/pack_locator.h"
 
-#include "pack_archive.h"
+#include "pack/pack_archive.h"
 #include "pdsc_reader.h"
 
 #include <QDir>
@@ -12,7 +12,7 @@
 
 #include <algorithm>
 
-namespace McuPack::App {
+namespace McuPack::Infra {
 
 QString PackEntry::displayName() const
 {
@@ -206,4 +206,4 @@ QStringList PackLocator::packsContaining(const QString &deviceNameOrVariant)
     return hits;
 }
 
-} // namespace McuPack::App
+} // namespace McuPack::Infra

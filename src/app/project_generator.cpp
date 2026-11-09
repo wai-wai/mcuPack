@@ -8,7 +8,9 @@
 #include "pdsc_reader.h"
 #include "svd_interrupts.h"
 
-#include "pack_archive.h"
+#include "pack/pack_archive.h"
+#include "toolchain_probe.h"
+#include "toolchain_profile.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -563,9 +565,27 @@ QString cmakeListsSource(const QString &projectName, const QStringList &defines)
     return out.join(kCrLf) + kCrLf;
 }
 
-QString presetsSource(const QString &projectName, const GenerationRequest &req)
+QString presetsSource(const QString &projectName, const GenerationRequest &req,
+                      const QString &cpu, bool useNano, bool useNosys)
 {
     const QString gcc = toSlash(req.gccDir);
+
+    // M60：内核与 newlib 开关来自 Domain::ToolchainProfile + Infra::ToolchainProbe 的探测结果，
+    // 而不是靠 cmake/arm-none-eabi.cmake 里写的 cortex-m3 默认（换工具链/换内核只改数据）。
+    const Domain::ToolchainProfile profile = Domain::ToolchainProfile::gccArm();
+    const Domain::ProcessorProfile proc = profile.processor;
+    QStringList arch;
+    arch << QStringLiteral("        \"MCU_CPU\": \"%1\",").arg(cpu);
+    arch << QStringLiteral("        \"MCU_FPU\": \"%1\",").arg(proc.fpu);
+    arch << QStringLiteral("        \"MCU_FLOAT_ABI\": \"%1\",")
+                .arg(proc.floatAbi.isEmpty() ? QStringLiteral("soft") : proc.floatAbi);
+    arch << QStringLiteral("        \"MCU_THUMB\": \"%1\",").arg(proc.thumb ? QStringLiteral("ON")
+                                                                          : QStringLiteral("OFF"));
+    arch << QStringLiteral("        \"MCU_USE_NANO\": \"%1\",").arg(useNano ? QStringLiteral("ON")
+                                                                             : QStringLiteral("OFF"));
+    arch << QStringLiteral("        \"MCU_USE_NOSYS\": \"%1\",").arg(useNosys ? QStringLiteral("ON")
+                                                                               : QStringLiteral("OFF"));
+    const QString archCache = arch.join(kCrLf);
     // Ninja 路径只在用户显式给了才写死进 preset；否则交给 CMake 从 PATH 找（换机器不会崩）
     const QString ninjaLine = req.ninjaPath.isEmpty()
         ? QString()
@@ -589,6 +609,7 @@ QString presetsSource(const QString &projectName, const GenerationRequest &req)
     out << QStringLiteral("        \"MCU_GCC_DIR\": \"%1\",").arg(gcc);
     out << QStringLiteral("        \"MCU_C_STD\": \"%1\",").arg(req.cStd);
     out << QStringLiteral("        \"MCU_OPT_LEVEL\": \"%1\",").arg(req.optLevelDebug);
+    out << archCache;
     out << QStringLiteral("        \"MCU_LD_SCRIPT\": \"${sourceDir}/ld/%1.ld\"").arg(projectName);
     out << QStringLiteral("      }");
     out << QStringLiteral("    },");
@@ -605,6 +626,7 @@ QString presetsSource(const QString &projectName, const GenerationRequest &req)
     out << QStringLiteral("        \"MCU_GCC_DIR\": \"%1\",").arg(gcc);
     out << QStringLiteral("        \"MCU_C_STD\": \"%1\",").arg(req.cStd);
     out << QStringLiteral("        \"MCU_OPT_LEVEL\": \"%1\",").arg(req.optLevelRelease);
+    out << archCache;
     out << QStringLiteral("        \"MCU_LD_SCRIPT\": \"${sourceDir}/ld/%1.ld\"").arg(projectName);
     out << QStringLiteral("      }");
     out << QStringLiteral("    }");
@@ -737,6 +759,33 @@ GenerationResult ProjectGenerator::generate(const GenerationRequest &req)
         return res;
     }
 
+    // ---- 4.5 工具链能力（M60）----
+    // 一次探测同时决定 preset 里的 MCU_USE_NANO / MCU_USE_NOSYS：工具链缺 specs 就当场关掉，
+    // 别让用户拿着"配置通过、链接报 _write 未定义"的工程去猜。探不到（没设 gccDir）时保持默认开。
+    const Domain::ToolchainProfile tcProfile = Domain::ToolchainProfile::gccArm();
+    Infra::ToolchainReport tcReport;
+    bool tcProbed = false;
+    const QString tcGcc = QDir(req.gccDir).filePath(QStringLiteral("bin/arm-none-eabi-gcc.exe"));
+    if (!req.gccDir.isEmpty() && QFileInfo(tcGcc).isFile()) {
+        tcReport = Infra::ToolchainProbe::probe(req.gccDir, tcProfile, 10000);
+        tcProbed = !tcReport.programPaths.value(QStringLiteral("cc")).isEmpty();
+    }
+    const bool useNano = tcProbed
+                             ? tcReport.capabilities.contains(QStringLiteral("nanoSpecs"))
+                             : true;
+    const bool useNosys = tcProbed
+                              ? tcReport.capabilities.contains(QStringLiteral("nosysSpecs"))
+                              : true;
+    if (tcProbed) {
+        if (!useNano)
+            res.warnings << QStringLiteral("工具链没有 nano.specs：preset 里 MCU_USE_NANO=OFF（退回全量 newlib）");
+        if (!useNosys)
+            res.warnings << QStringLiteral("工具链没有 nosys.specs：preset 里 MCU_USE_NOSYS=OFF（靠模板自带 syscalls.c）");
+        if (!tcReport.missingPrograms.isEmpty())
+            res.warnings << QStringLiteral("工具链缺程序：%1")
+                                .arg(tcReport.missingPrograms.join(QStringLiteral(", ")));
+    }
+
     // ---- 5. 落文件 ----
     const QString ldName = projectName + QStringLiteral(".ld");
     if (!writeText(outDir + QStringLiteral("/ld/") + ldName, ld, res))
@@ -761,7 +810,7 @@ GenerationResult ProjectGenerator::generate(const GenerationRequest &req)
                    cmakeListsSource(projectName, dev->compileDefines), res))
         return res;
     if (!writeText(outDir + QStringLiteral("/CMakePresets.json"),
-                   presetsSource(projectName, req), res))
+                   presetsSource(projectName, req, cpu, useNano, useNosys), res))
         return res;
     if (!writeText(outDir + QStringLiteral("/README.md"),
                    readmeSource(projectName, dev->name,
@@ -838,9 +887,16 @@ GenerationResult ProjectGenerator::generate(const GenerationRequest &req)
     root[QStringLiteral("template")] = spec.id;
     QJsonObject tool;
     tool[QStringLiteral("kind")] = QStringLiteral("gcc");
+    tool[QStringLiteral("profile")] = tcProfile.id;
+    tool[QStringLiteral("version")] = tcReport.compilerVersion;
     tool[QStringLiteral("gccDir")] = toSlash(req.gccDir);
     tool[QStringLiteral("cpu")] = cpu;
-    tool[QStringLiteral("std")] = QStringLiteral("gnu11");
+    tool[QStringLiteral("std")] = req.cStd;
+    tool[QStringLiteral("optLevelDebug")] = req.optLevelDebug;
+    tool[QStringLiteral("optLevelRelease")] = req.optLevelRelease;
+    tool[QStringLiteral("useNano")] = useNano;
+    tool[QStringLiteral("useNosys")] = useNosys;
+    tool[QStringLiteral("capabilities")] = QJsonArray::fromStringList(tcReport.capabilities);
     root[QStringLiteral("toolchain")] = tool;
     QJsonObject ldObj;
     ldObj[QStringLiteral("script")] = QStringLiteral("ld/%1").arg(ldName);

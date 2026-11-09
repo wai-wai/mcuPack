@@ -16,9 +16,9 @@ Qt Creator 20.0.2 的 CMSIS-Pack 单片机插件（工程名 `McuPack`）。
 | CMSIS 基础资产（`tools\sdk\cmsis`，30 个 Core 头 + 参考 startup/ld） | ✅ 本地已验证，不入库 |
 | 部署/探测脚本 `tools/setup/mcupack-setup.ps1` | ✅ 探测/安装/回滚/卸载/解压 五动作 |
 | SVD 中断抽取 / 链接脚本生成（domain） | ✅ F1 67 个中断 → 60 项去重向量；`ld` 由器件内存生成 |
-| 工程生成器（REG 模板）+ CLI `mcupack_gen` | ✅ F103ZE 生成 17 个文件，`cmake --preset debug` 真编译（FLASH 5040 B / RAM 432 B） |
+| 工程生成器（REG 模板）+ CLI `mcupack_gen` | ✅ F103ZE 生成 17 个文件，`cmake --preset debug` 真编译（FLASH 5588 B / RAM 436 B）；preset 的内核/newlib 开关由工具链探测结果决定 |
 | **设置页（5 个子页）+ `SettingsStore`** | ✅ 已注册进 IDE「工具 → 选项 → MCU Pack」；`McuPack/` 30+ 键、持久化实测生效 |
-| **Pack 目录扫描 `PackLocator` + `mcupack_packs` CLI** | ✅ 递归扫根目录、器件索引按 (size,mtime) 缓存、跨 pack 查器件 |
+| **Pack 目录扫描 `PackLocator` + `mcupack_packs` CLI** | ✅ 递归扫根目录、器件索引按 (size,mtime) 缓存、跨 pack 查器件（模块在 `infra/pack/`） |
 | **环境诊断 `EnvironmentCheck`** | ✅ 12 项分级（Error 阻断 / Warn 只提示），工具菜单与设置页共用 |
 | **工具根自动探测** | ✅ 设置项 → 环境变量 `MCUPACK_TOOLS_ROOT` → 扫常见位置（含 `sdk/gcc-*` 即命中） |
 | 单测基线（Qt Test + ctest） | ✅ **4 个用例、26 例断言全部通过、0 skip**（domain 8 / generator 7 / settings 7 / pack_locator 4）；夹具已入库 `tests/data/` |
@@ -27,7 +27,7 @@ Qt Creator 20.0.2 的 CMSIS-Pack 单片机插件（工程名 `McuPack`）。
 | 新建工程向导（字段级规格已定，代码待写） | ⬜ P0-2 第 3~4 步（规格见规划 §6.13） |
 | 调试接入（自研 RunConfiguration + GDB Server） | ⬜ P0-3（内置 `BareMetal` 插件零导出、不可复用，D20） |
 
-完整设计与决策见仓库根目录的 **`QtCreator_MCU插件开发规划.md`**（v2.15，含缺口表 M1~M60、决策表 D1~D32、P0-1~P0-4 拆分、编译链接全链路、pack 盘点）。
+完整设计与决策见仓库根目录的 **`QtCreator_MCU插件开发规划.md`**（v2.17，含缺口表 M1~M60、决策表 D1~D32、P0-1~P0-4 拆分、编译链接全链路、pack 盘点）。
 
 ## 目录
 
@@ -40,8 +40,8 @@ src/
   McuPack.json                 插件元数据（Id=mcupack）
   mcupackplugin.{h,cpp}        插件入口（只做 new + register）
   domain/                      器件模型、pdsc 解析、SVD 中断、链接脚本生成、工具链数据
-  infra/                       pack 只读访问、工具链探测（进程/文件 IO）
-  app/                         生成器、模板目录、订购别名、设置、pack 索引、环境诊断
+  infra/                       pack 只读访问与定位（infra/pack/）、工具链探测（进程/文件 IO）
+  app/                         生成器、模板目录、订购别名、设置、环境诊断（pack 索引已归 infra/pack）
   ui/settings_page/            设置页（5 个子页）
   tools/pdsc_probe             解析层自检
   tools/toolchain_probe        工具链三版本自检

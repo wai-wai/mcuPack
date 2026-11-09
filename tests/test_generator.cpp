@@ -13,6 +13,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTemporaryDir>
@@ -155,12 +156,26 @@ void GeneratorTests::generateF103Ze()
     QVERIFY(ld.contains(QStringLiteral("__ROM_SIZE = 0x00080000")));
     QVERIFY(ld.contains(QStringLiteral("__RAM_SIZE = 0x00010000")));
 
+    // M60：内核参数与 newlib 开关必须由 ToolchainProfile + ToolchainProbe 的结果落盘，
+    // 不能靠生成时手写。这里的 gccDir 是本机 12.3，nano/nosys 两套 specs 都在 → 应为 ON。
+    const QString presets = readFile(out + QStringLiteral("/CMakePresets.json"));
+    QVERIFY(presets.contains(QStringLiteral("\"MCU_CPU\": \"cortex-m3\"")));
+    QVERIFY(presets.contains(QStringLiteral("\"MCU_FLOAT_ABI\": \"soft\"")));
+    QVERIFY(presets.contains(QStringLiteral("\"MCU_USE_NANO\": \"ON\"")));
+    QVERIFY(presets.contains(QStringLiteral("\"MCU_USE_NOSYS\": \"ON\"")));
+
     const QJsonDocument doc = QJsonDocument::fromJson(
         readFile(out + QStringLiteral("/mcupack/mcu_project.json")).toUtf8());
     QVERIFY(doc.isObject());
     const QJsonObject dev = doc.object().value(QStringLiteral("device")).toObject();
     QCOMPARE(dev.value(QStringLiteral("name")).toString(), QStringLiteral("STM32F103ZE"));
     QCOMPARE(doc.object().value(QStringLiteral("template")).toString(), QStringLiteral("reg"));
+
+    const QJsonObject tool = doc.object().value(QStringLiteral("toolchain")).toObject();
+    QCOMPARE(tool.value(QStringLiteral("profile")).toString(), QStringLiteral("gcc-arm"));
+    QVERIFY(!tool.value(QStringLiteral("version")).toString().isEmpty());
+    QVERIFY(tool.value(QStringLiteral("useNano")).toBool());
+    QVERIFY(tool.value(QStringLiteral("capabilities")).toArray().size() >= 2);
 }
 
 void GeneratorTests::generateVct6UsesSmallerMemory()

@@ -3,7 +3,6 @@
 
 #include "pdsc_reader.h"
 
-#include <QFile>
 #include <QXmlStreamReader>
 
 namespace McuPack::Domain {
@@ -217,19 +216,6 @@ DeviceIndex PdscReader::parse(const QByteArray &xml, QString *error)
     if (index.devices.isEmpty() && error)
         *error = QStringLiteral("pdsc 内没有解析到任何 <device>");
     return index;
-}
-
-DeviceIndex PdscReader::readFile(const QString &pdscPath, QString *error)
-{
-    QFile f(pdscPath);
-    if (!f.open(QIODevice::ReadOnly)) {
-        if (error)
-            *error = QStringLiteral("打不开 pdsc：%1（%2）").arg(pdscPath, f.errorString());
-        return {};
-    }
-    DeviceIndex idx = parse(f.readAll(), error);
-    idx.pdscPath = pdscPath;
-    return idx;
 }
 
 } // namespace McuPack::Domain

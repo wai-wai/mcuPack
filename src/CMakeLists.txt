@@ -24,9 +24,12 @@ target_include_directories(mcupack_domain PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/dom
 target_link_libraries(mcupack_domain PUBLIC Qt6::Core)
 
 # Qt6::CorePrivate 只提供私有头（QZipReader / QZipWriter，Qt 6.11 放在 QtCore 里）
+# infra/pack：定位、解压、读 pack 条目（M59 裁定：PackLocator/PackArchive 都归这里）
 add_library(mcupack_infra STATIC
-  infra/pack_archive.h
-  infra/pack_archive.cpp
+  infra/pack/pack_archive.h
+  infra/pack/pack_archive.cpp
+  infra/pack/pack_locator.h
+  infra/pack/pack_locator.cpp
   infra/toolchain_probe.h
   infra/toolchain_probe.cpp
 )
@@ -43,8 +46,6 @@ add_library(mcupack_app STATIC
   app/project_generator.cpp
   app/settings_store.h
   app/settings_store.cpp
-  app/pack_locator.h
-  app/pack_locator.cpp
   app/environment_check.h
   app/environment_check.cpp
 )

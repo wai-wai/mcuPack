@@ -3,8 +3,10 @@
 //
 // §6.13.6 第 2 步 / §6.13.5：PackLocator —— 扫 packs/roots，建 pack 列表与器件索引。
 //
+// 归属（M59 裁定 2026-11-09）：infra/pack。它读文件、开 zip，属 L1；app 层只编排。
+//
 // 纪律：
-//   * 页面里不许解压/读 zip；解压读包只在 infra/PackArchive（本模块调用它）。
+//   * 页面里不许解压/读 zip；解压读包只在 infra::PackArchive（本模块调用它）。
 //   * 索引按 (路径, 大小, mtime) 缓存，用户换 pack 不必重启 IDE。
 //   * 只读、无 QObject、不弹窗 —— 可在 CLI 与单测里直接跑。
 
@@ -17,7 +19,7 @@
 #include <QStringList>
 #include <QVector>
 
-namespace McuPack::App {
+namespace McuPack::Infra {
 
 struct PackEntry
 {
@@ -73,4 +75,4 @@ private:
     QHash<QString, CachedIndex> m_cache;   // key = 绝对路径
 };
 
-} // namespace McuPack::App
+} // namespace McuPack::Infra

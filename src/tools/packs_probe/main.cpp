@@ -10,14 +10,14 @@
 //                                       列出该 pack 的前 N 个器件名
 // 根目录省略时取环境变量 MCUPACK_TOOLS_ROOT。
 
-#include "pack_locator.h"
+#include "pack/pack_locator.h"
 
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
 #include <QTextStream>
 
-using McuPack::App::PackLocator;
+using McuPack::Infra::PackLocator;
 
 int main(int argc, char **argv)
 {
