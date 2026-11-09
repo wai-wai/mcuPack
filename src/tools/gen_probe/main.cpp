@@ -48,6 +48,8 @@ int main(int argc, char **argv)
     quint32 heap = 0xC00;
     quint32 hse = 8000000;
     bool force = false;
+    QString led = QStringLiteral("A5");   // <端口><引脚>，- 表示不生成点灯代码
+    bool ledActiveLow = false;
 
     for (int i = 1; i < args.size(); ++i) {
         const QString a = args.at(i);
@@ -73,6 +75,10 @@ int main(int argc, char **argv)
             heap = parseSize(next(), &ok);
         else if (a == QLatin1String("--hse"))
             hse = parseSize(next(), &ok);
+        else if (a == QLatin1String("--led"))
+            led = next();
+        else if (a == QLatin1String("--led-active-low"))
+            ledActiveLow = true;
         else if (a == QLatin1String("--force"))
             force = true;
         else if (a == QLatin1String("--list-templates")) {
@@ -94,7 +100,8 @@ int main(int argc, char **argv)
         std::fprintf(stderr,
                      "用法：mcupack_gen <pack> --device <器件名|订购型号> --out <目录> "
                      "[--template reg|spl|ll|hal] [--gcc <dir>] [--toolchain <file>] "
-                     "[--cmsis <Include>] [--cpu cortex-m3] [--hse N] [--stack N] [--heap N] [--force]\n"
+                     "[--cmsis <Include>] [--cpu cortex-m3] [--hse N] [--stack N] [--heap N]\n"
+                     "                     [--led E5] [--led-active-low] [--force]\n"
                      "      mcupack_gen --list-templates\n");
         return 2;
     }
@@ -112,6 +119,21 @@ int main(int argc, char **argv)
     req.heapSize = heap;
     req.hseHz = hse;
     req.force = force;
+    // --led E5 / --led A5 / --led -（不点灯）
+    if (led == QLatin1String("-") || led.isEmpty()) {
+        req.ledPort.clear();
+    } else {
+        QString port = led.left(1).toUpper();
+        bool pinOk = false;
+        const int pin = led.mid(1).toInt(&pinOk);
+        if (!pinOk || pin < 0 || pin > 15 || port < QLatin1String("A") || port > QLatin1String("G")) {
+            std::fprintf(stderr, "[ERR] --led 需要形如 E5 / A5（端口 A~G，引脚 0~15）\n");
+            return 2;
+        }
+        req.ledPort = port;
+        req.ledPin = pin;
+    }
+    req.ledActiveLow = ledActiveLow;
     App::TemplateSpec spec;
     if (!App::TemplateCatalog::findById(tmpl, &spec)) {
         std::fprintf(stderr, "[ERR] 未知模板：%s\n", qPrintable(tmpl));

@@ -337,12 +337,24 @@ QString syscallsSource(const QString &deviceHeader)
     return out.join(kCrLf) + kCrLf;
 }
 
-QString mainSource(const QString &deviceHeader, const QString &device)
+QString mainSource(const QString &deviceHeader, const QString &device, const GenerationRequest &req)
 {
+    const bool hasLed = !req.ledPort.isEmpty() && req.ledPort != QLatin1String("-");
+    const QString port = req.ledPort.toUpper();
+    const QString portObj = QStringLiteral("GPIO") + port;
+    const QString enBit = QStringLiteral("RCC_APB2ENR_IOP%1EN").arg(port);
+    const int pin = req.ledPin;
+    const int shift = (pin < 8) ? pin * 4 : (pin - 8) * 4;
+    const QString reg = (pin < 8) ? QStringLiteral("CRL") : QStringLiteral("CRH");
+
     QStringList out;
     out << QStringLiteral("/*");
     out << QStringLiteral(" * main.c —— 由 McuPack 生成的最小可跑工程（%1）").arg(device);
-    out << QStringLiteral(" * 默认行为：72 MHz 主频 + USART1 115200 打印一行 + PA5 翻转（按你的板子改引脚）");
+    out << QStringLiteral(" * 行为：72 MHz 主频 + USART1 115200 打印一行%2")
+               .arg(hasLed ? QStringLiteral(" + %1P%2 点灯（%3电平点亮）")
+                                 .arg(port, QString::number(pin),
+                                      req.ledActiveLow ? QStringLiteral("低") : QStringLiteral("高"))
+                           : QStringLiteral(""));
     out << QStringLiteral(" */");
     out << QString();
     out << QStringLiteral("#include \"%1\"").arg(deviceHeader);
@@ -353,6 +365,27 @@ QString mainSource(const QString &deviceHeader, const QString &device)
     out << QStringLiteral("extern void SystemClock_Config(void);");
     out << QStringLiteral("void mcupack_uart_baud(uint32_t baud);");
     out << QString();
+    if (hasLed) {
+        out << QStringLiteral("#define LED_PORT  %1").arg(portObj);
+        out << QStringLiteral("#define LED_PIN   %1u").arg(pin);
+        out << QStringLiteral("#define LED_ON    %1").arg(req.ledActiveLow ? QStringLiteral("0u") : QStringLiteral("1u"));
+        out << QStringLiteral("#define LED_OFF   %1").arg(req.ledActiveLow ? QStringLiteral("1u") : QStringLiteral("0u"));
+        out << QString();
+        out << QStringLiteral("static void led_init(void)");
+        out << QStringLiteral("{");
+        out << QStringLiteral("    RCC->APB2ENR |= %1;").arg(enBit);
+        out << QStringLiteral("    /* 推挽输出 2 MHz：MODE=10, CNF=00 */");
+        out << QStringLiteral("    LED_PORT->%1 = (LED_PORT->%1 & ~(0xFu << %2)) | (0x2u << %2);")
+                   .arg(reg).arg(shift);
+        out << QStringLiteral("    LED_PORT->ODR = (LED_PORT->ODR & ~(1u << LED_PIN)) | (LED_OFF << LED_PIN);");
+        out << QStringLiteral("}");
+        out << QString();
+        out << QStringLiteral("static void led_toggle(void)");
+        out << QStringLiteral("{");
+        out << QStringLiteral("    LED_PORT->ODR ^= (1u << LED_PIN);");
+        out << QStringLiteral("}");
+        out << QString();
+    }
     out << QStringLiteral("static void delay(volatile uint32_t n)");
     out << QStringLiteral("{");
     out << QStringLiteral("    while (n--) {");
@@ -367,12 +400,17 @@ QString mainSource(const QString &deviceHeader, const QString &device)
     out << QString();
     out << QStringLiteral("    printf(\"\\r\\n[mcupack] %1 ready, core %lu Hz\\r\\n\", (unsigned long)SystemCoreClock);")
                .arg(device);
-    out << QString();
-    out << QStringLiteral("    RCC->APB2ENR |= RCC_APB2ENR_IOPAEN;");
-    out << QStringLiteral("    GPIOA->CRL = (GPIOA->CRL & ~(0xFu << 20)) | (0x2u << 20); /* PA5 推挽 2MHz */");
+    if (hasLed) {
+        out << QString();
+        out << QStringLiteral("    led_init();");
+        out << QStringLiteral("    printf(\"[mcupack] LED = P%1P%2\\r\\n\");").arg(port).arg(pin);
+    }
     out << QString();
     out << QStringLiteral("    for (;;) {");
-    out << QStringLiteral("        GPIOA->ODR ^= (1u << 5);");
+    if (hasLed) {
+        out << QStringLiteral("        led_toggle();");
+        out << QStringLiteral("        printf(\"[mcupack] tick\\r\\n\");");
+    }
     out << QStringLiteral("        delay(200000u);");
     out << QStringLiteral("    }");
     out << QStringLiteral("}");
@@ -598,7 +636,8 @@ GenerationResult ProjectGenerator::generate(const GenerationRequest &req)
         return res;
     if (!writeText(outDir + QStringLiteral("/src/syscalls.c"), syscallsSource(headerName), res))
         return res;
-    if (!writeText(outDir + QStringLiteral("/src/main.c"), mainSource(headerName, dev->name), res))
+    if (!writeText(outDir + QStringLiteral("/src/main.c"),
+                   mainSource(headerName, dev->name, req), res))
         return res;
     if (!writeText(outDir + QStringLiteral("/CMakeLists.txt"),
                    cmakeListsSource(projectName, dev->compileDefines), res))

@@ -1,5 +1,6 @@
 # 构建产物
 /build/
+/out/
 build.log
 *.obj
 *.pdb

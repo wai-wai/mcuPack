@@ -18,7 +18,8 @@ Qt Creator 20.0.2 的 CMSIS-Pack 单片机插件（工程名 `McuPack`）。
 | SVD 中断抽取 / 链接脚本生成（domain） | ✅ F1 67 个中断 → 68 项向量表；`ld` 由器件内存生成 |
 | 工程生成器（REG 模板）+ CLI `mcupack_gen` | ✅ F103ZE 生成 17 个文件，`cmake --preset debug` 真编译（FLASH 5088 B / RAM 432 B） |
 | 单测基线（Qt Test + ctest） | ✅ 13 例全通过 |
-| 新建工程向导、SPL/LL/HAL 模板、调试集成 | ⬜ 下一步 |
+| 板级实测（德飞莱 LY-M3S / STM32F103ZET6，PE5 点灯 + USART1 打印） | ✅ `.hex` 15483 B / `.bin` 5480 B，基址 0x08000000 |
+| 设置页与新建工程向导（字段级规格已定，代码待写） | ⬜ P0-2 下一步（规格见规划 §6.13） |
 
 完整设计与决策见仓库根目录的 **`QtCreator_MCU插件开发规划.md`**（v2.11，含缺口表 M1~M55、决策表 D1~D32、编译链接全链路、pack 盘点）。
 
@@ -90,6 +91,10 @@ ctest --test-dir .\build --output-on-failure
 & .\build\src\mcupack_gen.exe '.\tools\Keil.STM32F1xx_DFP.2.4.0.pack' --device STM32F103ZE --out D:\tmp\f103
 cmake --preset debug          # 在 D:\tmp\f103 下
 cmake --build --preset debug
+
+# 按本机开发板（德飞莱 LY-M3S / STM32F103ZET6，LED 在 PE5 低电平点亮、HSE 8 MHz）
+& .\build\src\mcupack_gen.exe '.\tools\Keil.STM32F1xx_DFP.2.4.0.pack' `
+    --device STM32F103ZET6 --out .\out\board-m3s --hse 8000000 --led E5 --led-active-low
 
 # 部署工具：探测 IDE 环境是否齐备
 .\tools\setup\mcupack-setup.ps1 -Action Check -IdePath 'D:\Qt\qtcreator-20.0.2' -ToolsRoot '.'

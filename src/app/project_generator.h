@@ -33,6 +33,11 @@ struct GenerationRequest
     quint32 heapSize = 0xC00;
     quint32 hseHz = 8000000;   // D24 默认 8 MHz
     bool force = false;        // 目标目录已有文件时是否覆盖
+
+    // 示例代码的 LED 引脚（生成器不再写死 PA5；不同板子 LED 落在哪根脚是事实问题）
+    QString ledPort = QStringLiteral("A"); // GPIOA..GPIOG，空 = 不生成 LED 点灯代码
+    int ledPin = 5;                        // 0..15
+    bool ledActiveLow = false;             // 板子上 LED 阳极接 3.3V 时为 true
 };
 
 struct GenerationResult

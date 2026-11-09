@@ -1,6 +1,6 @@
 # Qt Creator 单片机（CMSIS-Pack）插件开发规划
 
-> 版本：v2.11（v2.10 之上新增 §6.12.5：M1 起步落地——REG 模板三件套 + 生成器竖线 + 13 例单测，F103ZE 真编真链 FLASH 5088 B / RAM 432 B；M1/M24/M38 改「已实现」；§8.3 就绪矩阵补 4 行）
+> 版本：v2.12（v2.11 之上新增 §6.12.6 板级实测（德飞莱 LY-M3S / STM32F103ZET6 原理图核对 + 可烧固件真编译）、§6.13 设置页与新建工程向导的字段级规格（5 个子页键表、6 页向导、字段↔GenerationRequest 映射、P0-2 四步验收）；生成器点灯脚改为可配置）
 > 日期：2026-11-09
 > 基线：Qt Creator 20.0.2（实装于 `D:\Qt\qtcreator-20.0.2`）
 > 状态：**源码开发已启动**（P-1 环境 ✅、P0-1 解析 ✅、M1 REG 竖线 ✅、M24 presets ✅；下一站 P0-2 向导）
@@ -1213,6 +1213,160 @@ int _write(int fd, char *buf, int len)
 
 `Keil.STM32F1xx_DFP.2.4.0` 整包**没有任何 `<variant>` 节点**（全包搜索 `STM32F103VCT6` 零命中）。所以 M38 的别名规则不能依赖 pack，必须有"最长器件名前缀 + 残差 ≤4 字符"的推导兜底（实测 `STM32F103VCT6 → STM32F103VC`、`STM32F103ZET6 → STM32F103ZE` 均命中）；命中后必须**明确告知用户这是推导结果**，不能静默替换。
 
+### 6.12.6 板级实测：德飞莱 LY-M3S V1.0（STM32F103ZET6）
+
+原理图 `开发板原理图/德飞莱STM32开发板尼莫M3S V1.0电路图.pdf` 有文字层，用 PyMuPDF 按坐标抓网标 + 600 DPI 局部放大逐块核对，得到下面这些**板级事实**（不是猜的）：
+
+| 项 | 实测值 | 依据 |
+|---|---|---|
+| 主控 | **STM32F103ZET6**（LQFP144，144 脚全引出） | U3 符号 + 1..144 引脚表 |
+| HSE | **8 MHz**（Y1 `8M` + C11/C12 22pF） | 晶振网络 |
+| LSE | 32.768 kHz（Y2 MC306） | RTC 网络 |
+| 用户 LED | **LED2→PE5、LED3→PB5**，阳极经 R18/R20 1K 接 3.3V，**低电平点亮** | 局部放大：3.3V→LED→1K→PE5/PB5 |
+| 电源 LED | LED1 由 3.3V→R2 1K→LED→GND，**不可控** | 电源稳压块 |
+| 按键 | KEY0=**PA0**（接 3.3V，需下拉）；KEY1=PE4、KEY2=PE3、KEY3=PE2（接 GND，需上拉） | 用户按键块 |
+| 串口 | **PA9/PA10 = USART1**，同时接 MAX3232（DB9）与 CH340G（USB 虚拟串口，网标 TXD1/RXD1） | 两处网络核对 |
+| 调试 | J7 SWD：3.3V / TMS(PA13) / TCK(PA14) / GND；另有 20 芯 JTAG | SWD 接口块 |
+| 蜂鸣器 | PB8（Q1 9014 驱动，低电平鸣） | 蜂鸣器块 |
+
+**据此生成并真编译了一版可烧固件**（`out\board-m3s`）：
+
+```powershell
+mcupack_gen tools\Keil.STM32F1xx_DFP.2.4.0.pack --device STM32F103ZET6 `
+           --out out\board-m3s --hse 8000000 --led E5 --led-active-low
+cmake --preset debug
+cmake --build --preset debug
+```
+
+| 项 | 结果 |
+|---|---|
+| 器件解析 | `STM32F103ZET6` → `STM32F103ZE`（前缀推导，带告警）；IROM `0x08000000/0x80000`、IRAM `0x20000000/0x10000` |
+| 编译 | 4 个 C 文件通过；`FLASH 5384 B / 512 KB (1.03%)`、`RAM 432 B / 64 KB (0.66%)` |
+| 产物 | `.hex` 15483 B（首记录 `:020000040800F2` → 基址 **0x08000000**）、`.bin` 5480 B |
+| 向量表 | 首字 `00000120` = **0x20010000**（栈顶），第二字 `1D020008` = **0x0800021D**（Reset_Handler，Thumb 位） |
+| 串口 | USART1 115200（PA9 复用推挽 50 MHz、PA10 浮空输入），`printf` 走 `_write` → 硬件串口 |
+
+**顺手修掉的一处写死**：生成器原来把点灯脚写死成 `PA5` —— 而这块板 PA5 是 **SPI1_SCK**（接 W25Q64 与 nRF24L01），点它没有任何可见效果。现改为 `GenerationRequest.ledPort/ledPin/ledActiveLow` + CLI `--led <Pn>` / `--led-active-low`，默认仍 A5（不破坏既有工程），板级值由调用方给。
+
+### 6.13 设置页与新建工程向导（字段级规格）
+
+> 回答两个必答问题：**插件有没有"必要参数"的设置入口？新建工程有没有引导？**
+> 结论：规划里早就有这两个模块（§6.7 集成点、M3 原型、M32 持久化），但一直只有"文字流程"，没有字段级定义。本节把它钉死，作为 P0-2 的施工图。
+
+#### 6.13.1 为什么这两个东西不能再拖
+
+| 缺了会怎样 | 具体表现 |
+|---|---|
+| 没有设置页 | 每次生成都要手填 pack 路径 / gcc 目录 / CMSIS 目录，"一键"直接不成立；换台机器就得改一遍命令行 |
+| 没有向导 | 器件选择、模板、时钟、栈堆、调试参数全靠命令行猜，P0-2 这个里程碑根本不存在 |
+| 两者边界不清 | 全局设置和每工程参数混在一个文件里 → 两个工程互相覆盖（D22 已经踩过一次） |
+
+#### 6.13.2 设置页（工具 → 选项 → **MCU Pack**，`Core::IOptionsPage`，三个子页）
+
+**子页 1「环境与路径」**
+
+| 键（前缀 `McuPack/`） | 类型 | 默认 | 校验 | 现状 |
+|---|---|---|---|---|
+| `packs/roots` | stringList | 空 → 用 `tools/packs` | 目录存在，重复自动去重 | 待实现（CLI 现靠 `--pack` 显式给） |
+| `packs/autoScan` | bool | true | — | 待实现（启动时扫根目录建索引） |
+| `toolchain/gccDir` | string | 自动探测（PATH + `tools/sdk/gcc-*`） | 存在 `bin/arm-none-eabi-gcc.exe` | 部分（`build.ps1` 写死，插件内没有） |
+| `toolchain/gccPrefer` | string | `12.3` | 必须在已探测列表里 | 待实现（多版本共存时选谁，D27） |
+| `cmsis/includeDir` | string | `tools/sdk/cmsis/Include` | 含 `core_cm3.h` | 待实现（CLI 用 `--cmsis`） |
+| `tools/pyocdDir` / `jlinkDir` / `openocdDir` | string | 空 = 自动探测 | 可执行文件存在 | 待实现 |
+| `tools/aria2Path` | string | 空 = 用 Qt 原生下载 | 存在 `aria2c.exe` | 待实现（§6.8.6） |
+
+**子页 2「生成默认」**
+
+| 键 | 默认 | 说明 | 现状 |
+|---|---|---|---|
+| `gen/defaultTemplate` | `reg` | 必须是 `implemented=true` 的模板，否则下拉里置灰 | ✅ 已支持（`TemplateCatalog.implemented`） |
+| `gen/hseHz` | `8000000` | D24；生成 `system_clock.c` 用 | ✅ 已支持（`hseHz`） |
+| `gen/stackSize` / `heapSize` | `0x400` / `0xC00` | 压到 RAM 的 1/4 以内 | ✅ 已支持 |
+| `gen/optLevel` | `-O0`（debug）/ `-Os`（release） | 写进 preset | 待补字段 |
+| `gen/cStd` | `gnu11` | D26 | 已在工具链文件里固定 |
+| `gen/printfUart` | `USART1` | `syscalls.c` 的 `_write` 走哪个串口 | 待补字段（现在写死 USART1） |
+| `gen/led` | `A5` | 示例代码点灯脚（`A5`/`E5`/`-`） | ✅ 已支持（`ledPort/ledPin/ledActiveLow`） |
+| `gen/autoBuildAfterGenerate` | true | 生成后自动 configure + build | 待实现 |
+| `gen/force` | false | 目标目录非空是否覆盖 | ✅ 已支持 |
+
+**子页 3「调试与烧录默认」**
+
+| 键 | 默认 | 说明 | 现状 |
+|---|---|---|---|
+| `debug/backend` | `pyocd` | D12：pyOCD 默认 / J-Link 自家 GDB Server / OpenOCD 兜底 | 待实现 |
+| `debug/probePreference` | `jlink-first` | D30 建议②：优先级 + 记序列号 | 待实现 |
+| `debug/portBase` | `3333` | gdb server 起始端口，冲突顺延（§6.6.4） | 待实现 |
+| `debug/freezeWatchdog` | true | D31 建议③：调试时冻结 IWDG | 待实现 |
+| `debug/flashVerify` | true | 烧录后 `compare-sections` | 待实现 |
+| `debug/timeoutSec` | `30` | 只烧录超时 | 待实现 |
+
+**子页 4「网络与下载」**（§6.8 用）：`net/offlineMode`(false)、`net/proxyMode`(system/none/manual)、`net/mirror`(auto = 官网 → GitHub 加速 → 手动链接)、`net/concurrent`(4)、`net/keepPacksDays`(30)。
+
+**子页 5「诊断与日志」**：`log/level`(info)、`log/keepDays`(7)、`diag/lastCheck`（上次 SelfCheck 结论缓存）。
+
+**归属规则（这条最重要，写错就会互相覆盖）**
+
+| 参数 | 放哪 | 理由 |
+|---|---|---|
+| HSE、栈/堆、printf 串口、优化等级、LED 脚 | **每工程**（向导页写入 `mcupack/mcu_project.json`），设置页只提供"新建时的默认" | 不同板子晶振不同，全局写死必然错 |
+| 探针序列号、后端选择 | 全局默认 + 工程可覆盖（三层优先级 §6.6.4） | 同机两台探针要按工程绑定 |
+| gcc 目录、pack 根、CMSIS 目录、代理、镜像源 | **只放全局** | 与工程无关，属机器环境 |
+| 端口起始值 | 全局默认，工程可覆盖 | 一个工程被占用时另一个要能换 |
+
+存储：全局走 `Core::ICore::settings()`（`Utils::QtcSettings`，键前缀 `McuPack/`），工程态只进 `mcupack/mcu_project.json`，多版本 pack 用 `packId@version` 区分缓存（D22）。**除 `app/SettingsStore` 外，任何模块不许直接摸 QSettings。**
+
+#### 6.13.3 新建工程向导（`Core::IWizardFactory` + `Utils::Wizard`，6 页）
+
+| 页 | 字段 | 默认来源 | 校验 |
+|---|---|---|---|
+| **P1 工程** | 工程名、目录、语言（C/C++）、生成后打开 | 上次使用值 → `untitled` | 目录可写、非空时提示会覆盖 |
+| **P2 Pack 与器件** | pack 下拉（已装）、搜索框（支持 `ZET6` 这种订购型号）、器件树（厂商→系列→型号）、右侧事实卡（内核/Flash/RAM/算法/SVD 中断数/core 头） | `packs/roots` 扫描结果 + 上次器件 | 器件存在；无 variant 时显示"按前缀推导到 X，确认？"（复用 M38 告警，不静默替换） |
+| **P3 模板与时钟** | 模板单选（REG/SPL/LL/HAL，未实现的置灰并显示原因）、HSE（8/12/16/25/自定义）、栈/堆、printf 串口（USART1..）、LED 引脚（`-` 表示不点灯） | 设置页 `gen/*` | 栈+堆 ≤ RAM × 1/4；HSE 1~50 MHz；模板必须 implemented |
+| **P4 工具链与构建** | gcc 目录（带探测结果绿/黄/红）、preset（debug/release）、优化等级、C 标准、生成后立即构建 | `toolchain/gccDir` | 编译器可执行存在且 `--version` 成功 |
+| **P5 调试与烧录** | 后端（pyOCD/J-Link/OpenOCD）、探针（枚举到 J-Link/DAPLink，带序列号）、端口起始、冻结看门狗、烧录后校验 | 设置页 `debug/*` + 探针枚举 | 后端可执行存在；端口未被占用时给提示 |
+| **P6 汇总** | 将写入的文件树、将执行的命令（`cmake --preset debug`）、冲突提示、预计 Flash/RAM 占用 | 前 5 页结果 | 生成按钮 = 唯一出口 |
+
+交互底线：**每一页都有"恢复默认"**，P1 上有 **「全部用默认」**（M2 一键默认的直接落点）；`Next` 时校验不通过就不让翻页（而不是到最后才报错）。生成动作仍然只经 `ProjectGenerator::generate()`，页面不写文件。
+
+#### 6.13.4 字段 ↔ `GenerationRequest` 映射（看契约够不够）
+
+| 向导/设置字段 | `GenerationRequest` | 状态 |
+|---|---|---|
+| 器件（含订购型号） | `deviceName` | ✅ 已有（内部走 `DeviceResolver`） |
+| 模板 | `kind` | ✅ 已有 |
+| 输出目录 / 工程名 | `outputDir` / `projectName` | ✅ 已有 |
+| gcc 目录 / 工具链文件 / CMSIS 目录 | `gccDir` / `toolchainFile` / `cmsisIncludeDir` | ✅ 已有 |
+| HSE / 栈 / 堆 | `hseHz` / `stackSize` / `heapSize` | ✅ 已有 |
+| 点灯脚 | `ledPort`/`ledPin`/`ledActiveLow` | ✅ 本轮新增 |
+| 优化等级 / C 标准 | — | **待补** `optLevel`、`cStd` |
+| printf 串口 | — | **待补** `printfUart` |
+| 后端 / 探针 / 端口 | — | **待补** `backend`、`probeSerial`、`portBase` |
+| 冻结看门狗 / 烧录校验 | — | **待补** `freezeWatchdog`、`flashVerify` |
+
+结论：**核心垂直链路（器件→内存→SVD→ld→源码→CMake）的字段已经齐了**，缺的都是"调试与构建偏好"，补 6 个字段即可，不需要重构生成器。
+
+#### 6.13.5 分层与"不许造上帝类"
+
+| 模块 | 职责（一句话） | 禁止 |
+|---|---|---|
+| `app/SettingsStore` | 唯一读写 `McuPack/` 键的入口，提供强类型 getter/setter + 变更信号 | 页面/生成器直接读 QSettings |
+| `app/GenerationDefaults` | 由"设置页值 + 器件事实"推出建议值 | 页面自己算默认值 |
+| `app/PackLocator` | 扫 `packs/roots` 建 pack 列表与器件索引 | 页面里解压/读 zip |
+| `app/ProjectGenerator` | 纯函数：Request → 文件 | 认识 QWizardPage / 弹窗 |
+| `ui/settings_page/*` | 三个 `IOptionsPage` 子类，只绑字段 + 校验 | 拼 CMake 文本、写工程文件 |
+| `ui/wizard/*` | 每页一个 `QWizardPage` 子类，只收集字段 | 跨页直接互相调用内部状态 |
+
+数据流：`设置页 → SettingsStore → GenerationDefaults → 向导页 → GenerationRequest → ProjectGenerator → 文件 → （P0-3）DebugPreset 预填`。单向，不回头。
+
+#### 6.13.6 P0-2 拆成四步，每步都能验
+
+| 步 | 内容 | 验收（可执行） |
+|---|---|---|
+| 1 | `SettingsStore` + 设置页骨架（路径/生成/调试三页 + 校验） | 改 gcc 路径后「诊断」由红转绿 |
+| 2 | `PackLocator` 扫目录 + 器件索引 | 不传 `--pack` 也能列出 F1/F4 全部器件 |
+| 3 | 向导 P1~P3 + 直接调 `ProjectGenerator` | 向导产出的工程 `cmake --preset debug` 一次通过 |
+| 4 | 向导 P4~P6 + 写 `mcu_project.json` + 预填调试参数 | F5 停在 `main`（与 P0-3 合并验收） |
+
 ## 7. 工具链版本兼容策略
 
 ### 7.1 三条铁律
@@ -1367,8 +1521,8 @@ E:\work\mcuPlugin\
 
 | 层 | 模块 | 目录 | 卡在谁身上 |
 |---|---|---|---|
-| ui | 器件树、向导页、设置页、SVD dock、串口终端 | `src/ui/` | 需要 app 层先给出"取什么数据"的接口 |
-| app | 向导编排、调试预设、Kit 引导、诊断包 | `src/app/` | 生成器（REG）已通；向导与调试预设待 P0-2/P0-3 |
+| ui | 器件树、向导页、设置页、SVD dock、串口终端 | `src/ui/` | 字段级规格见 §6.13；实现待 P0-2（先做设置页再做向导页） |
+| app | 向导编排、调试预设、Kit 引导、诊断包 | `src/app/` | 生成器（REG）已通；设置/向导规格见 §6.13，实现待 P0-2；调试预设待 P0-3 |
 | ide | runconfig、debugserver、QtC 适配 | `src/ide/` | D20 已定，但需先有 M46 的产物路径约定 |
 | infra | 缓存、下载引擎、探针枚举 | `src/infra/` | 枚举/下载均未开工 |
 | domain | 模板引擎（SPL/LL/HAL 裁剪规则） | — | REG 已通；其余三套要等 Cube 资产落位（D23） |
@@ -1603,7 +1757,7 @@ E:\work\mcuPlugin\
 |---|---|---|---|---|
 | M1 | **模板规范（四套）**（REG/SPL/LL/HAL 各自的文件清单、`main.c` 结构、startup 用 `.s` 还是 `.c`、`system_xxx.c`/`msp`/`conf` 处理、裁剪规则） | 四套模板 × 裁剪规则，是本项目最重的资产层；改一次＝跑全量回归 | 一份《模板规范》+ 每套 1 个完整样例工程（F103ZET6、F407ZGT6） | 🔴 必须（**REG ✅ 已实现**：`startup.c`（C 形态，非 `.s`）+`system_clock.c`+`syscalls.c`+`ld`，F103ZE 真编真链通过；SPL/LL/HAL 待 Cube 资产） |
 | M2 | **首批器件清单（已定，仅 M3）**：`STM32F103ZET6`（LQFP144，512K Flash/64K RAM）、`STM32F103VCT6`（LQFP100，256K Flash/48K RAM）；**F4 本期不做** | 两款同系列、不同封装与容量，覆盖“引脚数/Flash 大小”两条生成分支 | 补 Pack 版本与探针型号即可开工 | 🔴 必须 |
-| M3 | **UI 原型**（向导 5 页字段、芯片树布局、搜索与预览、设置页、首次启动引导） | 现在只有文字流程，没有字段级设计；边写边改 UI 是最常见返工 | 一页线框图（手绘/Figma 均可）+ 字段清单 | 🔴 必须 |
+| M3 | **UI 原型**（向导 5 页字段、芯片树布局、搜索与预览、设置页、首次启动引导） | 现在只有文字流程，没有字段级设计；边写边改 UI 是最常见返工 | 一页线框图 + 字段清单。**字段级规格已定**：§6.13 给出设置页 5 个子页的全部键/默认/校验、向导 6 页的字段与默认来源、字段↔`GenerationRequest` 映射；线框图与实现待 P0-2 | 🔴 必须（规格 ✅ / 实现待做） |
 | M4 | **非功能指标**（向导打开 ≤2s（命中缓存）；首扫 10 万器件 ≤30s 且不阻塞 UI；内存 ≤300MB；插件包 ≤15MB） | 没有阈值就没有“通过/不通过”，性能问题只能事后补救 | 写进 §11 测试表，做成可测项 | 🔴 必须 |
 | M5 | **安全边界**（`.pack` 解压的 zip-slip 防护；调用外部工具用 `QProcess` 参数数组而非拼命令行；路径含空格/中文/超长） | 恶意或损坏 pack 可写到 `C:\Windows`；拼命令行会被路径里的空格/引号打穿 | 写进 8.2 设计约束 + 单测用例 | 🔴 必须 |
 | M6 | **Pack 资产策略**（默认复用 Keil `Packs` 目录？在线 `index.pidx`？缓存位置？同芯片多版本冲突？厂商许可提示？） | 决定 P1 的数据来源与法律风险 | 默认“本地目录 + 手动导入”，在线下载留到 P4 | 🔴 必须 |
@@ -1632,7 +1786,7 @@ E:\work\mcuPlugin\
 | M29 | **调试运行配置自研**（D20 的落地物：`McuRunConfiguration` + `McuDebugWorker` + `SimpleDebugRunnerFactory`，server 进程生命周期与端口占用） | BareMetal 零导出（§3.4），不自研就没有"一键 F5"；这是 P3 的唯一可行路 | 一个 RunConfiguration + 一个 RunWorker，参数全部来自 `DebugPreset`；验收 = 点"调试"后断点停住，server 进程随会话退出 | 🔴 必须 |
 | M30 | **单元测试框架与目录**（Qt Test + ctest + `tests/data/` 假 pack 样本；"零代码加器件"回归用例） | 已有 `mcupack_pdsc_probe` 只是手工自检，不是回归；没有 ctest 就无法保证"加器件不改调用方"（M21） | `tests/` 目录 + `ctest` 接入 `build.ps1`；Qt6Test 已在本机（`D:\Qt\6.11.3\msvc2022_64\lib\Qt6Test.lib`） | 🔴 必须 |
 | M31 | **器件索引与缓存**（10 万器件的内存索引结构、搜索/别名匹配、pack 更新后的失效与重建、首扫放线程 + 进度） | M4 只定了指标，没定结构；器件数一多，"搜索卡 UI"是最常见的返工点 | **D22 已定落位**：JSON 缓存落 `ICore::userResourcePath("mcupack/cache/")`，键含 `pdscSha256`，失效即整包重建；归一化键 + 前缀索引；首扫在 worker 线程 | 🟡 建议 |
-| M32 | **设置与状态持久化**（QSettings 作用域与 key 命名、`mcupack/` 与 IDE 设置的职责边界、多版本 pack 共存） | 混着放会出现"卸载插件后残留"和"两个工程互相覆盖" | **D22 已定**：全局偏好走 `Core::ICore::settings()` 键前缀 `McuPack/`；工程态只进 `mcupack/mcu_project.json`；多版本 pack 以 `packId@version` 区分缓存文件 | 🟡 建议 |
+| M32 | **设置与状态持久化**（QSettings 作用域与 key 命名、`mcupack/` 与 IDE 设置的职责边界、多版本 pack 共存） | 混着放会出现"卸载插件后残留"和"两个工程互相覆盖" | **D22 已定**：全局偏好走 `Core::ICore::settings()` 键前缀 `McuPack/`；工程态只进 `mcupack/mcu_project.json`；多版本 pack 以 `packId@version` 区分缓存。**键表已定**：§6.13.2 + §6.13.2 的归属规则表；实现集中到 `app/SettingsStore` | 🟡 建议（键表 ✅ / 实现待 P0-2） |
 | M33 | **生成失败回滚与并发**（半成品工程目录清理、生成期间的进度与取消、解析/生成的线程边界） | 生成到一半失败会留半个工程，用户以为"插件坏了" | 先在临时目录生成，成功后原子重命名；解析与生成都在 worker 线程执行 | 🟡 建议 |
 | M34 | **分发与签名**（zip 结构、安装/卸载脚本、SmartScreen 提示、第三方声明随包） | 用户拿到裸 dll 不知道怎么装；未签名会被拦 | 发 `McuPack-<ver>.zip`（含 dll + LICENSE + THIRD-PARTY + install.ps1） | 🟡 建议 |
 | M35 | **探针驱动检测**（J-Link / ST-Link / DAPLink 驱动是否安装、设备是否被占用、端口冲突） | "一键"最常见的失败不是参数错，而是驱动没装/被别的进程占着 | `SelfCheck` 增探针检测项，失败时给"装哪个驱动/关哪个进程"的具体指引 | 🔴 必须 |
