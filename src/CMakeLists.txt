@@ -1,0 +1,97 @@
+cmake_minimum_required(VERSION 3.20)
+project(McuPack VERSION 0.1.0 LANGUAGES CXX)
+
+# ------------------------------------------------------------------------------
+# Qt Creator 20.0.2 外部插件构建（用 IDE 自带的 SDK，见 §3.1）
+#   必需：CMAKE_PREFIX_PATH 同时包含 IDE 与 Qt 6.11.x msvc2022_64
+#   实测契约：C++20、Qt >= 6.8.3、MSVC >= 19.30、CMake >= 3.20
+# ------------------------------------------------------------------------------
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+# 外部构建必须自己开（IDE 源码树里是在顶层 CMakeLists 全局打开的）：
+# 否则 moc 不跑，链接时报 metaObject/qt_metacast/qt_metacall 未解析
+set(CMAKE_AUTOMOC ON)
+set(CMAKE_AUTORCC ON)
+set(CMAKE_AUTOUIC ON)
+
+find_package(QtCreator REQUIRED)
+
+# ------------------------------------------------------------------------------
+# §5.1 分层：domain（纯逻辑，无 IDE 依赖）/ infra（IO 与外部格式）/ 插件入口
+# 先落 domain + infra 两个静态库，P0-1 用小工具验证解析；插件后续再链进来。
+# ------------------------------------------------------------------------------
+add_library(mcupack_domain STATIC
+  domain/devicedescriptor.h
+  domain/devicedescriptor.cpp
+  domain/pdsc_reader.h
+  domain/pdsc_reader.cpp
+  domain/toolchain_profile.h
+  domain/toolchain_profile.cpp
+)
+target_include_directories(mcupack_domain PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/domain)
+target_link_libraries(mcupack_domain PUBLIC Qt6::Core)
+
+# Qt6::CorePrivate 只提供私有头（QZipReader / QZipWriter，Qt 6.11 放在 QtCore 里）
+add_library(mcupack_infra STATIC
+  infra/pack_archive.h
+  infra/pack_archive.cpp
+  infra/toolchain_probe.h
+  infra/toolchain_probe.cpp
+)
+target_include_directories(mcupack_infra PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/infra)
+target_link_libraries(mcupack_infra PUBLIC mcupack_domain Qt6::Core)
+
+# QZipReader 在 Qt6 的私有头里（QtCore模块内），且该类是 Q_CORE_EXPORT，可直接用。
+# 当前 Qt 安装没有导出 Qt6::CorePrivate 目标，这里从头目录推算私有头路径：
+#   <Qt>/include/QtCore/<ver>/  →  #include <QtCore/private/qzipreader_p.h>
+get_target_property(_qt6_core_includes Qt6::Core INTERFACE_INCLUDE_DIRECTORIES)
+foreach (_inc IN LISTS _qt6_core_includes)
+  if (_inc MATCHES "QtCore$")
+    set(_qt6_core_inc "${_inc}")
+  endif ()
+endforeach ()
+if (_qt6_core_inc)
+  target_include_directories(mcupack_infra PRIVATE "${_qt6_core_inc}/${Qt6_VERSION}")
+else ()
+  message(FATAL_ERROR "找不到 Qt6Core 头目录，无法使用 QZipReader")
+endif ()
+
+# 自检小工具：不必开 IDE，直接跑 pack 解析与断言
+add_executable(mcupack_pdsc_probe tools/pdsc_probe/main.cpp)
+target_link_libraries(mcupack_pdsc_probe PRIVATE mcupack_infra)
+
+# 自检小工具（M44 / D27）：对多套 gcc 跑同一份 ToolchainProfile，断言能力集合一致
+add_executable(mcupack_toolchain_probe tools/toolchain_probe/main.cpp)
+target_link_libraries(mcupack_toolchain_probe PRIVATE mcupack_infra)
+
+# 注意：外部构建必须写 QtCreator:: 前缀。
+# IDE 内部构建时目标名是裸 `Core`，而 QtCreatorAPI.cmake 是先 get_property(TARGET)
+# 再剥前缀，所以外部构建写 `Core` 会报 “could not find TARGET Core”。
+add_qtc_plugin(McuPack
+  SKIP_TRANSLATION
+  PLUGIN_DEPENDS QtCreator::Core
+  SOURCES
+    mcupackplugin.cpp
+    mcupackplugin.h
+    mcupacktr.h
+)
+
+# 插件本体链接内部静态库（§5.5：单 dll + 内部静态库，运行期只有 McuPack.dll）
+target_link_libraries(McuPack PRIVATE mcupack_infra)
+
+# 源码含中文注释：MSVC 必须显式 /utf-8，否则按本地代码页解析会乱码甚至报错
+if (MSVC)
+  foreach (tgt McuPack mcupack_domain mcupack_infra mcupack_pdsc_probe mcupack_toolchain_probe)
+    if (TARGET ${tgt})
+      target_compile_options(${tgt} PRIVATE /utf-8 /W3 /permissive-)
+    endif ()
+  endforeach ()
+endif ()
+
+# ------------------------------------------------------------------------------
+# 产物：<build>/McuPack.dll
+# 安装：拷到 <IDE>/lib/qtcreator/plugins/（见 build.ps1 -Install）
+# ------------------------------------------------------------------------------
+message(STATUS "McuPack: IDE=${IDE_VERSION} COMPAT=${IDE_VERSION_COMPAT} Qt=${QTC_QT_VERSION}")

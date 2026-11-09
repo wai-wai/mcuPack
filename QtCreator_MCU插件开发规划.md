@@ -1,0 +1,2499 @@
+# Qt Creator 单片机（CMSIS-Pack）插件开发规划
+
+> 版本：v2.10（v2.9 之上新增 §6.12.2~6.12.4 工具链抽象落地 / 构建接入 / CMSIS 实测，§8.3 模块就绪矩阵，附录 J 二十个 pack 盘点，M44 已实现、M54 新增、M55 与 P6 新增：GUI（LVGL）移出"明确不做"改为后期预留）
+> 日期：2026-11-09
+> 基线：Qt Creator 20.0.2（实装于 `D:\Qt\qtcreator-20.0.2`）
+> 状态：规划定稿；源码开发待 VS 2022（MSVC）安装完成后启动
+
+---
+
+## 0. 本次修订摘要（v1.0 → v2.0）
+
+> **v2.7（2026-11-09）**：完备性复审已做，结论见 §15.4。三处硬事实修正（BareMetal 零导出、Debugger 公开入口可用、Qt6Test 就位）；新增 M29~M35 与 D20/D21；**D12 / D20 / D21 已于 2026-11-09 定案**：
+> 调试走**自研 RunConfiguration**（不碰 BareMetal）；默认后端 **pyOCD**（J-Link 走自家 GDB Server，OpenOCD 兜底）；单测 **Qt Test + ctest**。
+
+> **v2.8（2026-11-09）**：编译/链接全链路按实物核对完成（GCC 12.3.1 包 **41 个 exe**、`nano/nosys/rdimon` specs 齐全；pyOCD 为 `pyocd.exe` + `_internal` 免 Python；OpenOCD 带完整 `scripts/`；CMake 3.30.5 / Ninja 1.12.1 实测），写入**附录 I**。
+> 新增 **M42 链接期要件 / M43 产物规范 / M44 工具链抽象**；**D25（newlib-nano + nosys）/ D26（12.3.1 + `-std=gnu11`）/ D27（能力位驱动、零版本分支）已于 2026-11-09 定案**；新增 **§6.12 工具链抽象**，确立"15.2 及以后版本只加一份 JSON、不改代码"。
+> **v2.9（2026-11-09）**：第三轮"真机上会咬人吗"审计完成（**§15.6**），新增 **M46 产物定位与可移植性 / M47 探针选择与连接模式 / M48 调试期看门狗冻结 / M49 C++ 变体 / M50 编码与路径约束 / M51 第三方警告隔离 / M52 明确不做清单**；新增 **D29 路径策略 / D30 多探针选择 / D31 看门狗冻结**。此外 **§6.6.8 已确认调试为 Qt Creator 原生对接**（`debuggerRecipe` + `AttachToRemoteServer`），外设 SVD 与串口两处 IDE 无内置（M45）。
+> 另：**部署工具已落地并实测**（`tools/setup/mcupack-setup.ps1` + `.cmd`，§15.8 / M53 / D32）：探测 IDE 与工具链、备份后安装 dll、hash 校验、回滚、卸载，换机器一条命令。
+
+
+v1.0 是在“不知道本机装了什么”的前提下写的通用规划。本次逐一核对了 `E:\work\mcuPlugin`、`D:\Qt`、本机工具链与 Qt Creator 20.0.2 的实际安装内容，主要修正如下：
+
+| # | 项目 | v1.0（推测写法） | v2.0（实测校准） |
+|---|---|---|---|
+| 1 | 目标 IDE 版本 | 14 LTS / 15 / 16 待定（Q1） | **锁定 20.0.2**：本机已装，且带开发头文件与 CMake 导出文件 |
+| 2 | 插件构建方式 | “依赖 Qt Creator 的 plugin 宏”，语焉不详 | `find_package(QtCreator)` + `add_qtc_plugin(...)`；**C++20**、CMake ≥3.20、Qt ≥6.8.3、MSVC ≥19.30 |
+| 3 | 插件入口 | `bool initialize(QStringList&, QString*)` | **`void initialize()`**（另有返回 `Utils::Result<>` 的可重写版本） |
+| 4 | 项目注册 | `ProjectExplorer::IProjectManager` | 该接口在 20.x 已不存在（正确替代是 `ProjectManager::registerProjectType<T>()`）；**但本项目决定不注册自定义项目类型**，生成纯 CMake 工程交给 IDE 自带支持（§6.10） |
+| 5 | 调试链路 | 自研 OpenOCD/GDB 集成，排 3~4 周 | **复用内置 BareMetal 插件**（Device / GDB Server Provider / RunConfiguration 已成型），压到 1~2 周 |
+| 6 | Qt 版本 | 未识别风险 | 插件必须用 **Qt 6.11.x msvc2022_64**（IDE 内置 Qt 6.11.2）；本机现装 6.12.0，**直接用会错配** |
+| 7 | 工具落位 | 无 | `tools/` 已有 10 类离线包，给出解压落位、路径与校验点（附录 A） |
+| 8 | 工作量 | 约 13 周（MVP） | 约 **9~10 周**（复用 BareMetal 节省 1.5~2 周，Keil 工具链解析也可复用） |
+| 9 | 调试配置体验 | “用户自己建 Device / 填 Provider / 选 cfg / 填端口” | **一键默认参数**：器件推导 → 工程生成即落位 → 工具栏一键调试（§6.6） |
+| 10 | 模板形态 | 裸寄存器 / LL / HAL 三选一待定 | **四套模板并存**：寄存器 / 标准库(SPL) / LL / HAL，向导内任选（§6.4.1） |
+| 11 | Pack 获取方式 | 本地目录 + 手动导入 | **内置 Pack 商店**：在线索引、主动取官网最新版、GitHub 加速、手动链接兜底（§6.8） |
+| 12 | 工具链分发 | 未明确 | **不捆绑**：只检测 + 提供官方下载链接 + 支持手动指定；可选挂 **aria2 下载引擎**（§6.8.6） |
+| 13 | 首批器件范围 | M3+M4（F103ZET6 / F407） | **M3 先行**：`STM32F103ZET6`（144pin）+ `STM32F103VCT6`（100pin）；**F4 列暂不做**，模板与内核解耦，后续加器件即可 |
+| 14 | 架构拆分 | 只列模块名，无分层 / 无依赖方向 / 无数据流 | **五层分层**（ui → app → domain/infra/ide）+ 依赖规则 + 四条主数据流 + 8 条防上帝类硬规则（§5） |
+| 15 | 知识来源 | 凭文档推测 pack 结构 | **实解两个 pack**（F1 95 器件 / F4 149 器件）：发现 Keil DFP 只有 ARM 语法 startup、`Dname` 与订购型号不同名、变体只在部分系列存在（§6.1.1） |
+| 16 | 模块装载形态 | 未考虑 | **单插件 dll + 三个内部静态库**（domain / infra / app）：部署一个文件，边界由链接关系强制（§5.5） |
+| 17 | 构建接入（Kit / 编译器） | 完全没写，只写了调试 | **补 §6.9**：实测确认内置 BareMetal 无 ARM GCC 工具链、`CustomToolchain`/`GccToolchainFactory` 未导出 → 定“引导式半自动 + 自包含 toolchain 文件 + CMake presets”；并纠正工程元数据目录 `.qtc/` → `mcupack/`（Qt Creator 无 `.qtc` 约定，工程设置实际在 `*.user`） |
+
+---
+
+## 1. 项目定位
+
+### 1.1 一句话定位
+
+> **基于 CMSIS-Pack 的 Qt Creator 单片机项目向导插件**：新建工程时直接选芯片（与 Keil 同源），自动生成可编译、可下载、可调试的工程；**四套模板（寄存器 / 标准库 SPL / LL / HAL）任选**，主走 **arm-none-eabi-gcc**，可选 **Keil armclang**；内置 **Pack 商店**在线获取官方最新包，不捆绑任何二进制。
+
+### 1.2 解决的真实痛点
+
+| 痛点 | 现状 | 本插件价值 |
+|---|---|---|
+| Keil 闭源、体积大、授权麻烦 | 只能用 Keil 或破解 | 开源 IDE + 开源工具链 |
+| STM32CubeIDE 体验差 | Eclipse 内核，卡 | Qt Creator 原生体验 |
+| 自己搭 GCC 工程门槛高 | 链接脚本、启动文件、宏全靠手工 | 从 Pack 自动带出，一键生成 |
+| 芯片库维护成本高 | 自己写 JSON 表 | 直接复用厂商官方 `.pack`，与 Keil 一致 |
+| 工具链版本乱配导致调试失败 | 到处踩坑 | 内置兼容矩阵 + 自动探测 + 自检 |
+
+### 1.3 目标 / 非目标
+
+**目标（In Scope）**
+- 从本地 CMSIS-Pack 读取芯片（厂商 → 系列 → 型号），字段与 Keil 器件库一致
+- 新建工程向导：芯片选择、内核 / 内存 / SVD / 启动文件自动填充
+- 生成 CMake + GCC 工程，一键编译、一键下载、一键 GDB 调试
+- 可选生成 armclang 工程（依赖用户本地合法 MDK 授权）
+- **四套工程模板**：寄存器（REG）/ 标准库（SPL）/ LL / HAL，同一芯片可任选
+- **内置 Pack 商店**：在线索引、下载/更新、GitHub 加速与手动链接兜底；**不捆绑**任何工具链或芯片包
+- 工具链探测、版本兼容校验、调试链路自检
+- **调试零手工**：生成工程即带完整调试配置（参数由器件推导），点一次“调试”就能停在断点
+
+**非目标（Out of Scope，明确不做）**
+- ❌ 不做 Keil 授权绕过 / 破解，不内置任何商业编译器
+- ❌ 不承诺 `.uvprojx` 无损迁移（最多尽力而为导入）
+- ❌ 不模拟 Keil 私有运行时（RTX 魔术寄存器、Keil 专有启动代码行为）
+- ❌ 不复刻完整 Pack Installer 的组件依赖解析（交给 `cbuild` 或后续版本）
+- ❌ **不重复实现 IDE 内置 BareMetal 插件的裸机调试能力**（设备、GDB Server Provider、Run/Debug 配置直接复用，见 §3.4）
+- ❌ 首版不做 SVD 外设寄存器面板（列为加分项）
+
+---
+
+## 2. 环境基线（实测，2026-11-09）
+
+### 2.1 主机与磁盘
+
+| 项 | 实测值 |
+|---|---|
+| 操作系统 | Windows（本地 PC，PowerShell 7.6.4） |
+| Python | 3.13.16 / 3.15.0b4（可用，写解析验证工具没问题） |
+| Git | 2.41.0.2（`C:\Program Files\Git`，已装） |
+| 磁盘 | C: 余 151.6 GB；E: 余 89.0 GB（**构建目录放 E:**） |
+| Visual Studio | **未安装**（`vswhere -all` 返回空，仅有 Installer 目录）→ 当前唯一硬阻塞 |
+
+### 2.2 已就位资产（不是“计划下载”，是“已经躺在盘上”）
+
+| 类别 | 实测位置 | 版本 | 状态 / 用途 |
+|---|---|---|---|
+| **Qt Creator（IDE）** | `D:\Qt\qtcreator-20.0.2` | 20.0.2 | ✅ **可直接开发插件**：含 `include\qtcreator\src\{libs,plugins,tools}`、`lib\cmake\QtCreator\*`（`add_qtc_plugin` 等）、`lib\qtcreator\plugins`（197 个插件文件）、导出目标 130+（`QtCreator::Core/ProjectExplorer/Debugger/Utils` 等；**`BareMetal` 只有 lib 文件、dll 内零导出，不可链接**，见 §3.4 修正块） |
+| IDE 内置 Qt | 同上 `bin\Qt6Core.dll` | **6.11.2** | 插件二进制必须与之一致（决定选型，见 §2.4） |
+| Qt SDK 6.12.0 | `D:\Qt\6.12.0\msvc2022_64` | 6.12.0 | ⚠️ 完整但**跨 minor，不可用于建插件**（可留作建 IDE 自版本） |
+| Qt SDK 6.11.1 | `D:\Qt\6.11.1` | 6.11.1 | ⚠️ 只装了 Android ABI，**缺桌面 kit** |
+| **Qt SDK 6.11.3** | `D:\Qt\6.11.3\msvc2022_64` | **6.11.3** | ✅ **当前构建实际使用者**：`bin\Qt6Core.dll` = 6.11.3.0，含私有头（`qzipreader_p.h`）；无 `Qt6::CorePrivate` 导入目标（CMake 需推算头路径，见 G.6） |
+| Qt 5.15.2 | `D:\Qt\5.15.2`（mingw81 32/64） | 5.15.2 | 与本项目无关 |
+| CMake | `D:\Qt\Tools\CMake_64\bin\cmake.exe`；另有 `tools\cmake-4.4.5-windows-x86_64.zip` | 可用 | ✅ 直接可用 |
+| Ninja | `D:\Qt\Tools\Ninja\ninja.exe`；另有 `tools\ninja-win\ninja.exe` | 可用 | ✅ 直接可用 |
+| arm-none-eabi-gcc | `tools\xpack-arm-none-eabi-gcc-{10.3.1-2.3, 12.3.1-1.2, 15.2.1-1.1}-win32-x64.zip` | 10.3 / 12.3 / 15.2 | 未解压；均含同套装 gdb |
+| OpenOCD | `tools\openocd-xpack-0.12.0-7-win32-x64.zip`（另有一份 `openocd-xpack-0.12.0-7.zip` 重复） | 0.12.0 | 未解压；自带 `scripts\target` |
+| pyOCD | `tools\pyOCD-0.46.1.zip`、`pyocd-windows-0.46.1.zip` | 0.46.1 | 未解压 |
+| J-Link | `tools\JLink_Windows_V{798i, 812g}_{i386, x86_64}.exe` + 同名解包目录 | V7.98i / V8.12g | 建议装 **V8.12g x86_64**（含 GD32H7、STM32U5 器件） |
+| Qt Creator 源码 | `tools\qt-creator-opensource-src-20.0.2.zip` | 20.0.2 | 27,559 条目；查 API / 必要时自建 IDE 的兜底 |
+| Qt Creator 安装包 | `tools\qt-creator-opensource-windows-x86_64-20.0.2.exe` | 20.0.2 | 已安装完成（无需再用） |
+| Qt Creator Dev 包 | `tools\qtcreator_dev.7z`（14 MB） | 未知 | ⚠️ LZMA 未解包（缺 7-Zip）；当前 IDE 已带开发文件，**大概率可不用** |
+| 7-Zip | 无 | — | ❌ 缺，装一个便于处理 `.7z` / `.pack` 人工排查 |
+
+### 2.3 缺口清单（按阻塞程度）
+
+| # | 缺口 | 影响 | 解决方式 |
+|---|---|---|---|
+| G1 | ~~VS 2022 / MSVC 未安装~~ **✅ 已解决** | 无编译器，插件一行代码都编译不了 | 实装为 **VS 2026 Insiders 18.12**（`C:\Program Files\Microsoft Visual Studio\18\Insiders`），MSVC 用 **14.44**（`-vcvars_ver=14.44`），Windows SDK 10.0.26100 已在 `(x86)` 下；**不需要在 VS 里补装 SDK**，是注册表 `KitsRoot10` 指错，靠 `build.ps1` 补环境变量绕过（G.1/G.2） |
+| G2 | ~~Qt 6.11.x msvc2022_64 缺失~~ **✅ 已解决** | 用 6.12.0 建插件会在加载期找不到 6.12 才有的符号 | 已装 **6.11.3**（`D:\Qt\6.11.3\msvc2022_64`），插件已用其构建并成功加载 |
+| G3 | CMake / Ninja / GCC / OpenOCD / pyOCD 全在压缩包里 | 探测逻辑无对象可测 | 按附录 A 解压到 `tools\sdk\`，不改全局 PATH |
+| G4 | `C:\Qt\qtcreator-20.0.2` 残留（只剩 `QtCreatorUninst.exe`） | 误当 SDK 路径 → 配置全错 | 明确只用 `D:\Qt\qtcreator-20.0.2`；残留可删（可选） |
+| G5 | 无 7-Zip | 打不开 `qtcreator_dev.7z` / 手工看 `.pack` 内容 | 装 7-Zip |
+| G6 | ST-Link 固件升级工具（STSW-LINK007）未下载 | 老 ST-Link V2 固件是调试失败高频根因 | P3 前下载备用，不阻塞开发 |
+| G7 | 硬件回归板卡未确认 | P0/P3 的“断点停住”验收没有对象 | 需你提供：板卡型号 + 下载器（见 Q10） |
+
+### 2.4 版本锁定结论（本节决定后面所有模板）
+
+| 维度 | 锁定值 | 理由 |
+|---|---|---|
+| IDE | **Qt Creator 20.0.2**（`CompatVersion` 20.0.0） | 本机唯一实装版本，且带全套插件开发文件 |
+| 编译器 | **MSVC 2022（19.30+）** | Qt Creator 20 源码里 `IDE_MSVC_VERSION_MIN 19.30`，低于此直接 FATAL_ERROR |
+| 构建 Qt | **Qt 6.11.x `msvc2022_64`**（6.11.2 首选；6.11.3 同 minor patch 可用） | IDE 内置 `Qt6Core.dll` = 6.11.2；`QTC_QT_VERSION=6.11.2`。同 minor 的 patch 版本之间 Qt 保证二进制兼容，跨 minor（6.12→6.11.2）不保证。**必须整包装**（Concurrent/Core/Gui/Widgets/Network/PrintSupport/Qml/Sql 缺一不可，只装 qtbase 会 `find_package` 失败） |
+| 构建系统 | CMake **3.30.5**（Qt 自带 `D:\Qt\Tools\CMake_64`）+ Ninja | `tools` 里的 CMake 4.4.5 仅备用：CMake 4 移除了旧兼容策略，Qt Creator 的 CMake 脚本可能直接报错 |
+| C++ 标准 | **C++20** | 20.x 插件必须 C++20，`CMAKE_CXX_EXTENSIONS OFF` |
+
+> **明确红线**：不要用 `D:\Qt\6.12.0\msvc2022_64` 编插件。Qt 的兼容承诺是“旧编译产物跑在新库上”，反向（6.12 编、6.11.2 跑）在插件加载期就可能因符号缺失失败。
+
+---
+
+## 3. 插件技术基线（Qt Creator 20.0.2 实测）
+
+### 3.1 构建契约（从实装文件读出，非猜测）
+
+| 项 | 值 | 出处 |
+|---|---|---|
+| CMake 最低版本 | 3.20 | `CMakeLists.txt` |
+| C++ 标准 | C++20（强制，不回退） | `CMakeLists.txt` |
+| Qt 最低版本 | 6.8.3 | `cmake/QtCreatorAPI.cmake` |
+| MSVC 最低版本 | 19.30（VS2022） | 同上 |
+| IDE 版本 / 兼容版本 | 20.0.2 / 20.0.0 | `QtCreatorIDEBranding.cmake` |
+| 构建 IDE 所用 Qt | 6.11.2 | `lib/cmake/QtCreator/QtCreatorConfig.cmake` |
+| 插件 CMake 入口 | `find_package(QtCreator REQUIRED)` → `add_qtc_plugin(target ...)` | 同上 |
+| 插件安装目录 | `<IDE>/lib/qtcreator/plugins` | 实测目录结构 |
+| 插件依赖声明方式 | `PLUGIN_DEPENDS Core ProjectExplorer ...` → 生成 json `Dependencies` | `add_qtc_plugin` 参数表 |
+
+### 3.2 最小插件骨架（以 20.0.2 自带 `helloworld` 为蓝本）
+
+```cpp
+#include <extensionsystem/iplugin.h>
+
+namespace McuPack::Internal {
+
+class McuPackPlugin final : public ExtensionSystem::IPlugin
+{
+    Q_OBJECT
+    Q_PLUGIN_METADATA(IID "org.qt-project.Qt.QtCreatorPlugin" FILE "McuPack.json")
+
+public:
+    McuPackPlugin() = default;
+    ~McuPackPlugin() final = default;
+
+    void initialize() final;            // 20.x 样例用的是“无参 void 版”
+    void extensionsInitialized() final;
+};
+
+} // namespace McuPack::Internal
+```
+
+配套 `CMakeLists.txt`：
+
+```cmake
+cmake_minimum_required(VERSION 3.20)
+project(McuPackPlugin LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_AUTOMOC ON)
+
+find_package(QtCreator REQUIRED)
+
+add_qtc_plugin(McuPack
+  VERSION 0.1.0
+  COMPAT_VERSION ${IDE_VERSION_COMPAT}
+  PLUGIN_DEPENDS Core ProjectExplorer BareMetal
+  SOURCES
+    mcupackplugin.h
+    mcupackplugin.cpp
+    mcuppackconstants.h
+)
+```
+
+配套 `McuPack.json`（字段名按 20.0.2 实测样例）：
+
+```json
+{
+  "Id" : "mcupack",
+  "DisplayName" : "MCU Pack",
+  "Name" : "McuPack",
+  "Version" : "0.1.0",
+  "CompatVersion" : "20.0.0",
+  "VendorId" : "mcupack",
+  "Vendor" : "",
+  "Copyright" : "",
+  "License" : [ "MIT" ],
+  "Description" : "CMSIS-Pack based MCU project wizard for bare-metal ARM targets.",
+  "Url" : "",
+  "Dependencies" : [ { "Name" : "Core" }, { "Name" : "ProjectExplorer" }, { "Name" : "BareMetal" } ]
+}
+```
+
+> 注意：`IPlugin` 基类另有 `virtual Utils::Result<> initialize(const QStringList &arguments)`；样例不重写它，只重写无参 `initialize()`。若 P0 需要向 IDE 报初始化错误，再重写带参版本并确认其与无参版的调用关系（列为 P0 首个实测点）。
+
+### 3.3 项目向导 / 项目注册（纠正 v1 的过时写法）
+
+| 能力 | 20.0.2 实际 API | 说明 |
+|---|---|---|
+| 新建工程向导 | `Core::IWizardFactory`（`WizardKind::ProjectWizard`） | `setSupportedProjectTypes()` 决定归类；`setCategory()` 控制“项目”面板分组；`setDetailsPageQmlPath()` 可挂 QML 详情页；用 `registerFactoryCreator()` 注册；`runWizardImpl()` 为纯虚 |
+| 向导页面 | `Utils::Wizard` + 自定义 `QWizardPage` | 与 v1 设想一致 |
+| 项目类型注册 | `ProjectExplorer::ProjectManager::registerProjectType<T>(mimeType, issuesGenerator)` | v1 写的 `IProjectManager` 已不存在；**本期不注册**（§6.10），仅作知识记录 |
+| Project 子类 | `ProjectExplorer::Project` | 需实现文件树 / 构建系统挂接 |
+
+### 3.4 调试链路：直接复用内置 BareMetal（本次最重要的发现）
+
+> ⚠️ **2026-11-09 复审修正（本条推翻了本节的核心假设，务必先读）**
+>
+> 用 `dumpbin /exports BareMetal.dll` 实测：**整个 BareMetal 插件只导出 2 个符号**
+> （`qt_plugin_instance`、`qt_plugin_query_metadata_v2`），`include\qtcreator\src\plugins\baremetal\`
+> 下 36 个头文件里 **一个导出宏都没有**。也就是说 `BareMetalDevice`、`IDebugServerProvider`、
+> `DebugServerProviderManager::registerProvider()`、`BareMetalRunConfiguration`
+> **全都不可链接**——`QtCreator::BareMetal` 只是个 lib 文件名，里面没有可用的 C++ 符号。
+>
+> 结论：**“复用内置 BareMetal 做一键调试”这条路不成立**。**D20 已定（2026-11-09）改为路线①**：
+> **自研 `RunConfiguration` + 调用 `Debugger::debuggerRecipe()`（`DEBUGGER_EXPORT` 公开导出）**，
+> 调试服务器进程（默认 pyOCD、J-Link 走 JLinkGDBServerCL、OpenOCD 兜底，见 D12）由 `ide/debugserver` 自己拉起。
+
+
+IDE 实装插件列表里有 `BareMetal.dll`，并且 `include/qtcreator/src/plugins/baremetal/` 头文件齐全，`QtCreator::BareMetal` 也是导出目标（`BareMetal.lib` 在 `lib/qtcreator/plugins`）。它已经提供：
+
+| BareMetal 已有 | 接口 / 文件 | 我们能怎么用 |
+|---|---|---|
+| 裸机设备类型 | `BareMetalDevice`（`create()`、`setDebugServerProviderId()`） | 生成工程时直接建/绑定设备，不用自研 IDevice |
+| 调试服务器抽象 | `IDebugServerProvider`（`channel()`、`setupDebuggerRunParameters()`、`targetProcess()`） | 写一个 **自动 cfg 的 Provider 子类**（由器件推导 OpenOCD 参数） |
+| 现成 GDB Provider | `generic` / `openocd` / `jlink` / `stlinkutil` / `eblink`，另有 `uvsc`（J-Link/ST-Link 直连） | OpenOCD、J-Link 两路基本开箱即用 |
+| Provider 注册表 | `DebugServerProviderManager::registerProvider()`（public static） | 插件可动态注册“按器件预配置”的 Provider |
+| 运行/调试配置 | `setupBareMetalDeployAndRunConfigurations()` + `BareMetalRunConfiguration` | 断点、下载、reset 全部现成 |
+| Keil / IAR / SDCC 工具链 | `keiltoolchain.h`、`keilparser.h`、`iarewtoolchain.h`、`sdcctoolchain.h` | armclang 分支可复用 Keil 工具链解析，不必从零写 |
+| 串口终端 | `SerialTerminal.dll` | printf 输出直接可用 |
+
+**结论**：本插件的调试章节从“自研集成”改为“**配置生成 + 注册 + 自检**”。
+
+- 复用：设备、Provider 框架、Run/Debug 配置、串口、Keil 工具链解析
+- 自建：Pack → 器件模型 → OpenOCD 参数（interface/target/flash bank）→ 注册 Provider → 自检与错误分类
+- 风险：`BareMetal::Internal` 属内部命名空间，**API 无稳定性承诺** → 锁 20.0.2；升级 IDE 必编译回归
+
+> 命名避坑：`McuSupport.dll`、`QmlProjectManager` 中的 MCU module 是 **Qt for MCUs（QUL）** 专用，和本插件的“通用裸机 CMSIS-Pack”不是一回事。插件 Id 用 `mcupack`，别用 `mcusupport`。
+
+### 3.5 两种接入方式对比（选 A）
+
+| | A. 外部插件（推荐） | B. 源码内构建 |
+|---|---|---|
+| 做法 | 用已装 IDE 的 `include` + `lib/cmake/QtCreator` 单独建插件工程 | 解压源码，配置整个 IDE，插件放 `src/plugins/` |
+| 优点 | 编译秒级、不占盘、不碰 IDE 安装、可直接交付 dll | 可改 IDE 本体、可断点调试插件内部、无 ABI 疑问 |
+| 缺点 | 头文件/导出目标不保证 API 稳定 | 首次配置 1~2 天，磁盘 6~10 GB，编译 30~60 分钟 |
+| 建议 | ✅ **主线** | 仅在“必须改 IDE 行为”或“外部方式卡死”时启用（源码 zip 已在手，随时可切） |
+
+---
+
+## 4. 可行性分析
+
+### 4.1 结论
+
+**技术可行、价值明确，属于中型工程。** 相比 v1.0 判断，工作量下降：调试链路与 Keil 工具链解析可复用内置 BareMetal。
+
+### 4.2 支撑事实
+
+1. CMSIS-Pack 规范公开（zip + pdsc + 头文件 + 启动汇编 + SVD + Flash 算法），无需逆向 Keil 私有库。
+2. IDE 提供完整插件开发面：导出目标 + 头文件 + CMake 宏（实测可编译）。
+3. 调试链路复用 BareMetal，OpenOCD / J-Link 两条路都已有 Provider。
+4. GCC 完全开源可自动化；armclang 仅做命令封装。
+
+### 4.3 主要风险
+
+| # | 风险 | 影响 | 应对 |
+|---|---|---|---|
+| R1 | PDSC 规范庞大、厂商包脏数据多 | 解析不全，UI 出坑 | 只解析核心字段 + 容错 + 失败可见 |
+| R2 | 插件 ABI 与 IDE 小版本强耦合（20.0.x 且非 LTS） | 升级 IDE 即需重编 | 锁 20.0.2；每升一次跑一遍回归；插件页写明支持版本 |
+| R3 | 链接脚本 / 启动文件生成不完美 | 生成的工程跑不起来 | 模板库 + 允许覆盖 + 真实板卡回归 |
+| R4 | 工具链版本错配导致调试失败 | 用户放弃 | 兼容矩阵 + 强制同套装 + 自检（§7） |
+| R5 | 芯片量巨大，全量解析慢 | 启动卡顿 | 惰性加载 + 持久缓存 |
+| R6 | 组件/依赖勾选难做 | 与 Keil 差距大 | 首版不做；中期接 `cbuild` |
+| R7 | 复用 `BareMetal::Internal` 内部 API | 无稳定性承诺，升级易断 | 集中在 `ide/baremetal_bridge.*` 单文件隔离，便于改 |
+| R8 | **Qt 版本错配（6.12 建 / 6.11.2 跑）** | 插件加载失败或随机崩溃 | §2.4 锁定 6.11.x；配置阶段加版本校验 |
+| R9 | 先有 Keil 用户预期过高（寄存器视图） | 心理落差 | 文档明示边界；SVD 面板列后续 |
+| R10 | **内置插件只有 Keil/IAR/SDCC 工具链，没有 ARM GCC**；`CustomToolchain` 只有内部 `setupCustomToolchain()`、`GccToolchainFactory` 类未导出 → 无法 new 现成工具链 | 用户打开工程“无可用 Kit，无法构建”，比调试更早卡住 | §6.9 路线 A（引导页 + 自包含 `arm-none-eabi.cmake` + presets，命令行也能编）；P3 再评估自注册 |
+| R11 | 自定义 `ProjectType` 与 IDE 自带 CMake 支持抢工程打开 | 工程树双份、重启后行为不一致 | §6.10 不做自定义 ProjectType；P0 用一条冒烟验证 Run 配置能挂 CMake 工程 |
+
+---
+
+## 5. 总体架构与模块拆分
+
+### 5.1 分层与依赖方向（只允许向下依赖）
+
+```
+┌───────────────────────────────────────────────────────────────┐
+│ L4  UI 层        ui/        Qt Widgets 页面与视图              │  只调 app 用例
+├───────────────────────────────────────────────────────────────┤
+│ L3  应用层       app/       用例编排（一个用例一个文件）        │  唯一可同时用 domain + infra
+├───────────────────────────────────────────────────────────────┤
+│ L2  领域层       domain/    模型 / 推导 / 模板 / 链接脚本       │  纯逻辑，无 IO、无 IDE
+├───────────────────────────────────────────────────────────────┤
+│ L1  基础设施层   infra/     文件 / zip / HTTP / 进程 / 缓存     │  只做"与外界打交道"
+├───────────────────────────────────────────────────────────────┤
+│ L0  边界适配层   ide/       唯一接触 Qt Creator API 的地方      │  Core / PE / BareMetal 只在这里
+└───────────────────────────────────────────────────────────────┘
+```
+
+依赖规则（写成 CI 检查项，越界即失败）：
+
+| 允许 | 说明 |
+|---|---|
+| `ui → app` | UI 只能发起用例、接收结果；不碰 domain 细节 |
+| `app → domain`、`app → infra`、`app → ide` | 用例是唯一"同时知道领域与外界"的层 |
+| `infra → domain` | 基础设施把原始数据（pdsc/zip/json）翻译成领域值对象 |
+| `ide → app`、`ide → domain` | 适配器调用用例/读值对象 |
+| `domain → 仅 QtCore` | **领域层禁止** include QtWidgets / QtNetwork / QProcess / BareMetal / ProjectExplorer |
+| **禁止反向** | `domain` 不得依赖 `app/infra/ide/ui`；`ui` 不得直接 include `infra/ide`；`ide` 不得 include `ui` |
+
+### 5.2 模块清单（一句话职责 + 边界）
+
+| 层 | 模块（目录） | 一句话职责 | 对外接口（唯一出口） | 明确禁止 |
+|---|---|---|---|---|
+| L4 | `ui/wizard` | 向导 5 页的呈现与输入校验 | `McuWizard` | 读文件、起进程、解析 pdsc |
+| L4 | `ui/store` | 商店列表、版本选择、下载进度 | `StorePage` | 直接发 HTTP / 自己校验文件 |
+| L4 | `ui/settings` | 工具链、Pack 路径、默认后端设置 | `SettingsPage` | 直接改领域状态 |
+| L4 | `ui/actions` | 工具栏动作与诊断面板 | `ToolbarActions` | 承载业务逻辑 |
+| L3 | `app/create_project` | 编排"新建工程"全流程 | `CreateProjectUseCase::run(req)` | 操作 QWidget |
+| L3 | `app/scan_devices` | 后台扫描/刷新器件索引 | `ScanDevicesUseCase` | 解析 XML（交 infra） |
+| L3 | `app/install_pack` | 下载→校验→安装→缓存失效 | `InstallPackUseCase` | 决定 UI 文案 |
+| L3 | `app/launch_debug` | 取 `DebugPreset` → 起 server → 挂调试会话（D20 路线①） | `LaunchDebugUseCase` | 自己拼 server 命令行（交 domain `PresetDeriver`）/ 直接碰 Debugger 内部 |
+| L3 | `app/run_selfcheck` | 七步自检与错误分类 | `SelfCheckUseCase` | 直接弹窗 |
+| L2 | `domain/device` | 器件描述符、索引、订购型号别名 | `DeviceIndex` / `DeviceDescriptor` | 文件、网络、IDE |
+| L2 | `domain/core` | 内核档案（CM0/CM3/CM4…） | `ICoreProfile` | 具体型号判断 |
+| L2 | `domain/template` | 四套模板的生成规则与资产清单 | `ITemplateProvider` | 写盘、调外部工具 |
+| L2 | `domain/linker` | 由内存映射推导 `.ld` | `LdBuilder` | 读 pack 文件 |
+| L2 | `domain/debug` | 由器件 + 探针推导 `DebugPreset` | `PresetDeriver` | 起进程 |
+| L2 | `domain/compat` | 工具链组合白/黑名单 | `CompatMatrix` | 探测动作（交 infra） |
+| L1 | `infra/pack` | 定位、解压、读 pdsc、入库 | `PackLocator` / `PackArchive` / `PdscReader` / `PackInstaller` | 生成工程、碰 BareMetal |
+| L1 | `infra/assets` | Cube / SPL 资产定位与裁剪 | `AssetResolver` | 解析 pdsc |
+| L1 | `infra/net` | 索引拉取、下载引擎、完整性与哈希校验 | `IndexSource` / `DownloadEngine` / `Verifier` | UI |
+| L1 | `infra/fs` | 模板渲染、原子写盘 | `TemplateRenderer` / `FileWriter` | 决定模板内容 |
+| L1 | `infra/proc` | 外部工具执行与探测 | `ProcessRunner` / `ToolchainProbe` | 拼未转义命令行 |
+| L1 | `infra/probe` | 探针检测（J-Link / ST-Link / DAP 驱动、占用、端口冲突，M35） | `ProbeDetector` | 起调试会话 |
+| L1 | `infra/cache` | 器件索引缓存（版本号 + 失效重建，M31） | `IndexCache` | 拥有器件模型 |
+| L0 | `ide/wizard_factory` | 注册 `Core::IWizardFactory` | `WizardFactoryAdapter` | 业务逻辑 |
+| L0 | `ide/project_type`（**待验证，可能砍掉**） | 仅当 Run 配置无法挂到 CMake 工程时才补的薄 `Project` 子类 | `ProjectTypeAdapter` | 解析/生成 |
+| L0 | `ide/kit_binding` | 给 Kit 绑 BareMetal 设备、指 CMake toolchain file（§6.9） | `KitBinding` | 建编译器、改全局默认 Kit |
+| L0 | `ide/runconfig` | 注册 `McuRunConfiguration` + `McuDebugWorker`，调 `Debugger::debuggerRecipe()` 起调试会话 | `McuRunConfigurationFactory` / `McuDebugWorker` | 推导参数（交 `domain/debug`） |
+| L0 | `ide/debugserver` | 拉起/守护 pyOCD / JLinkGDBServerCL / OpenOCD 进程，端口占用检测与退出清理 | `DebugServerSupervisor` | 解析 pdsc、决定器件参数 |
+| L0 | `ide/options_page` | 注册 `Core::IOptionsPage` | `OptionsPageAdapter` | 业务逻辑 |
+
+> 唯一的"组装点"是 `mcupackplugin.cpp`：只做 `new + register`，**不写任何业务逻辑**。
+
+### 5.3 四条主数据流（模块之间的真实调用顺序）
+
+**A. 器件索引（启动 / 刷新）**
+
+```
+*.pack ──► PackLocator.scan() ──► PackArchive.open() ──► PdscReader.parse()
+                                                              │ List<DeviceDescriptor>
+                                                              ▼
+                                              DeviceIndex（内存 + 磁盘缓存 json）
+                                                              │ devicesChanged()
+                                                              ▼
+                                    ui/wizard/DevicePage（QAbstractItemModel 只读消费）
+```
+
+**B. 新建工程（向导 → 落盘 → IDE 打开）**
+
+```
+Wizard 5 页 ──► CreateProjectRequest（值对象）
+                     │  device / template / toolchain / backend / 外设勾选
+                     ▼
+        app::CreateProjectUseCase::run()
+          ① DeviceIndex.find(name)            → DeviceDescriptor
+          ② ITemplateProvider::generate(ctx)  → 待写文件清单
+          ③ AssetResolver.resolve()           → CubeF1 / SPL / device header
+          ④ LdBuilder.build(flash, ram)       → linker/xxx_flash.ld
+          ⑤ PresetDeriver.derive(desc, probe) → DebugPreset
+          ⑥ TemplateRenderer.render()         → 原子写入工程目录
+          ⑦ ProjectWriter 写 mcupack/project.json
+          ⑧ ide::KitBinding.apply()   → 绑 BareMetal 设备 + 指 toolchain file
+          ⑨ 打开工程（CMake 支持接管）+ BareMetalBridge.apply(preset)
+```
+
+**C. Pack 商店安装**
+
+```
+StorePage ──► app::InstallPackUseCase
+                ├─ IndexSource.fetchIndex()        (index.pidx，缓存 24h)
+                ├─ 用户选版本 → DownloadEngine.start([官方, 镜像…])
+                │      └─ Qt 原生 / aria2（失败三级回退）
+                ├─ Verifier.check(size → sha256 → zip → 含 pdsc → pdsc 可解析)
+                ├─ PackInstaller.install()         → packs/<vendor>/<pack>/<ver>/
+                └─ DeviceIndex.reload()            → devicesChanged()
+```
+
+**D. 一键调试**
+
+```
+ToolbarAction ──► app::LaunchDebugUseCase
+                   ① SelfCheck（工具链同套装 / 探针在位 / 端口可用）
+                   ② PresetDeriver（优先读 mcu_project.json，缺失则重算）
+                   ③ BareMetalBridge.ensureDevice() + registerProvider()
+                   ④ RunConfigurator.apply()  → 选中 Debug Run 配置
+                   ⑤ IDE 启动 Debugger（失败则退 CLI 起 server + 手连）
+                   失败 → ui/actions 诊断面板（错误分类 + 可跳转到具体设置项）
+```
+
+### 5.4 防"上帝类"硬规则（评审时逐条对照）
+
+1. **一类一职责**：类名能用一句话说清；> 400 行或 > 12 个公有方法必须先拆再合。
+2. **禁泛名**：不允许 `Manager` / `Helper` / `Util` / `Common` 这类后缀；命名用"领域名词 + 动作"（`PackInstaller`、`LdBuilder`、`PresetDeriver`）。
+3. **每模块只一个聚合头**（`xxxmodule.h`）：跨模块只能 include 这个头，内部类不出模块。
+4. **值对象传参**：`DeviceDescriptor` / `CreateProjectRequest` / `DebugPreset` 都是不可变值对象，**禁止全局单例传状态**。
+5. **插件入口只组装**：`McuPackPlugin::initialize()` 只注册向导/设置/动作，不解析、不生成。
+6. **IDE 耦合收敛**：除 `ide/` 外，任何文件出现 `#include <baremetal/...>`、`<coreplugin/...>`、`<projectexplorer/...>` 即视为越界。
+7. **domain 必须可脱机测试**：`domain/` + `infra/` 的纯函数部分要能在 `ctest` 里脱离 IDE 跑（不加载 Qt Creator）。
+8. **用例一个文件一个**：入参是请求对象，出参是 `Result<产出, 错误>`；不允许"一个函数干七件事"。
+
+
+### 5.5 单 dll 还是多 dll？（结论：**单插件 dll + 内部静态库**）
+
+| 方案 | 优点 | 缺点 | 结论 |
+|---|---|---|---|
+| **A. 单插件 dll（内部拆静态库）** | 部署只有一个 `McuPack.dll`；无跨 dll ABI 风险；Qt Creator 只认一个 plugin id；升级=替换一个文件 | 单文件几 MB | ✅ **采用** |
+| B. 插件 dll + 基础模块独立 dll | 理论上可只更新上层 | **两个 dll 必须版本严格同步**，用户只换一个就崩；还要处理 `Q_DECL_EXPORT` 导出表、静态初始化顺序、调试符号路径；Qt Creator 没有跨版本插件 ABI 承诺 | ❌ 不用 |
+| C. 拆两个 Qt Creator 插件（core service + ui） | Qt 官方机制（`PLUGIN_DEPENDS`），可单独禁用 | 两个 plugin id、两套 metadata、版本耦合、加载顺序敏感 | ⏳ 仅当"外部项目要复用 core"时再评估 |
+| D. 独立 CLI（如 `pdsc2json`） | 完全解耦，可单独发版 | 与插件有重复代码风险 → 共用 `mcupack_domain` 静态库 | ✅ 保留（P2 再做） |
+
+**为什么不靠拆 dll 省编译时间**：Ninja 增量只编改动文件，单插件全量约 1~2 分钟、增量 5~20 秒 —— 拆 dll 的收益远小于它带来的版本耦合风险。而且"基础模块不用重编"这个想法在 IDE 升级时会直接失效：**Qt Creator 不承诺插件 ABI 稳定**（`BareMetal::Internal` 更是内部 API），旧 dll 换到新 IDE 上就会错符号。
+
+**落地方式（编译期合并，运行期只有一个 dll）**：
+
+```cmake
+add_qtc_library(mcupack_domain STATIC ...)   # 仅 Qt::Core
+add_qtc_library(mcupack_infra  STATIC ...)   # Qt::Core + Qt::Network
+add_qtc_library(mcupack_app    STATIC ...)   # 依赖上两个
+
+add_qtc_plugin(McuPack
+  VERSION 0.1.0
+  COMPAT_VERSION ${IDE_VERSION_COMPAT}
+  PLUGIN_DEPENDS Core ProjectExplorer BareMetal
+  DEPENDS mcupack_app mcupack_domain mcupack_infra
+  SOURCES ide/... mcupackplugin.h mcupackplugin.cpp)
+```
+
+三个附带收益：
+
+1. **边界由链接关系强制**：`domain` 没链 `ide`，误 include 会在链接期失败（比 code review 硬）。
+2. **单测只链 `mcupack_domain`**（`add_qtc_test`），不用加载 IDE，跑得快。
+3. 部署仍是"一个 dll + resources"，不增加安装步骤。
+
+> 唯一允许的"第二个产物"是独立的 `pdsc2json` CLI（共用同一 `mcupack_domain` 静态库），它不属于插件目录。
+
+### 5.6 扩展点与接口契约
+
+设计原则一条：**生成器、UI、调试推导只认 `DeviceDescriptor` 与 `ICoreProfile`，代码里不出现具体型号分支**。P0 冒烟允许把 2 颗 F103 写死，但必须走同一套接口（`BuiltinDeviceSource`），以后换成 Pack 数据源时调用方一行不改。
+
+| 接口（`domain/`，纯抽象类，不含 Qt Creator 头） | 职责 | 关键方法 | 换实现＝ |
+|---|---|---|---|
+| `IDeviceSource` | 器件来源 | `listFamilies()` / `find(name)` → `DeviceDescriptor` | Pack / 内置种子 / 自定义 JSON / 内网库 |
+| `ICoreProfile` | 内核档案 | `coreHeader()`、`startupVariants()`、`defaultFlags()`、`gdbTargetXml()` | 新增内核 = 新增一个实现 |
+| `ITemplateProvider` | 工程模板 | `generate(ctx)`、`requiredAssets()`、`estimateSize()` | reg / spl / ll / hal 各自一个实现 |
+| `IAssetSource` | 资产来源 | `resolve(assetId, version)` → 本地路径 | Pack / STM32Cube / SPL / 内网镜像 |
+| `IPackSource` | 商店源 | `fetchIndex()`、`versions(pack)`、`downloadUrl()` | Keil pidx / 厂商页 / 内网源 |
+| `IDownloadEngine` | 下载 | `start(urls, dest, progress)`、`cancel()` | Qt 原生 / aria2c |
+| `IDebugBackend` | 调试后端 | `resolve(device, probe)` → Provider 参数/启动命令 | OpenOCD / pyOCD / JLinkGDBServer |
+
+发现机制：`Registry<T>` 静态注册（编译期列表），**不引入第二层动态插件**（少一个 dll 依赖、少一类加载失败）。
+
+#### 5.6.1 `DeviceDescriptor`
+
+| 字段 | 用途 |
+|---|---|
+| `vendor / family / subFamily / name` | 树形展示与搜索键 |
+| `core`（M0/M0+/M3/M4/M7…） | 选 `ICoreProfile`、选 startup、选 GDB target |
+| `clock`（最大主频） | 时钟初始化注释与调试期望值 |
+| `flash{start,size,pageSize,algos[]}` | 链接脚本、烧录算法、`compare-sections` 校验 |
+| `ram[{name,start,size,default}]` | 链接脚本多区（含 CCM） |
+| `svd / deviceHeader / startupFile / systemFile` | 生成工程时的文件来源 |
+| `packRef{vendor,name,version,sha256}` | 可复现、可迁移 |
+
+**约束**：任何新增芯片，只要描述符填得满，就自动出现在列表、能生成工程、能推导调试参数 —— 不改 UI、不改生成器。
+
+#### 5.6.2 扩展成本
+
+| 场景 | 要改什么 | 成本 |
+|---|---|---|
+| 同系列再加一颗（如 F103C8T6） | **零代码**：商店装 pack 即出现 | 0 |
+| 新增系列（如 F407，M4） | 加 pack 资产 + 补 `CM4` 的 `ICoreProfile`（若尚无） | ≈0.5 天 |
+| 新增内核（如 M33 / RISC-V） | 新增 `ICoreProfile` 实现 + startup 模板 + 参数默认值 | 1~2 天 |
+| 新增一套模板（如 CubeMX 风格） | 新增 `ITemplateProvider` + `templates/<name>/` 资产 | 2~3 天 |
+| 新增下载引擎 / 商店源 / 调试后端 | 各加一个实现类 | 0.5 天 / 个 |
+
+#### 5.6.3 验证范围
+
+- **上板验证只做 2 颗**：`STM32F103ZET6`（LQFP144/512K）与 `STM32F103VCT6`（LQFP100/256K）—— 同系列、不同封装与容量，正好覆盖“引脚数/Flash 大小不同”的生成分支。
+- 其余器件：只保证“出现在列表 / 能生成工程 / 能编译”，**不承诺上板**。
+- **F4 系列本期不做**：器件表、模板资产、回归用例都不含；接口已预留（补 `STM32CubeF4` 资产 + `CM4` profile 即可接入）。
+
+---
+
+## 6. 核心技术方案
+
+### 6.1 CMSIS-Pack 解析（首版范围）
+
+```
+<family>/<subfamily>/<device>
+  ├─ Dname                     → 型号（与 Keil 显示一致）
+  ├─ @Dvendor                  → 厂商
+  ├─ @Dcore                    → 内核（M0/M0+/M3/M4/M7/M33…）
+  ├─ @Dclock                   → 主频
+  ├─ memory (IRAM/IROM)        → Flash/RAM 起止与大小
+  ├─ compile (define/include)  → 宏、头文件路径
+  ├─ <algorithm>               → Flash 编程算法
+  └─ <debug svd>               → SVD 路径
+```
+
+暂不解析：组件 `<component>`、依赖 `<dependency>`、复杂 `condition` 表达式。**`<variant>` 必须做最小解析**（见下方实测：F4 的变体才是完整订购型号）。
+
+#### 6.1.1 实测：`Keil.STM32F1xx_DFP.2.3.0.pack` 的真实结构（已用 Python 解析验证）
+
+| 事实 | F103 的实测值 |
+|---|---|
+| 器件总数 | **95**（`<device Dname>`） |
+| 命名层级 | `Dname="STM32F103ZE"`，**没有 `<variant>`**；用户口中的 `STM32F103ZET6` 是订购型号，库内对应到 `STM32F103ZE` |
+| 内存 | `IROM1 0x08000000 / 0x80000`（512K）、`IRAM1 0x20000000 / 0x10000`（64K） |
+| Flash 算法 | `Flash/STM32F10x_512.FLM`（**512K 算法 VC/ZE 共用**）+ `Flash/STM32F10x_OPT.FLM` |
+| 编译定义 | `Device/Include/stm32f10x.h` + `STM32F10X_HD` |
+| SVD | `SVD/STM32F103xx.svd` |
+| system 文件 | `Device/Source/system_stm32f10x.c` |
+| **启动文件** | 只有 `Device/Source/ARM/startup_stm32f10x_hd.s`（**Keil ARM 语法，GCC 不能直接用**） |
+
+对照 F4（`Keil.STM32F4xx_DFP.2.13.0.pack`，149 个 device）：`Dname="STM32F407ZG"` 下**有** `<variant Dvariant="STM32F407ZGTx">` —— 所以同一套解析器必须同时兼容“有变体 / 无变体”两种形态。
+
+**由此定下三条实现规则**：
+
+1. **显示与选择用 `device`（必要时 `device → variant`），搜索同时索引订购型号别名**（`ZET6 → STM32F103ZE`、`VCT6 → STM32F103VC`、`ZGT6 → STM32F407ZGTx`）。别名表单独一份可编辑数据，不进代码分支。
+2. **GCC 启动文件不能从 Keil DFP 取** → REG 模板由生成器**自产 `startup.c`**（`__attribute__((section(".isr_vector")))` 建向量表 + `Reset_Handler`），SPL/LL/HAL 模板从 `STM32CubeF1` 取 GNU 语法 `startup_stm32f103xe.s`。
+3. **Flash 容量以 `memory/IROM1` 为准，不用 `<algorithm>` 的 size**：F1 DFP 里 256K 的 VC 也指向 512K 算法，直接照算法写 flash bank 会越界。`<algorithm>` 只用来判断“需要哪颗 FLM / 是否存在编程算法”。
+
+工程约束：
+- 解析失败的包**单独记录并标红**，绝不整体崩溃
+- `.pack` 解压到 `packs/cache/<vendor>/<pack>-<version>/`，版本号入目录名
+- 缓存键 = `pack 路径 + mtime + size + 解析器版本号`，解析器逻辑一变自动失效
+
+### 6.2 芯片数据模型
+
+```cpp
+struct MemoryRegion { QString id; quint64 start; quint64 size; bool isDefault; };
+
+struct FlashAlgorithm {
+    QString name;
+    quint64 rangeStart, rangeSize;
+    QString filePath;      // .FLM/.elf
+    quint32 ramSize;       // 算法运行所需 RAM
+};
+
+struct McuDevice {
+    QString vendor, family, name;   // name 与 Keil 一致
+    QString core;                   // 由 @Dcore 归一（Cortex-M4 → m4）
+    quint32 maxClockHz;
+    QList<MemoryRegion> memories;
+    QList<FlashAlgorithm> flashAlgos;
+    QString svdPath;
+    QStringList defines, includePaths;
+    QString startupFile;
+    QString packId;                 // vendor.pack_name@version
+};
+```
+
+> 模型必须能回答三件事：**内存多大、烧录怎么烧、调试看什么**。这决定工程能否真跑起来。
+
+### 6.3 项目向导流程
+
+```
+[步骤1] Pack 来源：扫描目录 / 指定 .pack / 手工导入
+   ↓
+[步骤2] 芯片树（厂商→系列→型号）+ 搜索；右侧预览 内核/Flash/RAM/SVD/启动文件
+   ↓
+[步骤3] 工具链：○ arm-none-eabi-gcc（默认） ○ Keil armclang（检测到 MDK 才可点）
+         显示探测结果与兼容状态（绿/黄/红）
+   ↓
+[步骤4] 工程选项：CMake（默认）/ Makefile；-O0；DWARF4；调试后端 OpenOCD/pyOCD/JLinkGDB；下载器
+   ↓
+[步骤5] 生成 → 打开 →（可选）立即构建一次
+```
+
+### 6.4 构建系统（CMake 主线）
+
+```
+project/
+├─ CMakeLists.txt              # 插件生成，含 toolchain file
+├─ cmake/arm-none-eabi.cmake   # 交叉工具链文件
+├─ cmake/mcu_config.cmake      # 宏 / include / 启动文件 / 链接脚本
+├─ linker/xxx_flash.ld         # 由内存映射生成
+├─ startup/startup_xxx.s       # 从 Pack 拷贝
+├─ third_party/cmsis/          # 从 Pack 拷贝（core + device header）
+├─ src/main.c                  # 最小可运行模板
+└─ mcupack/mcu_project.json       # 插件私有元数据（pack 版本 + 工具链版本）
+```
+
+`mcupack/mcu_project.json` 的作用：记录 **pack 精确版本 + 工具链精确版本 + 模板类型**，保证可复现，也给二次打开时的兼容校验用。
+
+#### 6.4.1 四套模板矩阵（D1 已定：全部支持）
+
+| 模板 | 代码形态 | 依赖资产（从哪来） | 典型体积 | 适用芯片 | 说明 |
+|---|---|---|---|---|---|
+| **REG（寄存器）** | 直接写寄存器 + CMSIS device header | Pack 内 CMSIS device header（`Device/Include/stm32f10x.h`）+ **自产 `startup.c`**（pack 只给 ARM 语法 `.s`） + 自生成 `.ld` | ~200 KB | 全系列 | 最轻、无厂商库依赖；P0 默认，验证链路用 |
+| **SPL（标准库）** | `stm32f10x_xxx.c` 等 StdPeriph Driver | ST 官方 SPL 包（F1/F4 等经典系列）+ CMSIS | 3~6 MB | 仅经典系列（F1/F4/F0/F2/F3） | ST 已停更，但国内存量项目极多；新版系列没有 SPL |
+| **LL** | `stm32xxxx_ll_*.c` | STM32CubeF1/F4 包中 `Drivers/.../Src/ll_*.c` | 裁剪后 1~3 MB | 主流系列 | 轻量、贴近寄存器，寄存器位域 API |
+| **HAL** | `stm32xxxx_hal_*.c` + `stm32xxxx_hal_msp.c` | STM32CubeF1/F4 包中 HAL 驱动 + CMSIS | 裁剪后 10~20 MB（整包 300~600 MB） | 全系列 | 功能最全（含中间件可扩展）；体积大，必须裁剪 |
+
+**关键事实**：LL 与 HAL **同源**于 STM32Cube 包（同在 `Drivers/STM32xxxx_HAL_Driver`），只是取用的 `.c` 集合不同 —— 所以“下载一次 Cube 包，可同时支撑 LL 与 HAL 两套模板”。
+
+**首批只做 F1，但四套模板都能验证**：`STM32CubeF1` 同时含 HAL 与 LL 驱动，`STM32F10x_StdPeriph_Lib` 提供 SPL —— 所以 ZET6/VCT6 两颗芯片足以跑通四套模板，不必等 F4。F4 只需后续补器件条目与 `STM32CubeF4` 资产，模板代码零改动（模板与内核解耦，仅 `core_cm3.h`/`core_cm4.h` 与 startup 变量不同）。
+
+**向导交互**：模板选择放在第 4 步（工程选项），切换模板时右侧实时显示“将引入的文件数量 / 预计体积 / 依赖是否齐全（缺则给下载入口）”。
+
+#### 6.4.2 资产裁剪规则（避免 500 MB 级目录进工程）
+
+1. **按需裁剪**：模板只勾选“用到的外设模块”（GPIO/USART/SPI/I2C/TIM/ADC…），生成器只拷对应 `.c/.h` 与依赖的 `_conf.h`。
+2. **最小可编译集**：任何模板都必须包含 `system_<device>.c`、`startup_<device>.s`、`CMSIS Core` 头、时钟配置（SPL/HAL/LL 各自的 `msp`/`conf`）。
+3. **不整包拷入**：Cube 包只做“资产源”，工程内只保留裁剪结果；源包留在 `packs/` 或 `third_party/_src/`（可选，供追溯）。
+4. **体积上限**：单工程新增依赖 ≤ 20 MB（HAL 全外设场景），超出即提示“请裁剪外设”。
+
+### 6.5 Keil armclang 分支（P2）
+
+- 复用 BareMetal 自带 Keil 工具链解析（`keilparser.h` / `keiltoolchain.h`）识别 MDK 安装与 armclang 路径
+- 生成 `.sct` 分散加载 + 命令行构建（`armclang` / `armlink` / `fromelf`）
+- **GCC 的 `.ld` 与 armclang 的 `.sct` 不互通**，两套独立模板，不做自动转换
+- 合法性：只调本机已授权 MDK 的命令行，不内置、不绕过
+
+### 6.6 调试与烧录：一键默认参数（复用 BareMetal）
+
+> ⚠️ 2026-11-09 复审修正：BareMetal 插件**没有任何导出符号**（见 §3.4 顶部），"复用 BareMetal" 不成立。
+> 本节参数推导逻辑（`DebugPreset`、三层优先级、后端矩阵、探针差异）**全部继续有效**，
+> 只是落位方式从"注册 Provider / 写 BareMetal 设备"改为"自研 RunConfiguration 读同一份 preset 并拉起 server"。
+
+
+**为什么必须做这一层**：BareMetal 的能力已经齐了，但它是“手动配置驱动”的体验——用户要依次完成
+
+1. 在 Options → Devices 里新建/选中裸机设备；
+2. 在 Debug Server Providers 里**新建一个 Provider**，手填可执行文件路径、端口、interface cfg、target cfg、额外命令；
+3. 回 Kit 里绑定该设备，再把 Run 配置改成 Debug；
+4. 手填 GDB 初始化命令（否则芯片跑飞 / halt 不住）。
+
+以上任何一个字段错一个，就是 `Error: init mode failed`。**这正是我们要消灭的手工环节。**
+
+#### 6.6.1 参数推导：一次算全（`DebugPreset`）
+
+由 `DeviceModel` + `ToolchainProbe` 一次推导出全部字段，写进工程元数据：
+
+| 参数 | 来源 | 推导规则 |
+|---|---|---|
+| interface 配置 | 探测到的下载器 | ST-Link → `interface/stlink.cfg`；J-Link → `interface/jlink.cfg`；DAPLink → `interface/cmsis-dap.cfg`；探测不到 → 默认 stlink 并标黄 |
+| transport | 下载器类型 | stlink → `hla_swd`（固件新／V3 用 `dapdirect_swd`）；jlink / cmsis-dap → `swd` |
+| target 配置 | 厂商 + 内核 | 映射表（`stm32f4x` / `stm32f0x` / `stm32g4x` / `stm32h7x` / `nrf52` …）；GD32 以 STM32 兼容族为起点，允许覆盖 |
+| flash bank | Pack 的 `<algorithm>`（`.FLM`） | 有专用算法 → 生成 `flash bank $_FLASHNAME …`；无 → 用 target cfg 自带 |
+| SVD 路径 | Pack `<debug svd>` | 转到工程相对路径，供后续外设视图用 |
+| gdb 端口 | 默认 3333 | 启动前探测占用，冲突则顺延 3334/3335 并写回；telnet 4444、tcl 6666 同理 |
+| server 可执行文件 / scripts | ToolchainProbe | openocd.exe + 同级 `scripts`（缺 `scripts/target` 判为不完整包，标红） |
+| GDB 初始化命令 | 内核 / 厂商 | 默认 `monitor reset halt` + `set mem inaccessible-by-default off`；可选 `monitor flash breakpoints 1` |
+| 调试器 | 同套装规则 | 取 gcc 同目录 `arm-none-eabi-gdb.exe`，**不回退 PATH** |
+
+#### 6.6.2 自动落位：工程生成时就做完
+
+```
+[向导完成]
+   │
+   ├─ ProjectGenerator 写 mcupack/mcu_project.json
+   │      { device, probe, DebugPreset{...}, pack@version, toolchain@version }
+   ├─ 生成 debug/mcu_openocd.cfg（带注释头：来源器件/下载器/生成时间，可手工改）
+   └─ BareMetalBridge.apply(project)
+          ├─ 确保存在 BareMetalDevice（按 deviceName+probe 去重，避免每建一次工程多一条设备）
+          ├─ 注册/更新 Provider（id = mcupack.<packid>.<device>，已存在则就地更新）
+          └─ 绑定 Kit 的设备 + 预选 Debug Run 配置 + 预填 GDB 命令
+```
+
+结果：工程一打开，Run 配置下拉里“调试”直接可用，按 F5 就停在 `main`。
+
+> 渐进实现（降低风险）：
+> - **P0**：用内置 `openocd` Provider 类型，但**由插件把全部字段预填好**（不写自定义 C++ 类，风险最低，先验证“零手工”体验成立）。
+> - **P3**：再落地自定义 `McuDebugProvider`（`BareMetal::IDebugServerProvider` 子类），负责 cfg 生成/校验与更细的错误诊断。
+
+#### 6.6.3 一键动作（工具栏 + 右键菜单）
+
+| 动作 | 行为 |
+|---|---|
+| **MCU: 一键调试** | 保存 → 增量构建 → 起 server（端口冲突自动换）→ 用同套装 gdb attach → 停在 `main` |
+| **MCU: 只烧录** | 起 server → `load` → `compare-sections` 校验 → `monitor reset run`（不 attach） |
+| **MCU: 诊断** | 跑 §7.5 SelfCheck，失败项给“改哪一项”的可点击跳转（直接打开对应设置页并高亮字段） |
+| **MCU: 换后端** | OpenOCD ↔ J-Link GDB Server 一键切换：复用已推导参数，只换可执行文件与 channel |
+| **MCU: 恢复默认** | 丢弃手工改动，按器件重新推导（二次确认） |
+
+#### 6.6.4 默认不等于锁死：三层优先级
+
+| 优先级 | 来源 | 说明 |
+|---|---|---|
+| 高 | 工程内 `mcupack/mcu_project.json`（项目级覆盖） | 用户改过的值以这里为准 |
+| 中 | 设置页（全局默认：下载器、端口起始值、后端偏好） | 一次设定，所有新工程生效 |
+| 低 | 内置推导（按 §6.6.1 兜底） | 什么都不配也能跑 |
+
+- 生成的 `debug/mcu_openocd.cfg` 与元数据都**带生成标记 + 内容 hash**；
+- 打开工程时 hash 不一致（说明用户手工改过）→ 提示“检测到手工修改，是否重新生成？”，**默认不覆盖**；
+- 端口默认 `localhost:3333` 顺延，不用随机端口：可复现、便于贴日志。
+
+#### 6.6.5 后端矩阵（D12 已定：pyOCD 默认，J-Link 走自家 GDB Server，OpenOCD 兜底）
+
+**已定案（2026-11-09）**：默认 pyOCD（免 cfg、直接吃 `.pack`、三探针统一）；J-Link 用户走 **JLinkGDBServerCL**（`tools\JLink_Windows_V812g_x86_64` 已就位）；OpenOCD 作为兜底与 GD32 等特例。
+
+先给结论：**pyOCD 比 OpenOCD 更贴合本项目**，但 OpenOCD 不能删——它是兜底。
+
+理由：本插件的“唯一事实来源”是 CMSIS-Pack，而 pyOCD 恰好**直接吃 `.pack`**（`--pack`/`--target`），器件参数、Flash 算法自己找，我们**不用再维护 interface/target cfg 映射表**；OpenOCD 则是 cfg 文件驱动，得靠我们推导并维护映射（尤其 GD32 这类 OpenOCD 0.12 只有 `gd32e23x` / `gd32vf103` 的芯片，根本没专用 target）。
+
+| 后端 | 实现路径 | 定位 |
+|---|---|---|
+| **pyOCD**（`pyocd.exe`，独立包免装 Python） | `pyocd gdbserver --target <device> [--pack <path>] -p <port>`，走 BareMetal `generic` Provider | ✅ **DAPLink / ST-Link 的默认**（P0 就要冒烟） |
+| **OpenOCD 0.12** | 预填 Provider（P0）→ 自定义 auto-cfg Provider（P3） | ⚠️ **兜底**：老芯片、无 pack 目标、老 ST-Link 固件、需要特殊 transport |
+| **JLinkGDBServerCL** | 内置 `jlink` Provider（可执行文件 `JLinkGDBServerCL.exe` 已在 V8.12g 包里） | ⭐ **本机首选（P0 首个上板路径）**：SEGGER 闭环最稳，不依赖 pack 也能按器件名识别 |
+| UVSC（Keil 直连） | 内置 `uvsc` Provider，需 MDK | ⏳ 观察 |
+
+**探针 × 后端自动选择规则**（`DebugPreset::derive` 里实现）：
+
+| 探针 | 首选 | 次选 | 说明 |
+|---|---|---|---|
+| **J-Link（本机已有，优先级最高）** | **JLinkGDBServerCL** | pyOCD（pylink 调 SEGGER DLL） | 三个后端都能用，自家 server 最稳；`JLinkGDBServerCL.exe` 无 GUI，适合被 `QProcess` 拉起 |
+| ST-Link（固件 ≥ V2J24） | pyOCD（stlink） | OpenOCD 0.12（`dapdirect_swd`） | 免 cfg，最省事 |
+| ST-Link（固件 < V2J24） | 提示升级固件（STSW-LINK007） | OpenOCD 0.11 + `hla_swd` | 0.12 的 stlink.cfg 已不再支持老固件 |
+| **DAPLink / CMSIS-DAP（本机可用）** | pyOCD（cmsis_dap） | OpenOCD（cmsis-dap） | 两者都要求 WinUSB 驱动；克隆版常需 Zadig |
+
+**探测顺序（多探针同时插入时）**：J-Link → DAPLink → ST-Link。理由：J-Link 驱动最稳、无 WinUSB 换绑问题；ST-Link 最容易和 ST 官方工具抢设备，放最后。
+
+#### 6.6.6 三个探针能不能一起支持：能，但驱动层各不相同
+
+| 探针 | pyOCD | OpenOCD 0.12 | JLinkGDBServerCL | ST-Link 官方 server | Windows 驱动要求 |
+|---|---|---|---|---|---|
+| ST-Link V2 / V2-1 / V3 | ✅ `stlink` | ✅ `adapter driver st-link` + `dapdirect_swd` | ❌ | ✅（需 CubeProgrammer） | **需 WinUSB/libusb**；与 ST 官方驱动互斥（Zadig 换绑） |
+| J-Link | ✅ `jlink`（pylink） | ✅ `adapter driver jlink` | ✅ | ❌ | SEGGER 驱动（装 J-Link 包即有），最省心；**本机首选** |
+| DAPLink / CMSIS-DAP | ✅ `cmsis_dap` | ✅ `adapter driver cmsis-dap` | ❌ | ❌ | 正版多为 WinUSB；克隆版常需 Zadig |
+
+必须写进 UI 的“特殊要求”提示：
+
+1. **驱动互斥**：ST-Link 被 ST-Link Server / CubeProgrammer 占用时，OpenOCD/pyOCD 会报 `unable to open`；反之亦然。插件要能检测“谁占着 USB”并给一句人话。
+2. **老固件**：ST-Link V2 固件 < V2J24 不支持 `dapdirect`；OpenOCD 0.12 里 `interface/stlink.cfg` 明确写了“老 V1/V2 不支持 dapdirect”，只能升级固件或用 0.11 + `hla_swd`。
+3. **单设备独占**：三个后端都独占探针，切换后端前必须清掉残留进程（`openocd.exe` / `pyocd.exe` / `JLinkGDBServerCL.exe`），否则第二个必失败。
+4. **端口统一 3333**：换后端时端口沿用同一个，避免用户在 IDE 里改了三处。
+5. **J-Link 授权**：EDU/OB/克隆版有商用限制；插件只做命令封装，license 由用户自负。
+6. **GD32 专项**：OpenOCD 0.12 无 `gd32f30x` target → 必须“借用 `stm32f1x`/`stm32f4x` + 覆盖 flash bank”；走 pyOCD 时交给 GigaDevice 官方 pack，反而干净。这一条直接决定“GD32 用户用哪个后端最省事”。
+
+#### 6.6.7 pyOCD vs OpenOCD 对比（选后端的判断依据）
+
+| 维度 | pyOCD（0.46.1，Windows 独立包） | OpenOCD 0.12.0（xpack） |
+|---|---|---|
+| 器件参数来源 | **直接吃 `.pack`**（`--pack` / `--target`），Flash 算法自动找 | cfg 文件驱动，需人工/插件维护 target 映射 |
+| 配置复杂度 | 一条命令：`pyocd gdbserver --target STM32F103ZETx --pack xxx.pack` | 要 interface + target + transport + flash bank 多行 cfg |
+| 探针覆盖 | ST-Link / J-Link / CMSIS-DAP（实测包内 `probe/stlink`、`jlink_probe`、`cmsis_dap_probe` 齐全） | 同上三方，另有大量小众探针 |
+| 目标覆盖 | 依赖你手上的 pack（没 pack 就没目标） | 内置 356 个 target cfg，老/怪芯片更全 |
+| 报错可读性 | 较好（Python 异常信息 + 明确提示） | 一般（`init mode failed` 这类要经验翻译） |
+| 可调性 | 中等（频率、connect-mode 等参数够用） | 很强（transport/速度/reset 组合、多核） |
+| 分发依赖 | PyInstaller 独立包：`pyocd.exe` + `_internal`，**免装 Python**，可直接随插件分发 | `openocd.exe` + `scripts` 目录，同样便携 |
+| 老 ST-Link（<V2J24） | 需固件升级 | 0.12 不支持 dapdirect，需退 0.11 + `hla_swd` |
+| 典型坑 | `--target` 名必须与 pack device 名完全一致；pack 版本不匹配会找不到算法 | WinUSB 驱动、`hla`/`dapdirect` 时代差异、端口占用 |
+
+一句话：**“从 pack 出发”的插件，pyOCD 的默认路径更短；但老芯片/老固件要靠 OpenOCD 兜底。**
+
+#### 6.6.8 调试如何落进 Qt Creator 原生调试界面（已确认可行）
+
+**结论：是原生对接，不是外挂一个 gdb 窗口。** 用户在编辑器里点红点、按左下角"调试"、在"调试"视角看调用栈/变量/寄存器/反汇编 —— 全部由 Qt Creator 自己的 `Debugger` 插件渲染，我们只负责"把 server 拉起来、把参数填对"。
+
+**证据（20.0.2 头文件，非推测）**：
+
+| 事实 | 位置 |
+|---|---|
+| `DEBUGGER_EXPORT QtTaskTree::Group debuggerRecipe(RunControl*, const DebuggerRunParameters&, modifier)` | `debuggerruncontrol.h` L15~18 |
+| `SimpleDebugRunnerFactory(runConfigs, extraRunModes)` 可把任意 RunConfig 挂到 Debug 模式 | 同文件 L22~33（`cloneProduct(Constants::DEBUGGER_RUN_FACTORY)` + `addSupportedRunMode(DEBUG_RUN_MODE)`） |
+| `DebuggerRunParameters` 是导出类，含 `setStartMode` / `setRemoteChannel` / `setUseExtendedRemote` / `setSymbolFile` / `setCommandsAfterConnect` / `setCommandsForReset` / `setBreakOnMain` / `insertSourcePath` / `setupPortsGatherer` | `debuggerengine.h` L77~137 |
+| `AttachToRemoteServer` 这个 StartMode 就是"连着已运行的 gdbserver" | `debuggerconstants.h` L32 |
+
+**参数怎么填（pyOCD 为例）**：
+
+```cpp
+Debugger::DebuggerRunParameters p;
+p.setStartMode(Debugger::AttachToRemoteServer);      // 连已运行的 server
+p.setRemoteChannel(QStringLiteral("localhost:%1").arg(port));
+p.setUseExtendedRemote(true);                        // target extended-remote
+p.setSymbolFile(elfPath);                            // 断点/源码级单步靠它
+p.setInferiorExecutable(elfPath);
+p.setDisplayName(QStringLiteral("MCU Debug (%1)").arg(deviceName));
+p.setCommandsAfterConnect(QStringLiteral("set remotetimeout 20"));
+p.setCommandsForReset(QStringLiteral("monitor reset halt"));
+p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能定位源码
+```
+
+启动编排（一个 `QtTaskTree::Group`，失败即停、不留孤儿进程）：
+
+```
+[探测探针] → [CLI 烧录 flash-only] → [起 gdbserver 并等端口就绪] → [debuggerRecipe(...)] → [收尾：杀 server]
+```
+
+**界面元素 ← 数据来源 ← 我们要保证什么**：
+
+| IDE 界面元素 | 数据来源 | 我们要负责的 |
+|---|---|---|
+| 左下"调试"按钮 / 调试视角 | `RunControl` + `debuggerRecipe` | 一个 `McuRunConfigurationFactory` + `McuDebugWorker`（M29）；运行配置要有"调试"和"运行"两种模式 |
+| 编辑器断点生效 | gdb MI `-break-insert` → server 落成**硬件断点**（`Z0/Z1`） | Cortex-M3 只有 **6 个硬件断点 / 4 个观察点**，超了必须给明确提示，而不是静默不生效；**不能靠写 flash 下软件断点**（会失败） |
+| 调用栈 / 局部变量 / 表达式求值 | DWARF（模板固定 `-g3 -gdwarf-4`） + gdb MI | 模板的 Debug 配置不得被 `-s` 或 strip 破坏（M43 产物校验里加一条） |
+| 反汇编、源码级单步 | gdb `disassemble`/`step` | 源码路径映射 `insertSourcePath`，工程移动后仍能定位 |
+| 内存视图 | `qXfer:memory-map`（pyOCD 从 pack 直接给 `IROM1/IRAM1`） | 器件解析结果必须与 pack 一致（G.4 已验） |
+| 寄存器视图（内核） | gdbserver 的 target description XML | pyOCD / J-Link / OpenOCD 都提供 core 寄存器；三后端取法不同，封装成 `ICoreRegistersSource` |
+| 复位 / 停止 / 继续 | `monitor reset halt`（`setCommandsForReset`） | 三后端的复位语义差异表（见下） |
+| **外设寄存器（SVD）** | IDE **没有内置视图** | 自研 dock 读 SVD（M45，可选） |
+| **串口输出（printf）** | IDE 无内置 | 自研 dock 或调系统串口工具（M45，可选） |
+
+**三后端在调试阶段的行为差异（必须写死成表，不靠猜）**：
+
+| 动作 | pyOCD | J-Link GDB Server | OpenOCD |
+|---|---|---|---|
+| 起 server | `pyocd gdbserver -t <device> --pack <pack> -p <port>` | `JLinkGDBServerCL.exe -device <dev> -if SWD -speed 4000 -port <port>` | `openocd -f interface/<probe>.cfg -f target/stm32f1x.cfg -c "gdb_port <port>"` |
+| 烧录 | `pyocd flash ...`（算法来自 pack） | `JLink.exe -CommanderScript` | `program <hex> verify reset exit`（不吃 `.FLM`，用内置驱动 + flash size） |
+| 复位命令 | `monitor reset halt` | `monitor reset` | `monitor reset halt` |
+| 断点上限 | 由 server 报告 | 由 server 报告 | 由 server 报告 |
+
+### 6.7 IDE 集成点清单（20.0.2 版）
+
+| 能力 | 接入点 | 备注 |
+|---|---|---|
+| 工程向导 | `Core::IWizardFactory` | 归类到“项目 → 裸机/Bare Metal” |
+| 项目模型 | **不自定义**：直接交给 `CMakeProjectManager`（IDE 自带） | 见 §6.10：生成纯 CMake 工程即可；`registerProjectType` 只在 Run 配置挂不上时才补 |
+| Kit | `ProjectExplorer::Kit` + GCC 编译器（`gcctoolchain.h`） | **插件不能 new 现成工具链**（`GccToolchainFactory` 未导出，见 §6.9）；P0 走“引导用户加一次 + 自动绑设备” |
+| 构建执行 | 直接复用 `CMakeProjectManager` | 我们不重写构建流程，只生成正确的 CMake 工程 |
+| 设备 | **自研 `DebugPreset`**（不建 `IDevice`）；确实需要设备面板时再包一层 `ProjectExplorer::IDevice` | §3.4 修正后 BareMetal 已不可链接 |
+| 调试 | `Debugger::debuggerRecipe()` + `DebuggerRunParameters`（`AttachToRemoteServer`） | D20 已定；见 §6.6.8 |
+| 串口 | `SerialTerminal` | printf 观察 |
+| 设置页 | `Core::IOptionsPage` | Pack 目录、工具链目录、默认后端、端口起始值 |
+| 一键调试 | `Core::ActionManager` 注册工具栏动作 + Debugger 启动入口 | §6.6.3；失败回落到 SelfCheck |
+
+---
+
+### 6.8 Pack 商店与下载中心（不捆绑，在线获取）
+
+> 定位：插件**只做索引、下载、校验、落库**，不内置任何 `.pack` 与工具链二进制。用户点一下就有官方最新版；下不动时能换加速线路，实在不行还能手动贴链接/选本地文件。
+
+#### 6.8.1 数据源与优先级
+
+| 优先级 | 数据源 | 用途 | 备注 |
+|---|---|---|---|
+| 1 | Keil 官方索引 `https://www.keil.com/pack/index.pidx` | 全量厂商 / Pack / 版本 / 官方下载 URL / 大小 / 日期 | 与 Keil 器件库同源，最权威；本地缓存 24h，可强制刷新 |
+| 2 | 厂商官网 / GitHub Releases | 官方索引缺失、下架或版本过旧时补充 | 例如 ST 的 DFP、GigaDevice 的 pack 发布页 |
+| 3 | 手动指定 | 用户粘贴 URL，或直接选本地 `.pack` 文件 | 离线/内网/私有镜像场景的兜底 |
+
+“主动获取官网最新版本”的行为定义：进入商店页或点“检查更新”时拉索引 → 与本地已装版本比对 → 列表里标 “最新 / 可更新 / 已装”，并给出官方下载链接；**不自动覆盖已装版本**（避免破坏已有工程的可复现性）。
+
+#### 6.8.2 下载流程与降级链
+
+```
+商店列表（厂商→系列→版本，含大小/日期/许可）
+   │ 选择版本
+   ▼
+下载引擎（§6.8.6，可切换：Qt 原生 / aria2c）
+   ├─ ① 官方 URL（index.pidx 提供）
+   ├─ ② 加速前缀（GitHub 类镜像，可配置，默认关闭）
+   ├─ ③ 系统代理 / 手填代理
+   └─ ④ 手动链接 / 本地文件（任意一步都可切）
+   ▼
+校验：文件大小一致 → zip 可打开 → 含 .pdsc → pdsc 可解析 → 记录 sha256
+   ▼
+落库 packs/<vendor>/<pack>-<version>/ → 更新本地索引 → 向导立即可选
+```
+
+#### 6.8.3 落库、版本与冲突
+
+- 目录：`packs/<vendor>/<pack_name>/<version>/`（版本目录并存，不覆盖）
+- 同一芯片有多个 pack 版本时：**工程内锁版本**，向导默认“最新稳定版”，可下拉切换
+- 已装标记：本地索引记录 `vendor / pack / version / sha256 / 安装时间 / 来源 URL`
+- 删除/禁用：只影响本地索引，不动物理目录（可手动恢复）
+- 更新提示：仅提示 + 给链接，更新动作由用户确认（避免静默改变工程依赖）
+
+#### 6.8.4 工具链下载中心（D2 已定：不捆绑）
+
+| 工具 | 最新版本获取方式 | 下载方式 | 兜底 |
+|---|---|---|---|
+| arm-none-eabi-gcc（xpack） | GitHub Releases API（`xpack-dev-tools/arm-none-eabi-gcc-xpack`） | 链接 / 插件内下载（Qt 或 aria2） | 手动 URL / 本地 zip（`tools/` 已有 10.3、12.3、15.2） |
+| OpenOCD（xpack） | 同上（`openocd-xpack`） | 链接 / 插件内下载 | 手动 URL / 本地 zip（已有 0.12.0） |
+| pyOCD | `pyocd-windows` 独立包（GitHub Releases） | 链接 / 插件内下载 | 手动 URL / 本地 zip（已有 0.46.1） |
+| J-Link | SEGGER 官网下载页 | **仅链接**（官网要过许可页，禁止机器人直下） | 手动 URL |
+| CMake / Ninja | 官网 / GitHub Releases | 链接 / 插件内下载 | 本地文件（`tools/` 已有） |
+| aria2（可选下载器） | GitHub Releases（`aria2/aria2`） | 链接 / 插件内下载（约 5 MB） | 手动 URL / 本地文件；不可用时自动退回 Qt 原生 |
+
+界面字段：工具名 / 检测到的本地版本 / 官方最新版本 / **下载按钮（可切 Qt·aria2）** / 打开官网链接 / “从本地文件安装” / “手动填 URL” / 状态（未装·可用·版本不匹配）。
+
+**取不到联网数据时**（无网、API 限流、公司防火墙）：整页降级为“手动安装”模式，只展示本地检测结果 + 官方主页链接，不报错、不阻塞向导。
+
+#### 6.8.5 商店的安全与合规底线
+
+1. 只允许 `https`；域名不在已知厂商列表时必须二次确认并显示最终链接与大小。
+2. 下载大小上限（默认 2 GB，可配）、zip-slip 防护、解压后必须能解析出 `.pdsc`，否则直接拒绝入库。
+3. 每个包展示许可证/来源，首次安装需用户确认；不代替用户接受厂商协议。
+4. 插件自身不重新分发任何 pack 或工具链二进制（只做“取回用户选择的东西”）。
+
+#### 6.8.6 下载引擎：Qt 原生（默认）+ aria2（可选）
+
+| 引擎 | 依赖 | 能力 | 默认 |
+|---|---|---|---|
+| **QtDownloader**（`QNetworkAccessManager`） | 零依赖，随 Qt 就有 | 单/双连接 Range 续传、超时重试、读系统代理、进度回调 | ✅ 默认 |
+| **aria2c**（外部 exe） | 需 `aria2c.exe`（约 5 MB；下载中心可一键取官方 release，或用户在设置里指定已有路径） | `-x/-s` 多连接、**多源同一文件**（官方+镜像同时提交）、限速、RPC 实时进度 | 可选，按需开启 |
+
+**什么时候切 aria2**：包 > 50 MB（Cube F1/F4 常 300~600 MB）、跨境弱网、单源老断 → 切 aria2 多源多连接；内网严格代理环境 → 保持 Qt 原生（走系统代理，少一个进程）。
+
+**调用规范（必须遵守）**：
+
+1. 优先 **RPC 模式**：`aria2c --enable-rpc --rpc-listen-port=<临时空闲端口> --rpc-secret=<随机>`，用 JSON-RPC `aria2.addUri` 把 **URL 数组**（官方 + 镜像）一次提交，`aria2.tellStatus` 轮询进度；完成后主动结束进程并关端口。
+2. RPC 不可用（端口被占 / 被杀软拦 / 启动失败）→ 退化 CLI：`aria2c -x 8 -s 8 -c --dir=<目标目录> -o <文件名> --summary-interval=1 <url>`，解析摘要行取进度。
+3. aria2 仍失败 → **自动退回 QtDownloader**，不向用户报“下载器故障”，只保留“下载失败”这一条可读错误。
+4. 只允许 `https`；下载目录固定（`packs/cache` / `tools/sdk`）；**禁止把用户输入拼进命令行**，一律 `QProcess` 参数数组、URL 作为独立参数。
+5. 不开启额外暴露面（不加 `--rpc-allow-origin-all`、不监听 0.0.0.0）；进程结束即释放端口。
+6. 许可：aria2 为 **GPL-2.0** → 若随插件附带，需附许可证与源码获取方式（与 OpenOCD 同处理）；**默认不捆绑**，由用户自行获取或指定已有 `aria2c.exe`（约定路径 `tools\sdk\aria2\aria2c.exe`）。
+
+---
+
+### 6.9 构建接入：Kit 与 arm-none-eabi-gcc（比调试更早的卡点）
+
+**问题**：生成的是纯 CMake 工程，但 Qt Creator 打开工程必须有一个 Kit；而**内置 BareMetal 插件只带 Keil / IAR / SDCC 三种工具链，没有 ARM GCC**。不做处理，用户第一步就会看到“没有可用 Kit，无法构建”。
+
+**实测（`D:\Qt\qtcreator-20.0.2` 头文件，20.0.2）**：
+
+| API / 类 | 可用性 | 对项目的含义 |
+|---|---|---|
+| `ToolchainManager::registerToolchains(Toolchains)` | ✅ exported | 插件可以注册“自己构造的”工具链对象 |
+| `KitManager::registerKit(init, id)` / `KitManager::kits()` | ✅ exported | 插件可以建 Kit、查 Kit |
+| `ToolchainKitAspect::setToolchain(Kit*, Toolchain*)` | ✅ exported | 能把工具链塞进 Kit |
+| `RunDeviceKitAspect::setDevice(Kit*, IDeviceConstPtr)` | ✅ exported | 能把 BareMetal 设备绑到 Kit（自动化的一半） |
+| `BuildDeviceTypeKitAspect::setDeviceTypeId(Kit*, Id)` | ✅ exported | 能指定构建设备类型 |
+| `ProjectExplorer::CustomToolchain` | ❌ 仅导出内部 `setupCustomToolchain()` | **不能 new** |
+| `GccToolchainFactory` | ❌ 类未导出（`GccToolchain` 类导出但构造受 `friend` 限制） | **不能复用现成工厂** |
+| BareMetal 自带工具链 | 仅 `KeilToolchain` / `IarEwToolchain` / `SdccToolchain` | **没有 ARM GCC** |
+
+**三条路线与取舍**：
+
+| 路线 | 做法 | 成本 | 风险 | 采用 |
+|---|---|---|---|---|
+| **A. 引导式半自动（P0）** | 首次使用给一页“一次性配置”（图文 3 步：加 GCC 编译器 → 指 `arm-none-eabi-g++.exe`、ABI `arm-none-eabi`、语言 C/C++；新建 Kit；选 BareMetal 设备）；插件用 `RunDeviceKitAspect::setDevice()` 自动绑设备，省掉一半手工 | 1~2 天 | 用户仍需点几下 | ✅ P0 |
+| **B. 自实现 `ArmGccToolchain` + 工厂（P3）** | 继承 `ProjectExplorer::Toolchain`，实现 8 个纯虚（`languageExtensions` / `warningFlags` / `createMacroInspectionRunner` / `createBuiltInHeaderPathsRunner` / `addToEnvironment` / `makeCommand` / `createOutputParsers` …），再 `registerToolchains()` + `registerKit()` | 3~5 天 | 基类构造可访问性需编译验证；IDE 升级易断 | ⏳ P3 |
+| C. 绕过 Kit，只用命令行构建 | 插件提供“CLI 构建”动作 | 0.5 天 | 与 IDE 构建/调试按键割裂 | ❌ 只作兜底 |
+
+**硬要求三条（任何路线都必须满足）**：
+
+1. **工程自带 `cmake/arm-none-eabi.cmake`**：`CMAKE_SYSTEM_NAME Generic`、`CMAKE_SYSTEM_PROCESSOR arm`、`CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY`、编译器前缀、`-mcpu/-mthumb/-mfloat-abi`。**Kit 只是加速器，工具链事实来源永远在工程文件里** → 换机器、换人、命令行都能编。
+2. **工程自带 `CMakePresets.json`**（`mcu-debug` / `mcu-release` 两个 preset，含 `toolchainFile`、`generator=Ninja`）。Qt Creator 原生识别 presets，做到“打开即可构建”，用户不必手填 CMake 参数。
+3. Kit 侧只做三件事：绑 BareMetal 设备、指 toolchain file、生成器设 Ninja；**不改用户全局默认 Kit**，也不写 `CMakeLists.txt.user`（IDE 会重新生成，写了必被覆盖）。
+
+### 6.10 是否需要自定义 ProjectType？（建议：**不做**）
+
+生成物是纯 CMake 工程（`CMakeLists.txt` + presets + 源码），Qt Creator 的 CMake 支持能直接打开、构建、挂 Run 配置；`Project` 子类只在“要自定义工程模型/文件树/目标解析”时才需要。
+
+| 方案 | 代码量 | 风险 | 结论 |
+|---|---|---|---|
+| `ProjectManager::registerProjectType<T>()` + `Project` 子类 | ~200 行 + 长期维护 | 与 CMake 支持抢同一个目录；重启后行为不一致；IDE 升级易断 | ❌ 本期不做 |
+| 纯 CMake 工程（IDE 自带支持） | 0 | 依赖 CMake 插件（IDE 自带，无需安装） | ✅ 采用 |
+| 只注册 `.mcupack` 文件类型做“标记识别” | 小 | 无 | ⏳ 需要“认出这是 MCU 工程”时再加 |
+
+**P0 必做的一条冒烟**：手工生成一个工程 → 在 IDE 里选带 BareMetal 设备的 Kit → 确认 `BareMetalRunConfiguration` 能挂到这个 CMake 工程上并可 F5。**挂不上**才补最薄的 `Project` 子类（`ide/project_type.cpp` 因此从“P0 必做”降为“待验证”）。
+
+---
+
+### 6.11 存储与持久化（D22 已定：不引入 SQLite，三层文件）
+
+**结论：不用 SQLite，全部用文件。** 三条硬理由：
+
+1. **IDE 里跑不起来（实测）**：`D:\Qt\qtcreator-20.0.2\bin` 有 `Qt6Sql.dll`，但整个 IDE 目录下**没有任何 `sqldrivers\qsqlite.dll`**（Qt 的 SQL 驱动是按插件加载的）。要让它可用就得把 Qt **6.11.3** 的 `qsqlite.dll` 塞进 IDE 插件路径 —— 那是运行期 ABI 撞车（IDE 自己是 6.11.2），和 `QZipReader` 的私有头不是一回事：私有头错了编译期就报，驱动错了**运行期静默 `driver not loaded`**。
+2. **数据量根本不需要**：两个 pack 合计 244 个器件；就算装到 10 万器件，JSON 全量载入 + 内存索引也在百毫秒级，查询是内存里走前缀表，SQL 的 B-tree 在这里没有收益。
+3. **工程文件必须能 diff**：`mcupack/mcu_project.json` 要入库（D11），二进制库文件直接毁掉 code review 和冲突合并。
+
+#### 三层存储（各管各的，不混）
+
+| 层 | 存什么 | 落在哪 | 格式 | 生命周期 |
+|---|---|---|---|---|
+| 全局偏好 | 默认后端、pack 根目录、代理模式、端口起始、模板偏好 | `Core::ICore::settings()`（`Utils::QtcSettings*`，IDE 自己的 ini，键前缀 `McuPack/`） | ini（IDE 托管） | 随 IDE 设置走；插件卸载后成孤儿键，不影响 IDE |
+| 派生缓存 | 器件索引、pack 摘要、pdsc hash、扫描结果 | `Core::ICore::userResourcePath("mcupack/cache/")` | JSON（一 pack 一文件 + 一份 `manifest.json`） | **可弃**：删掉即重建，绝不作为事实来源 |
+| 工程态 | 选中的器件/模板/调试参数/资产清单 | `<工程>/mcupack/mcu_project.json` | JSON + `schemaVersion` | **入库**、可 diff、可手工改 |
+
+#### 缓存文件格式（够用就好）
+
+```json
+{
+  "schemaVersion": 1,
+  "packId": "Keil.STM32F1xx_DFP",
+  "packVersion": "2.3.0",
+  "pdscSha256": "…",
+  "pdscSize": 209583,
+  "generatedAt": "2026-11-09T12:00:00Z",
+  "deviceCount": 95,
+  "devices": [ { "name": "STM32F103ZE", "irom": [[2147483648, 524288]],
+                 "iram": [[536870912, 65536]], "variant": null,
+                 "svd": "SVD/STM32F103xx.svd", "defines": ["STM32F10X_HD"], "clockHz": 72000000 } ]
+}
+```
+
+失效规则（三条，任一命中即整包重建，不做局部合并）：
+
+- `schemaVersion` 不符；`pdscSha256` 与包内实际 pdsc 不符；pack 文件 mtime/大小变了。
+
+#### 什么时候才值得上 SQLite（写清楚，别到时拍脑袋）
+
+触发条件**同时**满足才换：① 器件规模 > 5 万；② 需要跨工程共享一个器件库；③ 需要多字段组合查询或全文检索。
+换的时候只换 `infra` 的存储实现（`IIndexStore` 两个方法 `load/save`），`domain` 与调用方一行不改 —— 这也是 M21「加东西不改调用方」的同一条纪律。
+
+### 6.12 工具链抽象：用"能力位"而不是"版本号"（D27 已定）
+
+**为什么必须这样**：D26 定的是 12.3.1，但用户同时要求 15.2 及后续版本能接、且"框架不许写死"。如果代码里出现 `if (gcc >= 15) flags += "-std=gnu11"`，那么 16/17 出来又要改代码 —— 这正是"后续框架缺失"的形态。正确做法是把"编译器会什么"变成**数据**，代码只查表。
+
+**三份数据 + 一条纪律**：
+
+1. **`ToolchainProfile`**（JSON，落 `mcupack/toolchains/<id>.json`，随插件升级而扩充）
+
+```json
+{
+  "id": "arm-gcc-12.3.1",
+  "family": "arm-none-eabi-gcc",
+  "version": "12.3.1",
+  "binDir": "tools/sdk/gcc-12.3/bin",
+  "programs": {
+    "cc": "arm-none-eabi-gcc.exe",
+    "asm": "arm-none-eabi-gcc.exe",
+    "objcopy": "arm-none-eabi-objcopy.exe",
+    "size": "arm-none-eabi-size.exe",
+    "gdb": "arm-none-eabi-gdb.exe",
+    "ar": "arm-none-eabi-ar.exe"
+  },
+  "versionProbe": ["-dumpfullversion", "-dumpmachine"],
+  "capabilities": ["specs:nano", "specs:nosys", "specs:rdimon",
+                   "linker:print-memory-usage", "std:gnu11", "std:gnu17"],
+  "defaultFlags": ["-std=gnu11", "-ffunction-sections", "-fdata-sections", "-fno-common"],
+  "linkFlags": ["--specs=nano.specs", "--specs=nosys.specs", "-Wl,--gc-sections"]
+}
+```
+
+2. **`ProcessorProfile`**（`-mcpu` 一类的开关也必须是数据，不能把 `cortex-m3` 焊进代码）
+
+```json
+{ "id": "cortex-m3", "flags": ["-mcpu=cortex-m3", "-mthumb", "-mfloat-abi=soft"], "fpu": false }
+```
+
+F4 接入只需再加一条 `cortex-m4`（`-mfpu=fpv4-sp-d16 -mfloat-abi=hard`），代码零改动 —— 这就是"F4 本期不验证但接口要通用"的落地保证。
+
+3. **探测（`ToolchainProbe`，M44）**：`-dumpfullversion` 取版本号、`-dumpmachine` 取三元组，然后**按文件存在性**验证能力（如 `<bin>/../arm-none-eabi/lib/nano.specs` 是否在），**不靠版本号猜**。结果写入 D22 第二层缓存，下次启动 IDE 不做全量探测。
+
+**一条纪律（进代码评审清单）**：`domain/`、`app/`、`ide/` 中**禁止出现任何 `>= 15`、`=="12.3"` 形式的版本比较**；只判断 `capabilities` 里有没有某项能力，缺了就查降级表。
+
+| 缺能力 | 降级行为（不中断，只提示） |
+|---|---|
+| 无 `specs:nano` | 用全量 newlib，输出"镜像可能翻倍"警告 |
+| 无 `specs:nosys` | 用模板自带 `syscalls.c` 直接满足符号，不依赖 nosys |
+| 无 `linker:print-memory-usage` | 仅用 `size` 判容量 |
+| 无 `gdb` | 只给烧录 + 串口，运行配置标"不可调试" |
+| 无 `std:gnu11` | 退回 `gnu99` 并警告（10.3 起已支持 gnu11，实际不触发） |
+
+**15.2 的差异全部落进 profile，不进代码**：其默认语言标准是 `gnu23`（会改 `bool`/`inline` 语义），但 profile 的 `defaultFlags` 里**显式给 `-std=gnu11`**，行为与 12.3 完全一致；其 `bin/` 是 44 个 exe（12.3 为 41），只校验 `programs` 里点名的那几个存在，**不做数量断言**。
+
+**newlib 4 的 `_write` 签名变化**：这是唯一需要按事实分支的地方，但分支依据是编译器自带的 `__NEWLIB__` 宏，不是我们维护的版本表：
+
+```c
+#if defined(__NEWLIB__) && __NEWLIB__ >= 4
+ssize_t _write(int fd, const void *buf, size_t len)
+#else
+int _write(int fd, char *buf, int len)
+#endif
+```
+
+签名不匹配的报错是 `conflicting types for '_write'`，已列入附录 I.6 排障表。
+
+### 6.12.2 实现状态（M44 已落地，2026-11-09）
+
+| 文件 | 层 | 作用 |
+|---|---|---|
+| `src/domain/toolchain_profile.{h,cpp}` | domain | `ProcessorProfile` + `ToolchainProfile`：程序路径、能力候选、默认开关、`-mcpu` **全是数据**；`gccArm()` 是内置默认，`fromJson`/`toJson` 供 IDE 里覆盖后存盘 |
+| `src/infra/toolchain_probe.{h,cpp}` | infra | 起 `gcc -dumpfullversion` / `-dumpmachine`，再按候选文件存在性填能力；**没有一处版本比较**；缺能力时直接给出"降级人话" |
+| `src/tools/toolchain_probe/main.cpp` | 自检 | 对多套 gcc 跑同一份 profile，断言 JSON 往返、三元组一致、差异只能以 `missing`+降级呈现 |
+
+**三版本实测（`tools/sdk` 里已全部解压到位）**
+
+| 工具链 | 版本 | 三元组 | 能力 | 结论 |
+|---|---|---|---|---|
+| `gcc-12.3` | 12.3.1 | arm-none-eabi | nano/nosys/libc_nano/libm_nano/libnosys/libstdc++_nano/libsupc++_nano + gdb/size/objcopy | 可用 |
+| `gcc-10.3` | 10.3.1 | arm-none-eabi | 同上，**唯独缺 `libm_nano.a`** | 可用（走降级：浮点拉全量 libm） |
+| `gcc-15.2` | 15.2.1 | arm-none-eabi | 同 12.3 | 可用 |
+
+`mcupack_toolchain_probe.exe` 一次跑三个根目录 → `OK 全部断言通过`（退出码 0）。
+
+**这条实测纠正了规划里的一个假设**：原先以为"三套包能力完全同构"，实际 **10.3 的 newlib 里没有 `libm_nano.a`**（只有 `libm.a`）。这恰好证明 D27 的做法是对的 —— 差异只能靠 capability 表达；若按"版本 >= 12 才用 nano libm"判断，10.3 就会直接判错，15.2 又会漏掉真正的差异。
+
+**两条纪律（已写进代码注释）**
+
+1. `defaultCFlags` 显式钉 `-std=gnu11`：15.2 的 gcc 默认已是 `gnu23`，不钉就会被"静默升级标准"。
+2. C++ 侧钉 `-std=gnu++17` 且默认 `-fno-exceptions -fno-rtti -fno-use-cxa-atexit`（M49），需要时由向导开。
+
+### 6.12.3 构建接入的落地物（M24 的一半）
+
+`cmake/arm-none-eabi.cmake` 已产出，并用一个最小 F103ZE 工程（向量表 + 最小 `.ld` + `_write` 桩）**真编真链**：
+
+| 环节 | 实测 |
+|---|---|
+| 配置 | `cmake -G Ninja -DCMAKE_TOOLCHAIN_FILE=… -DMCU_GCC_DIR=… -DMCU_LD_SCRIPT=…` → `Configuring done` |
+| 编译 | `arm-none-eabi-gcc -mcpu=cortex-m3 -mthumb -mfloat-abi=soft -std=gnu11 …` |
+| 链接 | `--specs=nano.specs --specs=nosys.specs -Wl,--gc-sections -Wl,--print-memory-usage` |
+| 产物 | `mcufw`(elf) 5368 B、`mcufw.bin` 136 B、`mcufw.hex` 440 B |
+| 内存 | `FLASH 136 B / 512 KB (0.03%)`、`RAM 4 B / 64 KB (0.01%)` |
+
+**撞到并修掉的三个工具链文件通病**（都写在文件注释里，换谁写都会踩）：
+
+1. **`try_compile` 子工程不继承 cache 变量**，而工具链文件会在子工程里再被 include 一次 → `MCU_GCC_DIR` 为空，报"未指定工具链目录 + CMAKE_C_COMPILER not set"。必须声明 `CMAKE_TRY_COMPILE_PLATFORM_VARIABLES`。
+2. **列表变量直接嵌进字符串会展开成 `-mcpu=cortex-m3;-mthumb;…`**，gcc 报 `unrecognized -mcpu target: cortex-m3;-mthumb;-mfloat-abi=soft` → 必须先 `string(JOIN " " out ${list})`。
+3. **`string(JOIN " " out "${list}")` 仍然保留分号** —— 引号让整个列表变成"一个参数"。必须**不加引号**展开。这条比第 2 条更阴，因为看起来只差一对引号。
+
+### 6.12.4 CMSIS 头与 startup/ld 的实测落地（2026-11-09）
+
+`ARM.CMSIS.5.9.0.pack` 里只取三样东西，已落到 `tools\sdk\cmsis\`（合计 2.76 MB）：
+
+| 落位 | 来源 | 实测 |
+|---|---|---|
+| `cmsis\Include\`（30 个头） | `CMSIS/Core/Include/*.h` | 含 `core_cm3.h`/`core_cm4.h`/`core_cm7.h`/`cmsis_gcc.h`/`mpu_armv7.h` 等 |
+| `cmsis\Reference\ARMCM3|ARMCM4\` | `Device/ARM/ARMCM*/Source/GCC/startup_ARMCM*.S` + `gcc_arm.ld` | Apache-2.0，可作**自产 startup 的骨架** |
+| `cmsis\LICENSE-ARM-CMSIS.txt` | 包根 `LICENSE.txt` | Apache-2.0，随包分发需保留 |
+
+`CMSIS/DSP`（几十 MB）、`RTOS2`、`CoreValidation`、`Documentation` **一律不落盘**（体积大、首版不需要）。
+
+**三步实测（都是真跑，不是推演）**
+
+| 步骤 | 命令要点 | 结果 |
+|---|---|---|
+| 单独 include `core_cm3.h` | `-I cmsis\Include -c t.c` | ❌ **失败**：13 处 `unknown type name 'IRQn_Type'`、`__NVIC_PRIO_BITS undeclared` |
+| 先器件头再 core 头（`#include "stm32f10x.h"`） | `-DSTM32F10X_HD -I <F1 Device/Include> -I cmsis\Include` | ✅ RC=0，`t2.o` 1108 B |
+| 汇编 + 链接（ARMCM3 startup + `gcc_arm.ld` 改 4 个常量） | `-T f103ze.ld -specs=nano.specs -specs=nosys.specs` | ✅ RC=0；`FLASH 6056 B / 512 KB (1.16%)`、`RAM 592 B / 64 KB (0.90%)`；`Reset_Handler@0x08000470`、`__StackTop=0x20010000`、`.text VMA=0x08000000` |
+
+**由此得到三条必须写进实现的纪律**
+
+1. **`core_cm3.h` 不能单独 include**：它依赖器件头先定义 `IRQn_Type` 与 `__NVIC_PRIO_BITS`。正确顺序是 `#include "stm32f10x.h"`（STM32 的器件头末尾才会 include `core_cm3.h`）。模板里禁止出现裸 `#include "core_cm3.h"`。
+2. **`--defsym=__ROM_BASE=…` 覆盖不了脚本里的常量**：第一次链接产物落在 `0x00000000`（objdump 实证），因为脚本内 `__ROM_BASE = 0x00000000;` 的赋值优先。→ `LdBuilder` 必须**直接改写脚本里的 ROM/RAM/stack/heap 四个常量**再交给链接器，不能靠命令行。
+3. **CMSIS 的 startup 里是 `bl _start` 而不是 `bl main`**：加 `-nostartfiles` 会报 `undefined reference to '_start'`。两种正解：链接 newlib 的 crt0（去掉 `-nostartfiles`），或在自己产的模板里把这一条改成 `bl main` 并紧跟 `__libc_init_array`。
+
+## 7. 工具链版本兼容策略
+
+### 7.1 三条铁律
+
+1. **编译器与调试器同套装**：从 `arm-none-eabi-gcc` 所在目录取 `arm-none-eabi-gdb`，禁止全局 PATH 搜索。
+2. **不绑定 OpenOCD 与 GCC 版本号**：真正的耦合点是 DWARF 版本与 target description XML。
+3. **默认保守**：`-gdwarf-4 -O0 -g`；DWARF5 / `-Og` 需显式开启并提示。
+
+### 7.2 推荐配对白名单（按本机实际包）
+
+| # | GCC 套件 | 内置 GDB | 推荐 OpenOCD | 覆盖内核 | 备注 |
+|---|---|---|---|---|---|
+| 1 | `10.3.1-2.3`（tools 已有） | 10.2 | 0.12.0 | M0/M0+/M3/M4/M7 | ⭐ **MVP 默认，坑最少** |
+| 2 | `12.3.1-1.2`（tools 已有） | 12.1 | 0.12.0 | M0~M33 | ⭐ 主力推荐 |
+| 3 | `15.2.1-1.1`（tools 已有） | 15.x | 0.12.0 | 新内核 | ⚠️ **实验**：DWARF5 默认，必须强制 `-gdwarf-4` |
+| 4 | 老 ARM 官方 `9-2019-q4` | 8.3 | 0.11.0 | 老芯片/老 ST-Link | 仅兜底（未下载） |
+
+**黑名单 / 降级**
+- GCC 8 及更早：内置 GDB 易 segfault → 标黄
+- 包管理器自带 gdb（`--without-expat`）：无法解析 target XML → 标红并阻止
+- 任意 git 无版本 OpenOCD：缺 flash 算法 → 标黄
+
+### 7.3 OpenOCD 选择
+
+| 场景 | 建议 |
+|---|---|
+| 通用基线 | **0.12.0（xpack，本机已备）** |
+| ST-Link V2 老固件（< V2J24） | 0.11.0 或先升级固件（STSW-LINK007） |
+| Cortex-M33 / TrustZone / M55 | 最新快照，标“实验性” |
+| Windows | xpack 二进制优先（官方零散 build 常缺算法） |
+
+### 7.4 调试失败高频根因 → 对策
+
+| # | 根因 | 典型报错 | 插件对策 |
+|---|---|---|---|
+| 1 | DWARF 不匹配 | 断点无效、单步跳错行 | 模板强制 `-gdwarf-4` |
+| 2 | GDB 与 GCC 不配套 | `Can not parse XML target description` | 强制同目录取 gdb，不同套件直接拦截 |
+| 3 | cfg 选错 | `Error: init mode failed` | 由 DeviceModel 自动生成，不让选 board |
+| 4 | 下载器固件过旧 | `unable to open ftdi` / `stlink error` | 探测固件版本并提示升级 |
+| 5 | 缺 `-g` / 已 strip | 无符号，无法设断点 | 模板默认 `-g`；检查 ELF `.debug_info` |
+| 6 | `--gc-sections` + GCC11+ | 单步异常 | 检测 GCC≥11 加 workaround 开关 |
+| 7 | 缺 GDB 初始化命令 | 芯片跑飞 | 自动下发 `monitor reset halt` |
+| 8 | 端口 3333 被占用 | `Address already in use` | 启动前清理残留，或随机端口 |
+| 9 | 优化过高 | `<optimized out>` | 默认 `-O0` |
+
+### 7.5 调试点前自检（SelfCheck，P0 功能）
+
+```
+1. 工具链套装完整性（gcc/gdb/objcopy 同目录）
+2. gcc --version 与 gdb --version 是否在白名单
+3. ELF 是否含 .debug_info（readelf -S）
+4. DWARF 版本 ≤ 4（readelf --debug-dump=info）
+5. 启动 openocd（3s 超时）→ 端口是否监听
+6. 用配套 gdb：target remote + monitor reset halt（5s 超时）
+7. 失败 → 按 §7.4 分类给出可读提示
+```
+
+---
+
+## 8. 工程与目录结构
+
+### 8.1 仓库布局（基于 `E:\work\mcuPlugin` 现状演进）
+
+```
+E:\work\mcuPlugin\
+├─ QtCreator_MCU插件开发规划.md      # 本文档
+├─ tools\                            # 离线安装包（保持现状，勿随手改）
+│  ├─ 配置.txt                       # 工具下载清单（已有）
+│  ├─ *.zip / *.exe / *.7z
+│  └─ sdk\                           # ★ 新增：解压后的“可运行”工具
+│     ├─ gcc-10.3\ gcc-12.3\ gcc-15.2\
+│     ├─ openocd-0.12.0\
+│     ├─ pyocd-0.46.1\
+│     ├─ cmake-4.4.5\ ninja\
+│     └─ SEGGER\JLink_V812g\
+├─ packs\                            # ★ 新增：CMSIS-Pack 仓库（可写）
+│  ├─ ST\  GigaDevice\  Nordic\      # 解压后的 pack（按 厂商/包/版本 分层）
+│  ├─ store\                         # 商店索引缓存（index.pidx + 本地清单 json）
+│  ├─ third_party\                   # Cube 包 / SPL 包等模板资产源（LL/HAL/SPL 取用）
+│  └─ cache\                         # 解析缓存（可删可重建）
+├─ src\                              # ★ 新增：插件源码（严格按 §5.1 分层）
+│  ├─ CMakeLists.txt
+│  ├─ McuPack.json
+│  ├─ mcupackplugin.{h,cpp}          # 唯一组装点：只 new + register
+│  ├─ domain\                        # L2 纯逻辑，仅 QtCore，可脱机单测
+│  │  ├─ device\{descriptor.h, device_index.cpp, alias_table.cpp}
+│  │  ├─ core\{core_profile.h, profile_cm3.cpp, profile_cm4.cpp}
+│  │  ├─ template\{template_provider.h, reg_provider.cpp, spl_provider.cpp, ll_provider.cpp, hal_provider.cpp}
+│  │  ├─ linker\{ld_model.h, ld_builder.cpp}
+│  │  ├─ debug\{debug_preset.h, preset_deriver.cpp}
+│  │  └─ compat\{compat_matrix.cpp}
+│  ├─ infra\                         # L1 与外界打交道
+│  │  ├─ pack\{pack_locator, pack_archive, pdsc_reader, pack_installer}
+│  │  ├─ assets\{asset_resolver, cube_asset_source, spl_asset_source}
+│  │  ├─ net\{index_source, download_engine.h, qt_downloader, aria2_downloader, verifier}
+│  │  ├─ fs\{template_renderer, file_writer}
+│  │  └─ proc\{process_runner, toolchain_probe}
+│  ├─ app\                           # L3 用例：一个文件一个 use case
+│  │  ├─ create_project.cpp
+│  │  ├─ scan_devices.cpp
+│  │  ├─ install_pack.cpp
+│  │  ├─ launch_debug.cpp
+│  │  └─ run_selfcheck.cpp
+│  ├─ ui\                            # L4 只依赖 app
+│  │  ├─ wizard\{mcuwizard, devicepage, templatepage, toolchainpage, summarypage}
+│  │  ├─ store\{storepage, downloadprogress}
+│  │  ├─ settings\{settingspage, toolchainpage}
+│  │  └─ actions\{toolbar_actions, diagnostics_view}
+│  ├─ ide\                           # L0 唯一接触 Qt Creator API
+│  │  ├─ wizard_factory.cpp
+│  │  ├─ project_type.cpp            # 待验证，可能砍（§6.10）
+│  │  ├─ kit_binding.cpp             # §6.9：绑设备 + 指 toolchain file
+│  │  ├─ baremetal_bridge.cpp        # 全项目只此一处 include baremetal/
+│  │  └─ options_page_adapter.cpp
+│  └─ resources\                     # 模板静态文件（非二进制）
+│     └─ templates\{reg,spl,ll,hal}\ + {cmake,linker,startup,armclang}
+│        └─ cmake\{arm-none-eabi.cmake, CMakePresets.json.in}   # §6.9 自包含构建
+├─ tests\                            # ★ 新增：解析器与模板单测（Qt Test）
+└─ build\                            # ★ 新增：构建输出（CMake 生成，勿入库）
+```
+
+### 8.2 关键设计约束
+
+1. `domain/` **不包含任何** Qt Creator 头文件（只用 Qt Core）→ 可在普通 Qt 工程里跑单测，也给未来移植留路。
+2. `ide/baremetal_bridge.*` 是唯一引用 `BareMetal::Internal` 的文件 → IDE 升级时只改这一处（对应风险 R7）。
+3. 模板文件全部是“可读的纯文本 + 变量占位”，用户可覆盖，不允许二进制模板。
+4. **依赖方向由 CI 扫描强制**：`ui→app`、`app→domain/infra/ide`、`infra→domain`；出现反向 include（如 `domain` 里 include `ui/` 或 `baremetal/`）即失败。
+5. **单 dll 交付**：`mcupack_domain / mcupack_infra / mcupack_app` 一律编成 **STATIC**，只允许 `McuPack.dll` 一个产物进 `plugins/`（§5.5）。
+
+---
+
+### 8.3 模块就绪矩阵（P0-1 + M44 之后，用于开工前自查）
+
+**已落地：有代码、有实测证据**
+
+| 层 | 模块 | 文件 | 证据 |
+|---|---|---|---|
+| domain | 器件事实模型 | `devicedescriptor` | F1 95 / F4 149 器件解析通过 |
+| domain | pdsc 解析 | `pdsc_reader` | 族/子族继承、variant 拼回均实测 |
+| domain | 工具链数据 | `toolchain_profile` | JSON 往返 + 三版本探测通过 |
+| infra | pack 只读访问 | `pack_archive` | QZipReader 按需读单文件 |
+| infra | 工具链探测 | `toolchain_probe` | 能力位 + 降级说明 |
+| 入口 | 插件骨架 | `mcupackplugin` | 两个菜单动作在 IDE 里可点 |
+| 构建 | 工具链文件 | `cmake/arm-none-eabi.cmake` | 最小固件 elf/bin/hex 真产出 |
+| infra | CMSIS 基础资产 | `tools\sdk\cmsis` | ✅ Core 头 30 个 + ARMCM3/4 参考 startup/ld，实测编译与链接均通过（§6.12.4） |
+
+**未落地：目录都还没建**（这是下一阶段的实打实工作量，不是"再补点代码"）
+
+| 层 | 模块 | 目录 | 卡在谁身上 |
+|---|---|---|---|
+| ui | 器件树、向导页、设置页、SVD dock、串口终端 | `src/ui/` | 需要 app 层先给出"取什么数据"的接口 |
+| app | 向导编排、生成器、调试预设、Kit 引导、诊断包 | `src/app/` | **依赖 M1 四套模板规范定稿**，否则生成器写出来必重写 |
+| ide | runconfig、debugserver、QtC 适配 | `src/ide/` | D20 已定，但需先有 M46 的产物路径约定 |
+| infra | 缓存、下载引擎、探针枚举 | `src/infra/` | 枚举/下载均未开工 |
+| domain | LdBuilder、模板引擎、订购别名索引 | — | 未开工 |
+
+**一句话结论**：地基（domain + infra）**已就绪 6/10**；上层（ui / app / ide）**0/3**。现在能独立验证的只有"解析 → 探测 → 构建文件"这条竖线；要做到"向导点几下就出一个能烧的工程"，必须先把 **M1（模板规范）** 钉死 —— 它是 app 层的输入契约，也是 §15.3 补齐顺序里的第 2 项。
+
+## 9. 分阶段实施路线
+
+### P-1 — 环境准备 ✅ 已完成（2026-11-09，见附录 G）
+
+**目标**：`cmake --build` 能编译出一个可被 IDE 加载的空插件。
+
+- [ ] 安装 **VS 2022**（社区版或“生成工具”），勾选“使用 C++ 的桌面开发”（MSVC v143 + Windows SDK）
+- [ ] MaintenanceTool 增装 **Qt 6.11.x `msvc2022_64`**（目标 6.11.2；6.11.1 可接受）
+- [ ] 解压工具包到 `tools\sdk\`（附录 A），验证 `--version`
+- [ ] 安装 7-Zip（处理 `.7z`，可选解 `qtcreator_dev.7z` 确认内容）
+- [ ] 清理 `C:\Qt\qtcreator-20.0.2` 残留（可选，避免误配）
+- [ ] **冒烟**：以 `helloworld` 为蓝本建外部插件工程，编译 → 拷 dll 到 `D:\Qt\qtcreator-20.0.2\lib\qtcreator\plugins` → 启动 IDE 看到插件
+
+**验收**：插件出现在“帮助 → 已安装插件”，无加载错误；`%APPDATA%\QtProject\qtcreator` 日志无 `.dll` 加载失败。
+
+### P0 — 原型打通（1~2 周）— **P0-1 解析层已完成**，P0-2 向导待做
+
+**目标**：能生成一个真能编译下载的工程。
+
+- [ ] 注册空壳“新建 MCU 工程”向导（`IWizardFactory`）
+- [ ] `ToolchainProbe`：探测 gcc 套件 / OpenOCD / pyOCD / J-Link（含同套装校验）
+- [ ] 硬编码首批 2 颗（**STM32F103ZET6（LQFP144）/ STM32F103VCT6（LQFP100）**，均为 M3；F4 暂不做）
+- [ ] **用真实 pack 解析**：`tools\Keil.STM32F1xx_DFP.2.3.0.pack` 已在手，P0 直接读它（`BuiltinDeviceSource` 仅作解析器未就绪时的回退）
+- [ ] **先立接口再写实现**：`IDeviceSource` / `ICoreProfile` / `ITemplateProvider` / `IAssetSource` / `IDebugBackend` 五个抽象类 + `Registry`（P0 落地，避免后期大重构）
+- [ ] 先落地 **REG（寄存器）模板**：生成 CMake + GCC 工程（ld / startup / cmsis / main）
+- [ ] `BareMetalBridge`：创建设备 + **预填好全部字段的 OpenOCD Provider**（P0 用内置类型 + 默认参数，见 §6.6.2）
+- [ ] 工程生成即写出 `mcupack/mcu_project.json` 与 `debug/mcu_openocd.cfg`，打开即可 F5
+- [ ] **pyOCD 冒烟**：`pyocd gdbserver --target <device> --pack <pack路径> -p 3333` 起 server 并 attach 成功（验证“免 cfg”路线）
+- [ ] 手动跑通：编译 → 下载 → GDB 断点
+
+**验收**：F103ZET6 与 F103VCT6 两块板上 `break main` + `continue` 停住（同系列不同封装，可顺带验证“引脚数/Flash 大小不同”的生成分支）。
+
+### P1 — CMSIS-Pack 接入 + Pack 商店 + 四套模板（3~4 周）
+
+- [ ] `PackRepository` 扫描与解压（含 zip-slip 防护）
+- [ ] `PdscParser` 解析核心字段（§6.1）
+- [ ] `PackCache` 持久化 + 失效策略
+- [ ] 向导芯片树 + 搜索 + 右侧预览
+- [ ] 错误包可见化（红标 + 原因）
+- [ ] **Pack 商店 MVP**（§6.8）：拉 `index.pidx`、列表/搜索/版本选择、官方下载、断点续传、校验落库
+- [ ] **下载降级链**：官方 → 加速前缀（GitHub 镜像）→ 系统代理 → **手动链接 / 本地文件**
+- [ ] “检查更新 + 官网最新版链接”（不自动覆盖）
+- [ ] **四套模板**：REG / SPL / LL / HAL 可切换；资产裁剪规则（§6.4.2）
+- [ ] 工具链下载中心（不捆绑，只给链接 + 本地/手动路径）
+
+**验收**：联网状态下一键装好 `STM32F1xx_DFP`；断网时可用“手动链接/本地文件”完成同样安装；F103ZET6 能分别生成 4 种模板并编译通过（F4 待后续补器件）。
+
+### P2 — 双工具链 + 工程生成完善（2~3 周）
+
+- [ ] `LinkerTemplate`：`.data/.bss/heap/stack`、多 RAM 区、CCM RAM
+- [ ] CMake 模板库（CMAKE_PRESET 支持）
+- [ ] **模板资产裁剪器**：按外设勾选只拷必要 `.c/.h`（HAL/LL/SPL 各自规则）
+- [ ] armclang 分支：复用 BareMetal Keil 工具链 + `.sct` + 命令行构建
+- [ ] 构建输出解析、问题面板映射
+- [ ] 兼容矩阵 UI（绿/黄/红）+ 一键切推荐组合
+
+**验收**：同一芯片，两条工具链各自产出可运行 bin；HAL 模板工程新增体积 ≤20 MB。
+
+### P3 — 调试集成（2~3 周；D20 已定自研 RunConfiguration）
+
+- [ ] 自研 `McuRunConfiguration` + `McuDebugWorker`：`DebuggerRunParameters` 组装（`AttachToRemoteServer` + channel + symbolFile + reset 命令）→ `Debugger::debuggerRecipe()`
+- [ ] `DebugServerSupervisor`：起 pyOCD（默认）/ JLinkGDBServerCL / OpenOCD，进程随会话退出，端口冲突自动顺延
+- [ ] `ProbeDetector`：驱动/占用/端口检测（M35），失败给“装哪个驱动、关哪个进程”
+- [ ] 由器件推导 interface / target / flash bank / SVD（§6.6.1 全字段）
+- [ ] 一键动作：调试 / 只烧录 / 诊断 / 换后端 / 恢复默认（§6.6.3）
+- [ ] 诊断失败可跳转到具体设置项并高亮
+- [ ] `SelfCheck` 全流程 + 错误映射
+- [ ] 端口冲突处理、残留进程清理
+- [ ] J-Link GDB Server 一键切换
+- [ ] **后端 A/B 回归**：pyOCD（默认）vs J-Link vs OpenOCD 各跑一遍（起服耗时、烧录成功率、报错可读性）——D12 已定，不再选型
+
+**验收**：新用户“选芯片 → 断点停住”零手工配置，成功率 > 90%。
+
+### P4 — Pack 增强与 pyOCD（3~4 周）
+
+- [ ] `cbuild` 后端接入（组件依赖交给官方）
+- [ ] 简易 Pack 管理器（列表、启用/禁用、版本锁定）
+- [ ] pyOCD 后端（generic Provider + `pyocd gdbserver`）
+- [ ] SVD 寄存器面板
+- [ ] 在线 Pack 索引与下载（可选）
+
+### P5 — 打磨与生态
+
+- [ ] `.uvprojx` 尽力而为导入
+- [ ] 工程导出（脱离插件也能构建）
+- [ ] 多板卡示例库、文档、安装包
+- [ ] IDE 新版本适配（每次升级跑回归）
+
+### P6 — GUI（LVGL）与中间件（后期；接口已在 P1 预留）
+
+> 不进首版，但**架构上必须能接**：中期用户板子要跑界面时，不能再回头改生成器与商店分类。
+
+- [ ] 商店 `kind` 字段启用：`dfp` / `cmsis` / `middleware`（LVGL 8.4.0 LTS、9.5.0 各一档）
+- [ ] 组件"叠加层"落地：在已生成的裸机工程上追加 `lvgl` + 显示驱动（ST7789/ILI9341 等）+ 触摸，不改四套模板本体
+- [ ] LVGL 8.x 与 9.x 的接口差异隔离（`lv_disp_drv_t` vs `lv_display_t`，用适配层而非 `#if` 满天飞）
+- [ ] 显示/触摸总线参数（SPI/I2C 速率、DMA、双缓冲）进向导"板级参数"页
+- [ ] 内存预算：F103ZE 64 KB RAM 下 LVGL 的显存与堆配置下限（超了就明确提示"换 F4"）
+- [ ] 验收：F103ZE + SPI 屏跑通一个 LVGL demo（8.x 与 9.x 各一次）
+
+**验收**：在不改四套模板的前提下，用"叠加层"给已有工程加上 GUI 并跑起来。
+
+---
+
+## 10. MVP 清单
+
+- ✅ 插件骨架 + 新建 MCU 工程向导
+- ✅ 指定本地 Pack 目录并解析器件
+- ✅ **Pack 商店**：在线索引、下载/更新、加速线路、手动链接/本地文件兜底（不捆绑）
+- ✅ 下载引擎：Qt 原生为默认，**aria2 可选**（多源多连接，大包/弱网用）
+- ✅ 芯片搜索 / 树形选择 / 参数预览
+- ✅ **四套模板**：寄存器 / SPL / LL / HAL（按需裁剪；首批在 F103ZET6/VCT6 上验证）
+- ✅ **可扩展结构**：器件 / 内核 / 模板 / 后端全走接口注册，加芯片不改架构（§5.6）
+- ✅ 生成 CMake + GCC 工程（ld + startup + cmsis + main）
+- ✅ 自动探测 gcc/gdb/openocd/pyOCD（同套装强制，不捆绑）
+- ✅ 一键编译 / 一键下载 / 一键调试（走 BareMetal）
+- ✅ **一键默认调试参数**：零手工配置，工程生成即带 Provider / 端口 / cfg / GDB 初始化命令
+- ✅ 调试点前自检 + 可读错误提示
+- ✅ Options 页：工具链路径、Pack 路径、默认后端
+
+> 之外的一切（armclang 完善、组件、SVD、cbuild）均为增强。
+
+---
+
+## 11. 测试与验证
+
+| 层级 | 内容 | 方式 |
+|---|---|---|
+| 单元测试 | PDSC 解析、内存映射、ld 生成、preset 推导、兼容判定 | **D21 已定：Qt Test + ctest**；每个模块一个 `tst_*.cpp`，`build.ps1 -Test` 一键跑；`domain/` + `infra/` 脱 IDE 可跑 |
+| 回归用例（M21） | ①加一颗 F103C8T6（零代码）②加假内核 profile ③加 stub 模板 | 进 ctest，改调用方即判红 |
+| 脏数据测试 | 缺字段 / 错命名空间 / 多 variant | 断言“不崩溃 + 有可读错误” |
+| 集成测试 | 生成工程 → cmake 配置 → 编译 → 产物校验 | 脚本化 |
+| 插件加载测试 | dll 放入 IDE 后能正常加载、卸载、二次启动 | 手工 + 日志检查 |
+| **运行配置回归（D20）** | 工程 → F5 → 断点停住 → 停会话 | server 进程必须随会话退出（`tasklist` 断言无残留） |
+| 硬件回归 | ≥2 块 F103 板：ZET6（LQFP144/512K）、VCT6（LQFP100/256K）；F4/GD32/nRF 后续补 | 人工 + 脚本 |
+| 工具链矩阵 | 白名单组合 × 2 后端 | 逐组合验证断点/单步/变量 |
+| **构建通道 A（IDE Kit）** | 新建工程 → 选 MCU Kit → 构建成功，elf 大小与 map 合理 | 手点一次 + 产物尺寸断言 |
+| **构建通道 B（纯 CLI）** | 在**没有 IDE** 的目录里 `cmake --preset mcu-debug` + `cmake --build` 成功 | CI 每次跑（防止“只靠 Kit 才能编”） |
+| 体验测试 | 新用户 0→断点停住的耗时与成功率 | 3~5 人试用 |
+
+---
+
+## 12. 里程碑与工作量（单人全职参考）
+
+| 阶段 | 周期 | 累计 | 里程碑 |
+|---|---|---|---|
+| P-1 | 0.5~1 天 | 1 天 | 能编译并加载空插件 |
+| P0 | 1~2 周 | 2 周 | REG 模板 + 2 颗 F103 可调试 |
+| P1 | 3~4 周 | 6 周 | Pack 商店 + 四套模板（F103 验证） |
+| P2 | 2~3 周 | 9 周 | 双工具链 + HAL/LL/SPL 裁剪 |
+| P3 | 1~2 周 | **11 周** | 零配置调试打通（**MVP 完成**） |
+| P4 | 3~4 周 | 15 周 | 组件 / cbuild / SVD |
+| P5 | 持续 | — | 生态与适配 |
+
+> 相比 v1.0（13 周）：复用 BareMetal 与 Keil 工具链解析省 1.5~2 周；但“四套模板 + Pack 商店”加回约 2 周，MVP 约 **11 周**。
+
+---
+
+## 13. 待决问题
+
+| # | 问题 | 结论 / 建议 |
+|---|---|---|
+| Q1 | 目标 IDE 版本 | ✅ **已闭合：20.0.2**（本机实装，Compat 20.0.0） |
+| Q2 | 构建后端主线 | CMake 先上，`cbuild` 作 P4 增强 |
+| Q3 | armclang 是否首发 | P2 再做，且走“复用 Keil 工具链解析”路线 |
+| Q4 | 调试后端优先级 | **按探针分配**（见 Q12）：J-Link → `JLinkGDBServerCL`；DAPLink / ST-Link → pyOCD；OpenOCD 兜底。原“OpenOCD 默认、pyOCD 到 P4”的判断已作废（pyOCD 能吃 `.pack`，与包同源更省事） |
+| Q5 | `.uvprojx` 导入 | P5，尽力而为 |
+| Q6 | 开源协议 | ⚠️ **原判断需修正**：插件链接的是 Qt Creator 的 GPL-3.0 库，按惯例须 GPLv3 兼容（或持 Qt 商业许可）；MIT 只适用于不链接 IDE 库的独立工具（如 `pdsc2json`）。见 §15 D9 |
+| Q7 | 首批厂商 | ST + GD（国内量大），Nordic 次之 |
+| **Q8** | **Qt 6.11.x 从哪来** | **推荐** MaintenanceTool 增装 `6.11.x msvc2022_64`（能选 6.11.2 更稳；**6.11.3 同 minor patch 也可用**，patch 之间 Qt 保证二进制兼容）；**备选** 自建 IDE（用现成 6.12.0）。安装时必须整包 `MSVC 2022 64-bit`，不要只勾 qtbase |
+| **Q9** | 插件分发形态 | 首版：直接拷 dll 到 IDE 插件目录（免安装）；后期再做独立安装包 |
+| **Q10** | 硬件目标 | ✅ **已定**：器件 `STM32F103ZET6` / `STM32F103VCT6`；探针 **J-Link 优先、DAPLink 备用**（两者本机都能上板验证）；F4 暂不做 |
+| **Q11** | 探针探测不到时的默认值 | 默认 **`J-Link + SWD`**（本机已装 SEGGER V8.12g），界面标黄“未探测到探针，当前为预填默认值”，一键可改 DAPLink / ST-Link |
+| **Q12** | 默认后端最终定谁 | **按探针分配**：J-Link → `JLinkGDBServerCL`；DAPLink / ST-Link → pyOCD；OpenOCD 为兜底。A/B 只对 DAP/ST-Link 路径做，J-Link 路径不必比 |
+
+---
+
+## 14. VS 安装完成后的执行清单（照做即可）
+
+> 前提：VS 2022 已装完，且勾选了 C++ 桌面开发。
+
+1. **验证 MSVC**
+   ```powershell
+   & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest `
+     -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationVersion
+   # 期望 ≥ 19.30（VS2022）
+   ```
+2. **补 Qt 6.11.x**：`D:\Qt\MaintenanceTool.exe` → 添加组件 → Qt 6.11 → `MSVC 2022 64-bit`
+   - 能选 **6.11.2** 优先（与 IDE 完全一致）；只有 **6.11.3** 也可用（同 minor patch，BC 范围）
+   - 必须整包安装（Concurrent / Core / Gui / Widgets / Network / PrintSupport / Qml / Sql 都要在）
+   ```powershell
+   (Get-Item 'D:\Qt\6.11.3\msvc2022_64\bin\Qt6Core.dll').VersionInfo.FileVersion   # 应为 6.11.x
+   # CMake 用 Qt 自带 3.30.5：D:\Qt\Tools\CMake_64\bin\cmake.exe，不要用 tools 里的 4.4.5
+   ```
+3. **解压工具到 `tools\sdk\`**（附录 A），并逐个验证 `--version`
+4. **建插件工程**：复制 `helloworld` 的 `CMakeLists.txt` / `*.json` / 插件类为蓝本到 `E:\work\mcuPlugin\src`
+5. **配置**（Qt 路径按实际 6.11.x 目录替换；vcvars 路径按 VS 版本/安装类型替换）
+   ```powershell
+   $qt  = 'D:/Qt/6.11.3/msvc2022_64'      # 或 6.11.2
+   $vc  = 'C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat'
+   $cmd = "`"$vc`" && D:\Qt\Tools\CMake_64\bin\cmake.exe -S E:\work\mcuPlugin\src -B E:\work\mcuPlugin\build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_PREFIX_PATH=`"D:/Qt/qtcreator-20.0.2;$qt`" -DCMAKE_MAKE_PROGRAM=`"D:/Qt/Tools/Ninja/ninja.exe`""
+   cmd /c $cmd
+   ```
+6. **编译 + 安装到 IDE**
+   ```powershell
+   cmd /c '"C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" && `
+     D:\Qt\Tools\CMake_64\bin\cmake.exe --build E:\work\mcuPlugin\build --target McuPack --config RelWithDebInfo'
+   # 产物 dll 拷到 D:\Qt\qtcreator-20.0.2\lib\qtcreator\plugins
+   ```
+7. **启动验证**：`D:\Qt\qtcreator-20.0.2\bin\qtcreator.exe -settingspath %TEMP%\qtc-test` → 帮助 → 已安装插件 → 看到 “MCU Pack”
+8. **注册空向导** → 重启 → “新建项目”里出现入口（P0 第一个交付）
+9. **接 ToolchainProbe** → 设置页显示探测到的 gcc/openocd/J-Link
+10. **接 PdscReader → 真实 pack（`tools\Keil.STM32F1xx_DFP.2.3.0.pack`）** → 器件列表出现 F103ZE / F103VC → 生成 REG 模板工程能编译
+11. **接 BareMetal** → 生成设备 + Provider，断点停住
+12. 把上述每个结论回写本文档（版本号、命令、踩坑），滚动到 v2.x
+
+---
+
+## 15. 规划缺口与决策登记（开工前必须补齐）
+
+> 本节的定位：**v2.0 正文讲“怎么做”，本节讲“还缺什么、要你定什么”。**
+> 判定标准只有一条：**晚定就会返工**的，列为“必须”。
+
+### 15.1 内容缺口
+
+| # | 缺口 | 为什么重要 | 补法 | 优先级 |
+|---|---|---|---|---|
+| M1 | **模板规范（四套）**（REG/SPL/LL/HAL 各自的文件清单、`main.c` 结构、startup 用 `.s` 还是 `.c`、`system_xxx.c`/`msp`/`conf` 处理、裁剪规则） | 四套模板 × 裁剪规则，是本项目最重的资产层；改一次＝跑全量回归 | 一份《模板规范》+ 每套 1 个完整样例工程（F103ZET6、F407ZGT6） | 🔴 必须 |
+| M2 | **首批器件清单（已定，仅 M3）**：`STM32F103ZET6`（LQFP144，512K Flash/64K RAM）、`STM32F103VCT6`（LQFP100，256K Flash/48K RAM）；**F4 本期不做** | 两款同系列、不同封装与容量，覆盖“引脚数/Flash 大小”两条生成分支 | 补 Pack 版本与探针型号即可开工 | 🔴 必须 |
+| M3 | **UI 原型**（向导 5 页字段、芯片树布局、搜索与预览、设置页、首次启动引导） | 现在只有文字流程，没有字段级设计；边写边改 UI 是最常见返工 | 一页线框图（手绘/Figma 均可）+ 字段清单 | 🔴 必须 |
+| M4 | **非功能指标**（向导打开 ≤2s（命中缓存）；首扫 10 万器件 ≤30s 且不阻塞 UI；内存 ≤300MB；插件包 ≤15MB） | 没有阈值就没有“通过/不通过”，性能问题只能事后补救 | 写进 §11 测试表，做成可测项 | 🔴 必须 |
+| M5 | **安全边界**（`.pack` 解压的 zip-slip 防护；调用外部工具用 `QProcess` 参数数组而非拼命令行；路径含空格/中文/超长） | 恶意或损坏 pack 可写到 `C:\Windows`；拼命令行会被路径里的空格/引号打穿 | 写进 8.2 设计约束 + 单测用例 | 🔴 必须 |
+| M6 | **Pack 资产策略**（默认复用 Keil `Packs` 目录？在线 `index.pidx`？缓存位置？同芯片多版本冲突？厂商许可提示？） | 决定 P1 的数据来源与法律风险 | 默认“本地目录 + 手动导入”，在线下载留到 P4 | 🔴 必须 |
+| M7 | **配置 schema 版本与迁移**（`mcupack/1` → `/2` 怎么升级旧工程） | 一旦用户建了工程再改 schema，旧工程会打不开 | 定迁移规则：读旧版→内存升级→写新版，保留备份 | 🟡 建议 |
+| M8 | **日志与诊断包**（日志目录、级别、一键导出 log+cfg+版本+探针信息） | 没它就只能靠用户截图，远程排障成本极高 | 加“MCU: 导出诊断包”动作 | 🟡 建议 |
+| M9 | **国际化**（`Tr::tr` 基础 + 中/英 `.ts`） | 后期补 i18n 要通改所有字符串 | 从 P0 起就用 `Tr::tr`，翻译文件后补 | 🟡 建议 |
+| M10 | **安装/升级/卸载与 IDE 版本校验**（dll 放哪、升级 IDE 后怎么办、CompatVersion 不匹配时给什么提示） | 20.0.x 非 LTS，升级冲突几乎必然发生 | 写“版本检测 + 明确提示 + 一键禁用”路径 | 🔴 必须 |
+| M11 | **CI 与工程规范**（Windows 编译插件 + 跑单测 + 冒烟脚本；分支/提交规范） | 无 CI 时“能编”只能靠人肉验证 | GitHub Actions/Gitee Go，跑 `cmake --build` + `ctest` | 🟡 建议 |
+| M12 | **测试数据资产**（真实 pdsc 样本：ST/GD/Nordic 各 1~2 包；脏数据样本：缺字段/错命名空间/多 variant） | 解析器质量全靠样本覆盖，临时找包会拖慢 P1 | 建 `tests/data/packs/` 清单与来源说明 | 🔴 必须 |
+| M13 | **竞品对照**（PlatformIO / EIDE(VSCode) / STM32CubeIDE / Keil / IAR）与定位口径 | 决定宣传话术与“为什么还要做这个”的说服力 | 一页五列对比表（配置成本、工具链、Pack、调试、授权） | 🟡 建议 |
+| M14 | **交付文档清单**（快速上手、FAQ、故障排查表、演示视频脚本） | P5 只写了“文档”两个字，实际是交付门槛 | 列清单 + 责任人 + 完成定义 | 🟡 建议 |
+| M15 | **printf 通道选择**（串口 / RTT / SWO / semihosting） | 影响工程模板与调试集成；RTT 需要 J-Link 或额外实现 | 建议首版：串口（SerialTerminal 现成）+ semihosting 兜底 | 🟡 建议 |
+| M16 | **商店 UI 与交互**（列表/筛选/搜索、版本下拉、大小与日期、下载进度与取消/重试、本地已装标记、许可弹窗） | 商店是“第一印象”，交互没定就写不出可用界面 | 出一页线框 + 状态机（idle/下载中/校验/失败/已装） | 🔴 必须 |
+| M17 | **下载可靠性与校验**（Range 续传、大小上限、sha256、zip 可开、含 `.pdsc`、`.pdsc` 可解析） | 断网/半包/被劫持的包直接进库会污染器件列表 | 写进 6.8.5 + 单测（假 zip / 缺 pdsc / 超大文件） | 🔴 必须 |
+| M18 | **四套模板的资产来源与许可**（Cube 包（LL+HAL 同源）、SPL 包（经典系列）、各自许可文本） | 不写清楚，生成器就不知道去哪取 `.c`，也不知道能不能随工程分发 | 定目录约定 + 首次使用时的许可提示 | 🔴 必须 |
+| M19 | **内网/离线场景**（公司防火墙、无外网、只允许白名单域名） | 目标用户大量在企业内网，联网下载会直接失败 | “全手动模式”：选本地 zip / 填内网镜像 URL，商店页降级不报错 | 🟡 建议 |
+| M20 | **aria2 集成与回退链**（RPC 提交多源、进度解析、进程清理、失败退 Qt 原生、GPL 声明） | 大包（Cube 300~600 MB）用单连接下载极易中断；aria2 又能显著提速 | 写成 `DownloadEngine` 抽象（Qt / aria2 两后端）+ 集成测试（拉 200 MB 假包） | 🔴 必须 |
+| M21 | **接口稳定性回归**（新增器件/内核/模板时必须“只加实现不改调用方”） | 这是“后续方便增加”的唯一保证；否则一年后又是硬编码 | 建 3 条扩展用例：① 加一颗 F103C8T6（零代码）② 加一个假内核 profile ③ 加一套 stub 模板；进 CI | 🔴 必须 |
+| M23 | **Kit / 编译器接入**（内置无 ARM GCC；`CustomToolchain`/`GccToolchainFactory` 不可用） | 不解决则“打开工程无法构建”，比调试更早卡 | 按 §6.9 路线 A：引导页 3 步 + `RunDeviceKitAspect::setDevice()` 自动绑设备；验收 = 新机器从零到能点“构建”≤5 分钟 | 🔴 必须 |
+| M24 | **构建双通道**（`cmake/arm-none-eabi.cmake` + `CMakePresets.json`） | 只靠 Kit 才能编＝换机器就废；也挡住 CI 与团队协作 | 两个 preset（debug/release）；验收 = 无 IDE 环境纯 CLI 构建成功。**已产出** `cmake/arm-none-eabi.cmake`，F103ZE 最小工程真编真链（elf 5368 B / bin 136 B / hex 440 B，§6.12.3）；`CMakePresets.json` 待模板定稿后随生成器一起出| 🔴 必须（工具链文件 ✅ / presets 待做） |
+| M25 | **ProjectType 取舍验证**（§6.10） | 做错会与 CMake 支持抢工程，返工成本高 | 一条冒烟：BareMetal Run 配置能否挂 CMake 工程；挂不上再补薄子类 | 🔴 必须 |
+| M26 | **烧录（Flash-only）通道** | “只烧不调”是产线/量产场景刚需；`compare-sections` 校验也依赖它 | 先确认 BareMetal 是否提供 flash-only run；不支持则用 pyOCD/OpenOCD CLI 兜底并回读校验 | 🟡 建议 |
+| M27 | **已有工程接入**（给现有 CMake 工程“加 MCU 支持”） | 用户常常已有工程，只能新建会流失 | 明确取舍：P1 前不做，文档写清“本期只做新建”；P4 加向导第二模式 | 🟡 建议 |
+| M28 | **错误码与诊断 ID**（`MCU-E0xx` 表） | 报障只能靠截图；诊断包、UI 提示、文档三处对不上 | 一张表：ID / 一句话原因 / 修复动作 / 文档锚点；UI 与诊断包共用同一 ID | 🟡 建议 |
+| M22 | **打包形态校验**（产物只允许 1 个插件 dll + resources；三个静态库不得被误装成 dll；`pdsc2json` 独立发布） | 一旦把基础模块装成独立 dll，用户只更新其中一个就崩溃 | 打包脚本断言：`plugins/` 下只有 `McuPack.dll`；CI 检查无第二个 `*.dll` 输出 | 🔴 必须 |
+| M29 | **调试运行配置自研**（D20 的落地物：`McuRunConfiguration` + `McuDebugWorker` + `SimpleDebugRunnerFactory`，server 进程生命周期与端口占用） | BareMetal 零导出（§3.4），不自研就没有"一键 F5"；这是 P3 的唯一可行路 | 一个 RunConfiguration + 一个 RunWorker，参数全部来自 `DebugPreset`；验收 = 点"调试"后断点停住，server 进程随会话退出 | 🔴 必须 |
+| M30 | **单元测试框架与目录**（Qt Test + ctest + `tests/data/` 假 pack 样本；"零代码加器件"回归用例） | 已有 `mcupack_pdsc_probe` 只是手工自检，不是回归；没有 ctest 就无法保证"加器件不改调用方"（M21） | `tests/` 目录 + `ctest` 接入 `build.ps1`；Qt6Test 已在本机（`D:\Qt\6.11.3\msvc2022_64\lib\Qt6Test.lib`） | 🔴 必须 |
+| M31 | **器件索引与缓存**（10 万器件的内存索引结构、搜索/别名匹配、pack 更新后的失效与重建、首扫放线程 + 进度） | M4 只定了指标，没定结构；器件数一多，"搜索卡 UI"是最常见的返工点 | **D22 已定落位**：JSON 缓存落 `ICore::userResourcePath("mcupack/cache/")`，键含 `pdscSha256`，失效即整包重建；归一化键 + 前缀索引；首扫在 worker 线程 | 🟡 建议 |
+| M32 | **设置与状态持久化**（QSettings 作用域与 key 命名、`mcupack/` 与 IDE 设置的职责边界、多版本 pack 共存） | 混着放会出现"卸载插件后残留"和"两个工程互相覆盖" | **D22 已定**：全局偏好走 `Core::ICore::settings()` 键前缀 `McuPack/`；工程态只进 `mcupack/mcu_project.json`；多版本 pack 以 `packId@version` 区分缓存文件 | 🟡 建议 |
+| M33 | **生成失败回滚与并发**（半成品工程目录清理、生成期间的进度与取消、解析/生成的线程边界） | 生成到一半失败会留半个工程，用户以为"插件坏了" | 先在临时目录生成，成功后原子重命名；解析与生成都在 worker 线程执行 | 🟡 建议 |
+| M34 | **分发与签名**（zip 结构、安装/卸载脚本、SmartScreen 提示、第三方声明随包） | 用户拿到裸 dll 不知道怎么装；未签名会被拦 | 发 `McuPack-<ver>.zip`（含 dll + LICENSE + THIRD-PARTY + install.ps1） | 🟡 建议 |
+| M35 | **探针驱动检测**（J-Link / ST-Link / DAPLink 驱动是否安装、设备是否被占用、端口冲突） | "一键"最常见的失败不是参数错，而是驱动没装/被别的进程占着 | `SelfCheck` 增探针检测项，失败时给"装哪个驱动/关哪个进程"的具体指引 | 🔴 必须 |
+| M36 | **基础运行资产来源**（GCC startup `.s`、`system_stm32f10x.c`、CMSIS core 头 `core_cm3.h`） | **实测**：F1 pack 里 `core_cm3.h` **0 个**、`gcc` 条目 **0 个**、42 个 startup 全是 Keil ARM 语法，`system_stm32f10x.c` 只在 Keil 板级例程目录里 —— 即"只吃 pack"生成不出 GCC 工程 | 从 STM32CubeF1 的 `Drivers/CMSIS/Device/ST/STM32F1xx/Source/Templates/{gcc,system_stm32f10x.c}` + `Drivers/CMSIS/Include` 取，pack 只供 `stm32f10x.h`；**首次取回后缓存到 `tools\sdk\cmsis\`，之后离线可用**。**2026-11-09 再实测**：`ARM.CMSIS.5.9.0` 提供 30 个 core 头（含 `core_cm3/4.h`）与 ARMCM3/4 的 GCC startup+`.ld`，已落 `tools\sdk\cmsis`；`Keil.STM32F4xx_DFP.2.13/2.17` 自带 23 个 GCC startup（F1 仍是 0）| 🔴 必须（P1 立刻撞） |
+| M37 | **板级参数**（HSE 晶振频率、PLL 目标、Flash latency、向量表偏移、上电延时） | "一键"必须有个"默认板"的假设；用户板是 12 MHz 晶振时，按 8 MHz 推导会**跑飞且现象诡异**（串口波特率全错） | 默认 HSE=8 MHz、目标=器件 `Dclock`、VTOR=0x08000000；向导加一页"板级参数"（默认折叠，展开可改）；落到 `SystemInit` 里 | 🔴 必须 |
+| M38 | **订购型号 ↔ 器件名 别名规则**（`STM32F103ZET6` → `STM32F103ZE`） | P0-2 向导立刻要用；F103 在 pdsc 里**没有 `<variant>`**，别名只能靠规则推导 | 规则：优先 `variants` 精确命中；否则按"去掉封装+温度两位后缀"匹配（`^(STM32[A-Z]\d{3}[A-Z])[A-Z][67]$`）；再不中做前缀/包含匹配并标"猜测"，让用户确认 | 🔴 必须（P0-2 立即需要） |
+| M39 | **同一器件多来源冲突**（Keil pack / 厂商 pack / 手工导入） | 装两个 pack 后同一 `STM32F103ZE` 出现两份，静默取后者 = 内存映射可能错 | 优先级：厂商官方包 > Keil 包 > 手工；UI 标"多来源"并允许手选；**不静默覆盖** | 🟡 建议 |
+| M40 | **健壮性隔离**（畸形 pdsc 不崩 IDE、zip bomb、XML 实体炸弹、残留进程/临时文件回收） | M5 只写了 zip-slip；解析炸在 IDE 主线程里就是"整个 IDE 崩了" | 解析全程 `try/catch` + 条目数/解压总量/XML 嵌套深度上限；server 进程由 `DebugServerSupervisor` 兜底回收；临时目录用 `QTemporaryDir` | 🔴 必须 |
+| M41 | **UI 与 IDE 一致性**（暗色主题/高 DPI/主题色、空状态、首次引导） | 风格不统一会被当成"外挂软件"；没有 pack 时若什么都不显示，用户以为插件坏了 | 全部用 `Utils::Theme` 取色 + IDE 图标；空状态给"导入本地 pack / 打开商店"两个按钮 | 🟡 建议 |
+| M42 | **链接期要件**（`nano.specs` / `nosys.specs` / 自写 `syscalls.c` / `--gc-sections` / `CMAKE_TRY_COMPILE_TARGET_TYPE` / `.map` / 体积断言） | 少一个就是"编过了但 flash 翻倍"或"一堆 undefined reference"；try_compile 不绕就是"编译器坏了"的假象 | 固化进 `cmake/arm-none-eabi.cmake` + 模板 `syscalls.c`；`size` 做上限断言，见附录 I.2/I.3 | 🔴 必须 |
+| M43 | **后处理与产物规范**（`.elf/.hex/.bin/.map/.lst` 命名与生成时机、`POST_BUILD`、`CMAKE_EXECUTABLE_SUFFIX`） | 没有 hex/bin，产线与"交付镜像"缺一半；没有 map，出问题只能猜 | `POST_BUILD` 调 `objcopy`/`size`，产物统一落 `build/<preset>/` | 🟡 建议 |
+| M44 | **工具链抽象与多版本探测**（`ToolchainProfile`/`ProcessorProfile` JSON、能力探测、降级表、零版本分支纪律） | 把 12.3 写进模板，15.2 一接就要改代码 —— 正是"框架缺失"的典型形态 | `infra/toolchain` 只做数据加载与探测；上层只按能力位选行为；15.2 接入 = 加一份 JSON（§6.12）。**已落地**：`domain/toolchain_profile` + `infra/toolchain_probe` + 自检工具，10.3/12.3/15.2 三版本实测通过（§6.12.2）| 🔴 必须 ✅ 已实现（探测层） |
+| M45 | **调试辅助视图**（SVD 外设寄存器 dock、串口 printf 终端） | IDE 只给内核寄存器视图，外设寄存器与串口都要用户另开工具，"零手工"就断在这里 | 自研 `ide/periphview`（读 SVD）+ `ide/serialdock`；首版可先只做串口，SVD 放 P3 | 🟡 建议 |
+| M46 | **产物定位与工程可移植性**（`CMAKE_RUNTIME_OUTPUT_DIRECTORY` 约定路径、presets 不写绝对工具链路径） | 扫目录取 elf 会取错；presets 写死路径 = 换机就配不过 | 约定 `build/<preset>/<target>.elf`；工具链经 profile 解析（D29） | 🔴 必须 |
+| M47 | **探针枚举/选择/连接模式**（多探针优先级 + 序列号记忆 + under-reset + 驱动冲突提示） | 两块板同插会"随机连错"；老 ST-Link 不 under-reset 连不上 | `ProbeDetector` 列表化 + 显式连接模式（D30） | 🔴 必须 |
+| M48 | **调试期外设冻结**（IWDG/WWDG 停跑） | 断点一停就复位，被误判为"调试器不工作" | 模板 `dbgmcu_init()` + 运行配置开关（D31） | 🔴 必须 |
+| M49 | **C++ 工程变体**（`.cpp`、`__libc_init_array`、`-fno-exceptions -fno-rtti`） | Qt 用户写 C++，不带开关就体积爆炸/链接失败 | 同一套 CMake，切扩展名与开关 | 🟡 建议 |
+| M50 | **源码编码与路径约束**（`-finput-charset=UTF-8`、非 ASCII/超长路径在向导里拦） | 中文注释报 `converting to execution character set`；中文路径偶发失败 | 参数固定带 + 向导路径检查 | 🔴 必须 |
+| M51 | **第三方头警告隔离**（`SYSTEM` include） | 第三方几百条警告淹没用户代码警告 | `target_include_directories(SYSTEM ...)` | 🟡 建议 |
+| M52 | **明确不做清单**（Option Bytes、bootloader/OTA、多 target、RTOS、多核、SVD 写回、非 ST 特调）｜**GUI 不在其列**（见 M55） | 边界不清会让需求无限膨胀 | §15.6 已写死；GUI 单列为 M55，排期 P6 | 🟡 建议 |
+| M53 | **部署工具**（`mcupack-setup.ps1` + `.cmd`：探测 / 安装 / 回滚 / 卸载 / **解压离线包**，含 hash 校验与备份） | 换机器靠手抄路径必然装错版本；装完不校验就会出现"半截 dll"；包不解压则工具链永远缺失 | **已落地并实测**（§15.8，含 `Extract`） | ✅ 已实现 |
+| M54 | **pack 资产分类与商店索引**（20 个包的"能不能编"判定：core 头 / GCC startup / `.ld` / SVD / FLM 有无，精简版与完整版区分） | 商店里混装"只有器件描述"的精简包，用户装完编不了，会被当成插件 bug | 商店条目加"可构建性"字段（器件描述 only / 含 HAL / 含 GCC startup / 含 SPL）；解析器按字段给出"还缺什么"提示（附录 J 已有 20 个包的实测值） | 🔴 必须（P1 商店开工前） |
+| M55 | **GUI（LVGL）与中间件（后期）**：middleware 类型 pack、叠加式组件、显示/触摸适配层、LVGL 8.x 与 9.x 接口差异 | "后期肯定有 GUI"，若现在把 GUI 写成"不做"，后期要重动生成器、商店分类与模板注册表 | **接口先留、工程后做**：① 商店 `kind` 字段；② 组件按"叠加层"注册（不进四套模板本体）；③ 排期 P6，首版不生成 LVGL 工程 | 🟢 后期（P6） |
+
+
+
+
+### 15.2 待你拍板的决策
+
+| # | 决策 | 选项 | 建议 | 影响面 |
+|---|---|---|---|---|
+| D1 | **模板形态** | ✅ **已定（四套并存）**：寄存器 / SPL / LL / HAL，向导内切换 | 按 §6.4.1 实施；P0 先做 REG | 生成器复杂度、P1 工期 |
+| D2 | **工具链是否随插件分发** | ✅ **已定：不捆绑** | 只检测 + 官方链接 + 手动指定（§6.8.4） | 安装体积、离线体验 |
+| D3 | **首批器件清单** | ✅ **已定（M3 先行）**：STM32F103ZET6（LQFP144/512K）、STM32F103VCT6（LQFP100/256K）；F4 暂不做 | 可直接开工；F4 后续补 | P0 验收对象 |
+| D4 | **产品命名与入口位置** | `McuPack` / `MCU Pack Wizard` / 中文名；菜单放“项目→裸机”还是新分类 | **`McuPack`（id）+“MCU Pack”显示名**，归“项目”下 | 插件 id 一旦发布难改（兼容版本靠它） |
+| D5 | **目标受众与发布方式** | 自用 / 开源发布 / 商用 | 先自用跑通，再开源 | 文档投入、支持成本、协议 |
+| D6 | **仓库托管** | GitHub / Gitee / 私有 | 有 GitHub 加速方案时 GitHub；否则 Gitee | CI 选择、分发 |
+| D7 | **IDE 版本策略** | ① 只跟 20.0.2 ② 同时适配 20.x 两个小版本 ③ 等 LTS | **①**（每次升级做一次回归） | 维护成本 vs 用户覆盖 |
+| D8 | **验收口径** | 新用户样本 3~5 人；计时 = 从“点新建”到“断点停住”；成功率 >90%、总耗时 <10 分钟 | 按此写进验收记录表 | P3 是否算完成 |
+| D9 | **许可证组合** | 插件 GPLv3（链接 IDE）+ pyOCD Apache-2.0（可分发）+ OpenOCD GPL-2.0（随包分发需附许可与源码获取方式）+ pugixml MIT | **GPLv3 + 附第三方声明页**，除非你有 Qt 商业许可 | 开源可行性、分发合规 |
+| D10 | **Pack 数据来源** | ✅ **已定：商店在线下载 + 本地导入 + 手动链接** | 见 §6.8，P1 就做，不等 P4 | P1 范围 |
+| D11 | **`mcupack/` 是否入版本库** | 入（团队一致） / 忽略（每人本地生成） | **入**，并在文档说明“设备/探测结果可重生成” | 团队协作、复现 |
+| D12 | **默认后端最终锁定** | ✅ **已定（2026-11-09）：pyOCD 为默认；J-Link 走自家 GDB Server；OpenOCD 兜底** | 三后端并存、默认 pyOCD；P3 的 A/B 只做回归与排序，不再选型 | 用户首体验、报障类型 |
+| D13 | **商店索引源优先级** | ① 只信 Keil `index.pidx` ② pidx 为主 + 厂商官网/GitHub 补充 ③ 全手动 | **②**：pidx 为主，缺包/旧版本时补官方发布页 | 覆盖率、维护成本 |
+| D14 | **加速与代理策略** | 默认关闭镜像 / 内置预设镜像 / 完全自填 | **内置 1~2 个可一键开启的加速前缀 + 支持系统代理 + 允许自填**；默认关闭，透明显示最终 URL | 国内可用性、合规观感 |
+| D15 | **SPL / LL / HAL 资产来源** | STM32CubeF1/F4（GitHub）+ SPL（ST 官网/本地） | **Cube 包下载一次供 LL+HAL 共用；SPL 按经典系列单独取**；都做“按需裁剪”，不整包进工程 | 下载体积、许可、生成器逻辑 |
+| D16 | **下载引擎策略** | ① 只用 Qt 原生 ② Qt 原生为默认 + aria2 可选（按包大小自动建议） ③ 一律 aria2 | **②**：默认 Qt，>50 MB 或弱网提示“切换 aria2”；aria2 不捆绑、用户自备或一键取 | 下载成功率、许可、实现量 |
+| D18 | **Kit / 编译器接入方式** | ① 引导式半自动（P0） ② 自实现 ArmGccToolchain 自动注册（P3） ③ 只用 CLI 构建 | **① 现在做，② 留 P3 评估，③ 只作兜底**；三者都必须保证工程自带 toolchain 文件可独立构建 | 用户首次可用性、P0 工期 |
+| D19 | **是否自定义 ProjectType** | 做 / 不做 | **不做**（§6.10）：纯 CMake 工程 + IDE 自带支持；P0 冒烟验证 Run 配置可挂 | 代码量、升级风险 |
+| D17 | **模块装载形态** | ① 单插件 dll + 内部静态库 ② 基础模块拆独立 dll ③ 拆成两个 Qt Creator 插件 | **①**（§5.5）：部署简单、无跨 dll ABI 风险；静态库仍能给增量编译与边界收益 | 打包、升级、联调成本 |
+| D20 | **调试接入路径**（BareMetal 零导出后必须重定） | ✅ **已定（2026-11-09）：① 自研 RunConfiguration + `Debugger::debuggerRecipe()`** | 不碰任何未导出符号；server 进程由插件 `DebugServerSupervisor` 管；验收 = F5 后断点停住 | P3 工期、调试体验 |
+| D21 | **单元测试框架** | ✅ **已定（2026-11-09）：Qt Test + ctest**（`Qt6Test.lib` 已在本机） | 每个模块一个 `tst_*.cpp`；`build.ps1 -Test` 跑 ctest；CI 以此判红绿 | CI 能否自动判红绿 |
+| D22 | **存储方案**（器件索引/设置/工程态用 SQLite 还是文件） | ✅ **已定（2026-11-09）：不用 SQLite，三层文件**（设置走 `ICore::settings()`、缓存走 `userResourcePath` 下 JSON、工程态走 `mcupack/mcu_project.json`） | 理由与格式见 §6.11；IDE 内无 `sqldrivers/qsqlite.dll`，硬上会运行期静默失败 | 依赖、打包、可 diff 性 |
+| D23 | **基础运行资产怎么拿**（M36） | ① 随插件预置一份 CMSIS + 启动模板 ② 首次生成时从 Cube 下载并缓存 ③ 只用 pack：core 头可行（CMSIS 包）、F1 的 GCC startup 不可行（已被 ARM 模板替代） | **①+②**：预置一份最小集（core_cm3.h + gcc startup + system）保证离线可用；缺失的系列首次联网从 Cube 补并缓存；**2026-11-09 实测修订**：CMSIS Core 头可由 `ARM.CMSIS.5.9.0.pack` 直接提供（不必从 Cube 下载），F1 的 GCC startup 与 `.ld` 用 ARM 官方模板改写（已实测可链接），只剩 `system_stm32f10x.c` 需从 Cube 取| 离线可用性、安装体积 |
+| D24 | **板级默认假设** | HSE=8 MHz / 12 MHz / 让用户首启必选 | **默认 8 MHz + 向导"板级参数"页可改**（12 MHz 只改一个数字，system/PLL 自动重算） | "一键"在非 8 MHz 板上能否成立 |
+| D25 ✅ | **libc 方案**（2026-11-09 定） | newlib-nano + `nosys` + 自写 `syscalls.c` / semihosting / 不上 nano | **newlib-nano + nosys**（体积优先）；`_write` 走串口，semihosting 仅作可选开关 | 镜像体积、printf 是否可用 |
+| D26 ✅ | **编译器版本与语言标准**（2026-11-09 定） | 10.3 / **12.3.1** / 15.2；`-std=gnu11` 或 gnu17 | **12.3.1 + `-std=gnu11`**：15.2 默认 C23 会改 `bool`/`inline` 语义，首版不碰 | 编译期兼容性 |
+| D27 ✅ | **工具链版本扩展策略**（2026-11-09 定） | 12.3 写死 / 能力位驱动 | **能力位驱动**：`ToolchainProfile` + `ProcessorProfile` 纯 JSON，代码零版本分支；15.2 及以后 = 加一份 JSON + 跑一次探测，不改代码（§6.12） | 换编译器时要不要动框架 |
+| D28 | **烧录归属**（谁把镜像写进 flash） | ①插件先调 CLI 烧录再 attach ②交给 gdb `load` | **建议①**：三后端行为统一、失败信息可控、与"仅烧录"按钮复用同一段代码；②在 pyOCD 下依赖 vFlash 实现，跨后端不一致 | "能烧不能调"、失败定位 |
+| D29 | **产物与 presets 的路径策略** | ①绝对路径 ②相对路径 + `MCU_GCC_DIR` 变量 ③完全由 IDE Kit 注入 | **②**：工程可入库、可换机、不依赖 Kit 是否配好 | 工程可移植性 |
+| D30 | **多探针选择策略** | ①总弹窗 ②优先级 + 记住上次序列号（可手改） | **②**：默认零点击，异常时手选 | 一键体验 |
+| D31 | **调试期看门狗冻结** | ①默认冻结 ②默认不冻结 ③每工程开关（默认冻结） | **③**：默认冻结、可关 | "断点停不住"故障率 |
+| D32 | **部署工具形态** | ① PowerShell 脚本 + `.cmd` ② 打包成 MSI/EXE ③ 随 IDE 安装包分发 | **①** 现在就用（零依赖、可 diff、可远程跑）；②在需要给非开发同事时再做，且必须带签名（M34） | 分发成本、可信度 |
+
+
+### 15.3 建议的补齐顺序（开工前必须先落的 8 项）
+
+1. ✅ ~~D1 模板形态 / D3 首批器件~~ —— **已定（四套并存；验证仅 F103ZET6 + F103VCT6）**
+2. 写 **M1 模板规范（四套）**：每套的文件清单 + 裁剪规则 + 1 个样例工程
+3. 出 **M3 + M16 线框**：向导 5 页（含模板选择页）+ 商店页（含下载/校验/失败态）
+4. 定 **M4 非功能指标**（含“商店列表首屏 ≤3s”“下载校验失败率 0”）
+5. 落 **M5 + M17 安全与校验**（zip-slip、参数数组调用、包校验链）与 **M12 样本清单**
+6. 确认 **D13/D14/D15/D16**（索引源、加速策略、Cube/SPL 资产来源、下载引擎）—— 决定 P1 的下载器与裁剪器怎么写
+7. **先落 M44 再走通 M23 + M24**（工具链抽象 + Kit 引导 + `arm-none-eabi.cmake` + presets，命令行可构建；顺序不能反，否则 `arm-none-eabi.cmake` 会把 12.3 写死）—— 这是 P0 真正的前置，比模板还早；顺带做 M25 那条冒烟
+8. ✅ ~~定 D20~~ —— **已定（2026-11-09）路线①：自研 RunConfiguration + `Debugger::debuggerRecipe`**；M29 待实现（P3）
+
+> 这 8 项不定，P0/P3 的代码结构会返工；其余（M7~M15）可以边做边补。
+> **已完成，无需再排**：D1/D3（模板与首批器件）、P-1 骨架、P0-1 解析层（附录 G）。
+
+---
+
+### 15.4 复审结论（2026-11-09）：**不完善**，3 处硬事实修正 + 7 项新缺口
+
+判断标准仍是一条：**晚定就会返工**。本次是拿"实装文件的真实导出表"去反证正文假设，不是读一遍觉得齐了。
+
+#### A. 三处硬事实（已用工具实测，不是推测）
+
+| # | 实测 | 影响 |
+|---|---|---|
+| 1 | `BareMetal.dll` 导出符号总数 **2**（`qt_plugin_instance` / `qt_plugin_query_metadata_v2`）；36 个头文件导出宏 **0** | 推翻 §3.4 / §6.6：设备、Provider、注册表、BareMetalRunConfiguration **全部不可链接** → 一键调试必须自研 RunConfiguration（D20） |
+| 2 | `Debugger.dll` 导出 `Debugger::DebuggerRunParameters`、`DEBUGGER_EXPORT QtTaskTree::Group debuggerRecipe(RunControl*, const DebuggerRunParameters&, modifier)`、`SimpleDebugRunnerFactory`；`debuggerrunparameters.h` 不单独发（定义在 `debuggerengine.h` L77） | D20 路线① **可行**，且有公开入口，不用碰内部符号 |
+| 3 | `ProjectExplorer.dll` 导出 `RunConfiguration` / `RunConfigurationFactory` / `RunWorkerFactory`(`setSupportedRunConfigs`) / `RunControl`；`Qt6Test.lib` 在本机 | 运行配置与单测都不需要额外依赖；M30 可直接开工 |
+
+#### B. 新增缺口（已并入 §15.1；M29/M30 的决策已定，待实现）
+
+| # | 缺口 | 优先级 |
+|---|---|---|
+| M29 | 调试运行配置自研（D20 的落地物） | 🔴 必须 |
+| M30 | 单元测试框架与 ctest 接入（Qt Test 已在位） | 🔴 必须 |
+| M31 | 器件索引与缓存（10 万器件的结构、失效、线程） | 🟡 建议 |
+| M32 | 设置与状态持久化（QSettings 与 `mcupack/` 的职责边界） | 🟡 建议 |
+| M33 | 生成失败回滚与并发（临时目录 + 原子重命名） | 🟡 建议 |
+| M34 | 分发与签名（zip + 许可声明 + 未签名提示） | 🟡 建议 |
+| M35 | 探针驱动检测（驱动缺失 / 设备被占用 / 端口冲突） | 🔴 必须 |
+
+#### C. 已确认没有遗漏的部分（可以直接开工的）
+
+- **架构**：§5.1 五层单向依赖、§5.2 模块清单、§5.4 八条防上帝类规则、§5.5 单 dll + 三静态库 —— 已与实装代码一致（`domain` / `infra` / `ui` / `app` / `ide` 目录规划不变）。
+- **解析**：§6.1 + G.6 —— 两个真实 pack（95 / 149 器件）实测通过，含族继承、容量取 `IROM1`、variant 反查、zip 按需读。
+- **构建**：§3.1 + G.2/G.3 —— `PLUGIN_DEPENDS QtCreator::Core`、AUTOMOC、产物落 `lib/qtcreator/plugins` 三条硬约定已固化成 `build.ps1`。
+- **首批范围**：F103ZET6 + F103VCT6，F4 不验证但解析层已通用（接口不写死）。
+- **商店**：§6.8 数据源/降级链/校验/aria2 回退 + F.2/F.5 字段级定义齐全。
+
+#### D. 仍需你拍板的老项（不影响现在写代码，但影响 P1/P2）
+
+D4 产品命名、D5 受众与发布、D6 仓库托管、D7 IDE 版本策略、D8 验收人选、D11 `mcupack/` 是否入库、D12 默认后端锁定、D13~D16、D18、D19。
+其中 **D12（pyOCD vs OpenOCD 默认后端）** 建议现在就定 pyOCD：理由见 §6.6.7 —— 免 cfg、直接吃 `.pack`、三探针统一。
+**D20 / D21 是本次新增，必须在 P3 前定，否则等于白写调试层。**
+
+#### E. 正文过期项（已在本轮修正）
+
+| 位置 | 原状态 | 修正 |
+|---|---|---|
+| §9 P-1 | "当前阻塞点" | ✅ 已完成（附录 G 全流程） |
+| §9 P0 | 未标进度 | 标注 P0-1 解析层已完成、P0-2 向导待做 |
+| §3.4 / §6.6 | "复用 BareMetal" | 加 ⚠️ 修正块，改指 D20 |
+| §2.2 / §2.3 | 写 VS 2022 未装、Qt 6.11.x 缺失 | 已改写：VS 2026 18.12 + MSVC 14.44、Qt **6.11.3**；G1/G2 标 ✅ 已解决 |
+
+### 15.5 第二轮方向审计（2026-11-09）：6 个方向、证据在手
+
+前两轮补的是"项"（缺口/决策），这轮改按**方向**扫，问的是"这件事有没有人负责、有没有落点"。
+
+| 方向 | 结论 | 证据 / 落点 |
+|---|---|---|
+| **基础运行资产** | ❌ 原来缺，现已补（M36 / D23）。**补充（2026-11-09）**：CMSIS 包补上了 core 头（30 个），F4 pack 自带 23 个 GCC startup；仅 F1 缺 GCC startup 与 `.ld`，已用 ARMCM3 官方模板验证可产出地址正确的 F103ZE 固件| 实测 F1 pack：`core_cm3.h` 0 个、`gcc` 条目 0 个、startup 42 个全是 ARM 语法 → "只吃 pack"生成不出 GCC 工程 |
+| **板级参数** | ❌ 原来缺（M37 / D24） | 规划只写了"器件最大时钟 72 MHz"，没写"板子晶振多少"。8 MHz 假设错一个数字，串口全错、现象像"芯片坏了" |
+| **订购型号别名** | ❌ 原来缺（M38） | F103 在 pdsc 里没有 `<variant>`，`ZET6→ZE` 只能靠规则；P0-2 向导第一屏就要用 |
+| **多来源冲突** | △ 只覆盖了 pack 级（6.8.3），没覆盖器件级（M39） | 两个 pack 都含 `STM32F103ZE` 时静默取后者，内存映射可能悄悄变 |
+| **健壮性/隔离** | △ M5 只管 zip-slip（M40） | 畸形 pdsc 在主线程解析崩溃 = 整个 IDE 崩；zip bomb 没有总量上限 |
+| **UI 与 IDE 一致性** | △ 完全没提（M41） | 暗色主题/高 DPI/空状态/首次引导，缺一个就显得"不是 IDE 的一部分" |
+
+已确认**不需要新增方向**的（看过，够用）：构建接入（§6.9 + M23/M24）、商店下载链（§6.8 + F.2/F.5）、工具链兼容（§7）、架构分层（§5）、许可（D9）、日志与诊断包（M8）、i18n（M9）、安装升级（M10）。
+
+### 15.6 第三轮审计：真机上会咬人的 7 个点 + 明确不做清单
+
+前两轮扫的是"要做什么、从哪来"，这一轮只问一句话：**这套东西拿到一块真板子上，哪里会立刻坏？** 结论是下面 7 条，全部是"编译能过、逻辑没错、但用户第一次用时就会卡住"的类型。
+
+| # | 缺口 | 为什么现在不补就会出事 | 处置 | 级别 |
+|---|---|---|---|---|
+| **M46** | **产物定位与工程可移植性**：`CMAKE_RUNTIME_OUTPUT_DIRECTORY` 固定到 `build/<preset>/`，RunConfig 按**约定路径**取 elf（不扫目录）；`CMakePresets.json` 里**不写工具链绝对路径** | ① 扫目录找 elf，多 target 时取错文件；② presets 写死 `D:/Qt/...`，工程换台机器/换个人就配不过 | 约定 + `MCU_GCC_DIR` 由 profile 解析；presets 只引用变量 | 🔴 |
+| **M47** | **探针枚举、选择与连接模式**：多探针同时插入时选谁（序列号记忆 + 优先级 J-Link > CMSIS-DAP > ST-Link）；`connect under reset` / `pre-reset` 选项；ST-Link 的 WinUSB 与 J-Link 驱动共存冲突 | 老 ST-Link 必须 under-reset 才连得上；两块板都插着时"随机连到另一块"是最难查的故障 | `ProbeDetector` 输出列表 + 记住上次序列号 + 显式连接模式；驱动冲突给可操作提示 | 🔴 |
+| **M48** | **调试期外设冻结（看门狗）**：断点一停，IWDG/WWDG 继续跑 → 芯片复位，"断点停不住"被误判成调试器坏了 | 这是裸机调试最经典的假故障；用户一定会遇到 | 模板提供 `dbgmcu_init()`（`DBGMCU_CR` 的 WDG_STOP 位）+ 运行配置里"调试时冻结看门狗"默认开 | 🔴 |
+| **M49** | **C++ 工程支持**：`.cpp` 源、`__libc_init_array`（静态构造）、`-fno-exceptions -fno-rtti -fno-use-cxa-atexit` | Qt 用户天然写 C++；不带这几个开关，一用 `std::` 就体积爆炸或链接失败 | 模板加一个 C++ 变体（同一套 CMake，只切扩展名与开关） | 🟡 |
+| **M50** | **源码编码与路径约束**：`-finput-charset=UTF-8 -fexec-charset=UTF-8`；工程路径含中文/空格/过长时**在向导里就拦** | 中文注释不报错但会乱码或直接 `error: converting to execution character set`；中文路径下 ninja/gcc 偶发失败 | 编译参数固定带；向导对路径做 ASCII + 长度检查并给建议目录 | 🔴 轻量 |
+| **M51** | **第三方头警告隔离**：用 `target_include_directories(SYSTEM ...)` 包 SPL/HAL/CMSIS 头 | 否则 `-Wall -Wextra` 一开，几百条第三方警告把用户自己代码的警告淹掉，等于没有警告 | SYSTEM include；用户代码才吃 `-Wall -Wextra` | 🟡 |
+| **M52** | **明确不做清单**（写进文档与商店页脚，不再每轮被追问）｜**GUI 例外，见下方边界修订** | 边界不清，需求会无限膨胀 | 见下表 | 🟡 |
+
+**M52 明确不做（Scope-out，首版与 P3 都不做）**：
+
+| 不做的事 | 理由 |
+|---|---|
+| Option Bytes / 读保护 / 写保护编程 | pack 里确有 `STM32F10x_OPT.FLM`，但改选项字节会锁死芯片，风险远大于收益 |
+| Bootloader / OTA / 双区升级 | 属于应用层方案，不是"从零建工程"的必需件 |
+| 一个工程多 executable target（boot + app） | 首版单 target；CMake 本身支持，用户可自己加 |
+| RTOS（FreeRTOS/RT-Thread）集成 | 模板只给裸机；RTOS 有自己的工程体系 |
+| 多核 / 双核调试 | F1/F4 单核 |
+| 通过 IDE 写外设寄存器（SVD 写回） | 只读视图（M45）；写回涉及寄存器语义校验，风险高 |
+| 非 ST 厂商器件的"特调" | 接口通用即可（M38 别名、M39 冲突已定规则），不逐个适配 |
+| 自定义 ProjectType | D19 已定不做 |
+
+**边界修订（2026-11-09）：GUI（LVGL）不是"不做"，是"排期在后"**
+
+用户明确表态"后期肯定有 GUI"，因此把 GUI 从"不做"改为"预留接口、后期交付"，避免后期回来动生成器与商店分类：
+
+| 项 | 定论 | 说明 |
+|---|---|---|
+| LVGL 类中间件是否进商店 | **进** | `LVGL.lvgl` 8.4.0（LTS）/ 9.5.0 已在 `tools` 里，属 middle-ware 包（0 器件），商店按"中间件"分类 |
+| 首版是否生成 LVGL 工程 | **否** | 四套模板只到"裸机 + 外设"，不生成 GUI 工程 |
+| 接口要不要现在留 | **要**（成本极低） | ① 商店条目加 `kind = dfp / cmsis / middleware` 字段；② 模板注册表允许"叠加式组件"（后续 `lvgl` + 显示驱动作为可选层，不塞进四套模板本体）；③ 构建层不做 `if (version)` 判断（沿用 D27 的能力位思路） |
+| 排期 | **P6**（P5 之后） | 需要显示/触摸驱动适配层与 LVGL 8/9 两代接口差异处理，属独立工作量，不混进 P1~P3 |
+
+
+### 15.7 第三轮新增决策（待拍板）
+
+| # | 决策 | 选项 | 建议 | 影响 |
+|---|---|---|---|---|
+| D29 | **产物与 presets 的路径策略** | ①绝对路径（简单、换机即坏）②相对路径 + `MCU_GCC_DIR` 变量 ③完全由 IDE Kit 注入 | **②**：工程可入库、可换机，不依赖 IDE 是否配好 Kit | 工程可移植性 |
+| D30 | **多探针选择策略** | ①总是弹窗让用户选 ②优先级 + 记住上次序列号（可手改） | **②**：默认零点击，异常时能手选 | 一键体验 |
+| D31 | **调试期看门狗冻结** | ①默认冻结 ②默认不冻结 ③做成每工程开关（默认冻结） | **③**：默认冻结、可关；在不该冻结的场合留出口 | "断点停不住"类故障率 |
+
+### 15.8 部署工具（已落地并实测）：换机器装 / 更新 / 回滚一条命令
+
+用户诉求：**后期把 dll 更新到其他机器上要方便，并且能顺手探一下那台机器的环境**。因此不再靠手抄路径，落一个零依赖的部署工具。
+
+**产物（已在仓库里，非规划）**：
+
+| 文件 | 作用 |
+|---|---|
+| `tools/setup/mcupack-setup.ps1` | 全部逻辑；按 **Windows PowerShell 5.1 兼容**写（其他机器不必装 pwsh 7） |
+| `tools/setup/mcupack-setup.cmd` | 双击入口；自动选 `pwsh.exe`，没有就退回 `powershell.exe` |
+
+**命令**：
+
+```bat
+mcupack-setup.cmd Check                  :: 只探测，不改任何文件
+mcupack-setup.cmd Install                :: 备份旧 dll → 装 build 里的新 dll → 校验 hash
+mcupack-setup.cmd Install -Dll D:\x\McuPack.dll   :: 换机器更新：直接给要装的 dll
+mcupack-setup.cmd Rollback               :: 回滚到最近一次备份
+mcupack-setup.cmd Uninstall [-Purge]     :: 卸载（默认留备份，改名回 .dll 即可恢复）
+mcupack-setup.cmd Extract                :: 把 tools 里的离线包解压到 tools\sdk\（已就绪的跳过）
+mcupack-setup.cmd Extract -Only gcc12    :: 只解压某个包；加 -Force 才重解
+```
+
+**Extract：一键解压离线包（落到 `tools\sdk\<名称>\`）**
+
+| 压缩包 | 落位 | 就绪标志 |
+|---|---|---|
+| `xpack-arm-none-eabi-gcc-12.3.1-*.zip` | `sdk\gcc-12.3\` | `bin\arm-none-eabi-gcc.exe` |
+| `xpack-arm-none-eabi-gcc-10.3.1-*.zip` | `sdk\gcc-10.3\` | 同上 |
+| `xpack-arm-none-eabi-gcc-15.2.1-*.zip` | `sdk\gcc-15.2\` | 同上 |
+| `pyocd-windows-0.46.1.zip` | `sdk\pyocd\` | `pyocd.exe` |
+| `xpack-openocd-0.12.0-7*.zip` | `sdk\openocd\` | `bin\openocd.exe` |
+| `aria2-1.37.0-win-64bit-build1.zip` | `sdk\aria2\` | `aria2c.exe` |
+| `ninja-win.zip` | `sdk\ninja\` | `ninja.exe` |
+
+规则与坑（都已验证）：
+
+- **只处理工具类包**。`pyOCD-0.46.1.zip`（源码分发）、`qt-creator-opensource-src-*.zip`、`Git-*.exe`、`qtcreator_dev.7z` 明确跳过 —— 混进来会把 `sdk` 塞满源码。
+- **每个包都先解到 `_tmp-<key>`，再把唯一的顶层目录改名成目标名**。原因是各压缩包的顶层目录名完全不统一（`xpack-arm-none-eabi-gcc-12.3.1-1.2/`、`xpack-openocd-0.12.0-7/`，pyOCD 干脆是 `_internal` + `pyocd.exe` 平铺），直接解会得到一堆版本号目录，后续按固定路径探测就找不到。
+- **`-Only <key>`** 只处理一个（`gcc12`/`gcc10`/`gcc15`/`pyocd`/`openocd`/`aria2`/`ninja`）；已就绪自动跳过，`-Force` 才重解（重解前先删目标目录，再重新解到临时目录，避免半截状态）。
+- **空间预检**：按压缩体积 3 倍估剩余空间，不够直接失败（退出码 7）。
+- **路径归一**：`-ToolsRoot` 既可给仓库根（`E:\work\mcuPlugin`），也可给 `tools` 目录，脚本自己判断真正放包的层；否则在 `tools\*.zip` 上静默匹配不到（这是本轮实测撞到的真实 bug）。
+- **多版本 gcc 的取值顺序**：探测时按 `gcc-12.3` → `gcc-10.3` → `gcc-15.2` 依次取第一个存在者，与 **D26** 的默认工具链一致。若只按目录名排序，`gcc-15.2` 会被选上（本轮实测撞到，已修）。
+- 多版本同时解压是**刻意保留**的：M44/D27 的能力探测要能对着 10.3 / 12.3 / 15.2 三套真包跑回归，验证"零版本分支"确实成立。
+
+
+**它探测什么**（`-Json` 可出机器可读结果，`-Log <文件>` 落 UTF-8 日志，便于远程机器回传）：
+
+| 项 | 判定方式 | 失败时的话术 |
+|---|---|---|
+| IDE 安装目录 | 扫 `D:\Qt` / `C:\Qt` / `%ProgramFiles%\Qt` / `%LOCALAPPDATA%\Programs\Qt` 下的 `qtcreator-*`，用 `bin\qtcreator.exe` + `lib\qtcreator\plugins` 双重校验 | 未找到 → 提示用 `-IdePath` 指定，退出码 2 |
+| IDE 内置 Qt | 读 `bin\Qt6Core.dll` 的产品版本，与本项目基线 `6.11` 比对 | 不符只警告；`-Strict` 才拦，退出码 3 |
+| 插件目录现状 | 是否有 `McuPack.dll`、大小、时间、SHA256；目录里是否混入多个 `McuPack*.dll`（M22 的校验点） | 多份时告警，避免"装了旧版还在生效" |
+| 待装 dll | 默认找 `build\lib\qtcreator\plugins\McuPack.dll`，可用 `-Dll` 覆盖 | 缺失 → 退出码 6 |
+| 工具链/工具 | `arm-none-eabi-gcc` / `pyocd` / `openocd` / `JLinkGDBServerCL` / `cmake` / `ninja`，能找到就打印版本 | 缺失时点名，并列出 `tools` 里**尚未解压**的离线包 |
+| 调试探针 | `Get-PnpDevice` 枚举含 J-Link / ST-Link / CMSIS-DAP / DAPLink 的在线设备 | 无设备时明确写"未检测到探针"，不报错 |
+
+**安装的安全性**（这几条是"换机器"场景的关键）：
+
+1. IDE 正在运行 → **默认拒绝**（退出码 4）；`-Force` 才继续（最终仍由 Windows 文件锁裁决）。
+2. 覆盖前先 `McuPack.dll.bak-yyyyMMdd-HHmmss` 备份，回滚取**最新一份**。
+3. 复制后**重新算 SHA256 与源比对**，不一致即退出码 5 —— 不会出现"看似装上了、其实是半截文件"。
+4. 已安装版本与源 hash 相同 → 打印"已是最新"并跳过（`-Force` 才强制覆盖），避免每次 CI 都产生一堆备份。
+5. 卸载默认**改名保留**（`.bak-uninstalled-*`），`-Purge` 才真删 —— 误卸载可当场救回。
+
+**本轮实测记录（全部通过）**：
+
+| 场景 | 结果 |
+|---|---|
+| `Check -IdePath D:\Qt\qtcreator-20.0.2` | 正确识别 IDE、Qt `6.11.2.0`、已装 dll 190464 B、hash 与 build 一致 → "已是最新" |
+| 假 IDE 目录（TEMP 下构造）Install | 备份 → 复制 → hash 校验通过，退出码 0 |
+| 同上 Rollback | 恢复为备份里的 7 字节旧文件（`content=OLD-DLL`），退出码 0 |
+| 同版本再装一次 | 打印"[跳过] 已是最新"，不产生多余备份 |
+| `Extract -Only ninja` | 解压到 `tools\sdk\ninja\ninja.exe`，退出码 0 |
+| `Extract -Only openocd/pyocd/gcc12` | `tools\sdk\` 落地 `gcc-12.3 / pyocd / openocd / ninja`，gdb 与 `nosys.specs` 均在位 |
+| 解压后重跑 `Check` | 由"还缺 3 项工具"变为 **6/6 全 OK**：gcc 12.3.1、pyOCD 0.46.1、OpenOCD 0.12.0、J-Link、CMake 3.30.5、Ninja 1.12.1 |
+| 真实 IDE | **全程未被写入**（安装前 hash 与安装后一致） |
+
+**退出码全表**：0 成功 / 2 未找到 IDE（`Extract` 不受此限）/ 3 Qt 版本不符（`-Strict`）/ 4 IDE 运行中拒绝覆盖 / 5 复制后 hash 校验失败 / 6 源 dll 缺失 / 7 空间不足。
+
+**已知限制（写清楚，避免误用）**：
+
+- 不支持热加载：装完必须重启 Qt Creator（IDE 没有插件热替换机制）。
+- 解压只覆盖 `tools` 里的**已知工具包**（上表）。J-Link 是安装程序（`JLink_Windows_*.exe`），不由 `Extract` 处理，需手工装或解压到 `tools\JLink_Windows_V812g_x86_64\`（本机已是解压态，探测能识别）。
+- 无代码签名校验：内网/自用可接受；对外分发要等 M34（分发与签名）。
+- 输出用 `Write-Host`（保留颜色），**管道捕获不到**；要留证据请用 `-Log` 或 `-Json`。
+
+**与既有模块的关系**：这就是 **M10（安装升级与 IDE 版本校验）** 的第一块实物，同时替 **M22（打包形态校验）** 做了"插件目录里是否只有一个 McuPack dll"的检查，替 **M47** 做了探针枚举的探路。
+
+## 附录 I：编译 / 链接全链路（工具、参数、产物）
+
+> 目的：从 `.c/.s` 到 `.elf/.hex/.bin` 再到板子上，每一环用哪个 exe、带哪些参数、缺了会怎样。全部按实物核对过（xPack GCC 12.3.1 包内 41 个 exe、specs 齐全；CMake 3.30.5；Ninja 1.12.1）。
+
+### I.1 阶段表
+
+| # | 阶段 | 工具（包内真实文件名） | 关键参数 | 缺了会怎样 |
+|---|---|---|---|---|
+| 1 | 预处理 + 编译 | `arm-none-eabi-gcc.exe` | `-mcpu=cortex-m3 -mthumb -mfloat-abi=soft -std=gnu11 -Og -g3 -gdwarf-4 -ffunction-sections -fdata-sections -fno-common -Wall -Wextra` + `-I… -D…` | 无（这是主编译器） |
+| 2 | 汇编（startup） | 同一个 `gcc.exe`（内部调 `as.exe`） | 与阶段 1 同一组 `-mcpu/-mthumb` | startup 的 `-mcpu` 与 C 文件不一致 → 链接报 "incompatible" |
+| 3 | 归档（可选） | `arm-none-eabi-ar.exe` / `ranlib.exe` | — | 只影响"把库做成 .a"，首版可不做 |
+| 4 | **链接** | `arm-none-eabi-gcc.exe`（驱动 `ld.bfd`） | `-T<mcu.ld> -Wl,-Map=<name>.map,--gc-sections,--print-memory-usage` `--specs=nano.specs --specs=nosys.specs` | 少 `nano.specs` → flash 直接多吃 20~40 KB；少 `nosys.specs` → 报 `_write/_sbrk/_close` 一堆 undefined |
+| 5 | 产物转换 | `arm-none-eabi-objcopy.exe` | `-O ihex` / `-O binary` | 没有 hex/bin，产线烧录与"交付镜像"缺一半 |
+| 6 | 体积核对 | `arm-none-eabi-size.exe`（或链接期 `--print-memory-usage`） | `elf` | 超 Flash 只能刷板时才发现 |
+| 7 | 反汇编（可选） | `arm-none-eabi-objdump.exe` | `-d -S` | 仅排障用 |
+| 8 | 烧录 | `pyocd.exe`（默认）/ `JLink.exe` / `openocd.exe` | 见 I.4 | — |
+| 9 | 调试 | `arm-none-eabi-gdb.exe` + server | `target extended-remote localhost:3333` | — |
+
+> 包内 `bin/` 同时有 `ar.exe`/`ld.exe`/`objcopy.exe` 这类**无前缀**别名，脚本里统一用**带前缀**的名字，避免和系统里别的工具撞。
+
+### I.2 CMake 侧必须做对的四件事（错一件就配不过或链不上）
+
+1. **`set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)`**
+   CMake 首次配置会试编一个可执行文件；裸机没有 startup 和链接脚本，这一试**必然失败**，表现为 "The C compiler is not able to compile a simple test program"。这是交叉编译最经典的坑。
+2. **工具链文件里用绝对路径指编译器**，不依赖 PATH：`CMAKE_C_COMPILER = <sdk>\gcc-12.3\bin\arm-none-eabi-gcc.exe`，同时给 `CMAKE_ASM_COMPILER`、`CMAKE_OBJCOPY`、`CMAKE_SIZE`、`CMAKE_EXECUTABLE_SUFFIX=.elf`、`CMAKE_SYSTEM_NAME=Generic`、`CMAKE_SYSTEM_PROCESSOR=cortex-m3`。
+3. **`-T` 链接脚本用绝对路径或相对 `CMAKE_CURRENT_SOURCE_DIR`**，别写反斜杠（`\` 会把 CMake 转义吃掉，和 G.2 第 4 条是同一个坑）。
+4. **`--gc-sections` 必须配 `-ffunction-sections -fdata-sections`**，只开一边等于没开。
+
+工具链文件骨架（`cmake/arm-none-eabi.cmake`，M24 的产物）：
+
+```cmake
+set(CMAKE_SYSTEM_NAME Generic)
+set(CMAKE_SYSTEM_PROCESSOR cortex-m3)
+set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)   # 关键
+set(MCU_GCC_DIR "${CMAKE_CURRENT_LIST_DIR}/../tools/sdk/gcc-12.3/bin")
+set(CMAKE_C_COMPILER   "${MCU_GCC_DIR}/arm-none-eabi-gcc.exe")
+set(CMAKE_ASM_COMPILER "${MCU_GCC_DIR}/arm-none-eabi-gcc.exe")
+set(CMAKE_OBJCOPY      "${MCU_GCC_DIR}/arm-none-eabi-objcopy.exe")
+set(CMAKE_SIZE         "${MCU_GCC_DIR}/arm-none-eabi-size.exe")
+set(CMAKE_EXECUTABLE_SUFFIX ".elf")
+set(MCU_CPU_FLAGS "-mcpu=cortex-m3 -mthumb -mfloat-abi=soft")
+set(CMAKE_C_FLAGS_INIT   "${MCU_CPU_FLAGS} -std=gnu11 -ffunction-sections -fdata-sections")
+set(CMAKE_EXE_LINKER_FLAGS_INIT "--specs=nano.specs --specs=nosys.specs -Wl,--gc-sections")
+```
+
+### I.3 每一环"缺工具"的真实后果（这张表就是防"框架缺失"的清单）
+
+| 如果缺 | 现象 | 我们怎么避免 |
+|---|---|---|
+| `nano.specs` 没带 | 编译链接都成功，**但 flash 占用翻倍**，小容量板（VC 256K）可能直接超 | 模板的链接参数固定带上，`size` 断言兜一层 |
+| `nosys.specs` 没带 | 链接报 `undefined reference to _write/_sbrk/_close/_lseek/_read/_fstat/_isatty` | 模板自带 `syscalls.c`（`_write` 走串口、`_sbrk` 用 linker 的 `_end`） |
+| `objcopy` 没配 | 只有 elf，没有 hex/bin | CMake 里 `CMAKE_OBJCOPY` 显式赋值 + `POST_BUILD` 生成 |
+| `size` 没配 | 没人知道还剩多少 flash | `POST_BUILD` 打印 size 并做上限断言（M4 指标） |
+| `gdb` 与 `gcc` 不同套装 | 断点错位、变量读不出来 | 探测时校验"同目录存在 `arm-none-eabi-gdb.exe`"（§7.1 铁律） |
+| `pyocd` 缺 | 默认后端起不来 | 商店/下载中心给链接；同时 J-Link、OpenOCD 两条兜底 |
+| `openocd` 的 `scripts/` 没带 | `source [find target/stm32f1x.cfg]` 找不到文件 | 只解压整个 xPack 包（含 `scripts/`），不单独拷 exe |
+| 链接脚本 `.ld` 缺失 | `cannot find linker script` | 由 `LdBuilder` 生成（附录 H.2），不依赖外部文件 |
+| `--print-memory-usage` 被老链接器忽略 | 无提示 | 用 `size` 兜底，不依赖单一手段 |
+
+### I.4 烧录 / 调试三条后端的具体命令
+
+```powershell
+# pyOCD（默认）：器件参数与 Flash 算法都来自 pack
+pyocd flash -t STM32F103ZE --pack <pack路径> firmware.hex
+pyocd gdbserver -t STM32F103ZE --pack <pack路径> -p 3333
+
+# J-Link（优先探针）
+JLink.exe -device STM32F103ZE -if SWD -speed 4000 -CommanderScript flash.jlink
+JLinkGDBServerCL.exe -device STM32F103ZE -if SWD -speed 4000 -port 3333
+
+# OpenOCD（兜底；不吃 .FLM，走内置驱动 + flash size）
+openocd -f interface/stlink.cfg -f target/stm32f1x.cfg `
+        -c "adapter speed 4000" -c "program firmware.hex verify reset exit"
+```
+
+### I.5 由此新增的缺口与决策
+
+| # | 内容 | 级别 |
+|---|---|---|
+| M42 | **链接期要件**（`nano.specs`/`nosys.specs`/`syscalls.c`/`gc-sections`/`CMAKE_TRY_COMPILE_TARGET_TYPE`/`map`/`size` 断言） | 🔴 必须 |
+| M43 | **后处理与产物规范**（`.elf/.hex/.bin/.map/.lst` 命名、`POST_BUILD`、体积上限断言、`CMAKE_EXECUTABLE_SUFFIX`） | 🟡 建议 |
+| D25 ✅ | **libc 方案（2026-11-09 已定）**：newlib-nano + `nosys` + 自写 `syscalls.c` | **已定：newlib-nano + nosys**，`_write` 走串口，semihosting 只作开关（§6.12 / I.7） |
+| D26 ✅ | **编译器版本与语言标准（2026-11-09 已定）**：12.3.1 + `-std=gnu11` | **已定**；15.2 默认 C23，靠 profile 显式给 `-std=gnu11` 抹平（§6.12） |
+| D27 ✅ | **工具链版本扩展**（已定）：能力位驱动，`ToolchainProfile` 纯 JSON | 15.2 及以后 = 加 JSON + 探一次，不改代码（§6.12） |
+| D28 | **烧录归属**：插件先 CLI 烧录再 attach | **建议①**（三后端统一）；②靠各后端 vFlash，跨后端不一致 |
+
+### I.6 排障表（把"看起来像编译器坏了"的现场直接对上号）
+
+| 报错 / 现象 | 真因 | 处置 |
+|---|---|---|
+| `The C compiler is not able to compile a simple test program` | 缺 `CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY` | 见 I.2 第 1 条 |
+| `undefined reference to '_write' / '_sbrk' / '_close'` | 既没带 `nosys.specs`，也没自写 `syscalls.c` | 二者取一；我们走自写（I.7） |
+| `conflicting types for '_write'` | newlib 4 改了签名 | 按 `__NEWLIB__` 分支（§6.12） |
+| `cannot find nano.specs` / `-lc_nano` 找不到 | profile 的 `binDir` 与 lib 目录不是同一套装 | profile 必须指向同一解压根 |
+| `unrecognized command-line option '-mcpu=cortex-m33'` | `ProcessorProfile` 超出该编译器支持范围 | 探测 `--target-help` 的 cpu 列表后再报错 |
+| `cannot find linker script` | `.ld` 未生成或路径含反斜杠 | `LdBuilder` 生成 + 正斜杠 |
+| 编过了但 flash 翻倍 | 少了 `--specs=nano.specs` | 加回；`size` 断言兜底 |
+| `section .text will not fit in region FLASH` | 器件容量取错（用了 FLM 的 512K 而非 `IROM1`） | 容量以 `IROM1` 为准（G.4 已记） |
+
+### I.7 模板自带 `syscalls.c`（D25 落地，可直接拷进模板）
+
+```c
+/* syscalls.c —— newlib-nano 的最小桩：printf 走串口，堆从 _end 起 */
+#include <errno.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+
+extern char _end;                                  /* 由 mcu.ld 提供 */
+extern void board_uart_write(const char *data, unsigned len);  /* 模板 board.c 提供 */
+
+#if defined(__NEWLIB__) && __NEWLIB__ >= 4
+ssize_t _write(int fd, const void *buf, size_t len)
+#else
+int _write(int fd, char *buf, int len)
+#endif
+{
+    (void)fd;
+    if (buf && len) board_uart_write((const char *)buf, (unsigned)len);
+    return (int)len;
+}
+
+#if defined(__NEWLIB__) && __NEWLIB__ >= 4
+void *_sbrk(ptrdiff_t incr)
+#else
+void *_sbrk(int incr)
+#endif
+{
+    static char *heap = &_end;
+    char *prev = heap;
+    char *next = heap + incr;
+    if (next > (char *)0x20000000 + 0x10000) { errno = ENOMEM; return (void *)-1; }  /* 上限由 LdBuilder 按 IRAM1 填 */
+    heap = next;
+    return prev;
+}
+
+int   _read(int fd, char *buf, int len)          { (void)fd; (void)buf; (void)len; return 0; }
+int   _close(int fd)                             { (void)fd; return -1; }
+int   _fstat(int fd, struct stat *st)            { (void)fd; st->st_mode = S_IFCHR; return 0; }
+int   _isatty(int fd)                            { (void)fd; return 1; }
+off_t _lseek(int fd, off_t off, int whence)      { (void)fd; (void)off; (void)whence; return 0; }
+int   _kill(int pid, int sig)                    { (void)pid; (void)sig; errno = EINVAL; return -1; }
+int   _getpid(void)                              { return 1; }
+void  _exit(int code)                            { (void)code; for (;;) { } }
+```
+
+> 注意：`_sbrk` 里的 `0x20000000 + 0x10000` 是 F103ZE 的示例上限，实际由 `LdBuilder` 从 `IRAM1` 生成常量，**不要留成硬编码**。
+
+## 附录 J：`tools` 下 20 个 pack 实测盘点（2026-11-09）
+
+盘点方式：Python `zipfile` 直接读包，统计 pdsc 器件数、`core_cm*.h`、`/gcc/startup_*.S`、`.ld`、`.svd`、`.flm`、SPL/HAL/LL、CMSIS-Driver 头、例程目录。原始结果见 `_pack_survey.txt` / `_pack_detail.txt`。
+
+| 包 | 器件 | core 头 | GCC startup | .ld | 关键资产 | 结论 |
+|---|---|---|---|---|---|---|
+| `ARM.CMSIS.5.9.0` | 35（通用 ARMCM*） | **11** | **14** | **21** | CMSIS-Driver 头 15、例程 725 | **必用**：core 头唯一来源；ARMCM3/4 的 startup+ld 可作模板（已实测出 F103ZE 固件） |
+| `Geehy.APM32F1xx_DFP.1.2.0` | 32 | 10 | **11** | **11** | SPL、SVD 9、FLM 6 | **参考价值最高**：F103 同族、自带 GCC startup 与 `.ld`，可照结构改写 |
+| `Geehy.APM32E1xx_DFP.1.0.4` | 8 | 1 | 0 | 0 | SPL、SVD 1、FLM 1 | 商店候选（暂不验证） |
+| `GigaDevice.GD32F1x0_DFP.3.7.0` | 25 | 0 | 0 | 0 | SVD 1、FLM 3 | 商店候选；无 GCC 支持，需自产 startup |
+| `GigaDevice.GD32F4xx_DFP.3.3.1` | 78 | 0 | 0 | 0 | SVD 2、FLM 5 | 同上（器件覆盖比 3.5.0 多） |
+| `GigaDevice.GD32F4xx_DFP.3.5.0` | 60 | 0 | 0 | 0 | SVD 1、FLM 4 | 版本更新但器件更少 → **不能"版本号大就用新的"** |
+| `HDSC.HC32F460.1.0.7` | 9 | 0 | 0 | 0 | SVD 10、FLM 3 | 商店候选 |
+| `Keil.AIR001_DFP.1.1.0` | 1 | 0 | 1 | 0 | SPL、SVD 3、FLM 5 | 商店候选 |
+| `Keil.AIR32F103_DFP.1.1.4` | 4 | 0 | 0 | 0 | SPL、FLM 5 | 商店用 1.1.6（多 `AIR32F103CG`） |
+| `Keil.AIR32F103_DFP.1.1.6` | 5 | 0 | 0 | 0 | SPL、SVD 1、FLM 6 | 商店候选 |
+| `Keil.STM32F1xx_DFP.2.3.0` | 95 | 0 | 0 | 0 | SPL 完整、SVD 6、FLM 6 | 现基线 |
+| `Keil.STM32F1xx_DFP.2.4.0` | 95 | 0 | 0 | 0 | 同上 + **`Device/StdPeriph_Driver/LICENSE.txt`** | **应换 2.4.0**：仅多许可证文件，分发合规必须 |
+| `Keil.STM32F2xx_DFP.2.9.0` | 38 | **8** | **4** | 0 | HAL、例程 762 | 证明"ST DFP 不带 core 头"只对 F1/F4 成立 |
+| `Keil.STM32F4xx_DFP.2.13.0` | 149 | 0 | **23** | 0 | HAL、SVD 14、FLM 20、例程 1165 | F4 GCC startup 现成（纠正旧结论） |
+| `Keil.STM32F4xx_DFP.2.17.1` | 149 | 0 | 23 | 0 | HAL、SVD 17、FLM 20、例程 1254 | 275 MB；F4 用新版本选它 |
+| `Keil.STM32F4xx_DFP.3.1.0` | 149 | 0 | **0** | 0 | SVD 17、FLM 20，**仅 1.99 MB** | **精简包**：无 `Device/Include`、无 startup、无 `system_*.c` → 只能提供器件描述，单独装编不了 |
+| `LVGL.lvgl.8.3.11` / `8.4.0` | 0 | 0 | 0 | 0 | lvgl 源码 | **中间件**：后期 GUI 要用，先按 `middleware` 分类登记；**8.4.0 为 LTS 首选**，8.3.11 只作对照 |
+| `LVGL.lvgl.9.5.0` | 0 | 0 | 0 | 0 | lvgl 源码（8 MB） | 最新版；与 8.x 接口差异大（`lv_display_t`），排期 P6 时用适配层隔离 |
+| `Synwit.SWM32_DFP.2.0.0` | 11（6 族） | **50** | 8 | 0 | SPL、SVD 7、FLM 7 | 商店候选；国产里 GCC 支持较好 |
+
+**五条可拍板的结论**
+
+1. **`ARM.CMSIS.5.9.0` 必须用**，但只取 `CMSIS/Core/Include` + ARMCM3/4 参考 + LICENSE（已落盘，见 §6.12.4）。
+2. **F1 的 GCC 启动文件仍得自产**，但现在有两条现成范本可改：ARM 官方 `startup_ARMCM3.S`（Apache-2.0，已验证可链接）与 Geehy `startup_apm32f103x8.S`（F103 同族）。
+3. **F4 的 DFP 自带 23 个 GCC startup** —— 之前"F1/F4 都只有 ARM 语法 startup"的结论对 F4 是错的，F4 侧不需要自产。
+4. **版本选择按"资产齐全"而非"版本最新"**：F1 用 2.4.0（多 SPL LICENSE）；F4 商店默认 2.17.1，若只做器件浏览可给 3.1.0（2 MB vs 276 MB）。
+5. **国产 pack 统一进商店候选，但 GCC 支持参差**：Geehy APM32F1xx、Synwit、AIR001 自带 GCC startup；GD32、HC32、AIR32F103 没有 → 后者要么自产 startup，要么标"暂不支持一键构建"。
+
+**多出来的两个坑（已写进 §6.12.4）**：`core_cm3.h` 不能单独 include；`--defsym` 覆盖不了 `.ld` 里的常量。
+
+## 附录 A：工具落位清单（`tools\` → `tools\sdk\`）
+
+```powershell
+$sdk = 'E:\work\mcuPlugin\tools\sdk'
+New-Item -ItemType Directory -Force -Path $sdk | Out-Null
+
+# GCC 三套（解压后顶层目录名以 xpack-... 开头，可只保留其下 bin/）
+Expand-Archive -LiteralPath 'E:\work\mcuPlugin\tools\xpack-arm-none-eabi-gcc-10.3.1-2.3-win32-x64.zip' -DestinationPath "$sdk\gcc-10.3"
+Expand-Archive -LiteralPath 'E:\work\mcuPlugin\tools\xpack-arm-none-eabi-gcc-12.3.1-1.2-win32-x64.zip' -DestinationPath "$sdk\gcc-12.3"
+Expand-Archive -LiteralPath 'E:\work\mcuPlugin\tools\xpack-arm-none-eabi-gcc-15.2.1-1.1-win32-x64.zip' -DestinationPath "$sdk\gcc-15.2"
+
+# OpenOCD（注意用带 xpack- 前缀、带 win32-x64 后缀的这份，别用 openocd-xpack-0.12.0-7.zip）
+Expand-Archive -LiteralPath 'E:\work\mcuPlugin\tools\xpack-openocd-0.12.0-7-win32-x64.zip' -DestinationPath "$sdk\openocd"
+
+# Ninja / CMake
+Expand-Archive -LiteralPath 'E:\work\mcuPlugin\tools\ninja-win.zip' -DestinationPath "$sdk\ninja"
+Expand-Archive -LiteralPath 'E:\work\mcuPlugin\tools\cmake-4.4.5-windows-x86_64.zip' -DestinationPath "$sdk\cmake"
+
+# pyOCD（Windows 独立包）
+Expand-Archive -LiteralPath 'E:\work\mcuPlugin\tools\pyocd-windows-0.46.1.zip' -DestinationPath "$sdk\pyocd"
+
+# aria2（可选下载引擎，不捆绑；用户自备时也放这里）
+# 下载中心取官方 release 的 aria2-*-win-64bit.zip → 解压后 aria2c.exe 放到 $sdk\aria2\
+# Expand-Archive -LiteralPath '<aria2 zip>' -DestinationPath "$sdk\aria2"
+```
+
+> CMake 那一份（4.4.5）只作备用，**主构建器用 Qt 自带的 `D:\Qt\Tools\CMake_64\bin\cmake.exe`（3.30.5）**。
+
+```powershell
+# CMSIS 核心头：从 pack 里抽，不是解压整包（只取 30 个头 + ARMCM3/4 参考 + LICENSE，共 2.76 MB）
+# 已落盘：tools\sdk\cmsis\{Include, Reference\ARMCM3, Reference\ARMCM4, LICENSE-ARM-CMSIS.txt, README.txt}
+# 重新生成：读 ARM.CMSIS.5.9.0.pack，抽 CMSIS/Core/Include 与 Device/ARM/ARMCM{3,4}/Source/GCC/
+```
+
+| 附加校验点 | 要求 |
+|---|---|
+| `tools\sdk\cmsis\Include\core_cm3.h` | 必须存在（F1 模板依赖） |
+| `tools\sdk\cmsis\Include\core_cm4.h` | 必须存在（F4 模板依赖） |
+| `tools\sdk\cmsis\LICENSE-ARM-CMSIS.txt` | 必须存在（随包分发合规） |
+
+| 工具 | 校验点（必须存在才判定完整） |
+|---|---|
+| GCC | `bin\arm-none-eabi-gcc.exe` **且** `bin\arm-none-eabi-gdb.exe` **且** `bin\arm-none-eabi-objcopy.exe` |
+| OpenOCD | `bin\openocd.exe` **且** `scripts\target\` 非空 |
+| Ninja | `ninja.exe` |
+| CMake | `bin\cmake.exe` |
+| pyOCD | `pyocd.exe` 或 `pyocd-gdbserver.exe` |
+| J-Link | `JLink.exe` / `JLinkGDBServerCL.exe`（V8.12g x86_64 优先） |
+
+---
+
+## 附录 B：关键代码契约（20.0.2 实测对齐）
+
+```cpp
+// 铁律 1：gdb 必须与 gcc 同套装，不回退 PATH
+QString ToolchainProbe::gdbForGcc(const Utils::FilePath &gccPath) {
+    const QString bin = QFileInfo(gccPath.toFileInfo()).absolutePath();
+    const QString name = QFileInfo(gccPath.toFileInfo()).fileName().replace("gcc", "gdb");
+    const Utils::FilePath candidate = Utils::FilePath::fromString(bin + QLatin1Char('/') + name);
+    return candidate.exists() ? candidate.toFSPathString() : QString();
+}
+
+// 铁律 2：DWARF4 兜底
+QStringList ProjectGenerator::defaultCompileFlags(const Toolchain &tc) {
+    QStringList f{"-g", "-O0", "-gdwarf-4"};
+    if (tc.gccMajor >= 11)
+        f << "-fno-omit-frame-pointer";
+    return f;
+}
+
+// 铁律 3：cfg 由器件推导，不让用户选 board
+QString OpenOcdCfgGen::generate(const McuDevice &dev, DebugProbe probe);
+```
+
+---
+
+## 附录 C：环境自检脚本（P-1 结束跑一遍）
+
+```powershell
+# 1) MSVC
+$vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" `
+  -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 `
+  -property installationVersion
+"MSVC: $(if($vs){$vs}else{'缺失'})"
+
+# 2) 插件构建用 Qt（必须 6.11.x，自动找 6.11.2 / 6.11.3）
+$qtDir = Get-ChildItem -LiteralPath 'D:\Qt' -Directory -Force | Where-Object { $_.Name -like '6.11.*' } | Select-Object -First 1
+if ($qtDir -and (Test-Path -LiteralPath "$($qtDir.FullName)\msvc2022_64\bin\Qt6Core.dll")) {
+  "插件 Qt: " + (Get-Item -LiteralPath "$($qtDir.FullName)\msvc2022_64\bin\Qt6Core.dll").VersionInfo.FileVersion + "  ($($qtDir.Name))"
+} else {
+  '插件 Qt: 缺失（请用 MaintenanceTool 装 6.11.x msvc2022_64，不能只装 qtbase）'
+}
+
+# 3) IDE 与内置 Qt（应一致为 6.11.2）
+"IDE: " + (Get-Item -LiteralPath 'D:\Qt\qtcreator-20.0.2\bin\qtcreator.exe').VersionInfo.ProductVersion
+"内置 Qt: " + (Get-Item -LiteralPath 'D:\Qt\qtcreator-20.0.2\bin\Qt6Core.dll').VersionInfo.ProductVersion
+
+# 4) 开发文件（存在即可外部建插件）
+@('D:\Qt\qtcreator-20.0.2\lib\cmake\QtCreator\QtCreatorConfig.cmake',
+  'D:\Qt\qtcreator-20.0.2\include\qtcreator\src\plugins\projectexplorer\toolchain.h',
+  'D:\Qt\qtcreator-20.0.2\lib\qtcreator\plugins\BareMetal.lib') |
+  ForEach-Object { "$(if(Test-Path -LiteralPath $_){'OK '}else{'MISS '})$_" }
+
+# 5) 交叉工具链（解压后）
+& 'E:\work\mcuPlugin\tools\sdk\gcc-12.3\bin\arm-none-eabi-gcc.exe' --version | Select-Object -First 1
+& 'E:\work\mcuPlugin\tools\sdk\openocd\bin\openocd.exe' --version
+```
+
+---
+
+## 附录 D：首日冒烟（先证明“能编”，再谈功能）
+
+1. 复制 `D:\Qt\qtcreator-20.0.2\include\qtcreator\src\plugins\helloworld\` 里的 `CMakeLists.txt`、`HelloWorld.json.in`、`helloworldplugin.cpp` 思路（源码 zip 里还有 `src/plugins/helloworld` 完整版）。
+2. 改名 `Mcupack*`，删掉自带 Mode / 按钮逻辑，只留 `initialize()` 空实现。
+3. 编译 → 拷 dll + json → 启动。
+4. 看到插件即通过 P-1；看不到就读 `%APPDATA%\QtProject\qtcreator\qtcreator.log` 的 “cannot load plugin” 原因（常见：Qt DLL 版本不符、缺依赖插件、json 损坏）。
+
+---
+
+## 附录 E：一键调试默认参数样例（实现时可直接照抄结构）
+
+### E.1 工程元数据 `mcupack/mcu_project.json`
+
+```json
+{
+  "schema": "mcupack/1",
+  "generatedBy": "McuPack 0.1.0",
+  "device": {
+    "vendor": "STMicroelectronics",
+    "family": "STM32F1 Series",
+    "name": "STM32F103ZETx",
+    "core": "Cortex-M3",
+    "pack": "Keil.STM32F1xx_DFP@2.4.x"
+  },
+  "toolchain": {
+    "kind": "gcc",
+    "gcc": "E:/work/mcuPlugin/tools/sdk/gcc-12.3/xpack-arm-none-eabi-gcc-12.3.1-1.2/bin/arm-none-eabi-gcc.exe",
+    "gdb": "E:/work/mcuPlugin/tools/sdk/gcc-12.3/xpack-arm-none-eabi-gcc-12.3.1-1.2/bin/arm-none-eabi-gdb.exe",
+    "version": "12.3.1"
+  },
+  "debugPreset": {
+    "backend": "openocd",
+    "probe": "stlink",
+    "serverExe": "E:/work/mcuPlugin/tools/sdk/openocd/xpack-openocd-0.12.0-7/bin/openocd.exe",
+    "scriptsDir": "E:/work/mcuPlugin/tools/sdk/openocd/xpack-openocd-0.12.0-7/scripts",
+    "interfaceCfg": "interface/stlink.cfg",
+    "targetCfg": "target/stm32f1x.cfg",
+    "transport": "dapdirect_swd",
+    "gdbHost": "localhost",
+    "gdbPort": 3333,
+    "telnetPort": 4444,
+    "tclPort": 6666,
+    "extraConfigFile": "debug/mcu_openocd.cfg",
+    "gdbInitCommands": [
+      "set mem inaccessible-by-default off",
+      "monitor reset halt"
+    ]
+  },
+  "contentHash": "<生成时写；用于检测手工修改>"
+}
+```
+
+### E.2 生成的 `debug/mcu_openocd.cfg`
+
+```tcl
+# ============================================================
+# 由 McuPack 依据 STM32F103ZETx @ Keil.STM32F1xx_DFP@2.4.x 生成
+# 下载器: ST-Link / 端口: 3333-4444-6666
+# 可手工修改；插件检测到修改后不会自动覆盖
+# ============================================================
+source [find interface/stlink.cfg]
+transport select dapdirect_swd
+source [find target/stm32f1x.cfg]
+
+# F1 系列 target cfg 自带 flash 算法，无需覆盖
+# （GD32F303 等无 cfg 的芯片才需要在这里 flash bank 覆盖）
+
+gdb_port 3333
+telnet_port 4444
+tcl_port 6666
+```
+
+### E.3 `DebugPreset` 结构草案
+
+```cpp
+struct DebugPreset {
+    enum Backend { OpenOcd, JLinkGdb, PyOcd, Uvsc };
+    Backend backend = OpenOcd;
+    QString probe;          // stlink / jlink / cmsis-dap / unknown
+    Utils::FilePath serverExe, scriptsDir;
+    QString interfaceCfg, targetCfg, transport;
+    quint16 gdbPort = 3333, telnetPort = 4444, tclPort = 6666;
+    QStringList extraArgs;  // -c "gdb_port ..." 之类
+    QStringList gdbInitCommands;
+    QString flashBankOverride;
+    QString svdPath;
+
+    static DebugPreset derive(const McuDevice &dev, const ToolchainProbeResult &tc,
+                              const UserOverrides &ov);   // §6.6.1 推导入口
+    bool validate(QString *reason) const;                 // 缺二进制的提前拦截
+};
+```
+
+### E.4 兜底行为（必须写进实现，避免“点了没反应”）
+
+| 情况 | 行为 |
+|---|---|
+| 未探测到 openocd.exe | 向导第 3 步标红，禁用“一键调试”，给下载/解压指引 |
+| 未探测到任何探针 | 预填 ST-Link 默认值并标黄，允许“先建工程、插上探针再调” |
+| 端口 3333 被占用 | 自动顺延并在 cfg 与元数据里写明实际端口 |
+| cfg 指向的 target 文件不存在 | 退回 `target/cortex_m.cfg`（通用）并标黄提示“未匹配到专用 target” |
+| gcc 与 gdb 不同套装 | 直接拦截，不生成调试配置 |
+| 用户改了 cfg | 保留用户版本，只在状态栏提示“配置与器件不一致” |
+
+---
+
+## 附录 F：四套模板与 Pack 商店速查
+
+### F.1 四套模板的文件清单（生成器按此拷贝）
+
+| 模板 | 必拷文件 | 可选（按外设勾选） | 配置入口 |
+|---|---|---|---|
+| REG | `startup_<dev>.s`、`system_<dev>.c`、`core_cm<x>.h`、`<dev>.h`、`main.c`、`mcu_config.cmake`、`<dev>_flash.ld` | 无（全部直接操作寄存器） | `main.c` 内 `RCC/GPIO` 初始化 |
+| SPL | 上述 + `stm32f1xx_stdperiph_driver/src/*.c` + `inc/*.h` + `stm32f10x_conf.h` | `misc.c`、`adc.c`、`usart.c`、`spi.c`… | `stm32f10x_conf.h` 注释开关 |
+| LL | 上述 + `stm32f1xx_ll_<periph>.c/.h`（来自 CubeF1 包） | `ll_adc/ll_usart/ll_spi/ll_tim…` | `main.c` + `ll_*` API |
+| HAL | 上述 + `stm32f1xx_hal.c` + `hal_<periph>.c/.h` + `stm32f1xx_hal_conf.h` + `stm32f1xx_hal_msp.c` | `hal_uart/hal_spi/hal_tim/hal_adc…` | `hal_conf.h` 宏开关 + `msp.c` |
+
+### F.2 商店下载与校验（字段级）
+
+| 环节 | 输入 | 判定 |
+|---|---|---|
+| 索引 | `index.pidx` XML | 解析出 `vendor/pack/version/url/size/date` |
+| 选择 | 用户选定版本 | 记录目标路径 `packs/<vendor>/<pack>/<version>` |
+| 下载 | 官方 URL → 加速前缀 → 代理 → 手动 | 引擎可切（Qt 原生 / aria2）；Range 续传；并发 ≤2；重试 3 次 |
+| 校验 | 文件大小 == 索引大小 | 不一致即失败 |
+| 校验 | zip 可打开 | 失败即删临时文件 |
+| 校验 | 含 `*.pdsc` 且可解析 | 解析失败 → 拒绝入库并提示原因 |
+| 落库 | 计算 sha256 | 写入本地清单 `packs/store/installed.json` |
+
+### F.3 `mcupack/mcu_project.json` 新增字段
+
+```json
+{
+  "schema": "mcupack/1",
+  "device": "STM32F103ZET6",
+  "template": "reg",              // reg | spl | ll | hal
+  "pack": { "vendor": "Keil", "name": "STM32F1xx_DFP", "version": "2.4.x", "sha256": "…" },
+  "toolchain": { "gcc": "12.3.1-1.2", "backend": "pyocd" },
+  "debug": { "probe": "stlink", "transport": "swd", "port": 3333 }
+}
+```
+
+> `template` 字段决定二次打开时用哪套规则重建/补齐文件；改模板视为“重新生成”，需用户确认。
+
+### F.4 首批器件
+
+| 型号 | 内核 | Flash | SRAM | 封装 | Pack（以商店实际版本为准） |
+|---|---|---|---|---|---|
+| STM32F103ZET6 | Cortex-M3 | 512 KB | 64 KB | LQFP144 | `Keil.STM32F1xx_DFP` |
+| STM32F103VCT6 | Cortex-M3 | 256 KB | 48 KB | LQFP100 | `Keil.STM32F1xx_DFP` |
+
+> F4 系列（F407 等）**本期不做**：器件表、资产、回归用例均不含。接口已预留，后续补 `STM32CubeF4` + `CM4` profile 即可接入（§5.6.2）。
+
+### F.5 aria2 调用模板（可直接抄）
+
+**RPC 起服**
+
+```powershell
+aria2c --enable-rpc --rpc-listen-all=false --rpc-listen-port=6800 --rpc-secret=mcupack `
+       --dir="E:\work\mcuPlugin\packs\cache" --file-allocation=none --continue=true
+```
+
+**提交下载（多源同文件：一个 URI 数组即多源）**
+
+```json
+{"jsonrpc":"2.0","id":"1","method":"aria2.addUri",
+ "params":["token:mcupack",
+           ["https://www.keil.com/pack/STM32F1xx_DFP.pack","https://mirror.example/STM32F1xx_DFP.pack"],
+           {"dir":"E:\\work\\mcuPlugin\\packs\\cache","out":"STM32F1xx_DFP.pack"}]}
+```
+
+**进度与收尾**：`aria2.tellStatus` 取 `completedLength / totalLength / downloadSpeed` → 完成后 `aria2.shutdown`（或直接结束进程）→ 释放端口 → 进校验链。
+
+**CLI 兜底**
+
+```
+aria2c -x8 -s8 -c --dir=<dir> -o <name> --summary-interval=1 --file-allocation=none <url>
+```
+
+**已知坑**
+
+- Windows 上务必 `--file-allocation=none`，否则大包预分配会看起来“卡住”。
+- 路径含空格/中文：一律走参数数组，别手拼命令行。
+- 杀软/端口占用可能拦 RPC → 降 CLI → 再降 Qt 原生（三级回退）。
+- aria2 处理不了需要过许可页/JS 跳转的下载（如 SEGGER 官网）→ 这类只给链接。
+
+---
+
+## 附录 G：P-1 实测记录（2026-11-09，插件骨架已编译并安装）
+
+> 这一节只写“实际跑出来的事”，与前面推演不同，可直接作为排障手册。
+
+### G.1 本机真实环境（与 §2 的差异已标出）
+
+| 项 | 实测值 | 备注 |
+|---|---|---|
+| VS | **Visual Studio Professional 2026（18.12.0-insiders）**，装在 `C:\Program Files\Microsoft Visual Studio\18\Insiders` | ⚠️ vswhere **识别不到**（它只看 `2022\17.x`）；旧的 `2022\18` 目录是空壳 |
+| MSVC | 三套并存：14.29(19.29) / **14.44(19.44)** / 14.52(19.52) | ⚠️ vcvars 默认会选 **14.29 → 低于 IDE 要求的 19.30**；必须 `-vcvars_ver=14.44` |
+| Windows SDK | Windows 11 SDK **10.0.26100**，实际在 `C:\Program Files (x86)\Windows Kits\10` | 组件 `Microsoft.VisualStudio.Component.Windows11SDK.26100` 已装 |
+| Qt | `D:\Qt\6.11.3\msvc2022_64`（Qt6Core.dll = 6.11.3.0） | 与 IDE 内置 6.11.2 同 minor，二进制兼容 |
+| IDE | `D:\Qt\qtcreator-20.0.2`（IDE 20.0.2 / COMPAT 20.0.0 / 内置 Qt 6.11.2） | 插件装到 `lib\qtcreator\plugins` |
+| CMake / Ninja | 3.30.5 / 1.12.1 | 用 Qt 自带，不用 tools 里的 4.4.5 |
+
+### G.2 四个真实卡点（都会“看起来像编译器坏了”）
+
+1. **注册表 `KitsRoot10` 指向空目录**
+   `HKLM\SOFTWARE\Microsoft\Windows Kits\Installed Roots\KitsRoot10` = `C:\Program Files\Windows Kits\10`，而该路径下**连 `bin` 都没有**；真正的 SDK 在 `(x86)` 下。
+   → vcvars 找不到 SDK，`WindowsSdkDir` 为空，`rc.exe`/`mt.exe` 不进 PATH、`INCLUDE`/`LIB` 缺 SDK 部分，表现是：
+   - CMake 报 `CMAKE_MT-NOTFOUND`、`RC Pass 1: ... no such file or directory`（编译器自检失败）
+   - 补了 rc 之后又报 `LNK1104: 无法打开文件 kernel32.lib`（`LIB` 缺 `um\x64`）
+   **结论：不需要在 VS 里重装/新增 SDK（它已经装了），脚本里显式补齐即可**（见 G.3 第 2 条）。
+
+2. **vcvars 默认选到 14.29**，低于 `IDE_MSVC_VERSION_MIN 19.30`，必须 `-vcvars_ver=14.44`（与 Qt 6.11.3 的构建工具集一致）。
+
+3. **外部构建必须自己开 AUTOMOC**。IDE 源码树是在顶层全局打开的；外部工程不开会编译通过但链接报
+   `LNK2001: 无法解析 metaObject / qt_metacast / qt_metacall`。
+
+4. **`PLUGIN_DEPENDS` 必须写全名 `QtCreator::Core`**。`QtCreatorAPI.cmake` 是**先** `get_property(TARGET "<名字>")` **再**剥 `QtCreator::` 前缀，所以外部构建写裸 `Core` 会报
+   `get_property could not find TARGET Core`（IDE 内部构建才用裸名）。
+
+5. **插件 JSON 的必填字段与写法**（实测：缺一个就整插件拒载，弹“以下插件有错误，无法被载入：MCU Pack”）。
+   按 `pluginspec.cpp` 的读取顺序核对，**只有三项是硬性必填**：
+   - `Id`（**必须全小写**，否则报 `Plugin id "..." must be lowercase`）
+   - `Version`（须是合法版本号，如 `20.0.2`）
+   - `VendorId`
+
+   本次实际踩到两次错误：
+   - 漏 `VendorId` → `"VendorId" is missing`
+   - 依赖项写成 `{ "Name": "Core" }` → `Dependency: "Id" is missing`（20.x 依赖键名是 **`Id`**，不是 `Name`）
+
+   推荐的完整写法（已落盘 `src\McuPack.json`）：
+   ```json
+   {
+     "Id": "mcupack", "Name": "McuPack", "DisplayName": "MCU Pack",
+     "Version": "20.0.2", "CompatVersion": "20.0.0",
+     "VendorId": "mcuplugin", "Vendor": "mcuPlugin",
+     "Copyright": "...", "Description": "...", "Url": "...", "Category": "Project",
+     "DisabledByDefault": false,
+     "Dependencies": [ { "Id": "Core", "Version": "20.0.0", "Type": "required" } ]
+   }
+   ```
+   依赖的 `Version` 虽是可选项，但空串要过 `isValidVersion` 校验，**写上更稳**；`Type` 取 `required` / `optional` / `test`。
+
+   ⚠️ 该 JSON 由 moc 嵌进 dll（`Q_PLUGIN_METADATA ... FILE`），**改完 JSON 必须重新编译**，只替换 dll 之外的 json 文件无效。
+
+6. **菜单项必须是全局 context，否则永久变灰**。`ActionBuilder` 若 `setContext(Core::Context("McuPack.MainView"))` 绑到一个从不 `activate()` 的自定义 context，动作永远 disabled，父菜单在 `工具` 里显示为灰色不可点（本次实测现象）。
+   正确写法：`selfCheck.setContext(Core::Context(Core::Constants::C_GLOBAL));`
+   以后要按“只在新建工程向导页可用”做上下文控制时，必须在对应 widget 上真正 `ICore::addContextObject()` 激活 context，不能只声明不激活。
+
+### G.3 可直接复用的构建脚本（已落盘 `E:\work\mcuPlugin\build.ps1`）
+
+关键做法三条：
+
+1. **不通过 cmd 串命令**，而是把 vcvars 的环境**导入 PowerShell 会话**再直连 cmake：
+   ```powershell
+   $envLines = & 'C:\Windows\System32\cmd.exe' /c "`"$VcVars`" -vcvars_ver=14.44 >nul && set"
+   foreach ($line in $envLines) { ... Set-Item -Path "Env:$name" -Value $value ... }
+   ```
+   （本机 PATH 不含 System32，`where` 之类都用不了，串命令很容易踩空。）
+2. **显式补齐 SDK 三件套**（不改注册表，零副作用）：
+   ```powershell
+   $env:Path    = "$SdkBin;C:\Windows\System32;" + $env:Path
+   $env:INCLUDE = "$SdkRoot\Include\$SdkVer\ucrt;$SdkRoot\Include\$SdkVer\um;$SdkRoot\Include\$SdkVer\shared;$SdkRoot\Include\$SdkVer\winrt;" + $env:INCLUDE
+   $env:LIB     = "$SdkRoot\Lib\$SdkVer\um\x64;$SdkRoot\Lib\$SdkVer\ucrt\x64;" + $env:LIB
+   ```
+   并在 CMake 参数里给**正斜杠**路径（反斜杠会写坏 `CMakeRCCompiler.cmake`，报 `Invalid character escape '\P'`）：
+   ```
+   -DCMAKE_RC_COMPILER=C:/Program Files (x86)/Windows Kits/10/bin/10.0.26100.0/x64/rc.exe
+   -DCMAKE_MT=...
+   ```
+3. **产物路径不是 build 根目录**：`add_qtc_plugin` 按 IDE 约定输出到
+   `build\lib\qtcreator\plugins\McuPack.dll`（不是 `build\McuPack.dll`）。
+
+### G.4 已跑通的命令与产物
+
+```powershell
+E:\work\mcuPlugin\build.ps1 -Clean -Install
+# [1/3] configure  → Configuring done (5.5s)
+# [2/3] build      → [4/4] Linking CXX shared library lib\qtcreator\plugins\McuPack.dll
+# [3/3] OK         → McuPack.dll 66 KB
+# 已安装到 D:\Qt\qtcreator-20.0.2\lib\qtcreator\plugins\McuPack.dll
+```
+
+产物与源码现状：
+
+| 项 | 值 |
+|---|---|
+| 源码 | `src\CMakeLists.txt`、`McuPack.json`、`mcupackplugin.{h,cpp}`、`mcupacktr.h` |
+| 产物 | `build\lib\qtcreator\plugins\McuPack.dll`（P-1 骨架 66 KB；接入解析层后 186 KB，RelWithDebInfo，带 pdb） |
+| 安装位置 | `D:\Qt\qtcreator-20.0.2\lib\qtcreator\plugins\McuPack.dll` |
+| 插件元数据 | `Id=mcupack`、`Version=20.0.2`、`CompatVersion=20.0.0`、`DisabledByDefault=false`、依赖 `Core` |
+| 已实现行为 | `工具 → MCU Pack → 环境自检（P-1 骨架）` 弹窗；`工具 → MCU Pack → 解析 Pack（P0-1 实测）` 选 `.pack` 后解析并弹摘要；启动 `qDebug` 日志 |
+
+### G.6 P0-1 实测：解压能力与 pdsc 解析（2026-11-09）
+
+#### 解压工具的集成方式（结论：不用外部解压，改为“按需读包”）
+
+| 方案 | 结论 |
+|---|---|
+| 外部 `unzip` / 7z / PowerShell `Expand-Archive` | ✗ 依赖用户机器，离线/内网不可控（M19），且要拼命令行 |
+| `Utils::Unarchiver`（IDE 自带，libarchive） | △ 能解 zip，但只能**整包解压落盘**，且未设 `ARCHIVE_EXTRACT_SECURE_NODOTDOT`，zip-slip 需自己兜 |
+| **`QZipReader`（Qt6Core 私有 API，`Q_CORE_EXPORT`）** | ✅ 采用：不解压、按需 `fileData(entry)` 取单文件，随机访问 |
+
+理由：47MB 的 F1 pack 全解压约 200MB 磁盘 + 数秒等待，而首屏只需要 1 个 pdsc（209KB）；F4 pack 234MB 更不划算。
+
+落地位置与约束：
+
+- `src/infra/pack_archive.{h,cpp}`：`findPdsc()` / `read(entry)` / `filePaths()` / `extractEntry(entry, destDir)`。
+- `extractEntry` 自己做 zip-slip 校验：拒绝 `..`、绝对路径、反斜杠、盘符，并把结果路径与目标目录做前缀比对（M5）。
+- 私有头获取路径：当前 Qt 安装**没有导出 `Qt6::CorePrivate` 目标**，CMake 里从 `Qt6::Core` 的 include 目录推算
+  `<Qt>/include/QtCore/<Qt6_VERSION>/`，`#include <QtCore/private/qzipreader_p.h>` 即可，链接仍是普通 `Qt6::Core`。
+
+#### 解析层落地
+
+- `src/domain/devicedescriptor.h`：`DeviceDescriptor` / `MemoryRegion` / `FlashAlgorithm` / `DeviceIndex`（§5.6.1）。
+- `src/domain/pdsc_reader.{h,cpp}`：`QXmlStreamReader` → `DeviceIndex`，纯函数、无 IDE 依赖。
+- `src/tools/pdsc_probe/main.cpp`：命令行自检，直接跑 `.pack` 并断言 §6.1.1 的实测值。
+
+#### 实测结果（两个真实 pack 全部通过）
+
+| pack | 文件条目 | pdsc 大小 | 器件数 | 关键校验 |
+|---|---|---|---|---|
+| `Keil.STM32F1xx_DFP.2.3.0` | 662 | 209,583 | **95** | ZE：IROM1 `0x08000000/0x80000`、IRAM1 `0x20000000/0x10000`、无 variant、svd `SVD/STM32F103xx.svd`、define `STM32F10X_HD`；VC：IROM1 `0x40000`、IRAM1 `0xC000` |
+| `Keil.STM32F4xx_DFP.2.13.0` | 1765 | 412,278 | **149** | F407ZG：IROM1 `0x100000`、IRAM1 `0x20000`、IRAM2 `0x10000000/0x10000`、variant `STM32F407ZGTx`、svd `CMSIS/SVD/STM32F40x.svd`、clock 168MHz |
+
+#### 解析层踩到的四个坑（已修，代码里注释标明）
+
+1. **Qt6 没有 `QStringRef`**：`QXmlStreamAttributes::value()` 返回 `QStringView`，辅助函数必须按 `QStringView` 写。
+2. **`startup` / `default` 省略不能当 true**：否则 IRAM1 会被误标成 startup 区，`codeMemory()` 判定跟着错。
+3. **族/子族会继承参数**：F4 的 `Dclock` 与 `<debug svd>` 写在 `<subFamily>`，器件块里根本没有；不做继承就会得到 clock=0、svd 为空。
+4. **pack 标识要拼**：pdsc 里 `<vendor>Keil</vendor>` 与 `<name>STM32F1xx_DFP</name>` 是分开的元素，标准标识是 `Keil.STM32F1xx_DFP`，需按 `vendor.name` 拼回。
+
+#### 插件侧验证入口（IDE 内）
+
+`工具 → MCU Pack → 解析 Pack（P0-1 实测）`：选一个 `.pack` 直接弹摘要（pack 名/版本、文件条目数、器件数、两颗 F103 的 `summary()`）。
+这条路径与自检工具共用同一套 `PackArchive` + `PdscReader`，所以只要命令行自检通过，插件内行为等价。
+
+### G.5 加载验证（人工一步）
+
+Qt Creator 是 GUI 子系统程序，**`-version` 也不打印到控制台，没有 `-list-plugins`**，因此“是否真的加载”只能在界面里看一眼：
+
+1. 打开 `D:\Qt\qtcreator-20.0.2\bin\qtcreator.exe`
+2. 菜单 `工具(Tools) → MCU Pack → 环境自检（P-1 骨架）` 存在并能弹窗 → **加载成功**
+3. 若无该菜单：`帮助 → 关于插件` 里查 `mcupack` 是否被禁用；再确认 `lib\qtcreator\plugins\McuPack.dll` 在位
+
+> 结论：P-1 的“能编译”已由构建产物证明；“能加载”需上述一步人工确认（GUI 无法在命令行断言）。
+
+
+*本文档为规划稿（人工 + AI 辅助整理），随 P0 实测结论滚动更新。*

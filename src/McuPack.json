@@ -1,0 +1,15 @@
+{
+    "Id" : "mcupack",
+    "Name" : "McuPack",
+    "DisplayName" : "MCU Pack",
+    "Version" : "20.0.2",
+    "CompatVersion" : "20.0.0",
+    "VendorId" : "mcuplugin",
+    "Vendor" : "mcuPlugin",
+    "Copyright" : "(c) 2026 mcuPlugin project",
+    "Description" : "基于 CMSIS-Pack 的裸机工程向导：选芯片、生成可编译工程、一键调试。",
+    "Url" : "https://github.com/",
+    "Category" : "Project",
+    "DisabledByDefault" : false,
+    "Dependencies" : [ { "Id" : "Core", "Version" : "20.0.0", "Type" : "required" } ]
+}

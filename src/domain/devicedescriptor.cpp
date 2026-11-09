@@ -1,0 +1,84 @@
+// Copyright (C) 2026 mcuPlugin project
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "devicedescriptor.h"
+
+namespace McuPack::Domain {
+
+const MemoryRegion *DeviceDescriptor::findMemory(const QString &id) const
+{
+    for (const MemoryRegion &m : memories) {
+        if (m.id.compare(id, Qt::CaseInsensitive) == 0)
+            return &m;
+    }
+    return nullptr;
+}
+
+// §6.1.1 规则③：Flash 容量取 <memory>，不能取 <algorithm> 的 size
+// （F1 pack 里 STM32F103VC 只有 256K，却和 ZE 共用 512K 算法）
+const MemoryRegion *DeviceDescriptor::codeMemory() const
+{
+    if (const MemoryRegion *rom = findMemory(QStringLiteral("IROM1")))
+        return rom;
+    for (const MemoryRegion &m : memories) {
+        if (m.isStartup)
+            return &m;
+    }
+    return nullptr;
+}
+
+const MemoryRegion *DeviceDescriptor::dataMemory() const
+{
+    if (const MemoryRegion *ram = findMemory(QStringLiteral("IRAM1")))
+        return ram;
+    for (const MemoryRegion &m : memories) {
+        if (!m.isStartup)
+            return &m;
+    }
+    return nullptr;
+}
+
+quint32 DeviceDescriptor::codeSizeBytes() const
+{
+    const MemoryRegion *rom = codeMemory();
+    return rom ? rom->size : 0;
+}
+
+quint32 DeviceDescriptor::dataSizeBytes() const
+{
+    const MemoryRegion *ram = dataMemory();
+    return ram ? ram->size : 0;
+}
+
+QString DeviceDescriptor::summary() const
+{
+    const MemoryRegion *rom = codeMemory();
+    const MemoryRegion *ram = dataMemory();
+    return QStringLiteral("%1  flash=%2K@%3  sram=%4K@%5  svd=%6  startup/algo=%7  define=%8")
+        .arg(name)
+        .arg(rom ? rom->size / 1024 : 0)
+        .arg(rom ? QStringLiteral("0x%1").arg(rom->start, 8, 16, QLatin1Char('0')) : QStringLiteral("-"))
+        .arg(ram ? ram->size / 1024 : 0)
+        .arg(ram ? QStringLiteral("0x%1").arg(ram->start, 8, 16, QLatin1Char('0')) : QStringLiteral("-"))
+        .arg(svdPath.isEmpty() ? QStringLiteral("-") : svdPath)
+        .arg(algorithms.isEmpty() ? QStringLiteral("-") : algorithms.first().name)
+        .arg(compileDefines.isEmpty() ? QStringLiteral("-") : compileDefines.join(QLatin1Char(' ')));
+}
+
+const DeviceDescriptor *DeviceIndex::find(const QString &nameOrVariant) const
+{
+    const QString key = nameOrVariant.trimmed();
+    if (key.isEmpty())
+        return nullptr;
+    for (const DeviceDescriptor &d : devices) {
+        if (d.name.compare(key, Qt::CaseInsensitive) == 0)
+            return &d;
+        for (const QString &v : d.variants) {
+            if (v.compare(key, Qt::CaseInsensitive) == 0)
+                return &d;
+        }
+    }
+    return nullptr;
+}
+
+} // namespace McuPack::Domain

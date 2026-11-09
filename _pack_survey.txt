@@ -1,0 +1,158 @@
+================================================================================================
+ARM.CMSIS.5.9.0.pack   (32.55 MB, 8642 条目)
+  pdsc      : ARM.CMSIS.pdsc   版本 5.9.0   厂商 ARM   名 CMSIS
+  器件      : 35 个   族 ['ARM Cortex A5', 'ARM Cortex A7', 'ARM Cortex A9', 'ARM Cortex M0', 'ARM Cortex M0 plus', 'ARM Cortex M1']
+  器件样例  : ARMCA5, ARMCA7, ARMCA9, ARMCM0, ARMCM0P, ARMCM0P_MPU, ARMCM1, ARMCM23, ARMCM23_TZ, ARMCM3, ARMCM33, ARMCM33_DSP_FP
+  CMSIS Core: core_cm*.h 11 个 ['core_cm0.h', 'core_cm0plus.h', 'core_cm1.h', 'core_cm23.h', 'core_cm3.h', 'core_cm33.h', 'core_cm35p.h', 'core_cm4.h'] | cmsis_gcc.h 2
+  startup   : GCC 语法 14 | 任意 startup 154 | .ld 21
+  SVD 16 | FLM 0 | SPL False | HAL False | LL 文件 0 | CMSIS-Driver 头 15 | LVGL False | 例程/板级目录 725
+================================================================================================
+Geehy.APM32E1xx_DFP.1.0.4.pack   (1.42 MB, 99 条目)
+  pdsc      : Geehy.APM32E1xx_DFP.pdsc   版本 1.0.4   厂商 Geehy   名 APM32E1xx_DFP
+  器件      : 8 个   族 ['APM32E1 Series']
+  器件样例  : APM32E103CC, APM32E103CE, APM32E103RC, APM32E103RE, APM32E103VC, APM32E103VE, APM32E103ZC, APM32E103ZE
+  CMSIS Core: core_cm*.h 1 个 ['core_cm3.h'] | cmsis_gcc.h 0
+  startup   : GCC 语法 0 | 任意 startup 1 | .ld 0
+  SVD 1 | FLM 1 | SPL True | HAL False | LL 文件 0 | CMSIS-Driver 头 0 | LVGL False | 例程/板级目录 0
+================================================================================================
+Geehy.APM32F1xx_DFP.1.2.0.pack   (3.21 MB, 194 条目)
+  pdsc      : Geehy.APM32F1xx_DFP.pdsc   版本 1.2.0   厂商 Geehy   名 APM32F1xx_DFP
+  器件      : 32 个   族 ['APM32F1 Series']
+  器件样例  : APM32F103C4, APM32F103C6, APM32F103C8, APM32F103CB, APM32F103CC, APM32F103R4, APM32F103R6, APM32F103R8, APM32F103RB, APM32F103RC, APM32F103RD, APM32F103RE
+  CMSIS Core: core_cm*.h 10 个 ['core_cm0.h', 'core_cm0plus.h', 'core_cm1.h', 'core_cm23.h', 'core_cm3.h', 'core_cm33.h', 'core_cm35p.h', 'core_cm4.h'] | cmsis_gcc.h 1
+  startup   : GCC 语法 11 | 任意 startup 33 | .ld 11
+  SVD 9 | FLM 6 | SPL False | HAL False | LL 文件 0 | CMSIS-Driver 头 0 | LVGL False | 例程/板级目录 0
+================================================================================================
+GigaDevice.GD32F1x0_DFP.3.7.0.pack   (1.5 MB, 88 条目)
+  pdsc      : GigaDevice.GD32F1x0_DFP.pdsc   版本 3.7.0   厂商 GigaDevice   名 GD32F1x0_DFP
+  器件      : 25 个   族 ['GD32F1x0 Series']
+  器件样例  : GD32F130C4, GD32F130C6, GD32F130C8, GD32F130F4, GD32F130F6, GD32F130F8, GD32F130G4, GD32F130G6, GD32F130G8, GD32F130K4, GD32F130K6, GD32F130K8
+  CMSIS Core: core_cm*.h 0 个 [] | cmsis_gcc.h 0
+  startup   : GCC 语法 0 | 任意 startup 1 | .ld 0
+  SVD 1 | FLM 3 | SPL False | HAL False | LL 文件 0 | CMSIS-Driver 头 0 | LVGL False | 例程/板级目录 0
+================================================================================================
+GigaDevice.GD32F4xx_DFP.3.3.1.pack   (1.13 MB, 157 条目)
+  pdsc      : GigaDevice.GD32F4xx_DFP.pdsc   版本 3.3.1   厂商 GigaDevice   名 GD32F4xx_DFP
+  器件      : 78 个   族 ['GD32F4xx Series']
+  器件样例  : GD32F403CC, GD32F403CE, GD32F403CG, GD32F403RC, GD32F403RE, GD32F403RG, GD32F403RI, GD32F403RK, GD32F403VC, GD32F403VE, GD32F403VG, GD32F403VI
+  CMSIS Core: core_cm*.h 0 个 [] | cmsis_gcc.h 0
+  startup   : GCC 语法 0 | 任意 startup 4 | .ld 0
+  SVD 2 | FLM 5 | SPL False | HAL False | LL 文件 0 | CMSIS-Driver 头 0 | LVGL False | 例程/板级目录 0
+================================================================================================
+GigaDevice.GD32F4xx_DFP.3.5.0.pack   (0.7 MB, 92 条目)
+  pdsc      : GigaDevice.GD32F4xx_DFP.pdsc   版本 3.5.0   厂商 GigaDevice   名 GD32F4xx_DFP
+  器件      : 60 个   族 ['GD32F4xx Series']
+  器件样例  : GD32F405RE, GD32F405RG, GD32F405RK, GD32F405VG, GD32F405VK, GD32F405ZG, GD32F405ZK, GD32F407IE, GD32F407IG, GD32F407IK, GD32F407RE, GD32F407RG
+  CMSIS Core: core_cm*.h 0 个 [] | cmsis_gcc.h 0
+  startup   : GCC 语法 0 | 任意 startup 3 | .ld 0
+  SVD 1 | FLM 4 | SPL False | HAL False | LL 文件 0 | CMSIS-Driver 头 0 | LVGL False | 例程/板级目录 0
+================================================================================================
+HDSC.HC32F460.1.0.7.pack   (4.13 MB, 66 条目)
+  pdsc      : HDSC.HC32F460.pdsc   版本 1.0.7   厂商 HDSC   名 HC32F460
+  器件      : 9 个   族 ['HC32F460-Series']
+  器件样例  : HC32F460JCTA, HC32F460JETA, HC32F460JEUA, HC32F460KCTA, HC32F460KETA, HC32F460KEUA, HC32F460PCTB, HC32F460PEHB, HC32F460PETB
+  CMSIS Core: core_cm*.h 0 个 [] | cmsis_gcc.h 0
+  startup   : GCC 语法 0 | 任意 startup 2 | .ld 0
+  SVD 10 | FLM 3 | SPL False | HAL False | LL 文件 0 | CMSIS-Driver 头 0 | LVGL False | 例程/板级目录 0
+================================================================================================
+Keil.AIR001_DFP.1.1.0.pack   (1.31 MB, 156 条目)
+  pdsc      : Keil.AIR001_DFP.pdsc   版本 1.0.0   厂商 Keil   名 AIR001_DFP
+  器件      : 1 个   族 ['AIR001 Series']
+  器件样例  : AIR001Dev
+  CMSIS Core: core_cm*.h 0 个 [] | cmsis_gcc.h 0
+  startup   : GCC 语法 1 | 任意 startup 3 | .ld 0
+  SVD 3 | FLM 5 | SPL True | HAL False | LL 文件 0 | CMSIS-Driver 头 0 | LVGL False | 例程/板级目录 0
+================================================================================================
+Keil.AIR32F103_DFP.1.1.4.pack   (1.24 MB, 134 条目)
+  pdsc      : Keil.AIR32F103_DFP.pdsc   版本 1.0.0   厂商 Keil   名 AIR32F103_DFP
+  器件      : 4 个   族 ['AIR32F1 Series']
+  器件样例  : AIR32F103CB, AIR32F103CC, AIR32F103RP, AIR32F103VE
+  CMSIS Core: core_cm*.h 0 个 [] | cmsis_gcc.h 0
+  startup   : GCC 语法 0 | 任意 startup 1 | .ld 0
+  SVD 1 | FLM 5 | SPL True | HAL False | LL 文件 0 | CMSIS-Driver 头 0 | LVGL False | 例程/板级目录 0
+================================================================================================
+Keil.AIR32F103_DFP.1.1.6.pack   (1.09 MB, 130 条目)
+  pdsc      : Keil.AIR32F103_DFP.pdsc   版本 1.1.6   厂商 Keil   名 AIR32F103_DFP
+  器件      : 5 个   族 ['AIR32F1 Series']
+  器件样例  : AIR32F103CB, AIR32F103CC, AIR32F103CG, AIR32F103RP, AIR32F103VE
+  CMSIS Core: core_cm*.h 0 个 [] | cmsis_gcc.h 0
+  startup   : GCC 语法 0 | 任意 startup 1 | .ld 0
+  SVD 1 | FLM 6 | SPL True | HAL False | LL 文件 0 | CMSIS-Driver 头 0 | LVGL False | 例程/板级目录 0
+================================================================================================
+Keil.STM32F1xx_DFP.2.3.0.pack   (47.84 MB, 905 条目)
+  pdsc      : Keil.STM32F1xx_DFP.pdsc   版本 2.3.0   厂商 Keil   名 STM32F1xx_DFP
+  器件      : 95 个   族 ['STM32F1 Series']
+  器件样例  : STM32F100C4, STM32F100C6, STM32F100C8, STM32F100CB, STM32F100R4, STM32F100R6, STM32F100R8, STM32F100RB, STM32F100RC, STM32F100RD, STM32F100RE, STM32F100V8
+  CMSIS Core: core_cm*.h 0 个 [] | cmsis_gcc.h 0
+  startup   : GCC 语法 0 | 任意 startup 42 | .ld 0
+  SVD 6 | FLM 6 | SPL True | HAL False | LL 文件 0 | CMSIS-Driver 头 0 | LVGL False | 例程/板级目录 0
+================================================================================================
+Keil.STM32F1xx_DFP.2.4.0.pack   (47.91 MB, 904 条目)
+  pdsc      : Keil.STM32F1xx_DFP.pdsc   版本 2.4.0   厂商 Keil   名 STM32F1xx_DFP
+  器件      : 95 个   族 ['STM32F1 Series']
+  器件样例  : STM32F100C4, STM32F100C6, STM32F100C8, STM32F100CB, STM32F100R4, STM32F100R6, STM32F100R8, STM32F100RB, STM32F100RC, STM32F100RD, STM32F100RE, STM32F100V8
+  CMSIS Core: core_cm*.h 0 个 [] | cmsis_gcc.h 0
+  startup   : GCC 语法 0 | 任意 startup 42 | .ld 0
+  SVD 6 | FLM 6 | SPL True | HAL False | LL 文件 0 | CMSIS-Driver 头 0 | LVGL False | 例程/板级目录 0
+================================================================================================
+Keil.STM32F2xx_DFP.2.9.0.pack   (66.39 MB, 3316 条目)
+  pdsc      : Keil.STM32F2xx_DFP.pdsc   版本 2.9.0   厂商 Keil   名 STM32F2xx_DFP
+  器件      : 38 个   族 ['STM32F2 Series']
+  器件样例  : STM32F205RB, STM32F205RC, STM32F205RE, STM32F205RF, STM32F205RG, STM32F205VB, STM32F205VC, STM32F205VE, STM32F205VF, STM32F205VG, STM32F205ZC, STM32F205ZE
+  CMSIS Core: core_cm*.h 8 个 ['core_cm0.h', 'core_cm0plus.h', 'core_cm3.h', 'core_cm4.h', 'core_cm7.h', 'core_cmfunc.h', 'core_cminstr.h', 'core_cmsimd.h'] | cmsis_gcc.h 1
+  startup   : GCC 语法 4 | 任意 startup 35 | .ld 0
+  SVD 2 | FLM 3 | SPL False | HAL True | LL 文件 0 | CMSIS-Driver 头 0 | LVGL False | 例程/板级目录 762
+================================================================================================
+Keil.STM32F4xx_DFP.2.13.0.pack   (234.79 MB, 2181 条目)
+  pdsc      : Keil.STM32F4xx_DFP.pdsc   版本 2.13.0   厂商 Keil   名 STM32F4xx_DFP
+  器件      : 149 个   族 ['STM32F4 Series']
+  器件样例  : STM32F401CB, STM32F401CC, STM32F401CD, STM32F401CE, STM32F401RB, STM32F401RC, STM32F401RD, STM32F401RE, STM32F401VB, STM32F401VC, STM32F401VD, STM32F401VE
+  CMSIS Core: core_cm*.h 0 个 [] | cmsis_gcc.h 0
+  startup   : GCC 语法 23 | 任意 startup 108 | .ld 0
+  SVD 14 | FLM 20 | SPL False | HAL True | LL 文件 0 | CMSIS-Driver 头 0 | LVGL False | 例程/板级目录 1165
+================================================================================================
+Keil.STM32F4xx_DFP.2.17.1.pack   (275.95 MB, 2461 条目)
+  pdsc      : Keil.STM32F4xx_DFP.pdsc   版本 2.17.1   厂商 Keil   名 STM32F4xx_DFP
+  器件      : 149 个   族 ['STM32F4 Series']
+  器件样例  : STM32F401CB, STM32F401CC, STM32F401CD, STM32F401CE, STM32F401RB, STM32F401RC, STM32F401RD, STM32F401RE, STM32F401VB, STM32F401VC, STM32F401VD, STM32F401VE
+  CMSIS Core: core_cm*.h 0 个 [] | cmsis_gcc.h 0
+  startup   : GCC 语法 23 | 任意 startup 110 | .ld 0
+  SVD 17 | FLM 20 | SPL False | HAL True | LL 文件 0 | CMSIS-Driver 头 0 | LVGL False | 例程/板级目录 1254
+================================================================================================
+Keil.STM32F4xx_DFP.3.1.0.pack   (1.99 MB, 133 条目)
+  pdsc      : Keil.STM32F4xx_DFP.pdsc   版本 3.1.0   厂商 Keil   名 STM32F4xx_DFP
+  器件      : 149 个   族 ['STM32F4 Series']
+  器件样例  : STM32F401CB, STM32F401CC, STM32F401CD, STM32F401CE, STM32F401RB, STM32F401RC, STM32F401RD, STM32F401RE, STM32F401VB, STM32F401VC, STM32F401VD, STM32F401VE
+  CMSIS Core: core_cm*.h 0 个 [] | cmsis_gcc.h 0
+  startup   : GCC 语法 0 | 任意 startup 0 | .ld 0
+  SVD 17 | FLM 20 | SPL False | HAL True | LL 文件 0 | CMSIS-Driver 头 0 | LVGL False | 例程/板级目录 0
+================================================================================================
+LVGL.lvgl.8.3.11.pack   (4.83 MB, 667 条目)
+  pdsc      : LVGL.lvgl.pdsc   版本 8.3.11   厂商 LVGL   名 lvgl
+  器件      : 0 个   族 []
+  CMSIS Core: core_cm*.h 0 个 [] | cmsis_gcc.h 0
+  startup   : GCC 语法 0 | 任意 startup 0 | .ld 0
+  SVD 0 | FLM 0 | SPL False | HAL False | LL 文件 0 | CMSIS-Driver 头 0 | LVGL True | 例程/板级目录 0
+================================================================================================
+LVGL.lvgl.8.4.0.pack   (4.83 MB, 667 条目)
+  pdsc      : LVGL.lvgl.pdsc   版本 8.4.0   厂商 LVGL   名 lvgl
+  器件      : 0 个   族 []
+  CMSIS Core: core_cm*.h 0 个 [] | cmsis_gcc.h 0
+  startup   : GCC 语法 0 | 任意 startup 0 | .ld 0
+  SVD 0 | FLM 0 | SPL False | HAL False | LL 文件 0 | CMSIS-Driver 头 0 | LVGL True | 例程/板级目录 0
+================================================================================================
+LVGL.lvgl.9.5.0.pack   (8.04 MB, 1552 条目)
+  pdsc      : LVGL.lvgl.pdsc   版本 9.5.0   厂商 LVGL   名 lvgl
+  器件      : 0 个   族 []
+  CMSIS Core: core_cm*.h 0 个 [] | cmsis_gcc.h 0
+  startup   : GCC 语法 0 | 任意 startup 0 | .ld 0
+  SVD 0 | FLM 0 | SPL False | HAL False | LL 文件 0 | CMSIS-Driver 头 0 | LVGL True | 例程/板级目录 0
+================================================================================================
+Synwit.SWM32_DFP.2.0.0.pack   (5.49 MB, 1168 条目)
+  pdsc      : Synwit.SWM32_DFP.pdsc   版本 2.0.0   厂商 Synwit   名 SWM32_DFP
+  器件      : 11 个   族 ['SWM181 Series', 'SWM190 Series', 'SWM201 Series', 'SWM211 Series', 'SWM260 Series', 'SWM320 Series']
+  器件样例  : SWM181x9, SWM181xB, SWM181xC, SWM190x9, SWM190xB, SWM201x6, SWM211x8, SWM260xB, SWM320xC, SWM320xE, SWM341xE
+  CMSIS Core: core_cm*.h 50 个 ['core_cm0.h', 'core_cm0plus.h', 'core_cm3.h', 'core_cm4.h', 'core_cm7.h', 'core_cmfunc.h', 'core_cminstr.h', 'core_cmsimd.h'] | cmsis_gcc.h 1
+  startup   : GCC 语法 8 | 任意 startup 24 | .ld 0
+  SVD 7 | FLM 7 | SPL True | HAL False | LL 文件 0 | CMSIS-Driver 头 0 | LVGL False | 例程/板级目录 0
+================================================================================================

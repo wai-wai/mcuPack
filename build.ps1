@@ -1,0 +1,100 @@
+#Requires -Version 5.1
+<#
+.SYNOPSIS
+    构建 McuPack 插件（Qt Creator 20.0.2 外部插件路线）
+.DESCRIPTION
+    实测约束（见规划 §3.1 / §6.9 / §14）：
+      - IDE 自带 Qt 6.11.2，插件必须用 Qt 6.11.x msvc2022_64 构建
+      - IDE 要求 MSVC >= 19.30；本机 VS2026 有三套(14.29/14.44/14.52)，默认会选 14.29 → 固定 -vcvars_ver=14.44
+      - 本机注册表 WindowsSdkDir 指向 C:\Program Files\Windows Kits\10（无 bin），
+        真实 SDK 在 C:\Program Files (x86)\Windows Kits\10 → 必须显式注入 rc.exe / mt.exe
+      - 本机 PATH 不含 System32，因此不通过 cmd 串命令，改为“导入 vcvars 环境 + 直连 cmake”
+.PARAMETER Install
+    构建成功后把 dll 拷到 <IDE>\lib\qtcreator\plugins
+.PARAMETER Clean
+    构建前删除 build 目录
+.EXAMPLE
+    .\build.ps1 -Install
+#>
+param(
+    [switch]$Install,
+    [switch]$Clean
+)
+
+$ErrorActionPreference = 'Stop'
+
+# ---- 路径配置（换机器只改这一段）--------------------------------------------
+$VcVars   = 'C:\Program Files\Microsoft Visual Studio\18\Insiders\VC\Auxiliary\Build\vcvars64.bat'
+$MsvcVer  = '14.44'                        # 19.44 >= 19.30；与 Qt 6.11.3 构建工具集一致
+$CmdExe   = 'C:\Windows\System32\cmd.exe'  # PATH 不含 System32，必须绝对路径
+$SdkVer   = '10.0.26100.0'
+$SdkRoot  = 'C:\Program Files (x86)\Windows Kits\10'
+$SdkBin   = "$SdkRoot\bin\$SdkVer\x64"
+$QtcRoot  = 'D:\Qt\qtcreator-20.0.2'
+$QtRoot   = 'D:\Qt\6.11.3\msvc2022_64'
+$CMake    = 'D:\Qt\Tools\CMake_64\bin\cmake.exe'
+$Ninja    = 'D:\Qt\Tools\Ninja\ninja.exe'
+$SrcDir   = 'E:\work\mcuPlugin\src'
+$BuildDir = 'E:\work\mcuPlugin\build'
+# ---------------------------------------------------------------------------
+
+foreach ($p in @($VcVars, $CmdExe, $CMake, $Ninja, "$SdkBin\rc.exe", "$SdkBin\mt.exe")) {
+    if (-not (Test-Path -LiteralPath $p)) { throw "缺少必需组件: $p" }
+}
+foreach ($p in @($QtcRoot, $QtRoot)) {
+    if (-not (Test-Path -LiteralPath $p)) { throw "缺少必需目录: $p" }
+}
+
+# ---- 把 vcvars 的环境变量导入当前 PowerShell 会话 ---------------------------
+$envLines = & $CmdExe /c "`"$VcVars`" -vcvars_ver=$MsvcVer >nul && set"
+foreach ($line in $envLines) {
+    $eq = $line.IndexOf('=')
+    if ($eq -lt 1) { continue }
+    $name = $line.Substring(0, $eq)
+    $value = $line.Substring($eq + 1)
+    try { Set-Item -Path "Env:$name" -Value $value -ErrorAction Stop } catch { }
+}
+# 注册表 SDK 根目录是坏的（指向没有 bin 的 C:\Program Files\Windows Kits\10），vcvars 因此
+# 没设 WindowsSdkDir → INCLUDE/LIB/PATH 全缺 SDK 部分。这里显式补齐，不改注册表。
+$env:Path = "$SdkBin;C:\Windows\System32;" + $env:Path
+$env:INCLUDE = "$SdkRoot\Include\$SdkVer\ucrt;$SdkRoot\Include\$SdkVer\um;$SdkRoot\Include\$SdkVer\shared;$SdkRoot\Include\$SdkVer\winrt;" + $env:INCLUDE
+$env:LIB = "$SdkRoot\Lib\$SdkVer\um\x64;$SdkRoot\Lib\$SdkVer\ucrt\x64;" + $env:LIB
+
+if ($Clean -and (Test-Path -LiteralPath $BuildDir)) {
+    Remove-Item -LiteralPath $BuildDir -Recurse -Force
+}
+
+$commonArgs = @(
+    '-S', $SrcDir,
+    '-B', $BuildDir,
+    '-G', 'Ninja',
+    '-DCMAKE_BUILD_TYPE=RelWithDebInfo',
+    "-DCMAKE_PREFIX_PATH=$($QtcRoot -replace '\\','/');$($QtRoot -replace '\\','/')",
+    "-DCMAKE_MAKE_PROGRAM=$Ninja",
+    "-DCMAKE_RC_COMPILER=$(($SdkBin + '\rc.exe') -replace '\\','/')",
+    "-DCMAKE_MT=$(($SdkBin + '\mt.exe') -replace '\\','/')"
+)
+
+Write-Host '[1/3] configure ...' -ForegroundColor Cyan
+& $CMake @commonArgs
+if ($LASTEXITCODE -ne 0) { throw "CMake configure 失败（退出码 $LASTEXITCODE）" }
+
+Write-Host '[2/3] build ...' -ForegroundColor Cyan
+& $CMake --build $BuildDir
+if ($LASTEXITCODE -ne 0) { throw "CMake build 失败（退出码 $LASTEXITCODE）" }
+
+# add_qtc_plugin 会按 IDE 的目录约定把产物放到 build\lib\qtcreator\plugins\
+$dll = Join-Path $BuildDir 'lib\qtcreator\plugins\McuPack.dll'
+if (-not (Test-Path -LiteralPath $dll)) {
+    $dll = Join-Path $BuildDir 'McuPack.dll'   # 兜底：别的宏版本可能平铺输出
+}
+if (-not (Test-Path -LiteralPath $dll)) { throw "未找到产物 McuPack.dll（查过 build 与 build\lib\qtcreator\plugins）" }
+$info = Get-Item -LiteralPath $dll
+Write-Host ('[3/3] OK  ' + $info.FullName + '  ' + [math]::Round($info.Length / 1KB, 1) + ' KB') -ForegroundColor Green
+
+if ($Install) {
+    $plugins = Join-Path $QtcRoot 'lib\qtcreator\plugins'
+    if (-not (Test-Path -LiteralPath $plugins)) { throw "插件目录不存在: $plugins" }
+    Copy-Item -LiteralPath $dll -Destination $plugins -Force
+    Write-Host "已安装到 $plugins\McuPack.dll" -ForegroundColor Green
+}

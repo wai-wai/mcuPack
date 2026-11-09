@@ -1,0 +1,99 @@
+
+## F4 2.13.0 gcc startup / .ld / core 头
+gcc startup 23 个，样例：
+   Drivers/CMSIS/Device/ST/STM32F4xx/Source/Templates/gcc/startup_stm32f401xc.S
+   Drivers/CMSIS/Device/ST/STM32F4xx/Source/Templates/gcc/startup_stm32f401xe.S
+   Drivers/CMSIS/Device/ST/STM32F4xx/Source/Templates/gcc/startup_stm32f405xx.S
+   Drivers/CMSIS/Device/ST/STM32F4xx/Source/Templates/gcc/startup_stm32f407xx.S
+   Drivers/CMSIS/Device/ST/STM32F4xx/Source/Templates/gcc/startup_stm32f410cx.S
+   Drivers/CMSIS/Device/ST/STM32F4xx/Source/Templates/gcc/startup_stm32f410rx.S
+   Drivers/CMSIS/Device/ST/STM32F4xx/Source/Templates/gcc/startup_stm32f410tx.S
+   Drivers/CMSIS/Device/ST/STM32F4xx/Source/Templates/gcc/startup_stm32f411xe.S
+core_cm 头：0 个
+.ld：0 个
+Device/Include 文件数：26
+
+## F4 3.1.0 内容构成（1.99MB 却有 149 器件）
+顶层：(root)=5, CMSIS=120, Documents=4, Templates=4
+Device/Include 头: 0  []
+HAL Inc       : 20  ['CMSIS/Flash/STM32F469_QSPI_N25Q128A/Drivers/STM32F4xx_HAL_Driver/Inc/Legacy/stm32_hal_legacy.h', 'CMSIS/Flash/STM32F469_QSPI_N25Q128A/Drivers/STM32F4xx_HAL_Driver/Inc/Legacy/stm32f4xx_hal_can_legacy.h', 'CMSIS/Flash/STM32F469_QSPI_N25Q128A/Drivers/STM32F4xx_HAL_Driver/Inc/Legacy/stm32f4xx_hal_eth_legacy.h']
+HAL Src       : 10  ['CMSIS/Flash/STM32F469_QSPI_N25Q128A/Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal.c', 'CMSIS/Flash/STM32F469_QSPI_N25Q128A/Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_cortex.c', 'CMSIS/Flash/STM32F469_QSPI_N25Q128A/Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_dma.c']
+SPL           : 0  []
+SVD           : 17  ['CMSIS/SVD/STM32F401.svd', 'CMSIS/SVD/STM32F405.svd', 'CMSIS/SVD/STM32F407.svd']
+FLM           : 0  []
+任何 startup    : 0  []
+system 源      : 0  []
+
+## F1 2.3.0 vs 2.4.0 差异
+仅 2.3.0：4 个
+   - Boards/Keil/MCBSTM32C/Middleware/USB/Device/VirtualCOM/mcbstm32c-vcom_amd64.cat
+   - Boards/Keil/MCBSTM32C/Middleware/USB/Device/VirtualCOM/mcbstm32c-vcom_x86.cat
+   - Boards/Keil/MCBSTM32E/Middleware/USB/Device/VirtualCOM/mcbstm32e-vcom_amd64.cat
+   - Boards/Keil/MCBSTM32E/Middleware/USB/Device/VirtualCOM/mcbstm32e-vcom_x86.cat
+仅 2.4.0：3 个
+   + Boards/Keil/MCBSTM32C/Middleware/USB/Device/VirtualCOM/mcbstm32c-vcom.cat
+   + Boards/Keil/MCBSTM32E/Middleware/USB/Device/VirtualCOM/mcbstm32e-vcom.cat
+   + Device/StdPeriph_Driver/LICENSE.txt
+
+## ARM.CMSIS 5.9.0 结构
+CMSIS/Core/Include：31 个
+   CMSIS/Core/Include/
+   CMSIS/Core/Include/cachel1_armv7.h
+   CMSIS/Core/Include/cmsis_armcc.h
+   CMSIS/Core/Include/cmsis_armclang.h
+   CMSIS/Core/Include/cmsis_armclang_ltm.h
+   CMSIS/Core/Include/cmsis_compiler.h
+   CMSIS/Core/Include/cmsis_gcc.h
+   CMSIS/Core/Include/cmsis_iccarm.h
+   CMSIS/Core/Include/cmsis_version.h
+   CMSIS/Core/Include/core_armv81mml.h
+   CMSIS/Core/Include/core_armv8mbl.h
+   CMSIS/Core/Include/core_armv8mml.h
+   CMSIS/Core/Include/core_cm0.h
+   CMSIS/Core/Include/core_cm0plus.h
+   CMSIS/Core/Include/core_cm1.h
+   CMSIS/Core/Include/core_cm23.h
+   CMSIS/Core/Include/core_cm3.h
+   CMSIS/Core/Include/core_cm33.h
+   CMSIS/Core/Include/core_cm35p.h
+   CMSIS/Core/Include/core_cm4.h
+   CMSIS/Core/Include/core_cm55.h
+   CMSIS/Core/Include/core_cm7.h
+   CMSIS/Core/Include/core_cm85.h
+   CMSIS/Core/Include/core_sc000.h
+   CMSIS/Core/Include/core_sc300.h
+   CMSIS/Core/Include/core_starmc1.h
+   CMSIS/Core/Include/mpu_armv7.h
+   CMSIS/Core/Include/mpu_armv8.h
+   CMSIS/Core/Include/pac_armv81.h
+   CMSIS/Core/Include/pmu_armv8.h
+   CMSIS/Core/Include/tz_context.h
+GCC startup：14 个
+   Device/ARM/ARMCM0/Source/GCC/startup_ARMCM0.S
+   Device/ARM/ARMCM0plus/Source/GCC/startup_ARMCM0plus.S
+   Device/ARM/ARMCM1/Source/GCC/startup_ARMCM1.S
+   Device/ARM/ARMCM23/Source/GCC/startup_ARMCM23.S
+   Device/ARM/ARMCM3/Source/GCC/startup_ARMCM3.S
+   Device/ARM/ARMCM33/Source/GCC/startup_ARMCM33.S
+   Device/ARM/ARMCM35P/Source/GCC/startup_ARMCM35P.S
+   Device/ARM/ARMCM4/Source/GCC/startup_ARMCM4.S
+   Device/ARM/ARMCM7/Source/GCC/startup_ARMCM7.S
+   Device/ARM/ARMSC000/Source/GCC/startup_ARMSC000.S
+   Device/ARM/ARMSC300/Source/GCC/startup_ARMSC300.S
+   Device/ARM/ARMv8MBL/Source/GCC/startup_ARMv8MBL.S
+   Device/ARM/ARMv8MML/Source/GCC/startup_ARMv8MML.S
+   Device/_Template_Vendor/Vendor/Device/Source/GCC/startup_Device.S
+.ld：21 个，样例
+   CMSIS/NN/Tests/UnitTest/Corstone-300/linker.ld
+   Device/ARM/ARMCA5/Source/GCC/ARMCA5.ld
+   Device/ARM/ARMCA7/Source/GCC/ARMCA7.ld
+   Device/ARM/ARMCA9/Source/GCC/ARMCA9.ld
+   Device/ARM/ARMCM0/Source/GCC/gcc_arm.ld
+   Device/ARM/ARMCM0plus/Source/GCC/gcc_arm.ld
+许可证文件：CMSIS/DSP/ComputeLibrary/LICENSE.txt, CMSIS/Documentation/General/html/LICENSE.txt, LICENSE.txt
+
+## Geehy.APM32F1xx GCC 资产（可作 F103 GCC startup 写法参考）
+GCC startup  11  ['Device/Device/Geehy/APM32F10x/Source/gcc/startup_apm32f103x4.S', 'Device/Device/Geehy/APM32F10x/Source/gcc/startup_apm32f103x6.S', 'Device/Device/Geehy/APM32F10x/Source/gcc/startup_apm32f103x8.S']
+.ld          11  ['Device/Device/Geehy/APM32F10x/Source/gcc/apm32f103x4_flash.ld', 'Device/Device/Geehy/APM32F10x/Source/gcc/apm32f103x6_flash.ld', 'Device/Device/Geehy/APM32F10x/Source/gcc/apm32f103x8_flash.ld']
+core_cm3.h   1  ['Device/CMSIS/Include/core_cm3.h']
+system 源     1  ['Device/Device/Geehy/APM32F10x/Source/system_apm32f10x.c']

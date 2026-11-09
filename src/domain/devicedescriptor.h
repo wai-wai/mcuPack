@@ -1,0 +1,87 @@
+// Copyright (C) 2026 mcuPlugin project
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// §5.6.1 DeviceDescriptor —— 全系统唯一的器件事实载体。
+// 生成器、UI、调试推导只认这个结构，代码里不出现任何具体型号分支。
+
+#pragma once
+
+#include <QString>
+#include <QStringList>
+#include <QVector>
+
+#include <cstdint>
+
+namespace McuPack::Domain {
+
+// CMSIS-Pack <memory id="..." start size startup init default/>
+struct MemoryRegion
+{
+    QString id;          // IROM1 / IRAM1 / IRAM2 / ...
+    quint32 start = 0;
+    quint32 size = 0;
+    bool isStartup = false;   // startup="1"：启动代码所在区（通常就是 Flash）
+    bool isDefault = false;   // default="1"：默认下载区
+};
+
+// CMSIS-Pack <algorithm name="..." start size default/>
+// name 是 pack 内相对路径，如 Flash/STM32F10x_512.FLM
+struct FlashAlgorithm
+{
+    QString name;
+    quint32 start = 0;
+    quint32 size = 0;
+    bool isDefault = false;
+};
+
+struct DeviceDescriptor
+{
+    // ---- 身份 ----
+    QString name;             // <device Dname="STM32F103ZE">
+    QStringList variants;     // <variant Dvariant="STM32F103ZET6"/>（订购型号）
+    QString vendor;           // <device Dvendor="STMicroelectronics:13">
+    QString family;           // <family Dfamily="STM32F1 Series">
+    QString subFamily;        // <subFamily DsubFamily="STM32F103">
+    QString packName;         // Keil.STM32F1xx_DFP
+    QString packVersion;      // 2.3.0
+
+    // ---- 内核 ----
+    QString processorName;    // Pname（F1 pack 多数不写，留空）
+    quint32 clockHz = 0;      // Dclock
+
+    // ---- 编译/调试资产（相对 pack 根目录）----
+    QString svdPath;          // SVD/STM32F103xx.svd
+    QString compileHeader;    // Device/Include/stm32f10x.h
+    QStringList compileDefines; // STM32F10X_HD
+
+    QVector<MemoryRegion> memories;
+    QVector<FlashAlgorithm> algorithms;
+
+    // ---- 派生查询（实现见 .cpp，全部为纯函数）----
+    const MemoryRegion *findMemory(const QString &id) const;
+    const MemoryRegion *codeMemory() const;   // §6.1.1 规则③：容量以 IROM1/startup 区为准
+    const MemoryRegion *dataMemory() const;
+    quint32 codeSizeBytes() const;
+    quint32 dataSizeBytes() const;
+    bool isValid() const { return !name.isEmpty(); }
+
+    // 供日志/自检使用的一行摘要
+    QString summary() const;
+};
+
+// 一次解析的结果集（一个 pdsc = 一个 pack 版本）
+struct DeviceIndex
+{
+    QString pdscPath;
+    QString packName;
+    QString packVersion;
+    QString vendor;
+    QVector<DeviceDescriptor> devices;
+
+    int count() const { return devices.size(); }
+
+    // 按器件名、订购型号(variant)都能命中；§6.1.1 规则①的别名搜索在 app 层做
+    const DeviceDescriptor *find(const QString &nameOrVariant) const;
+};
+
+} // namespace McuPack::Domain

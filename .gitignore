@@ -1,0 +1,30 @@
+# 构建产物
+/build/
+build.log
+*.obj
+*.pdb
+*.ilk
+
+# 本地工具链与 pack（约 3.3 GB + 747 MB，不进仓库）
+# 但部署脚本要保留
+/tools/*
+!/tools/setup
+
+# 分析转储（临时证据，不入库）
+/baremetal_exports.txt
+/debugger_exports.txt
+/pe_exports.txt
+/pdsc_*.txt
+/probe_*.txt
+/unarchiver_src.txt
+
+# IDE / 编辑器
+.vs/
+.vscode/
+.idea/
+*.user
+*.qtc
+
+# 系统
+Thumbs.db
+desktop.ini
