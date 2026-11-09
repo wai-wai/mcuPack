@@ -1,6 +1,6 @@
 # Qt Creator 单片机（CMSIS-Pack）插件开发规划
 
-> 版本：v2.12（v2.11 之上新增 §6.12.6 板级实测（德飞莱 LY-M3S / STM32F103ZET6 原理图核对 + 可烧固件真编译）、§6.13 设置页与新建工程向导的字段级规格（5 个子页键表、6 页向导、字段↔GenerationRequest 映射、P0-2 四步验收）；生成器点灯脚改为可配置）
+> 版本：v2.13（v2.12 之上新增 §6.12.8 官方文档对账 + 外部资料五篇定级 + 自建 F103 机型成本评估；新增 `scripts/qemu-gdb.ps1` 并实测断点/符号/向量表；v2.12 新增 §6.12.6 板级实测（德飞莱 LY-M3S / STM32F103ZET6 原理图核对 + 可烧固件真编译）、§6.13 设置页与新建工程向导的字段级规格（5 个子页键表、6 页向导、字段↔GenerationRequest 映射、P0-2 四步验收）；生成器点灯脚改为可配置）
 > 日期：2026-11-09
 > 基线：Qt Creator 20.0.2（实装于 `D:\Qt\qtcreator-20.0.2`）
 > 状态：**源码开发已启动**（P-1 环境 ✅、P0-1 解析 ✅、M1 REG 竖线 ✅、M24 presets ✅；下一站 P0-2 向导）
@@ -1337,6 +1337,30 @@ QEMU 官方文档 `docs/system/arm/stm32.html` 写得很清楚，逐条和本机
 - 拿到之后的用法（先记下）：生成 STM32F103C8 工程（64 KB/20 KB）→ `--board BluePill` → 按 §6.12.7 的 GDB 参数调试；要模拟我们的 ZET6 板子则没有对应 board，只能自己改 machine。
 
 **结论**：QEMU 这条线到此为止，别再往"让 QEMU 变真板"上投时间。冒烟验证用 `scripts/qemu-run.ps1`（F100RB profile）+ `tests/host_sim`（逻辑），真实外设留给上板；外设级仿真若要补，优先级排在 Renode 之后。
+
+#### 6.12.8.1 外部资料定级（2026-11 共 5 篇，按可用性排序）
+
+| 资料 | 级别 | 判断依据 |
+|---|---|---|
+| QEMU 官方 `docs/system/arm/stm32.html` | **A 权威** | 机型表、Supported/Missing 设备清单与实测逐条吻合；F1 只有 `stm32vldiscovery`，GPIO 明确在 Missing |
+| 博客园《qemu上跑stm32》（netduinoplus2 + F405 CubeIDE 工程） | **B 可用经验** | 给的是官方机型能跑的路径，`-kernel <elf>` + USART1 映射到控制台 + `-gdb tcp::10101 -S` 都对；还贴了 `stm32f405_soc.c` 的 `usart_addr[]`（`0x40011000`＝USART1）。**顺带解释了我们的惑**：F103ZE 固件跑 netduinoplus2 为何静默——F1 的 USART1 在 `0x40013800`，而 F405 这个地址是 **SYSCFG**，写进去等于写进配置寄存器，串口永远没被碰到 |
+| hawkinchina《QEMU 仿真模拟 STM32F103 开发板》 | **B- 有价值但有门槛** | 指出唯一能真跑 F103 的 `qemu-system-gnuarmeclipse --board BluePill`（F103C8T6，还能画板子、LED 真闪）。但该分支 2022 年已 deprecated，二进制只在 GitHub Releases，本机不可达 |
+| CSDN《Qemu-STM32(十二)：STM32F103 框架代码添加》（yanl1229 系列） | **C 技术参考** | 真在给 QEMU 源码加 `stm32f103_soc` + 板级 + 逐篇加 GPIO/UART 模型，是"自己造 F103 机型"的完整蓝图。但它是**源码级 fork**，不是能直接用的二进制 |
+| CSDN《手把手教你为 Qemu 添加 STM32F103 芯片支持》（blue42，2026-02） | **C- 二手改写** | 内容与上一篇同源、更泛（大段讲 QOM/MemoryRegion 概念），代码被截断，实际信息量低于原作。看原作即可 |
+
+#### 6.12.8.2 自建 F103 机型的成本（若真要做，才照这个估）
+
+| 步骤 | 内容 | 估时 |
+|---|---|---|
+| 0 | Windows 上编 QEMU 的环境（MSYS2/mingw-w64 + glib2 + pixman + ninja + python） | 1~2 天（本机目前没有 MSYS2） |
+| 1 | `stm32f103_soc.{h,c}`：SoC 骨架、内存映射（作者那份是 FLASH 128K / SRAM 20K 硬编码，代表 F103RB/C8 档） | 1 天 |
+| 2 | 板级文件 + 内存按型号参数化（要让 ZET6 的 512K/64K 也能用，就不能写死） | 1 天 |
+| 3 | GPIO 模型（`CRL/CRH/ODR/IDR/BSRR`，引脚状态→可视化 LED） | 1~2 天 |
+| 4 | RCC 模型（`CR/CFGR`，让 `HSERDY/PLLRDY/SWS` 真能置位，主频才对） | 2~3 天 |
+| 5 | USART 复用现成 `stm32f4xx-usart`，改基址表 | 0.5 天 |
+| 合计 | 到"能点灯 + 串口 + 主频对"约 **1~2 周**，且要长期跟着上游 QEMU 维护 | — |
+
+**结论（架构层面，比省不省事更重要）**：模拟器**不进插件包**。插件只维护一份 `SimulatorProfile` 数据（机型名、内存覆盖参数、启动命令行模板、串口怎么接），QEMU / Renode / xPack 都只是它背后的一个可执行文件——和 pyOCD、J-Link GDB Server 的定位一样。这样"QEMU 只有 F100 机型"这种上游限制，就只是 profile 表里一行数据的问题，不会把插件绑死在某一个模拟器版本上。
 
 ### 6.13 设置页与新建工程向导（字段级规格）
 
