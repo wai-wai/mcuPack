@@ -225,6 +225,9 @@ QString systemClockSource(const QString &deviceHeader, quint32 hseHz)
     out << QStringLiteral("    SystemCoreClock = 72000000u;");
     out << QStringLiteral("}");
     out << QString();
+    out << QStringLiteral("/* 时钟降级标志：1 = PLL 没锁上或没切过去，SystemCoreClock 停在 HSI（M56） */");
+    out << QStringLiteral("volatile unsigned char g_mcupack_clock_failed = 0u;");
+    out << QString();
     out << QStringLiteral("void SystemClock_Config(void)");
     out << QStringLiteral("{");
     out << QStringLiteral("    if (MCU_HSE_HZ != 8000000u) {");
@@ -250,10 +253,26 @@ QString systemClockSource(const QString &deviceHeader, quint32 hseHz)
     out << QStringLiteral("    RCC->CFGR = RCC_CFGR_HPRE_DIV1 | RCC_CFGR_PPRE2_DIV1 | RCC_CFGR_PPRE1_DIV2");
     out << QStringLiteral("               | RCC_CFGR_ADCPRE_DIV6 | RCC_CFGR_PLLSRC | RCC_CFGR_PLLMULL9;");
     out << QStringLiteral("    RCC->CR |= RCC_CR_PLLON;");
-    out << QStringLiteral("    while ((RCC->CR & RCC_CR_PLLRDY) == 0u) {");
+    out << QStringLiteral("    {");
+    out << QStringLiteral("        uint32_t timeout = 0x20000u;   /* 约数 ms @ HSI 8 MHz，只为不把板子等死 */");
+    out << QStringLiteral("        while ((RCC->CR & RCC_CR_PLLRDY) == 0u) {");
+    out << QStringLiteral("            if ((--timeout) == 0u) {");
+    out << QStringLiteral("                g_mcupack_clock_failed = 1u;   /* PLL 没锁上：保持 HSI，程序照跑 */");
+    out << QStringLiteral("                SystemCoreClock = 8000000u;");
+    out << QStringLiteral("                return;");
+    out << QStringLiteral("            }");
+    out << QStringLiteral("        }");
     out << QStringLiteral("    }");
     out << QStringLiteral("    RCC->CFGR = (RCC->CFGR & ~RCC_CFGR_SW) | RCC_CFGR_SW_PLL;");
-    out << QStringLiteral("    while ((RCC->CFGR & RCC_CFGR_SWS) != RCC_CFGR_SWS_PLL) {");
+    out << QStringLiteral("    {");
+    out << QStringLiteral("        uint32_t timeout = 0x20000u;   /* 切换 SWS 同样限时（M56） */");
+    out << QStringLiteral("        while ((RCC->CFGR & RCC_CFGR_SWS) != RCC_CFGR_SWS_PLL) {");
+    out << QStringLiteral("            if ((--timeout) == 0u) {");
+    out << QStringLiteral("                g_mcupack_clock_failed = 1u;");
+    out << QStringLiteral("                SystemCoreClock = 8000000u;");
+    out << QStringLiteral("                return;");
+    out << QStringLiteral("            }");
+    out << QStringLiteral("        }");
     out << QStringLiteral("    }");
     out << QStringLiteral("    SystemCoreClock = 72000000u;");
     out << QStringLiteral("}");
@@ -446,6 +465,7 @@ QString mainSource(const QString &deviceHeader, const QString &device, const Gen
     out << QString();
     out << QStringLiteral("extern uint32_t SystemCoreClock;");
     out << QStringLiteral("extern void SystemClock_Config(void);");
+    out << QStringLiteral("extern volatile unsigned char g_mcupack_clock_failed;");
     out << QStringLiteral("void mcupack_uart_baud(uint32_t baud);");
     out << QString();
     if (hasLed) {
@@ -483,6 +503,9 @@ QString mainSource(const QString &deviceHeader, const QString &device, const Gen
     out << QString();
     out << QStringLiteral("    printf(\"\\r\\n[mcupack] %1 ready, core %lu Hz\\r\\n\", (unsigned long)SystemCoreClock);")
                .arg(device);
+    out << QStringLiteral("    if (g_mcupack_clock_failed != 0u) {");
+    out << QStringLiteral("        printf(\"[mcupack] 时钟降级：PLL 未锁定，当前 8 MHz HSI（检查 HSE 晶振/焊接）\\r\\n\");");
+    out << QStringLiteral("    }");
     if (hasLed) {
         out << QString();
         out << QStringLiteral("    led_init();");

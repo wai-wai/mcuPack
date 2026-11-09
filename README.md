@@ -21,7 +21,7 @@ Qt Creator 20.0.2 的 CMSIS-Pack 单片机插件（工程名 `McuPack`）。
 | **Pack 目录扫描 `PackLocator` + `mcupack_packs` CLI** | ✅ 递归扫根目录、器件索引按 (size,mtime) 缓存、跨 pack 查器件 |
 | **环境诊断 `EnvironmentCheck`** | ✅ 12 项分级（Error 阻断 / Warn 只提示），工具菜单与设置页共用 |
 | **工具根自动探测** | ✅ 设置项 → 环境变量 `MCUPACK_TOOLS_ROOT` → 扫常见位置（含 `sdk/gcc-*` 即命中） |
-| 单测基线（Qt Test + ctest） | ✅ **4 个用例、26 例断言全部通过**（domain 8 / generator 7 / settings 7 / pack_locator 4） |
+| 单测基线（Qt Test + ctest） | ✅ **4 个用例、26 例断言全部通过、0 skip**（domain 8 / generator 7 / settings 7 / pack_locator 4）；夹具已入库 `tests/data/` |
 | 板级实测（德飞莱 LY-M3S / STM32F103ZET6，PE5 点灯 + USART1 打印） | ✅ `.hex` 15483 B / `.bin` 5480 B，基址 0x08000000 |
 | 仿真冒烟（QEMU + 主机桩，无需硬件） | ✅ `scripts\qemu-run.ps1`：F100RB 在 `-M stm32vldiscovery` 3 秒跑出 437 行 tick |
 | 新建工程向导（字段级规格已定，代码待写） | ⬜ P0-2 第 3~4 步（规格见规划 §6.13） |
@@ -65,8 +65,8 @@ docs 数据（_pack_survey.txt / _pack_detail.txt）  tools 下 21 个 pack 的�
 ## 构建
 
 ```powershell
-# 配置 + 编译 + 安装到 IDE 插件目录
-.\build.ps1 -Install
+# 配置 + 编译 + 安装到 IDE 插件目录 + 跑单测
+.\build.ps1 -Install -Test
 
 # 只编译
 .\build.ps1
@@ -85,10 +85,11 @@ docs 数据（_pack_survey.txt / _pack_detail.txt）  tools 下 21 个 pack 的�
 ## 自检
 
 ```powershell
-# 单测（domain 8 + generator 7 + settings 7 + pack_locator 4 = 26 例；需 Qt bin 在 PATH）
+# 单测（domain 8 + generator 7 + settings 7 + pack_locator 4 = 26 例，0 skip）
+.\build.ps1 -Test
+# 或手工：
 $env:Path='D:\Qt\6.11.3\msvc2022_64\bin;'+$env:Path
 ctest --test-dir .\build --output-on-failure
-# 注：build.ps1 尚未接 -Test（规划 M11/M30 待补），目前需手工跑这一行
 
 # 解析层：给 pack 路径和器件名，打印内存/算法/SVD/宏
 & .\build\src\mcupack_pdsc_probe.exe '.\tools\Keil.STM32F1xx_DFP.2.4.0.pack' STM32F103ZE

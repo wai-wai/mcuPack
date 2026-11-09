@@ -16,23 +16,44 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTemporaryDir>
+#include <QCoreApplication>
 #include <QTest>
 
 using namespace McuPack;
 
 namespace {
 
+// 仓库根：优先环境变量，其次从可执行文件（<repo>/build/tests）往上找夹具，最后才用硬编码路径
 QString repoRoot()
 {
-    return qEnvironmentVariable("MCUPACK_REPO", QStringLiteral("E:/work/mcuPlugin"));
+    const QString env = qEnvironmentVariable("MCUPACK_REPO");
+    if (!env.isEmpty())
+        return env;
+    QDir dir(QCoreApplication::applicationDirPath());
+    for (int i = 0; i < 5; ++i) {
+        if (QFileInfo::exists(dir.filePath(QStringLiteral("tests/data/packs/mini-f1.pack"))))
+            return dir.absolutePath();
+        if (!dir.cdUp())
+            break;
+    }
+    return QStringLiteral("E:/work/mcuPlugin");
 }
 
+// 夹具（46 KB，见 tests/data/README.md）；换真实 pack 临时验证时设 MCUPACK_F1_PACK
 QString f1Pack()
 {
     const QString env = qEnvironmentVariable("MCUPACK_F1_PACK");
     if (!env.isEmpty())
         return env;
-    return repoRoot() + QStringLiteral("/tools/Keil.STM32F1xx_DFP.2.4.0.pack");
+    return repoRoot() + QStringLiteral("/tests/data/packs/mini-f1.pack");
+}
+
+QString cmsisInclude()
+{
+    const QString env = qEnvironmentVariable("MCUPACK_CMSIS_INCLUDE");
+    if (!env.isEmpty())
+        return env;
+    return repoRoot() + QStringLiteral("/tests/data/cmsis/Include");
 }
 
 QString readFile(const QString &path)
@@ -84,8 +105,7 @@ void GeneratorTests::deviceResolverPrefersLongestPrefix()
 void GeneratorTests::generateF103Ze()
 {
     const QString pack = f1Pack();
-    if (!QFileInfo::exists(pack))
-        QSKIP("本机没有 F1 pack，跳过端到端用例");
+    QVERIFY2(QFileInfo::exists(pack), qPrintable(QStringLiteral("夹具缺失：") + pack));
 
     QTemporaryDir tmp;
     QVERIFY(tmp.isValid());
@@ -97,7 +117,7 @@ void GeneratorTests::generateF103Ze()
     req.kind = App::TemplateKind::Reg;
     req.gccDir = repoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
     req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
-    req.cmsisIncludeDir = repoRoot() + QStringLiteral("/tools/sdk/cmsis/Include");
+    req.cmsisIncludeDir = cmsisInclude();
 
     const App::GenerationResult res = App::ProjectGenerator::generate(req);
     QVERIFY2(res.ok, qPrintable(res.message));
@@ -125,6 +145,12 @@ void GeneratorTests::generateF103Ze()
     QVERIFY(startup.contains(QStringLiteral("USART1_IRQHandler")));
     QVERIFY(startup.contains(QStringLiteral("__StackTop")));
 
+    // M56：PLL 两处等待都必须限时，失败要回退 HSI 并留下降级标志
+    const QString clock = readFile(out + QStringLiteral("/src/system_clock.c"));
+    QVERIFY(clock.contains(QStringLiteral("g_mcupack_clock_failed = 0u")));
+    QCOMPARE(clock.count(QStringLiteral("0x20000u")), 2);   // PLLRDY + SWS 两处各一个超时预算
+    QVERIFY(!clock.contains(QStringLiteral("while ((RCC->CR & RCC_CR_PLLRDY) == 0u) {\n    }")));
+
     const QString ld = readFile(out + QStringLiteral("/ld/stm32f103ze.ld"));
     QVERIFY(ld.contains(QStringLiteral("__ROM_SIZE = 0x00080000")));
     QVERIFY(ld.contains(QStringLiteral("__RAM_SIZE = 0x00010000")));
@@ -140,8 +166,7 @@ void GeneratorTests::generateF103Ze()
 void GeneratorTests::generateVct6UsesSmallerMemory()
 {
     const QString pack = f1Pack();
-    if (!QFileInfo::exists(pack))
-        QSKIP("本机没有 F1 pack，跳过端到端用例");
+    QVERIFY2(QFileInfo::exists(pack), qPrintable(QStringLiteral("夹具缺失：") + pack));
 
     QTemporaryDir tmp;
     QVERIFY(tmp.isValid());
@@ -152,7 +177,7 @@ void GeneratorTests::generateVct6UsesSmallerMemory()
     req.outputDir = tmp.path();
     req.gccDir = repoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
     req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
-    req.cmsisIncludeDir = repoRoot() + QStringLiteral("/tools/sdk/cmsis/Include");
+    req.cmsisIncludeDir = cmsisInclude();
 
     const App::GenerationResult res = App::ProjectGenerator::generate(req);
     QVERIFY2(res.ok, qPrintable(res.message));
@@ -168,8 +193,7 @@ void GeneratorTests::generateVct6UsesSmallerMemory()
 void GeneratorTests::unimplementedTemplateRejected()
 {
     const QString pack = f1Pack();
-    if (!QFileInfo::exists(pack))
-        QSKIP("本机没有 F1 pack，跳过");
+    QVERIFY2(QFileInfo::exists(pack), qPrintable(QStringLiteral("夹具缺失：") + pack));
 
     QTemporaryDir tmp;
     App::GenerationRequest req;

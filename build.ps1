@@ -13,12 +13,15 @@
     构建成功后把 dll 拷到 <IDE>\lib\qtcreator\plugins
 .PARAMETER Clean
     构建前删除 build 目录
+.PARAMETER Test
+    构建成功后跑 ctest（4 个用例 26 例断言；缺夹具即红灯，不再 skip）
 .EXAMPLE
-    .\build.ps1 -Install
+    .\build.ps1 -Install -Test
 #>
 param(
     [switch]$Install,
-    [switch]$Clean
+    [switch]$Clean,
+    [switch]$Test
 )
 
 $ErrorActionPreference = 'Stop'
@@ -91,6 +94,17 @@ if (-not (Test-Path -LiteralPath $dll)) {
 if (-not (Test-Path -LiteralPath $dll)) { throw "未找到产物 McuPack.dll（查过 build 与 build\lib\qtcreator\plugins）" }
 $info = Get-Item -LiteralPath $dll
 Write-Host ('[3/3] OK  ' + $info.FullName + '  ' + [math]::Round($info.Length / 1KB, 1) + ' KB') -ForegroundColor Green
+
+if ($Test) {
+    $ctest = Join-Path (Split-Path $CMake -Parent) 'ctest.exe'
+    if (-not (Test-Path -LiteralPath $ctest)) { throw "缺少 ctest: $ctest" }
+    # Qt6Test 的 dll 只在 Qt bin 下，ctest 跑用例时必须能加载
+    $env:Path = (Join-Path $QtRoot 'bin') + ';' + $env:Path
+    $env:MCUPACK_REPO = $SrcDir
+    Write-Host '[test] ctest ...' -ForegroundColor Cyan
+    & $ctest --test-dir $BuildDir --output-on-failure
+    if ($LASTEXITCODE -ne 0) { throw "ctest 失败（退出码 $LASTEXITCODE）" }
+}
 
 if ($Install) {
     $plugins = Join-Path $QtcRoot 'lib\qtcreator\plugins'

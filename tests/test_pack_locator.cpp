@@ -6,6 +6,7 @@
 
 #include "pack_locator.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
 #include <QtTest>
@@ -13,12 +14,21 @@
 using McuPack::App::PackLocator;
 
 namespace {
+// 夹具路径：优先环境变量，其次从可执行文件往上找 tests/data/packs（见 tests/data/README.md）
 QString packPath()
 {
     const QString env = qEnvironmentVariable("MCUPACK_PACK_PATH");
     if (!env.isEmpty())
         return env;
-    return QStringLiteral("E:/work/mcuPlugin/tools/Keil.STM32F1xx_DFP.2.4.0.pack");
+    QDir dir(QCoreApplication::applicationDirPath());
+    for (int i = 0; i < 5; ++i) {
+        const QString candidate = dir.filePath(QStringLiteral("tests/data/packs/mini-f1.pack"));
+        if (QFileInfo::exists(candidate))
+            return candidate;
+        if (!dir.cdUp())
+            break;
+    }
+    return QStringLiteral("E:/work/mcuPlugin/tests/data/packs/mini-f1.pack");
 }
 } // namespace
 
@@ -36,8 +46,7 @@ private slots:
 void TestPackLocator::listsPacksFromRoot()
 {
     const QString path = packPath();
-    if (!QFileInfo(path).isFile())
-        QSKIP("本机没有 F1 pack，跳过（设 MCUPACK_PACK_PATH 可指定）");
+    QVERIFY2(QFileInfo(path).isFile(), qPrintable(QStringLiteral("夹具缺失：") + path));
 
     PackLocator locator({QFileInfo(path).absolutePath()});
     const auto packs = locator.packs();
@@ -59,8 +68,7 @@ void TestPackLocator::listsPacksFromRoot()
 void TestPackLocator::resolvesKnownDevice()
 {
     const QString path = packPath();
-    if (!QFileInfo(path).isFile())
-        QSKIP("本机没有 F1 pack");
+    QVERIFY2(QFileInfo(path).isFile(), qPrintable(QStringLiteral("夹具缺失：") + path));
 
     PackLocator locator({QFileInfo(path).absolutePath()});
     const auto *index = locator.deviceIndex(path);
@@ -86,8 +94,7 @@ void TestPackLocator::resolvesKnownDevice()
 void TestPackLocator::cachesIndexUntilPackChanges()
 {
     const QString path = packPath();
-    if (!QFileInfo(path).isFile())
-        QSKIP("本机没有 F1 pack");
+    QVERIFY2(QFileInfo(path).isFile(), qPrintable(QStringLiteral("夹具缺失：") + path));
 
     PackLocator locator({QFileInfo(path).absolutePath()});
     const auto *first = locator.deviceIndex(path);
@@ -100,8 +107,7 @@ void TestPackLocator::cachesIndexUntilPackChanges()
 void TestPackLocator::findsPackByDeviceName()
 {
     const QString path = packPath();
-    if (!QFileInfo(path).isFile())
-        QSKIP("本机没有 F1 pack");
+    QVERIFY2(QFileInfo(path).isFile(), qPrintable(QStringLiteral("夹具缺失：") + path));
 
     PackLocator locator({QFileInfo(path).absolutePath()});
     const QStringList hits = locator.packsContaining(QStringLiteral("STM32F103ZE"));

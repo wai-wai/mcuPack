@@ -1,6 +1,6 @@
 # Qt Creator 单片机（CMSIS-Pack）插件开发规划
 
-> 版本：v2.15（**施工前口径校准**：① 清除 48 处“复用 BareMetal”旧口径并重写 §1.3 非目标，§3.4 改为“不可复用”证据表；② 重算 MVP 工期 11 周→**12 周**，删除“复用省 1.5~2 周”作废脚注；③ §9 P0 正式拆 P0-1~P0-4，调试验收整体移入 P0-3 且只要求 ZET6 上板；④ 新增 M56（PLL 死等）/ M57（SimulatorProfile 实验）/ M58（ICoreProfile 抽取）/ M59（模块归位）/ M60（诊断复用 ToolchainProbe），M11 升红；⑤ §5.6.2 加“生成器当前 F1 专用”前置声明并改写成本表；⑥ VCT6 验收口径改为“只验生成与编译”。v2.14：P0-2 第 1~2 步落地（`SettingsStore` / `PackLocator` / `EnvironmentCheck` / 设置页五子页 / `mcupack_packs`；补 9 个生成字段；`QZipReader` extra-field 兜底，详见 §6.13.6.1）。v2.13：§6.12.8 官方文档对账 + 外部资料定级 + 自建 F103 机型成本评估。v2.12：§6.12.6 板级实测 + §6.13 字段级规格）
+> 版本：v2.16（**批次 B 第一段落**：④ PLL 两处死等改成限时 + 回退 HSI 并置 `g_mcupack_clock_failed`（main 里打印降级提示）；⑤ 落 `tests/data/`（`mini-f1.pack` 105 KB + `core_cm3.h`），7 处 QSKIP 全部消除，`build.ps1` 新增 `-Test` 跑 ctest。v2.15（**施工前口径校准**：① 清除 48 处“复用 BareMetal”旧口径并重写 §1.3 非目标，§3.4 改为“不可复用”证据表；② 重算 MVP 工期 11 周→**12 周**，删除“复用省 1.5~2 周”作废脚注；③ §9 P0 正式拆 P0-1~P0-4，调试验收整体移入 P0-3 且只要求 ZET6 上板；④ 新增 M56（PLL 死等）/ M57（SimulatorProfile 实验）/ M58（ICoreProfile 抽取）/ M59（模块归位）/ M60（诊断复用 ToolchainProbe），M11 升红；⑤ §5.6.2 加“生成器当前 F1 专用”前置声明并改写成本表；⑥ VCT6 验收口径改为“只验生成与编译”。v2.14：P0-2 第 1~2 步落地（`SettingsStore` / `PackLocator` / `EnvironmentCheck` / 设置页五子页 / `mcupack_packs`；补 9 个生成字段；`QZipReader` extra-field 兜底，详见 §6.13.6.1）。v2.13：§6.12.8 官方文档对账 + 外部资料定级 + 自建 F103 机型成本评估。v2.12：§6.12.6 板级实测 + §6.13 字段级规格）
 > 日期：2026-11-09
 > 基线：Qt Creator 20.0.2（实装于 `D:\Qt\qtcreator-20.0.2`）
 > 状态：**源码开发已启动**（P-1 环境 ✅、P0-1 解析 ✅、M1 REG 竖线 ✅、M24 presets ✅、P0-2 第 1~2 步 ✅；下一站 **P0-2 第 3 步：向导 P1~P3**；P0-3 调试接入按其独立验收推进）
@@ -1685,7 +1685,7 @@ E:\work\mcuPlugin\
 | app | pack 目录与索引 | `pack_locator` | `mcupack_packs tools` 实测 **17/21** 可解析；F4 3.1.0 走 bsdtar 兜底 |
 | app | 环境诊断 | `environment_check` | 12 项分级检查，IDE 内实跑（3 错 8 警 → 配好路径后转绿） |
 | ui | 设置页五子页 | `ui/settings_page/mcupack_options_page` | 已注册「工具 → MCU Pack → 设置…」，实机截图确认 5 个子页与持久化 |
-| tests | 单测基线 | `test_domain` / `test_generator` / `test_settings` / `test_pack_locator` | ctest **4/4 通过**（8 + 7 + 7 + 4 = 26 例） |
+| tests | 单测基线 | `test_domain` / `test_generator` / `test_settings` / `test_pack_locator` | ctest **4/4 通过**（8 + 7 + 7 + 4 = 26 例，0 skip）；夹具 `tests/data/` 入库，`build.ps1 -Test` 一键跑 |
 
 **未落地：目录都还没建**（这是下一阶段的实打实工作量，不是"再补点代码"）
 
@@ -1947,8 +1947,8 @@ E:\work\mcuPlugin\
 | M8 | **日志与诊断包**（日志目录、级别、一键导出 log+cfg+版本+探针信息） | 没它就只能靠用户截图，远程排障成本极高 | 加“MCU: 导出诊断包”动作 | 🟡 建议 |
 | M9 | **国际化**（`Tr::tr` 基础 + 中/英 `.ts`） | 后期补 i18n 要通改所有字符串 | 从 P0 起就用 `Tr::tr`，翻译文件后补 | 🟡 建议 |
 | M10 | **安装/升级/卸载与 IDE 版本校验**（dll 放哪、升级 IDE 后怎么办、CompatVersion 不匹配时给什么提示） | 20.0.x 非 LTS，升级冲突几乎必然发生 | 写“版本检测 + 明确提示 + 一键禁用”路径 | 🔴 必须 |
-| M11 | **CI 与工程规范**（Windows 编译插件 + 跑单测 + 冒烟脚本；分支/提交规范） | 无 CI 时“能编”只能靠人肉验证 | GitHub Actions/Gitee Go，跑 `cmake --build` + `ctest`；**现状：`build.ps1` 无 `-Test`、ctest 全靠手工，故升红** | 🔴 必须 |
-| M12 | **测试数据资产**（真实 pdsc 样本：ST/GD/Nordic 各 1~2 包；脏数据样本：缺字段/错命名空间/多 variant） | 解析器质量全靠样本覆盖，临时找包会拖慢 P1 | 建 `tests/data/packs/` 清单与来源说明；**现状：目录不存在，7 处 QSKIP 靠环境变量兜底、缺 pack 即静默跳过** | 🔴 必须 |
+| M11 | **CI 与工程规范**（Windows 编译插件 + 跑单测 + 冒烟脚本；分支/提交规范） | 无 CI 时“能编”只能靠人肉验证 | GitHub Actions/Gitee Go，跑 `cmake --build` + `ctest`；**本地入口已接：`build.ps1 -Test` 构建完即跑 ctest，夹具缺失直接红** | ✅ 已实现 |
+| M12 | **测试数据资产**（真实 pdsc 样本：ST/GD/Nordic 各 1~2 包；脏数据样本：缺字段/错命名空间/多 variant） | 解析器质量全靠样本覆盖，临时找包会拖慢 P1 | 建 `tests/data/packs/` 清单与来源说明；**已落地**：`mini-f1.pack`（pdsc + F103 SVD + 器件头，105 KB）与 `core_cm3.h`，路径自带说明与再生成脚本，**7 处 QSKIP 已全部删除**（缺夹具就是红灯） | ✅ 已完成 |
 | M13 | **竞品对照**（PlatformIO / EIDE(VSCode) / STM32CubeIDE / Keil / IAR）与定位口径 | 决定宣传话术与“为什么还要做这个”的说服力 | 一页五列对比表（配置成本、工具链、Pack、调试、授权） | 🟡 建议 |
 | M14 | **交付文档清单**（快速上手、FAQ、故障排查表、演示视频脚本） | P5 只写了“文档”两个字，实际是交付门槛 | 列清单 + 责任人 + 完成定义 | 🟡 建议 |
 | M15 | **printf 通道选择**（串口 / RTT / SWO / semihosting） | 影响工程模板与调试集成；RTT 需要 J-Link 或额外实现 | 建议首版：串口（SerialTerminal 现成）+ semihosting 兜底 | 🟡 建议 |
@@ -1966,7 +1966,7 @@ E:\work\mcuPlugin\
 | M28 | **错误码与诊断 ID**（`MCU-E0xx` 表） | 报障只能靠截图；诊断包、UI 提示、文档三处对不上 | 一张表：ID / 一句话原因 / 修复动作 / 文档锚点；UI 与诊断包共用同一 ID | 🟡 建议 |
 | M22 | **打包形态校验**（产物只允许 1 个插件 dll + resources；三个静态库不得被误装成 dll；`pdsc2json` 独立发布） | 一旦把基础模块装成独立 dll，用户只更新其中一个就崩溃 | 打包脚本断言：`plugins/` 下只有 `McuPack.dll`；CI 检查无第二个 `*.dll` 输出 | 🔴 必须 |
 | M29 | **调试运行配置自研**（D20 的落地物：`McuRunConfiguration` + `McuDebugWorker` + `SimpleDebugRunnerFactory`，server 进程生命周期与端口占用） | BareMetal 零导出（§3.4），不自研就没有"一键 F5"；这是 P3 的唯一可行路 | 一个 RunConfiguration + 一个 RunWorker，参数全部来自 `DebugPreset`；验收 = 点"调试"后断点停住，server 进程随会话退出 | 🔴 必须 |
-| M30 | **单元测试框架与目录**（Qt Test + ctest + `tests/data/` 假 pack 样本；"零代码加器件"回归用例） | 已有 `mcupack_pdsc_probe` 只是手工自检，不是回归；没有 ctest 就无法保证"加器件不改调用方"（M21） | `tests/` 目录 + `ctest` 接入 `build.ps1`；Qt6Test 已在本机（`D:\Qt\6.11.3\msvc2022_64\lib\Qt6Test.lib`）。**已落地 4 个用例（domain 8 / generator 7 / settings 7 / pack_locator 4 = 26 例，ctest 4/4 通过）**；仍缺 `tests/data/` 与 `-Test` 开关 | 🔴 必须（部分完成） |
+| M30 | **单元测试框架与目录**（Qt Test + ctest + `tests/data/` 假 pack 样本；"零代码加器件"回归用例） | 已有 `mcupack_pdsc_probe` 只是手工自检，不是回归；没有 ctest 就无法保证"加器件不改调用方"（M21） | `tests/` 目录 + `ctest` 接入 `build.ps1`；Qt6Test 已在本机（`D:\Qt\6.11.3\msvc2022_64\lib\Qt6Test.lib`）。**已落地 4 个用例（domain 8 / generator 7 / settings 7 / pack_locator 4 = 26 例，ctest 4/4 通过）**；`-Test` 开关与 `tests/data/` 已补齐（夹具到位后 26 例 0 skip，整套 0.34 s） | ✅ 已完成 |
 | M31 | **器件索引与缓存**（10 万器件的内存索引结构、搜索/别名匹配、pack 更新后的失效与重建、首扫放线程 + 进度） | M4 只定了指标，没定结构；器件数一多，"搜索卡 UI"是最常见的返工点 | **D22 已定落位**：JSON 缓存落 `ICore::userResourcePath("mcupack/cache/")`，键含 `pdscSha256`，失效即整包重建；归一化键 + 前缀索引；首扫在 worker 线程 | 🟡 建议 |
 | M32 | **设置与状态持久化**（QSettings 作用域与 key 命名、`mcupack/` 与 IDE 设置的职责边界、多版本 pack 共存） | 混着放会出现"卸载插件后残留"和"两个工程互相覆盖" | **D22 已定**：全局偏好走 `Core::ICore::settings()` 键前缀 `McuPack/`；工程态只进 `mcupack/mcu_project.json`；多版本 pack 以 `packId@version` 区分缓存。**键表已定**：§6.13.2 + §6.13.2 的归属规则表；实现集中到 `app/SettingsStore` | ✅ 已实现（P0-2 第 1 步：`SettingsStore` + 设置页 5 子页 + 持久化实测） |
 | M33 | **生成失败回滚与并发**（半成品工程目录清理、生成期间的进度与取消、解析/生成的线程边界） | 生成到一半失败会留半个工程，用户以为"插件坏了" | 先在临时目录生成，成功后原子重命名；解析与生成都在 worker 线程执行 | 🟡 建议 |
@@ -2098,6 +2098,7 @@ D4 产品命名、D5 受众与发布、D6 仓库托管、D7 IDE 版本策略、D
 | 位置 | 原状态 | 修正 |
 |---|---|---|
 | §9 P-1 | "当前阻塞点" | ✅ 已完成（附录 G 全流程） |
+| tests | 缺夹具、7 处 QSKIP、无 `-Test` | v2.16：`tests/data/` 落地（mini pack + core_cm3.h），QSKIP 清零，`build.ps1 -Test` |
 | §9 P0 | 未标进度、验收混着调试 | v2.15 正式拆 P0-1~P0-4，验收分开；调试验收移 P0-3 且只要求 ZET6 上板 |
 | §3.4 / §6.6 | "复用 BareMetal" | v2.15 全文改写：§3.4 换“不可复用”证据表，§1.3/§4/§5.4/§5.6.2/§6.5/§6.6/§9/§10/§15.1 共 48 处旧口径清除，统一改指 D20 |
 | §2.2 / §2.3 | 写 VS 2022 未装、Qt 6.11.x 缺失 | 已改写：VS 2026 18.12 + MSVC 14.44、Qt **6.11.3**；G1/G2 标 ✅ 已解决 |

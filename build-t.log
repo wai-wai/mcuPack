@@ -1,0 +1,24 @@
+[1/3] configure ...
+-- Could NOT find WrapVulkanHeaders (missing: Vulkan_INCLUDE_DIR) 
+-- McuPack: IDE=20.0.2 COMPAT=20.0.0 Qt=6.11.2
+-- Configuring done (2.7s)
+-- Generating done (0.4s)
+-- Build files have been written to: E:/work/mcuPlugin/build
+[2/3] build ...
+ninja: no work to do.
+[3/3] OK  E:\work\mcuPlugin\build\lib\qtcreator\plugins\McuPack.dll  472.5 KB
+[test] ctest ...
+Internal ctest changing into directory: E:/work/mcuPlugin/build
+Test project E:/work/mcuPlugin/build
+    Start 1: domain
+1/4 Test #1: domain ...........................   Passed    0.03 sec
+    Start 2: generator
+2/4 Test #2: generator ........................   Passed    0.14 sec
+    Start 3: settings
+3/4 Test #3: settings .........................   Passed    0.10 sec
+    Start 4: pack_locator
+4/4 Test #4: pack_locator .....................   Passed    0.05 sec
+
+100% tests passed, 0 tests failed out of 4
+
+Total Test time (real) =   0.34 sec
