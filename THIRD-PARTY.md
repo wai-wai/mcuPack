@@ -12,6 +12,17 @@ ST 条款要点（SLA0044 Rev5，全文见上表副本）：允许以源码或�
 **条件是保留版权声明、条款清单与免责声明**，并在再分发时随附条款副本。本仓库对夹具只做
 重新打包（zip 容器重写），不改动其中任何文件内容，版权声明保持在原文件内。
 
+## 已知不确定项（保守处理）
+
+1. `Keil.STM32F1xx_DFP` 的 `.pdsc` **没有 `<license>` 标签**（2026-11-09 实查），所以"包内自带许可声明"
+   这个说法本身不成立；能确证的只有 `Device/Include/stm32f10x.h` 头部指向的 `Device/StdPeriph_Driver/LICENSE.txt`
+   （SLA0044 Rev5）。`pdsc` 与 `SVD/STM32F103xx.svd` 属包元数据，条款未在包内显式声明。
+2. 处置：夹具保持原样（内容未改、版权声明留在文件内）并随附 SLA0044 全文。若权利人提出异议，两条退路都已在库：
+   - `tests/data/make-mini-pack.py` 可改为**合成 pdsc**（只保留单测所需的最小 device 描述），不再复制厂商文件；
+   - 或把夹具移到私有缓存，单测用 `MCUPACK_F1_PACK` / `MCUPACK_CMSIS_INCLUDE` 指向本地路径（已支持）。
+3. `LICENSE`、`LICENSES/Apache-2.0.txt`、`tests/data/ST-SLA0044.txt` 在 `.gitattributes` 里标 `-text`，
+   按原始字节入库，不做 CRLF/LF 归一化 —— 保证与上游副本一致。
+
 ## 运行时依赖（不随本仓库分发）
 
 | 组件 | 许可 | 说明 |
