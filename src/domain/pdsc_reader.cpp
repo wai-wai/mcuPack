@@ -26,9 +26,18 @@ bool isTrue(QStringView v)
 
 } // namespace
 
-DeviceIndex PdscReader::parse(const QByteArray &xml, QString *error)
+DeviceIndex PdscReader::parse(const QByteArray &xml, QString *error, const Limits &limits)
 {
     DeviceIndex index;
+
+    if (xml.size() > limits.maxBytes) {
+        if (error) {
+            *error = QStringLiteral("pdsc 体积超限：%1 字节（上限 %2 字节）")
+                         .arg(xml.size())
+                         .arg(limits.maxBytes);
+        }
+        return {};
+    }
 
     QXmlStreamReader r(xml);
     QStringList stack;                     // 元素栈，用来判断“直接子元素”
@@ -37,6 +46,8 @@ DeviceIndex PdscReader::parse(const QByteArray &xml, QString *error)
     QString subFamily;
     QString familyVendor;
     int depthInVariant = 0;                 // >0 表示在 <variant> 内
+    int elementsSeen = 0;                   // M40：累计 StartElement 计数
+    QString limitHit;                       // M40：撞上限的原因（非空即中止）
 
     // 族/子族级默认值（实测：F4 的 Dclock 在 <subFamily>，svd 在 <subFamily>；
     // F1 则写在每个 <device> 上）。device 内再次出现时覆盖继承值。
@@ -77,6 +88,16 @@ DeviceIndex PdscReader::parse(const QByteArray &xml, QString *error)
         const bool atPackageLevel = (stack.size() == 1 && stack.first() == QLatin1String("package"));
 
         stack.append(name);
+
+        // M40：元素数与嵌套深度两道闸门，撞上就中止（不继续把畸形文档读完）
+        if (++elementsSeen > limits.maxElements) {
+            limitHit = QStringLiteral("元素数超限（> %1，疑似实体膨胀/畸形文档）").arg(limits.maxElements);
+            break;
+        }
+        if (stack.size() > limits.maxDepth) {
+            limitHit = QStringLiteral("XML 嵌套深度超限（> %1 层）").arg(limits.maxDepth);
+            break;
+        }
 
         if (name == QLatin1String("package")) {
             // 现代 pdsc 用子元素 <vendor>/<name>，老包也可能写成属性，两处都取
@@ -185,6 +206,12 @@ DeviceIndex PdscReader::parse(const QByteArray &xml, QString *error)
                     current->algorithms.append(algo);
             }
         }
+    }
+
+    if (!limitHit.isEmpty()) {
+        if (error)
+            *error = QStringLiteral("pdsc 解析中止（第 %1 行）：%2").arg(r.lineNumber()).arg(limitHit);
+        return {};
     }
 
     if (r.hasError()) {

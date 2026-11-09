@@ -6,6 +6,7 @@
 
 namespace McuPack::App {
 class SettingsStore;
+class EnvironmentCheckTask;
 }
 
 namespace McuPack::Internal {
@@ -32,6 +33,7 @@ private:
     App::SettingsStore *m_settings = nullptr;    // 唯一设置入口，页面与向导共用
     QtcSettingsBackend *m_backend = nullptr;     // 适配 Utils::QtcSettings（它私有继承 QSettings）
     McuPackOptionsPage *m_optionsPage = nullptr; // IOptionsPage 不是 QObject，手工持有
+    App::EnvironmentCheckTask *m_diagTask = nullptr;   // M61：诊断在 worker 线程跑，防重复点
 };
 
 } // namespace McuPack::Internal

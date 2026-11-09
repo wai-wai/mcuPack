@@ -89,12 +89,30 @@ const CheckItem *EnvironmentReport::find(const QString &id) const
     return nullptr;
 }
 
+EnvironmentRequest EnvironmentRequest::from(const SettingsStore &settings)
+{
+    EnvironmentRequest r;
+    r.toolsRoot = settings.toolsRoot();
+    r.gccDir = settings.gccDir();
+    r.cmsisIncludeDir = settings.cmsisIncludeDir();
+    r.packRoots = settings.packRoots();
+    r.pyocdDir = settings.pyocdDir();
+    r.jlinkDir = settings.jlinkDir();
+    r.openocdDir = settings.openocdDir();
+    return r;
+}
+
 EnvironmentReport EnvironmentCheck::run(const SettingsStore &settings)
+{
+    return run(EnvironmentRequest::from(settings));
+}
+
+EnvironmentReport EnvironmentCheck::run(const EnvironmentRequest &request)
 {
     EnvironmentReport report;
 
     // ---- tools 根目录 ----
-    const QString toolsRoot = settings.toolsRoot();
+    const QString toolsRoot = request.toolsRoot;
     if (toolsRoot.isEmpty()) {
         report.items << make("toolsRoot", QStringLiteral("工具根目录"), CheckLevel::Warn,
                              QStringLiteral("未设置（设置项 McuPack/paths/toolsRoot 或环境变量 "
@@ -107,7 +125,7 @@ EnvironmentReport EnvironmentCheck::run(const SettingsStore &settings)
     }
 
     // ---- pack 根目录 ----
-    const QStringList roots = settings.packRoots();
+    const QStringList roots = request.packRoots;
     if (roots.isEmpty()) {
         report.items << make("packRoots", QStringLiteral("Pack 根目录"), CheckLevel::Error,
                              QStringLiteral("没有任何 pack 根目录；生成器拿不到器件事实"));
@@ -140,7 +158,7 @@ EnvironmentReport EnvironmentCheck::run(const SettingsStore &settings)
     // M60：一律走 Infra::ToolchainProbe，本层不再自己起 QProcess 跑 --version，
     // 也不再手写 exe 名单——程序表与能力候选都来自 Domain::ToolchainProfile（D27）。
     // 生成器用的是同一份探针结果，所以这里报的"能不能用"与真生成时一致。
-    const QString gccDir = settings.gccDir();
+    const QString gccDir = request.gccDir;
     const QString gccExe = QDir(gccDir).filePath(QStringLiteral("bin/arm-none-eabi-gcc.exe"));
     const bool gccPresent = !gccDir.isEmpty() && QFileInfo(gccExe).isFile();
 
@@ -189,7 +207,7 @@ EnvironmentReport EnvironmentCheck::run(const SettingsStore &settings)
     }
 
     // ---- CMSIS Core ----
-    const QString cmsis = settings.cmsisIncludeDir();
+    const QString cmsis = request.cmsisIncludeDir;
     const QString coreHeader = QDir(cmsis).filePath(QStringLiteral("core_cm3.h"));
     if (cmsis.isEmpty()) {
         report.items << make("cmsis", QStringLiteral("CMSIS Core 头"), CheckLevel::Warn,
@@ -235,12 +253,12 @@ EnvironmentReport EnvironmentCheck::run(const SettingsStore &settings)
         report.items << make(id, label, CheckLevel::Warn, hint);
     };
 
-    optionalTool("pyocd", QStringLiteral("pyOCD"), settings.pyocdDir(), QStringLiteral("pyocd.exe"),
+    optionalTool("pyocd", QStringLiteral("pyOCD"), request.pyocdDir, QStringLiteral("pyocd.exe"),
                  QStringLiteral("未找到（默认烧录后端）；可用 pip 安装或指定目录"));
-    optionalTool("jlink", QStringLiteral("J-Link GDB Server"), settings.jlinkDir(),
+    optionalTool("jlink", QStringLiteral("J-Link GDB Server"), request.jlinkDir,
                  QStringLiteral("JLinkGDBServerCL.exe"),
                  QStringLiteral("未找到（J-Link 探针需要它；只影响该后端"));
-    optionalTool("openocd", QStringLiteral("OpenOCD"), settings.openocdDir(),
+    optionalTool("openocd", QStringLiteral("OpenOCD"), request.openocdDir,
                  QStringLiteral("openocd.exe"), QStringLiteral("未找到（兜底后端）"));
     optionalTool("aria2", QStringLiteral("aria2"), QString(), QStringLiteral("aria2c.exe"),
                  QStringLiteral("未找到（下载器；缺了走 Qt 原生下载）"));

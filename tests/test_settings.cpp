@@ -6,12 +6,19 @@
 
 #include "settings_store.h"
 
+#include "environment_check.h"
+#include "environment_check_task.h"
+
 #include <QDir>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QThread>
 #include <QtTest>
 
+using McuPack::App::EnvironmentCheck;
+using McuPack::App::EnvironmentCheckTask;
+using McuPack::App::EnvironmentRequest;
 using McuPack::App::SettingsStore;
 
 class TestSettings : public QObject
@@ -25,6 +32,8 @@ private slots:
     void putEmitsWhenValueChanges();
     void snapshotTracksKeys();
     void clamping();
+    void diagnosticSnapshotMatchesStore();
+    void diagnosticTaskFinishesAndAgrees();
 
 private:
     QTemporaryDir m_dir;
@@ -167,6 +176,41 @@ void TestSettings::clamping()
     QCOMPARE(store.hseHz(), 8000000u);
     store.setStackSize(0);
     QCOMPARE(store.stackSize(), 0x400u);
+}
+
+void TestSettings::diagnosticSnapshotMatchesStore()
+{
+    QSettings ini(QDir(m_dir.path()).filePath(QStringLiteral("diag.ini")), QSettings::IniFormat);
+    ini.clear();
+    ini.setValue(QStringLiteral("McuPack/paths/toolsRoot"), m_dir.path());
+    ini.setValue(QStringLiteral("McuPack/packs/roots"), QStringList{m_dir.path()});
+    SettingsStore store(&ini);
+
+    // M61：诊断搬进 worker 线程后只吃 EnvironmentRequest 快照。
+    // 快照必须与"直接传 SettingsStore"给出完全同一份结论，否则线程化就悄悄改了行为。
+    const auto direct = EnvironmentCheck::run(store);
+    const auto snapshot = EnvironmentCheck::run(EnvironmentRequest::from(store));
+    QCOMPARE(snapshot.items.size(), direct.items.size());
+    QCOMPARE(snapshot.errors(), direct.errors());
+    QCOMPARE(snapshot.warnings(), direct.warnings());
+    QCOMPARE(snapshot.toPlainText(), direct.toPlainText());
+}
+
+void TestSettings::diagnosticTaskFinishesAndAgrees()
+{
+    QSettings ini(QDir(m_dir.path()).filePath(QStringLiteral("diag2.ini")), QSettings::IniFormat);
+    ini.clear();
+    ini.setValue(QStringLiteral("McuPack/packs/roots"), QStringList{m_dir.path()});
+    SettingsStore store(&ini);
+
+    // M61：任务在 worker 线程跑完并发出 QThread::finished；主线程随后读 report()。
+    // 这里只断言"能跑完且与同步路径同一结论"——线程性由 QThread::run 语义保证。
+    EnvironmentCheckTask task(EnvironmentRequest::from(store));
+    QSignalSpy spy(&task, &QThread::finished);
+    task.start();
+    QVERIFY2(spy.wait(30000), "诊断任务 30 秒没跑完");
+    QVERIFY(task.isFinished());
+    QCOMPARE(task.report().toPlainText(), EnvironmentCheck::run(store).toPlainText());
 }
 
 QTEST_MAIN(TestSettings)

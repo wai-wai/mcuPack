@@ -13,8 +13,9 @@
 
 namespace McuPack::Infra {
 
-PackArchive::PackArchive(const QString &packPath)
+PackArchive::PackArchive(const QString &packPath, const Limits &limits)
     : m_packPath(packPath)
+    , m_limits(limits)
     , m_zip(std::make_unique<QZipReader>(packPath))
 {
     if (!m_zip->isReadable()) {
@@ -22,10 +23,56 @@ PackArchive::PackArchive(const QString &packPath)
                       .arg(packPath)
                       .arg(int(m_zip->status()));
         m_zip.reset();
+        return;
+    }
+
+    // M40：条目数与声明的解压总量在打开时就判，别等到解析器逐条读到一半才发现
+    QString why;
+    if (!checkCatalog(filePaths(), &why)) {
+        m_error = QStringLiteral("%1：%2").arg(packPath, why);
+        m_zip.reset();
     }
 }
 
 PackArchive::~PackArchive() = default;
+
+bool PackArchive::checkCatalog(const QStringList &paths, QString *why) const
+{
+    if (paths.size() > m_limits.maxEntries) {
+        if (why) {
+            *why = QStringLiteral("条目数超限：%1 条 > 上限 %2（疑似 zip 条目爆炸）")
+                       .arg(paths.size())
+                       .arg(m_limits.maxEntries);
+        }
+        return false;
+    }
+    qint64 total = 0;
+    for (const QZipReader::FileInfo &info : m_zip->fileInfoList()) {
+        if (info.isDir || !info.isValid())
+            continue;
+        total += qint64(info.size);
+        if (total > m_limits.maxTotalBytes) {
+            if (why) {
+                *why = QStringLiteral("声明的解压总量超限：> %1 MB（上限 %2 MB，疑似 zip bomb）")
+                           .arg(total / (1024 * 1024))
+                           .arg(m_limits.maxTotalBytes / (1024 * 1024));
+            }
+            return false;
+        }
+    }
+    return true;
+}
+
+qint64 PackArchive::declaredSize(const QString &entry) const
+{
+    if (!m_zip)
+        return -1;
+    for (const QZipReader::FileInfo &info : m_zip->fileInfoList()) {
+        if (info.isFile && info.filePath == entry)
+            return qint64(info.size);
+    }
+    return -1;
+}
 
 QStringList PackArchive::filePaths() const
 {
@@ -55,13 +102,25 @@ bool PackArchive::contains(const QString &entry) const
 QByteArray PackArchive::read(const QString &entry)
 {
     if (!m_zip) {
-        m_error = QStringLiteral("pack 未打开");
+        if (m_error.isEmpty())
+            m_error = QStringLiteral("pack 未打开");
         return {};
     }
     m_readMethod.clear();
+
+    // M40：读之前先按中央目录声明的 size 预检，避免把一条几百 MB 的东西解进内存
+    const qint64 declared = declaredSize(entry);
+    if (declared > m_limits.maxEntryBytes) {
+        m_error = QStringLiteral("单条解压大小超限：%1 声明 %2 MB（上限 %3 MB）")
+                      .arg(entry)
+                      .arg(declared / (1024 * 1024))
+                      .arg(m_limits.maxEntryBytes / (1024 * 1024));
+        return {};
+    }
+
     const QByteArray data = m_zip->fileData(entry);
     if (!data.isEmpty())
-        return data;
+        return acceptSize(entry, data);
     if (!contains(entry)) {
         m_error = QStringLiteral("pack 内不存在：%1").arg(entry);
         return {};
@@ -69,12 +128,32 @@ QByteArray PackArchive::read(const QString &entry)
     // 条目在、数据空：QZipReader 解不开这种 zip（extra field 变体 / version 788 警告）
     const QByteArray fallback = readExternal(entry);
     if (!fallback.isEmpty())
-        return fallback;
+        return acceptSize(entry, fallback);
     if (m_error.isEmpty()) {
         m_error = QStringLiteral("QZipReader 解不出 %1，且系统里找不到可用的解压工具"
                                  "（tar / bsdtar / 7z）").arg(entry);
     }
     return {};
+}
+
+QByteArray PackArchive::acceptSize(const QString &entry, const QByteArray &data)
+{
+    // 读后再按实际长度复核：中央目录可以声明一个很小的 size 而真实解压很大
+    if (qint64(data.size()) > m_limits.maxEntryBytes) {
+        m_error = QStringLiteral("单条解压大小超限：%1 实际 %2 MB（上限 %3 MB）")
+                      .arg(entry)
+                      .arg(data.size() / (1024 * 1024))
+                      .arg(m_limits.maxEntryBytes / (1024 * 1024));
+        return {};
+    }
+    m_totalRead += data.size();
+    if (m_totalRead > m_limits.maxTotalBytes) {
+        m_error = QStringLiteral("累计解压总量超限：已读 %1 MB（上限 %2 MB）")
+                      .arg(m_totalRead / (1024 * 1024))
+                      .arg(m_limits.maxTotalBytes / (1024 * 1024));
+        return {};
+    }
+    return data;
 }
 
 QByteArray PackArchive::readExternal(const QString &entry)

@@ -29,12 +29,24 @@ namespace McuPack::Infra {
 class PackArchive
 {
 public:
-    explicit PackArchive(const QString &packPath);
+    // M40 的量化上限：zip bomb / 条目爆炸的硬闸门。
+    // 说明：QZipReader 只能整条解压，所以“单条”这一限是**读前按中央目录声明的 size 预检**
+    // + **读后按实际长度复核**；真正把内存打爆的情形被预检拦住，声明造假的情形被后检拦住
+    // （但内存已经花掉一次，故累计上限负责挡住“连续多条”）。
+    struct Limits
+    {
+        int maxEntries = 20000;             // 中央目录条目数
+        qint64 maxEntryBytes = 512LL << 20; // 单条解压后大小
+        qint64 maxTotalBytes = 4LL << 30;   // 本对象累计解压总量
+    };
+
+    explicit PackArchive(const QString &packPath, const Limits &limits = Limits());
     ~PackArchive();
 
     bool isOpen() const { return m_zip != nullptr; }
     QString errorString() const { return m_error; }
     QString packPath() const { return m_packPath; }
+    const Limits &limits() const { return m_limits; }
 
     // 全部文件条目（已剔除目录项），用于商店预览与“包含哪些器件”自检
     QStringList filePaths() const;
@@ -56,10 +68,18 @@ public:
 private:
     // QZipReader 解不出时，用系统自带工具对单条做流式抽取（不进临时目录）
     QByteArray readExternal(const QString &entry);
+    // 中央目录里声明的解压后大小（未知/无此条目返回 -1）
+    qint64 declaredSize(const QString &entry) const;
+    // 条目数/声明的解压总量是否在限内；超限时置 error 并返回 false
+    bool checkCatalog(const QStringList &paths, QString *why) const;
+    // 读出后的实际长度与累计量复核（M40 后检）
+    QByteArray acceptSize(const QString &entry, const QByteArray &data);
 
     QString m_packPath;
     QString m_error;
     QString m_readMethod;
+    Limits m_limits;
+    qint64 m_totalRead = 0;           // 本对象累计读出的字节数（M40）
     std::unique_ptr<QZipReader> m_zip;
 };
 

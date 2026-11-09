@@ -20,4 +20,7 @@ private slots:
     void ldScriptWithoutMemoryFails();
     void svdInterruptsParsedAndDeduped();
     void svdTruncatedKeepsEntries();
+    void pdscRejectsTooDeepNesting();
+    void pdscRejectsTooManyElements();
+    void pdscRejectsOversizedInput();
 };

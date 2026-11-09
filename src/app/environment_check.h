@@ -47,11 +47,29 @@ struct EnvironmentReport
     const CheckItem *find(const QString &id) const;
 };
 
+// M61：诊断要能在 worker 线程跑，而 SettingsStore 背后是 QSettings（无跨线程保证）。
+// 所以主线程先取一份纯数据快照，线程里只碰文件系统与 QProcess。
+struct EnvironmentRequest
+{
+    QString toolsRoot;
+    QString gccDir;
+    QString cmsisIncludeDir;
+    QStringList packRoots;
+    QString pyocdDir;
+    QString jlinkDir;
+    QString openocdDir;
+
+    // 只在主线程调用（触 QSettings）
+    static EnvironmentRequest from(const SettingsStore &settings);
+};
+
 class EnvironmentCheck
 {
 public:
-    // 纯查询：设置页点「诊断」、插件自检菜单、CLI 都走这里
+    // 兼容入口：内部先取快照再走 run(request)
     static EnvironmentReport run(const SettingsStore &settings);
+    // 纯数据入口：可在线程里跑（不碰 QSettings）
+    static EnvironmentReport run(const EnvironmentRequest &request);
 };
 
 } // namespace McuPack::App

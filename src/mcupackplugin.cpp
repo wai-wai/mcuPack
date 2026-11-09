@@ -2,11 +2,10 @@
 
 #include "mcupacktr.h"
 
-#include "devicedescriptor.h"
 #include "environment_check.h"
+#include "environment_check_task.h"
+#include "pack_parse_task.h"
 #include "settings_page/mcupack_options_page.h"
-#include "pack/pack_archive.h"
-#include "pdsc_reader.h"
 #include "settings_store.h"
 
 #include <coreplugin/actionmanager/actioncontainer.h>
@@ -18,10 +17,12 @@
 #include <utils/qtcsettings.h>
 #include <utils/store.h>
 
+#include <QApplication>
 #include <QDebug>
 #include <QFileDialog>
 #include <QMenu>
 #include <QMessageBox>
+#include <QThread>
 
 namespace McuPack::Internal {
 
@@ -99,17 +100,35 @@ void McuPackPlugin::initialize()
     selfCheck.setContext(Core::Context(Core::Constants::C_GLOBAL));
     selfCheck.addToContainer(menuId);
     selfCheck.addOnTriggered(this, [this] {
-        const App::EnvironmentReport report = App::EnvironmentCheck::run(*m_settings);
-        m_settings->setLastDiagCheck(report.toPlainText());
-        QMessageBox box(QMessageBox::Information,
-                        Tr::tr("MCU Pack 环境诊断"),
-                        report.toPlainText(),
-                        QMessageBox::Ok);
-        if (!report.ok())
-            box.setIcon(QMessageBox::Warning);
-        else if (report.warnings() > 0)
-            box.setIcon(QMessageBox::Information);
-        box.exec();
+        // M61：诊断走 worker 线程。GUI 线程只取一份设置快照，跑 QProcess 的活全在后台；
+        // 这样工具缺失、网络盘、杀毒拦截时不会再把整个 IDE 卡住数秒。
+        if (m_diagTask) {
+            QMessageBox::information(nullptr, Tr::tr("MCU Pack"),
+                                     Tr::tr("上一次环境诊断还在进行，请稍等。"));
+            return;
+        }
+        const App::EnvironmentRequest request = App::EnvironmentRequest::from(*m_settings);
+        auto *task = new App::EnvironmentCheckTask(request, this);
+        m_diagTask = task;
+        QApplication::setOverrideCursor(Qt::BusyCursor);
+        connect(task, &QThread::finished, this, [this, task] {
+            QApplication::restoreOverrideCursor();
+            const App::EnvironmentReport report = task->report();
+            m_settings->setLastDiagCheck(report.toPlainText());
+            QMessageBox box(QMessageBox::Information,
+                            Tr::tr("MCU Pack 环境诊断"),
+                            report.toPlainText(),
+                            QMessageBox::Ok);
+            if (!report.ok())
+                box.setIcon(QMessageBox::Warning);
+            else if (report.warnings() > 0)
+                box.setIcon(QMessageBox::Information);
+            box.exec();
+            if (m_diagTask == task)
+                m_diagTask = nullptr;
+            task->deleteLater();
+        });
+        task->start();
     });
 
     // 设置页也挂一个菜单入口：工具菜单直达，不必记"选项 → MCU Pack"的路径
@@ -126,50 +145,40 @@ void McuPackPlugin::initialize()
     parsePack.setText(Tr::tr("解析 Pack（P0-1 实测）"));
     parsePack.setContext(Core::Context(Core::Constants::C_GLOBAL));
     parsePack.addToContainer(menuId);
-    parsePack.addOnTriggered(this, [] {
+    parsePack.addOnTriggered(this, [this] {
         const QString path = QFileDialog::getOpenFileName(
             nullptr, Tr::tr("选择 CMSIS-Pack"), QString(),
             Tr::tr("CMSIS-Pack (*.pack);;所有文件 (*)"));
         if (path.isEmpty())
             return;
 
-        // 1) 按需读包（不整包解压）
-        Infra::PackArchive pack(path);
-        if (!pack.isOpen()) {
-            QMessageBox::warning(nullptr, Tr::tr("MCU Pack"), pack.errorString());
-            return;
-        }
-        const QString pdsc = pack.findPdsc();
-        if (pdsc.isEmpty()) {
-            QMessageBox::warning(nullptr, Tr::tr("MCU Pack"),
-                                 Tr::tr("包内找不到 .pdsc 文件。"));
-            return;
-        }
+        // M61：打开 + 读 pdsc + 解析全在 worker 线程（F4 那种走外部解压的包要 1 秒以上）
+        QApplication::setOverrideCursor(Qt::BusyCursor);
+        auto *task = new App::PackParseTask(path, this);
+        connect(task, &QThread::finished, this, [this, task] {
+            QApplication::restoreOverrideCursor();
+            const App::PackParseResult r = task->result();
+            if (!r.error.isEmpty()) {
+                QMessageBox::warning(nullptr, Tr::tr("MCU Pack"), r.error);
+                task->deleteLater();
+                return;
+            }
 
-        // 2) 解析 pdsc
-        QString error;
-        const Domain::DeviceIndex index = Domain::PdscReader::parse(pack.read(pdsc), &error);
-        if (!error.isEmpty()) {
-            QMessageBox::warning(nullptr, Tr::tr("MCU Pack"), error);
-            return;
-        }
+            QStringList lines;
+            lines << Tr::tr("pack：%1 %2（vendor=%3）")
+                         .arg(r.packName, r.packVersion, r.vendor)
+                  << Tr::tr("pdsc：%1（%2 字节）").arg(r.pdsc).arg(r.pdscBytes)
+                  << Tr::tr("文件条目：%1").arg(r.entryCount)
+                  << Tr::tr("器件数：%1").arg(r.deviceCount)
+                  << QString();
+            lines << r.deviceSummaries;
 
-        // 3) 结果摘要（暂时用弹窗，P1 换成器件列表 UI）
-        QStringList lines;
-        lines << Tr::tr("pack：%1 %2（vendor=%3）")
-                     .arg(index.packName, index.packVersion, index.vendor)
-              << Tr::tr("pdsc：%1（%2 字节）").arg(pdsc).arg(pack.read(pdsc).size())
-              << Tr::tr("文件条目：%1").arg(pack.filePaths().size())
-              << Tr::tr("器件数：%1").arg(index.count())
-              << QString();
-        for (const QString &name : {QStringLiteral("STM32F103ZE"), QStringLiteral("STM32F103VC")}) {
-            if (const Domain::DeviceDescriptor *d = index.find(name))
-                lines << d->summary();
-        }
-
-        QMessageBox::information(nullptr, Tr::tr("MCU Pack"), lines.join(QLatin1Char('\n')));
-        qDebug().noquote() << "[McuPack] parsed" << index.packName << index.packVersion
-                           << "devices =" << index.count();
+            QMessageBox::information(nullptr, Tr::tr("MCU Pack"), lines.join(QLatin1Char('\n')));
+            qDebug().noquote() << "[McuPack] parsed" << r.packName << r.packVersion
+                               << "devices =" << r.deviceCount;
+            task->deleteLater();
+        });
+        task->start();
     });
 
     qDebug() << "[McuPack] plugin initialized (P-1 skeleton)";

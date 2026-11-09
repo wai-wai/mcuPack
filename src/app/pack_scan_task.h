@@ -1,0 +1,34 @@
+// Copyright (C) 2026 mcuPlugin project
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// M61 / M31：pack 目录扫描（含每个包的 pdsc 解析）必须离开 UI 线程。
+// 向导第 3 步将来接的就是本任务，别再让首扫卡住 IDE。
+
+#pragma once
+
+#include "pack/pack_locator.h"
+
+#include <QThread>
+#include <QVector>
+
+namespace McuPack::App {
+
+class PackScanTask : public QThread
+{
+    Q_OBJECT
+
+public:
+    explicit PackScanTask(QStringList roots, QObject *parent = nullptr);
+
+    // 只在 finished 之后由主线程调用
+    QVector<Infra::PackEntry> packs() const { return m_packs; }
+
+protected:
+    void run() override;
+
+private:
+    QStringList m_roots;
+    QVector<Infra::PackEntry> m_packs;
+};
+
+} // namespace McuPack::App

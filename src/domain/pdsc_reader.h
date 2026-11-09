@@ -17,8 +17,19 @@ namespace McuPack::Domain {
 class PdscReader
 {
 public:
+    // M40 的量化上限：畸形 pdsc（深度嵌套 / 海量元素 / 实体膨胀）不能把解析器拖死。
+    // 正常 pdsc 实测：F1 210 KB、最深 6 层、约 2 万个元素 —— 下面的默认值留了 30 倍余量。
+    struct Limits
+    {
+        int maxBytes = 64 << 20;       // 输入字节数
+        int maxDepth = 32;             // XML 元素嵌套深度
+        int maxElements = 5000000;     // 累计 StartElement 个数
+    };
+
     // 从 pdsc 文本字节解析（唯一入口：读 pack 条目、读磁盘 .pdsc 都由调用方先取字节）
-    static DeviceIndex parse(const QByteArray &xml, QString *error = nullptr);
+    static DeviceIndex parse(const QByteArray &xml,
+                             QString *error = nullptr,
+                             const Limits &limits = Limits());
 };
 
 } // namespace McuPack::Domain

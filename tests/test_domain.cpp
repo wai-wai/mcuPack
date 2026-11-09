@@ -174,4 +174,48 @@ void DomainTests::svdTruncatedKeepsEntries()
     QVERIFY(!err.isEmpty());   // 只报错，不丢数据
 }
 
+void DomainTests::pdscRejectsTooDeepNesting()
+{
+    // 40 层嵌套的 <package><x><x>…：默认上限 32 层，必须中止并报错，不能栈越界也不能当成功
+    QByteArray xml = QByteArrayLiteral("<package><name>Evil</name>");
+    for (int i = 0; i < 40; ++i)
+        xml += "<x>";
+    for (int i = 0; i < 40; ++i)
+        xml += "</x>";
+    xml += "</package>";
+    QString err;
+    const DeviceIndex idx = PdscReader::parse(xml, &err);
+    QCOMPARE(idx.count(), 0);
+    QVERIFY2(err.contains(QStringLiteral("嵌套深度超限")), qPrintable(err));
+}
+
+void DomainTests::pdscRejectsTooManyElements()
+{
+    // 上限降到 50，喂 200 个元素：应在途中中止（不是读完再判断）
+    QByteArray xml = QByteArrayLiteral("<package><name>Evil</name>");
+    for (int i = 0; i < 200; ++i)
+        xml += "<e/>";
+    xml += "</package>";
+    QString err;
+    PdscReader::Limits limits;
+    limits.maxElements = 50;
+    const DeviceIndex idx = PdscReader::parse(xml, &err, limits);
+    QCOMPARE(idx.count(), 0);
+    QVERIFY2(err.contains(QStringLiteral("元素数超限")), qPrintable(err));
+}
+
+void DomainTests::pdscRejectsOversizedInput()
+{
+    // 体积闸门：上限设 1 KB，喂 2 MB 的填充
+    QByteArray xml = QByteArrayLiteral("<package><name>Evil</name>");
+    xml += QByteArray(2 * 1024 * 1024, ' ');
+    xml += "</package>";
+    QString err;
+    PdscReader::Limits limits;
+    limits.maxBytes = 1024;
+    const DeviceIndex idx = PdscReader::parse(xml, &err, limits);
+    QCOMPARE(idx.count(), 0);
+    QVERIFY2(err.contains(QStringLiteral("体积超限")), qPrintable(err));
+}
+
 QTEST_MAIN(DomainTests)

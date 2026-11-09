@@ -4,6 +4,7 @@
 // §6.13.6 第 2 步的单测：只给根目录、不给 --pack，也要能列出 pack 与器件。
 // pack 路径取环境变量 MCUPACK_PACK_PATH，缺省用仓库 tools 下的 F1 pack；找不到就 skip。
 
+#include "pack/pack_archive.h"
 #include "pack/pack_locator.h"
 
 #include <QCoreApplication>
@@ -11,6 +12,7 @@
 #include <QFileInfo>
 #include <QtTest>
 
+using McuPack::Infra::PackArchive;
 using McuPack::Infra::PackLocator;
 
 namespace {
@@ -41,6 +43,10 @@ private slots:
     void resolvesKnownDevice();
     void cachesIndexUntilPackChanges();
     void findsPackByDeviceName();
+    void rejectsTooManyEntries();
+    void rejectsOversizedEntry();
+    void rejectsOversizedTotal();
+    void readsWithinLimits();
 };
 
 void TestPackLocator::listsPacksFromRoot()
@@ -122,6 +128,66 @@ void TestPackLocator::findsPackByDeviceName()
 
     const QStringList miss = locator.packsContaining(QStringLiteral("STM32F407ZGT6"));
     QCOMPARE(miss.size(), 0);                    // F1 pack 里不该出现 F4 器件
+}
+
+void TestPackLocator::rejectsTooManyEntries()
+{
+    const QString path = packPath();
+    QVERIFY2(QFileInfo(path).isFile(), qPrintable(QStringLiteral("夹具缺失：") + path));
+
+    // 先量出夹具的真实条目数，再把上限压到比它小 1 —— 打开即拒绝（不是读到一半才发现）
+    PackArchive probe(path);
+    QVERIFY2(probe.isOpen(), qPrintable(probe.errorString()));
+    const int entries = probe.filePaths().size();
+    QVERIFY(entries > 1);
+
+    PackArchive::Limits limits;
+    limits.maxEntries = entries - 1;
+    PackArchive pack(path, limits);
+    QVERIFY(!pack.isOpen());
+    QVERIFY2(pack.errorString().contains(QStringLiteral("条目数超限")), qPrintable(pack.errorString()));
+    QVERIFY(pack.read(QStringLiteral("Keil.STM32F1xx_DFP.pdsc")).isEmpty());
+}
+
+void TestPackLocator::rejectsOversizedEntry()
+{
+    const QString path = packPath();
+    QVERIFY2(QFileInfo(path).isFile(), qPrintable(QStringLiteral("夹具缺失：") + path));
+
+    // stm32f10x.h 声明 637 KB；上限压到 64 KB → 读前预检就要拦住
+    PackArchive::Limits limits;
+    limits.maxEntryBytes = 64 * 1024;
+    PackArchive pack(path, limits);
+    QVERIFY(pack.isOpen());
+    const QByteArray data = pack.read(QStringLiteral("Device/Include/stm32f10x.h"));
+    QVERIFY(data.isEmpty());
+    QVERIFY2(pack.lastError().contains(QStringLiteral("单条解压大小超限")), qPrintable(pack.lastError()));
+}
+
+void TestPackLocator::rejectsOversizedTotal()
+{
+    const QString path = packPath();
+    QVERIFY2(QFileInfo(path).isFile(), qPrintable(QStringLiteral("夹具缺失：") + path));
+
+    // 声明的解压总量（pdsc 210 KB + svd 867 KB + 头 637 KB ≈ 1.7 MB）压到 512 KB → 打开即拒绝
+    PackArchive::Limits limits;
+    limits.maxTotalBytes = 512 * 1024;
+    PackArchive pack(path, limits);
+    QVERIFY(!pack.isOpen());
+    QVERIFY2(pack.errorString().contains(QStringLiteral("解压总量超限")), qPrintable(pack.errorString()));
+}
+
+void TestPackLocator::readsWithinLimits()
+{
+    const QString path = packPath();
+    QVERIFY2(QFileInfo(path).isFile(), qPrintable(QStringLiteral("夹具缺失：") + path));
+
+    // 回归：默认上限下必须照常能读，别把正常包也挡了
+    PackArchive pack(path);
+    QVERIFY2(pack.isOpen(), qPrintable(pack.errorString()));
+    const QByteArray pdsc = pack.read(QStringLiteral("Keil.STM32F1xx_DFP.pdsc"));
+    QVERIFY2(!pdsc.isEmpty(), qPrintable(pack.lastError()));
+    QVERIFY(pdsc.contains("<device"));
 }
 
 QTEST_MAIN(TestPackLocator)

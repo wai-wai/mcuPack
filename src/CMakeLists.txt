@@ -48,6 +48,12 @@ add_library(mcupack_app STATIC
   app/settings_store.cpp
   app/environment_check.h
   app/environment_check.cpp
+  app/environment_check_task.h
+  app/environment_check_task.cpp
+  app/pack_scan_task.h
+  app/pack_scan_task.cpp
+  app/pack_parse_task.h
+  app/pack_parse_task.cpp
 )
 target_include_directories(mcupack_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/app)
 target_link_libraries(mcupack_app PUBLIC mcupack_infra)
