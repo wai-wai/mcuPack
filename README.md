@@ -27,7 +27,7 @@ Qt Creator 20.0.2 的 CMSIS-Pack 单片机插件（工程名 `McuPack`）。
 | 新建工程向导 6 页（工程 / Pack 与器件 / 模板与时钟 / 工具链 / 调试 / 汇总） | ✅ P0-2 第 3~4 步（v2.20 + v2.22） |
 | 调试接入（自研 RunConfiguration + GDB Server） | ⬜ P0-3（内置 `BareMetal` 插件零导出、不可复用，D20） |
 
-完整设计与决策见仓库根目录的 **`QtCreator_MCU插件开发规划.md`**（v2.23，含缺口表 M1~M61、决策表 D1~D32、P0-1~P0-4 拆分、编译链接全链路、pack 盘点）。
+完整设计与决策见仓库根目录的 **`QtCreator_MCU插件开发规划.md`**（v2.24，含缺口表 M1~M62、决策表 D1~D32、P0-1~P0-4 拆分、编译链接全链路、pack 盘点）。
 
 ## 目录
 
@@ -42,8 +42,9 @@ src/
   domain/                      器件模型、pdsc 解析、SVD 中断、链接脚本生成、工具链数据
   infra/                       pack 只读访问与定位（infra/pack/）、工具链探测（进程/文件 IO）
   app/                         生成器、模板目录、订购别名、设置、环境诊断、后台任务（pack 索引已归 infra/pack）
+  ide/                         ProjectExplorer 集成：Run 配置与工厂（v2.24）
   ui/settings_page/            设置页（5 个子页）
-ui/wizard/                   新建工程向导 6 页（工程/Pack 与器件/模板与时钟/工具链/调试/汇总）+ 工厂
+  ui/wizard/                   新建工程向导 6 页（工程/Pack 与器件/模板与时钟/工具链/调试/汇总）+ 工厂
   tools/pdsc_probe             解析层自检
   tools/toolchain_probe        工具链三版本自检
   tools/gen_probe              生成器 CLI（mcupack_gen）

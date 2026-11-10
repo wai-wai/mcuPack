@@ -9,6 +9,7 @@
 #include "settings_page/mcupack_options_page.h"
 #include "settings_store.h"
 #include "thread_stop.h"
+#include "ide/mcurunconfigurationfactory.h"
 #include "wizard/mcupack_wizard_factory.h"
 
 #include <coreplugin/actionmanager/actioncontainer.h>
@@ -16,6 +17,8 @@
 #include <coreplugin/coreconstants.h>
 #include <coreplugin/icore.h>
 #include <coreplugin/iwizardfactory.h>
+
+#include <extensionsystem/pluginmanager.h>
 
 #include <utils/filepath.h>
 
@@ -84,6 +87,14 @@ McuPackPlugin::~McuPackPlugin()
 
 ExtensionSystem::IPlugin::ShutdownFlag McuPackPlugin::aboutToShutdown()
 {
+    // 先摘工厂再停线程：ProjectExplorer 关项目时会问工厂要 creator，
+    // 插件池销毁顺序不保证，留着悬空工厂会在退出时被回调。
+    if (m_runConfigFactory) {
+        ExtensionSystem::PluginManager::removeObject(m_runConfigFactory);
+        delete m_runConfigFactory;
+        m_runConfigFactory = nullptr;
+    }
+
     // 退出路径上先停线程再让插件池销毁我。诊断最坏要跑几十秒（多次 QProcess 探测），
     // 这里等 20 s，超时由 stopThread 用 terminate 收尾。
     App::stopThread(m_diagTask);
@@ -234,7 +245,12 @@ void McuPackPlugin::initialize()
         task->start();
     });
 
-    qDebug() << "[McuPack] plugin initialized (P-1 skeleton)";
+    // P0-3：Run 配置工厂。ProjectExplorer 已在 Dependencies 里，initialize() 时它已经启动；
+    // 工厂只对目录里有 mcupack/mcu_project.json 的工程造配置（判据在 availableCreators）。
+    m_runConfigFactory = new McuRunConfigurationFactory;
+    ExtensionSystem::PluginManager::addObject(m_runConfigFactory);
+
+    qDebug() << "[McuPack] plugin initialized (wizard + runconfig)";
 }
 
 void McuPackPlugin::extensionsInitialized()

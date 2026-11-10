@@ -85,6 +85,16 @@ add_library(mcupack_ui STATIC
   ui/wizard/mcupack_wizard_factory.h
   ui/wizard/mcupack_wizard_factory.cpp
 )
+# ide 层：ProjectExplorer 集成（Run 配置）。它必须认识 IDE 的类型，所以不能放 app。
+add_library(mcupack_ide STATIC
+  ide/mcurunconfiguration.h
+  ide/mcurunconfiguration.cpp
+  ide/mcurunconfigurationfactory.h
+  ide/mcurunconfigurationfactory.cpp
+)
+target_include_directories(mcupack_ide PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/ide)
+target_link_libraries(mcupack_ide PUBLIC mcupack_app QtCreator::ProjectExplorer QtCreator::Core)
+
 target_include_directories(mcupack_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/ui)
 target_link_libraries(mcupack_ui PUBLIC mcupack_app QtCreator::Core Qt6::Widgets)
 
@@ -124,7 +134,7 @@ target_link_libraries(mcupack_packs PRIVATE mcupack_app)
 # 再剥前缀，所以外部构建写 `Core` 会报 “could not find TARGET Core”。
 add_qtc_plugin(McuPack
   SKIP_TRANSLATION
-  PLUGIN_DEPENDS QtCreator::Core
+  PLUGIN_DEPENDS QtCreator::Core QtCreator::ProjectExplorer
   SOURCES
     mcupackplugin.cpp
     mcupackplugin.h
@@ -132,11 +142,11 @@ add_qtc_plugin(McuPack
 )
 
 # 插件本体链接内部静态库（§5.5：单 dll + 内部静态库，运行期只有 McuPack.dll）
-target_link_libraries(McuPack PRIVATE mcupack_ui)
+target_link_libraries(McuPack PRIVATE mcupack_ui mcupack_ide)
 
 # 源码含中文注释：MSVC 必须显式 /utf-8，否则按本地代码页解析会乱码甚至报错
 if (MSVC)
-  foreach (tgt McuPack mcupack_domain mcupack_infra mcupack_app mcupack_ui
+  foreach (tgt McuPack mcupack_domain mcupack_infra mcupack_app mcupack_ide mcupack_ui
                mcupack_pdsc_probe mcupack_toolchain_probe mcupack_gen mcupack_packs)
     if (TARGET ${tgt})
       target_compile_options(${tgt} PRIVATE /utf-8 /W3 /permissive-)
