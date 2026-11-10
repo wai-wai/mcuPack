@@ -19,6 +19,8 @@ class PackScanTask : public QThread
 
 public:
     explicit PackScanTask(QStringList roots, QObject *parent = nullptr);
+    // 页面/任务持有者可能先于扫描结束被销毁：析构里等住，避免 QThread 运行中被析构
+    ~PackScanTask() override;
 
     // 只在 finished 之后由主线程调用
     QVector<Infra::PackEntry> packs() const { return m_packs; }

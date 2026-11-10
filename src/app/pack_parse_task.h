@@ -31,6 +31,8 @@ class PackParseTask : public QThread
 
 public:
     explicit PackParseTask(QString packPath, QObject *parent = nullptr);
+    // 同 PackScanTask：向导关掉时解析可能还在跑
+    ~PackParseTask() override;
 
     // 只在 finished 之后由主线程调用
     PackParseResult result() const { return m_result; }

@@ -17,4 +17,5 @@ private slots:
     void generateF103Ze();
     void generateVct6UsesSmallerMemory();
     void unimplementedTemplateRejected();
+    void generationDefaultsFindToolchain();
 };

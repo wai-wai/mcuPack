@@ -53,4 +53,13 @@ void PackParseTask::run()
     }
 }
 
+
+PackParseTask::~PackParseTask()
+{
+    if (!isFinished()) {
+        requestInterruption();
+        wait(10000);
+    }
+}
+
 } // namespace McuPack::App

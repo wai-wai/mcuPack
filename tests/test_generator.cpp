@@ -4,6 +4,7 @@
 // 生成器端到端用例：拿本机真实的 F1 pack 生成一份工程，检查“事实有没有落到文件里”。
 // pack 不在（新机器 clone 后没解压）就 skip —— 不让缺资产变成红灯。
 
+#include "generation_defaults.h"
 #include "test_generator.h"
 
 #include "device_resolver.h"
@@ -223,6 +224,19 @@ void GeneratorTests::unimplementedTemplateRejected()
     const App::GenerationResult res = App::ProjectGenerator::generate(req);
     QVERIFY(!res.ok);
     QVERIFY(res.message.contains(QStringLiteral("未实现")));
+}
+
+// §6.13.5：向导与命令行共用的路径推导。找不到 toolchain 文件时生成器只 warning，
+// 这里必须真的找到，否则向导产出的工程配置不了。
+void GeneratorTests::generationDefaultsFindToolchain()
+{
+    const QString tc = App::GenerationDefaults::toolchainFile();
+    QVERIFY2(!tc.isEmpty(), "推导不出仓库根（GenerationDefaults::repositoryRoot() 返回空）");
+    QVERIFY2(QFileInfo::exists(tc), qPrintable(QStringLiteral("工具链文件不存在：") + tc));
+
+    // 环境变量优先：指到哪里就用哪里
+    const QString root = App::GenerationDefaults::repositoryRoot();
+    QVERIFY(QFileInfo::exists(root + QStringLiteral("/cmake/arm-none-eabi.cmake")));
 }
 
 QTEST_MAIN(GeneratorTests)

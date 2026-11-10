@@ -54,6 +54,8 @@ add_library(mcupack_app STATIC
   app/pack_scan_task.cpp
   app/pack_parse_task.h
   app/pack_parse_task.cpp
+  app/generation_defaults.h
+  app/generation_defaults.cpp
 )
 target_include_directories(mcupack_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/app)
 target_link_libraries(mcupack_app PUBLIC mcupack_infra)
@@ -62,6 +64,14 @@ target_link_libraries(mcupack_app PUBLIC mcupack_infra)
 add_library(mcupack_ui STATIC
   ui/settings_page/mcupack_options_page.h
   ui/settings_page/mcupack_options_page.cpp
+  ui/wizard/project_page.h
+  ui/wizard/project_page.cpp
+  ui/wizard/pack_device_page.h
+  ui/wizard/pack_device_page.cpp
+  ui/wizard/template_page.h
+  ui/wizard/template_page.cpp
+  ui/wizard/mcupack_wizard_factory.h
+  ui/wizard/mcupack_wizard_factory.cpp
 )
 target_include_directories(mcupack_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/ui)
 target_link_libraries(mcupack_ui PUBLIC mcupack_app QtCreator::Core Qt6::Widgets)

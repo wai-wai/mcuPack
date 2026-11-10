@@ -7,11 +7,15 @@
 #include "pack_parse_task.h"
 #include "settings_page/mcupack_options_page.h"
 #include "settings_store.h"
+#include "wizard/mcupack_wizard_factory.h"
 
 #include <coreplugin/actionmanager/actioncontainer.h>
 #include <coreplugin/actionmanager/actionmanager.h>
 #include <coreplugin/coreconstants.h>
 #include <coreplugin/icore.h>
+#include <coreplugin/iwizardfactory.h>
+
+#include <utils/filepath.h>
 
 #include <utils/id.h>
 #include <utils/qtcsettings.h>
@@ -19,6 +23,7 @@
 
 #include <QApplication>
 #include <QDebug>
+#include <QDir>
 #include <QFileDialog>
 #include <QMenu>
 #include <QMessageBox>
@@ -87,6 +92,18 @@ void McuPackPlugin::initialize()
     m_settings = new App::SettingsStore(m_backend, this);
     registerSettingsPage();
 
+    // §6.13.3：新建工程向导。注册进「文件 → 新建项目」，同时给一个菜单直达入口。
+    // creator 里用 QPointer，插件被卸载后不会再返回悬空指针。
+    m_wizardFactory = new Ui::McuPackWizardFactory(m_settings, this);
+    {
+        QPointer<Ui::McuPackWizardFactory> factory(m_wizardFactory);
+        Core::IWizardFactory::registerFactoryCreator(
+            [factory]() -> QList<Core::IWizardFactory *> {
+                return factory ? QList<Core::IWizardFactory *>{factory}
+                               : QList<Core::IWizardFactory *>{};
+            });
+    }
+
     const Utils::Id menuId = "McuPack.Menu";
 
     Core::ActionContainer *menu = Core::ActionManager::createMenu(menuId);
@@ -95,6 +112,17 @@ void McuPackPlugin::initialize()
 
     // 必须用全局 context：绑到自定义 context（如 "McuPack.MainView"）而该 context
     // 从未 activate()，动作会永久处于 disabled，连父菜单都会显示成灰色。
+    Core::ActionBuilder newProject(this, "McuPack.NewProject");
+    newProject.setText(Tr::tr("新建 MCU Pack 工程…"));
+    newProject.setContext(Core::Context(Core::Constants::C_GLOBAL));
+    newProject.addToContainer(menuId);
+    newProject.addOnTriggered(this, [this] {
+        if (!m_wizardFactory)
+            return;
+        m_wizardFactory->runWizard(Utils::FilePath::fromString(QDir::homePath()),
+                                   Utils::Id(), QVariantMap(), true);
+    });
+
     Core::ActionBuilder selfCheck(this, "McuPack.SelfCheck");
     selfCheck.setText(Tr::tr("环境诊断（P0-2）"));
     selfCheck.setContext(Core::Context(Core::Constants::C_GLOBAL));

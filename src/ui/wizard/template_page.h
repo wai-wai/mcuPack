@@ -1,0 +1,69 @@
+// Copyright (C) 2026 mcuPlugin project
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// §6.13.3 P3：模板、HSE、栈/堆、printf 串口、LED 引脚。
+// 未实现的模板一律置灰并写出原因（不产出半成品）。
+
+#pragma once
+
+#include "template_catalog.h"
+
+#include <QWizardPage>
+
+class QCheckBox;
+class QComboBox;
+class QLabel;
+class QRadioButton;
+class QSpinBox;
+
+namespace McuPack::App {
+class SettingsStore;
+}
+
+namespace McuPack::Ui {
+
+using App::TemplateKind;
+
+class TemplatePage : public QWizardPage
+{
+    Q_OBJECT
+
+public:
+    explicit TemplatePage(const App::SettingsStore &settings, QWidget *parent = nullptr);
+
+    // P2 选中器件后调用：用于 RAM 校验与提示
+    void setDevice(const Domain::DeviceDescriptor *device);
+
+    TemplateKind kind() const;
+    quint32 hseHz() const;
+    quint32 stackSize() const;
+    quint32 heapSize() const;
+    QString printfUart() const;      // "-" = 关闭
+    QString ledPort() const;         // "-" = 不点灯
+    int ledPin() const;
+    bool ledActiveLow() const;
+
+    bool isComplete() const override;
+
+private:
+    void refreshState();
+
+    QComboBox *m_hse = nullptr;
+    QSpinBox *m_hseCustom = nullptr;
+    QSpinBox *m_stackKb = nullptr;
+    QSpinBox *m_heapKb = nullptr;
+    QComboBox *m_uart = nullptr;
+    QComboBox *m_ledPort = nullptr;
+    QSpinBox *m_ledPin = nullptr;
+    QCheckBox *m_ledLow = nullptr;
+    QLabel *m_state = nullptr;
+
+    QVector<QRadioButton *> m_kindButtons;
+    TemplateKind m_kind = TemplateKind::Reg;
+    quint32 m_ramBytes = 0;          // 0 = 未知（跳过 RAM 校验）
+    quint32 m_defaultHse = 8000000;
+    quint32 m_defaultStack = 0x400;
+    quint32 m_defaultHeap = 0xC00;
+};
+
+} // namespace McuPack::Ui

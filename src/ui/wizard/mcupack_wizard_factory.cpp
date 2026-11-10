@@ -1,0 +1,122 @@
+// Copyright (C) 2026 mcuPlugin project
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "wizard/mcupack_wizard_factory.h"
+
+#include "generation_defaults.h"
+#include "project_generator.h"
+#include "settings_store.h"
+#include "wizard/pack_device_page.h"
+#include "wizard/project_page.h"
+#include "wizard/template_page.h"
+
+#include <coreplugin/basefilewizard.h>
+#include <utils/filepath.h>
+
+#include <QDir>
+#include <QFileInfo>
+
+namespace McuPack::Ui {
+
+McuPackWizardFactory::McuPackWizardFactory(App::SettingsStore *settings, QObject *parent)
+    : m_settings(settings)
+{
+    if (parent)
+        setParent(parent);   // 基类没有暴露带 parent 的构造函数
+    setId(Utils::Id::fromString(QStringLiteral("McuPack.Project")));
+    setDisplayName(tr("MCU Pack 工程"));
+    setDescription(tr("从 CMSIS-Pack 的器件事实生成一个能直接 cmake --preset debug 的裸机工程。"));
+    setCategory(QStringLiteral("MCU"));
+    setDisplayCategory(tr("MCU"));
+    // 非空 → kind() 判成 ProjectWizard（IWizardFactory 就是这么区分的）
+    setSupportedProjectTypes({Utils::Id::fromString(QStringLiteral("McuPack.Project"))});
+}
+
+Core::BaseFileWizard *McuPackWizardFactory::create(const Core::WizardDialogParameters &parameters) const
+{
+    auto *wizard = new Core::BaseFileWizard(this, parameters.extraValues());
+    wizard->setWindowTitle(tr("新建 MCU Pack 工程"));
+
+    auto *projectPage = new ProjectPage(*m_settings, wizard);
+    auto *devicePage = new PackDevicePage(*m_settings, wizard);
+    auto *templatePage = new TemplatePage(*m_settings, wizard);
+
+    // P2 选中器件 → P3 立刻拿到 RAM 做“栈+堆 ≤ RAM/4”校验
+    connect(devicePage, &PackDevicePage::deviceChanged,
+            templatePage, &TemplatePage::setDevice);
+
+    wizard->addPage(projectPage);
+    wizard->addPage(devicePage);
+    wizard->addPage(templatePage);
+    return wizard;
+}
+
+Utils::Result<Core::GeneratedFiles> McuPackWizardFactory::generateFiles(const QWizard *wizard) const
+{
+    const auto *projectPage = wizard->findChild<const ProjectPage *>();
+    const auto *devicePage = wizard->findChild<const PackDevicePage *>();
+    const auto *templatePage = wizard->findChild<const TemplatePage *>();
+    if (!projectPage || !devicePage || !templatePage)
+        return Utils::make_unexpected(tr("向导页面不完整，无法生成。"));
+
+    App::GenerationRequest req;
+    req.packPath = devicePage->packPath();
+    req.deviceName = devicePage->deviceName();
+    req.outputDir = projectPage->outputDir();
+    req.projectName = projectPage->projectName();
+    req.force = projectPage->overwrite();
+
+    req.kind = templatePage->kind();
+    req.hseHz = templatePage->hseHz();
+    req.stackSize = templatePage->stackSize();
+    req.heapSize = templatePage->heapSize();
+    req.printfUart = templatePage->printfUart();
+    req.ledPort = templatePage->ledPort();
+    req.ledPin = templatePage->ledPin();
+    req.ledActiveLow = templatePage->ledActiveLow();
+
+    req.gccDir = m_settings->gccDir();
+    req.cmsisIncludeDir = m_settings->cmsisIncludeDir();
+    req.toolchainFile = App::GenerationDefaults::toolchainFile();
+    req.optLevelDebug = m_settings->optLevelDebug();
+    req.optLevelRelease = m_settings->optLevelRelease();
+    req.cStd = m_settings->cStd();
+    req.debugBackend = m_settings->debugBackend();
+    req.portBase = m_settings->portBase();
+    req.freezeWatchdog = m_settings->freezeWatchdog();
+    req.flashVerify = m_settings->flashVerify();
+
+    if (req.outputDir.isEmpty())
+        return Utils::make_unexpected(tr("目录为空。"));
+    if (req.packPath.isEmpty() || req.deviceName.isEmpty())
+        return Utils::make_unexpected(tr("还没选 pack / 器件。"));
+
+    const App::GenerationResult result = App::ProjectGenerator::generate(req);
+    if (!result.ok)
+        return Utils::make_unexpected(result.message);
+
+    Core::GeneratedFiles files;
+    for (const QString &path : result.files) {
+        Core::GeneratedFile file{Utils::FilePath::fromString(path)};
+        file.setAttributes(Core::GeneratedFile::CustomGeneratorAttribute
+                           | Core::GeneratedFile::ForceOverwrite);
+        if (QFileInfo(path).fileName() == QLatin1String("CMakeLists.txt"))
+            file.setAttributes(file.attributes() | Core::GeneratedFile::OpenProjectAttribute);
+        files.append(file);
+    }
+
+    // 生成器的 warning 不能吞：Qt Creator 会把它当“生成成功但有话要说”
+    if (!result.warnings.isEmpty())
+        qWarning().noquote() << "[McuPack] wizard:" << result.warnings.join(QStringLiteral("; "));
+
+    return files;
+}
+
+Utils::Result<> McuPackWizardFactory::postGenerateFiles(const QWizard *wizard,
+                                                        const Core::GeneratedFiles &files) const
+{
+    Q_UNUSED(wizard)
+    return postGenerateOpenEditors(files);
+}
+
+} // namespace McuPack::Ui

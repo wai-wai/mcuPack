@@ -17,4 +17,12 @@ void PackScanTask::run()
     m_packs = locator.packs(/*refresh=*/true);
 }
 
+PackScanTask::~PackScanTask()
+{
+    if (!isFinished()) {
+        requestInterruption();
+        wait(10000);
+    }
+}
+
 } // namespace McuPack::App

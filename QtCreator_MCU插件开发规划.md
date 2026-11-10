@@ -1,9 +1,9 @@
 # Qt Creator 单片机（CMSIS-Pack）插件开发规划
 
-> 版本：v2.19（**M40 + M61 落地**：① M40 三道上限全部落：`PackArchive::Limits{maxEntries=20000, maxEntryBytes=512 MB, maxTotalBytes=4 GB}`（打开即判条目数与中央目录声明的解压总量；`read()` 读前按声明 size 预检、读后按实际长度复核并累计）；`PdscReader::Limits{maxBytes=64 MB, maxDepth=32, maxElements=5 000 000}`（超限立即中止并报行号）。M40 拆 **M40a**（解析上限 ✅）/ **M40b**（残留进程与临时文件回收 🔴，随 P0-3）。② M61 线程化：新增 `EnvironmentCheckTask` / `PackScanTask` / `PackParseTask` 三个 `QThread`，诊断、单包解析、根目录扫描全部离开 GUI 线程；`EnvironmentCheck` 拆出纯数据 `EnvironmentRequest` 快照（QSettings 只在主线程读）。③ 单测 26→**38 例**（domain 11 / generator 7 / settings 10 / pack_locator 10）。v2.18（**审计收口**：① M56 第二处超时补 `SW=HSI` 回写（先写 SW=PLL 再超时只置标志，会让硬件稍后锁定时实际 72 MHz 而软件按 8 MHz 算）；`host_sim` 新增 `-Clock` 桩真跑两条失败分支，回滚旧实现立即判红。② M11 拆 **M11a**（本地 `build.ps1 -Test` ✅）/ **M11b**（Gitee Go CI 🔴 未做，仓库确无任何 CI 配置），M21/M22/§11 的 CI 措辞同步。③ 补 `LICENSE`（GPLv3 全文）、`THIRD-PARTY.md`、`LICENSES/Apache-2.0.txt`、`tests/data/ST-SLA0044.txt`；改正 `tests/data/README.md` 里“不随产品分发”的错误说法（公开 Gitee 推送即分发）。④ 新增 **M61**（诊断与 pack 扫描不得占 UI 线程），并在 M40 记下核查结论（两个解析器现在零上限）。v2.17（**批次 B 收尾**：⑩ `EnvironmentCheck` 改走 `Infra::ToolchainProbe`（不再自己跑 `--version`），生成器按 `ToolchainProfile` + 探测结果把 `MCU_CPU/MCU_FPU/MCU_FLOAT_ABI/MCU_THUMB/MCU_USE_NANO/MCU_USE_NOSYS` 写进 preset，并落进 `mcu_project.json` 的 toolchain 段；⑨ 模块归位：`PackArchive`/`PackLocator` 搬进 `src/infra/pack/`、命名空间 `App→Infra`，`PdscReader::readFile()` 删除（domain 层零 `QFile/QDir`）。v2.16（**批次 B 第一段落**：④ PLL 两处死等改成限时 + 回退 HSI 并置 `g_mcupack_clock_failed`（main 里打印降级提示）；⑤ 落 `tests/data/`（`mini-f1.pack` 105 KB + `core_cm3.h`），7 处 QSKIP 全部消除，`build.ps1` 新增 `-Test` 跑 ctest。v2.15（**施工前口径校准**：① 清除 48 处“复用 BareMetal”旧口径并重写 §1.3 非目标，§3.4 改为“不可复用”证据表；② 重算 MVP 工期 11 周→**12 周**，删除“复用省 1.5~2 周”作废脚注；③ §9 P0 正式拆 P0-1~P0-4，调试验收整体移入 P0-3 且只要求 ZET6 上板；④ 新增 M56（PLL 死等）/ M57（SimulatorProfile 实验）/ M58（ICoreProfile 抽取）/ M59（模块归位）/ M60（诊断复用 ToolchainProbe），M11 升红；⑤ §5.6.2 加“生成器当前 F1 专用”前置声明并改写成本表；⑥ VCT6 验收口径改为“只验生成与编译”。v2.14：P0-2 第 1~2 步落地（`SettingsStore` / `PackLocator` / `EnvironmentCheck` / 设置页五子页 / `mcupack_packs`；补 9 个生成字段；`QZipReader` extra-field 兜底，详见 §6.13.6.1）。v2.13：§6.12.8 官方文档对账 + 外部资料定级 + 自建 F103 机型成本评估。v2.12：§6.12.6 板级实测 + §6.13 字段级规格）
+> 版本：v2.20（**P0-2 第 3 步落地：新建工程向导 P1~P3**。① 新增 `src/ui/wizard/` 四个单元：`project_page`（P1 工程名/目录/覆盖）、`pack_device_page`（P2 pack 下拉 + 器件搜索 + 事实卡，扫描走 `PackScanTask`）、`template_page`（P3 模板/HSE/栈堆/printf 串口/LED 引脚，未实现模板置灰并写原因）、`mcupack_wizard_factory`（`Core::BaseFileWizardFactory` 子类，`generateFiles()` 只拼 `GenerationRequest` 再调 `ProjectGenerator`）。② 新增 `app/GenerationDefaults`（`repositoryRoot()`/`toolchainFile()`），把"仓库根 → 工具链文件"从 UI 里抽到 app 层（D29 过渡实现：环境变量 → 可执行文件上溯 → 放弃）。③ 向导注册进 `IWizardFactory`（creator 用 `QPointer` 防卸载后悬空），工具菜单加「新建 MCU Pack 工程…」直达；`GeneratedFile` 标 `CustomGeneratorAttribute|ForceOverwrite`（写盘只由生成器做），`CMakeLists.txt` 带 `OpenProjectAttribute`。④ 三个 `QThread` 任务补析构等住（`requestInterruption()` + `wait(10s)`），避免向导关掉时 `QThread destroyed while running`。⑤ 单测 38→**39 例**：新增 `generationDefaultsFindToolchain`（找不到 `cmake/arm-none-eabi.cmake` 直接红）。⑥ 端到端：向导等价参数 → `cmake --preset debug` **4.9 s 一次通过** → `--build --preset debug` 5 步全绿 → `stm32f103ze.bin` 5732 B（FLASH 5636 B / RAM 436 B）。**未验**：桌面控制在本轮不可用，IDE 内手点一遍向导仍待人工确认；P2 事实卡的"SVD 中断数"留 P4；`cmake/arm-none-eabi.cmake` 随插件资源分发留 P4）。v2.19（**M40 + M61 落地**：① M40 三道上限全部落：`PackArchive::Limits{maxEntries=20000, maxEntryBytes=512 MB, maxTotalBytes=4 GB}`（打开即判条目数与中央目录声明的解压总量；`read()` 读前按声明 size 预检、读后按实际长度复核并累计）；`PdscReader::Limits{maxBytes=64 MB, maxDepth=32, maxElements=5 000 000}`（超限立即中止并报行号）。M40 拆 **M40a**（解析上限 ✅）/ **M40b**（残留进程与临时文件回收 🔴，随 P0-3）。② M61 线程化：新增 `EnvironmentCheckTask` / `PackScanTask` / `PackParseTask` 三个 `QThread`，诊断、单包解析、根目录扫描全部离开 GUI 线程；`EnvironmentCheck` 拆出纯数据 `EnvironmentRequest` 快照（QSettings 只在主线程读）。③ 单测 26→**38 例**（domain 11 / generator 7 / settings 10 / pack_locator 10）。v2.18（**审计收口**：① M56 第二处超时补 `SW=HSI` 回写（先写 SW=PLL 再超时只置标志，会让硬件稍后锁定时实际 72 MHz 而软件按 8 MHz 算）；`host_sim` 新增 `-Clock` 桩真跑两条失败分支，回滚旧实现立即判红。② M11 拆 **M11a**（本地 `build.ps1 -Test` ✅）/ **M11b**（Gitee Go CI 🔴 未做，仓库确无任何 CI 配置），M21/M22/§11 的 CI 措辞同步。③ 补 `LICENSE`（GPLv3 全文）、`THIRD-PARTY.md`、`LICENSES/Apache-2.0.txt`、`tests/data/ST-SLA0044.txt`；改正 `tests/data/README.md` 里“不随产品分发”的错误说法（公开 Gitee 推送即分发）。④ 新增 **M61**（诊断与 pack 扫描不得占 UI 线程），并在 M40 记下核查结论（两个解析器现在零上限）。v2.17（**批次 B 收尾**：⑩ `EnvironmentCheck` 改走 `Infra::ToolchainProbe`（不再自己跑 `--version`），生成器按 `ToolchainProfile` + 探测结果把 `MCU_CPU/MCU_FPU/MCU_FLOAT_ABI/MCU_THUMB/MCU_USE_NANO/MCU_USE_NOSYS` 写进 preset，并落进 `mcu_project.json` 的 toolchain 段；⑨ 模块归位：`PackArchive`/`PackLocator` 搬进 `src/infra/pack/`、命名空间 `App→Infra`，`PdscReader::readFile()` 删除（domain 层零 `QFile/QDir`）。v2.16（**批次 B 第一段落**：④ PLL 两处死等改成限时 + 回退 HSI 并置 `g_mcupack_clock_failed`（main 里打印降级提示）；⑤ 落 `tests/data/`（`mini-f1.pack` 105 KB + `core_cm3.h`），7 处 QSKIP 全部消除，`build.ps1` 新增 `-Test` 跑 ctest。v2.15（**施工前口径校准**：① 清除 48 处“复用 BareMetal”旧口径并重写 §1.3 非目标，§3.4 改为“不可复用”证据表；② 重算 MVP 工期 11 周→**12 周**，删除“复用省 1.5~2 周”作废脚注；③ §9 P0 正式拆 P0-1~P0-4，调试验收整体移入 P0-3 且只要求 ZET6 上板；④ 新增 M56（PLL 死等）/ M57（SimulatorProfile 实验）/ M58（ICoreProfile 抽取）/ M59（模块归位）/ M60（诊断复用 ToolchainProbe），M11 升红；⑤ §5.6.2 加“生成器当前 F1 专用”前置声明并改写成本表；⑥ VCT6 验收口径改为“只验生成与编译”。v2.14：P0-2 第 1~2 步落地（`SettingsStore` / `PackLocator` / `EnvironmentCheck` / 设置页五子页 / `mcupack_packs`；补 9 个生成字段；`QZipReader` extra-field 兜底，详见 §6.13.6.1）。v2.13：§6.12.8 官方文档对账 + 外部资料定级 + 自建 F103 机型成本评估。v2.12：§6.12.6 板级实测 + §6.13 字段级规格）
 > 日期：2026-11-09
 > 基线：Qt Creator 20.0.2（实装于 `D:\Qt\qtcreator-20.0.2`）
-> 状态：**源码开发已启动**（P-1 环境 ✅、P0-1 解析 ✅、M1 REG 竖线 ✅、M24 presets ✅、P0-2 第 1~2 步 ✅；下一站 **P0-2 第 3 步：向导 P1~P3**；P0-3 调试接入按其独立验收推进）
+> 状态：**源码开发已启动**（P-1 环境 ✅、P0-1 解析 ✅、M1 REG 竖线 ✅、M24 presets ✅、P0-2 第 1~3 步 ✅；下一站 **P0-2 第 4 步（向导 P4~P6 + `mcu_project.json` 预填）**，P0-3 调试接入按其独立验收推进）
 
 ---
 
@@ -1497,10 +1497,10 @@ QEMU 官方文档 `docs/system/arm/stm32.html` 写得很清楚，逐条和本机
 |---|---|---|
 | 1 | `SettingsStore` + 设置页骨架（路径/生成/调试三页 + 校验） | 改 gcc 路径后「诊断」由红转绿 |
 | 2 | `PackLocator` 扫目录 + 器件索引 | 不传 `--pack` 也能列出 F1/F4 全部器件 |
-| 3 | 向导 P1~P3 + 直接调 `ProjectGenerator` | 向导产出的工程 `cmake --preset debug` 一次通过 |
+| 3 | 向导 P1~P3 + 直接调 `ProjectGenerator` | 向导产出的工程 `cmake --preset debug` 一次通过（**✅ 已验**：等价参数端到端 4.9 s 配置通过、5 步构建全绿；IDE 内手点待人工复验） |
 | 4 | 向导 P4~P6 + 写 `mcu_project.json` + 预填调试参数 | F5 停在 `main`（与 P0-3 合并验收） |
 
-##### 6.13.6.1 第 1~2 步实施记录（2026-11-09，已完成）
+##### 6.13.6.1 第 1~3 步实施记录（2026-11-09/10，已完成）
 
 落到仓库的模块（全部已进 `src/CMakeLists.txt`，不再是"只在磁盘上"的文件）：
 
@@ -1532,6 +1532,34 @@ QEMU 官方文档 `docs/system/arm/stm32.html` 写得很清楚，逐条和本机
 - 4 个"非器件包"（`ARM.CMSIS-Driver.2.6.1`、`LVGL.lvgl.8.3.11/8.4.0/9.5.0`）在列表里显示为 `pdsc 内没有解析到任何 <device>` —— 这是正确结论（它们是驱动/中间件包），但后续商店里应加一列"包类型"，避免看起来像解析失败。
 - `packsContaining` 只能按"器件名"命中；F1 pack 整包无 `<variant>` 节点，所以输入订购型号 `STM32F103ZET6` 命中 0 个 —— 向导里的"订购型号 → 器件"换算要靠 `DeviceResolver` 的别名规则，不能指望 pack。
 - 设置页的 `apply()` 还没接"改完立即刷新向导默认值"（等第 3 步向导落地后用 `SettingsStore::changed()` 订阅）。
+
+##### 6.13.6.2 第 3 步实施记录（2026-11-10，已完成）
+
+| 层 | 文件 | 职责 | 关键决定 |
+|---|---|---|---|
+| ui | `ui/wizard/project_page.{h,cpp}` | P1：工程名 + 目录 + 覆盖 | 目录默认 `QStandardPaths::DocumentsLocation`（不写死盘符）；工程名留空 = 用器件名小写；`isComplete()` 逐条判非法字符 `\/:*?"<>|`、目录可写、目标非空且未勾覆盖 |
+| ui | `ui/wizard/pack_device_page.{h,cpp}` | P2：pack 下拉 + 器件搜索 + 事实卡 | 扫描用 `App::PackScanTask`（M61：不在 UI 线程递归扫）；搜索同时匹配 `name` 与 `variants`；事实卡列内核/Flash@地址/RAM/编译宏/core 头/SVD/算法数 |
+| ui | `ui/wizard/template_page.{h,cpp}` | P3：模板 + HSE + 栈堆 + printf 串口 + LED | 模板来自 `TemplateCatalog::all()`，`implemented=false` 的一律置灰并显示 `implementedNote`；栈+堆 > RAM/4 直接判不完整 |
+| ui | `ui/wizard/mcupack_wizard_factory.{h,cpp}` | `Core::BaseFileWizardFactory` 子类 | `create()` 拼三页并把 P2 的 `deviceChanged` 接到 P3 的 `setDevice`；`generateFiles()` 只拼 `GenerationRequest`，**不写任何文件内容** |
+| app | `app/generation_defaults.{h,cpp}` | 仓库根 → `cmake/arm-none-eabi.cmake` | ① `MCUPACK_REPO` ② 可执行文件上溯 6 层找含该文件的目录 ③ 放弃（生成器只 warning）。D29 落地后改为随插件资源分发 |
+
+**三条纪律及其落地方式：**
+
+1. **写盘只由生成器做**：`generateFiles()` 返回的 `GeneratedFile` 全部标 `CustomGeneratorAttribute | ForceOverwrite`，框架既不重复写、也不再问"覆盖吗"；冲突检测与 `force` 仍归 `ProjectGenerator`（它已经有这套逻辑）。
+2. **UI 不拼路径**：向导不自己算 toolchain 文件路径，统一走 `GenerationDefaults`；`gccDir` / `cmsisIncludeDir` 直接取 `SettingsStore`（已含 `<工具根>` 推导）。
+3. **不许造上帝类**：三个页面各管一段字段、互不 include；工厂只做"字段 → `GenerationRequest`"的搬运，编排逻辑仍在 `ProjectGenerator`。
+
+**线程安全（本轮补的一处）**：`PackScanTask` 原先只有 `run()`，页面析构时若扫描未完会触发 `QThread: Destroyed while thread is still running`。现三个任务类（`EnvironmentCheckTask` / `PackScanTask` / `PackParseTask`）析构统一 `requestInterruption(); wait(10000);`，向导关闭时最多等 10 s 且不会崩。
+
+**端到端证据（真跑）**：等价于向导默认参数
+`mcupack_gen Keil.STM32F1xx_DFP.2.4.0.pack --device STM32F103ZET6 --hse 8000000 --led E5 --led-active-low --template reg --toolchain cmake/arm-none-eabi.cmake`
+→ 生成 17 个文件 → `cmake --preset debug` **一次通过（4.9 s）** → `cmake --build --preset debug` 5/5 全绿 → `stm32f103ze.bin` **5732 B**、`FLASH 5636 B / 512 KB (1.07%)`、`RAM 436 B / 64 KB (0.67%)`；唯一的链接警告仍是已知的 `LOAD segment with RWX permissions`（`.ld` 未写 `PHDRS`，独立待办）。
+
+**本轮没做的（写进待办，不许当"已完成"）**：
+- IDE 内手点向导：本轮桌面控制不可用（虚拟桌面初始化失败、主桌面未授权），只做到"dll 内字符串 + 导入符号 `registerFactoryCreator` / `runWizardImpl` 均存在 + 插件加载无错误"，**真实点击仍待人工复验**。
+- P2 事实卡的"SVD 中断数"：解析 867 KB SVD 属重活，按 M61 应在 worker 线程，留 P4 与器件树一起做。
+- `cmake/arm-none-eabi.cmake` 的发布形态（D29）：当前靠上溯找仓库，装到 IDE 的插件在别人机器上找不到 → 生成器只给 warning。
+- 设置页 `apply()` 仍未订阅 `SettingsStore::changed()`：向导每次打开时读一遍设置，改完设置后已打开的向导不会刷新（下次打开才生效）。
 
 ## 7. 工具链版本兼容策略
 
@@ -1685,19 +1713,19 @@ E:\work\mcuPlugin\
 | infra | pack 目录与索引 | `pack/pack_locator` | `mcupack_packs tools` 实测 **17/21** 可解析；F4 3.1.0 走 bsdtar 兜底（M59 后从 app 迁入 infra/pack） |
 | app | 环境诊断 | `environment_check` | 13 项分级检查（M60 后工具链 3 项全部来自 `ToolchainProbe`），IDE 内实跑（3 错 8 警 → 配好路径后转绿） |
 | ui | 设置页五子页 | `ui/settings_page/mcupack_options_page` | 已注册「工具 → MCU Pack → 设置…」，实机截图确认 5 个子页与持久化 |
-| tests | 单测基线 | `test_domain` / `test_generator` / `test_settings` / `test_pack_locator` | ctest **4/4 通过**（11 + 7 + 10 + 10 = 38 例，0 skip；`PackArchive` 的条目数/单条/总量三例与 `PdscReader` 的深嵌套/元素数/体积三例判红路径均已覆盖）；夹具 `tests/data/` 入库，`build.ps1 -Test` 一键跑；`tests/host_sim` 另有两类真跑：默认跑生成工程 `main.c`（点灯/波特率），`-Clock` 跑 `system_clock.c` 的两条超时分支（PLL 不锁 / SWS 切不过）；`build.ps1 -Test` 会自动生成临时工程把两种模式都跑一遍（`-NoSim` 可跳过） |
+| tests | 单测基线 | `test_domain` / `test_generator` / `test_settings` / `test_pack_locator` | ctest **4/4 通过**（11 + 8 + 10 + 10 = 39 例，0 skip；`PackArchive` 的条目数/单条/总量三例与 `PdscReader` 的深嵌套/元素数/体积三例判红路径均已覆盖）；夹具 `tests/data/` 入库，`build.ps1 -Test` 一键跑；`tests/host_sim` 另有两类真跑：默认跑生成工程 `main.c`（点灯/波特率），`-Clock` 跑 `system_clock.c` 的两条超时分支（PLL 不锁 / SWS 切不过）；`build.ps1 -Test` 会自动生成临时工程把两种模式都跑一遍（`-NoSim` 可跳过） |
 
 **未落地：目录都还没建**（这是下一阶段的实打实工作量，不是"再补点代码"）
 
 | 层 | 模块 | 目录 | 卡在谁身上 |
 |---|---|---|---|
-| ui | 器件树、向导页、SVD dock、串口终端 | `src/ui/wizard/` 等 | **设置页已完成（P0-2 第 1 步）**；向导页待 P0-2 第 3 步，其余待 P3+ |
-| app | 向导编排、调试预设、Kit 引导、诊断包 | `src/app/` | 生成器 + 设置 + 索引已通；**向导编排待 P0-2 第 3 步，调试预设待 P0-3** |
+| ui | 器件树、向导页、SVD dock、串口终端 | `src/ui/wizard/` 等 | **设置页（第 1 步）+ 向导 P1~P3（第 3 步）已完成**；向导 P4~P6 / 器件树 / SVD dock / 串口终端待后续 |
+| app | 向导编排、调试预设、Kit 引导、诊断包 | `src/app/` | 生成器 + 设置 + 索引 + 路径推导（`GenerationDefaults`）已通；**向导编排已由 P0-2 第 3 步接上，调试预设待 P0-3** |
 | ide | runconfig、debugserver、QtC 适配 | `src/ide/` | D20 已定，但需先有 M46 的产物路径约定 |
 | infra | 缓存、下载引擎、探针枚举 | `src/infra/` | 枚举/下载均未开工 |
 | domain | 模板引擎（SPL/LL/HAL 裁剪规则） | — | REG 已通；其余三套要等 Cube 资产落位（D23） |
 
-**一句话结论**：地基（domain + infra）**10/11**（`pack_locator` 归位 infra/pack、`pdsc_reader` 纯化、`toolchain_probe` 已被诊断与生成两处共用），app **4/5**（生成器竖线、设置、诊断已通；索引已迁 infra；只差向导编排），ui **1/3**（设置页上线，器件树/向导仍空），ide **0/3**（runconfig / debugserver 待 P0-3）。已经从 pack 一路走到"能烧的 elf"，也在 IDE 里有了可配置、可自检的入口；**下一步是 P0-2 第 3 步（向导 P1~P3）**。
+**一句话结论**：地基（domain + infra）**10/11**（`pack_locator` 归位 infra/pack、`pdsc_reader` 纯化、`toolchain_probe` 已被诊断与生成两处共用），app **4/5**（生成器竖线、设置、诊断已通；索引已迁 infra；只差向导编排），ui **2/3**（设置页 + 向导 P1~P3 上线，器件树仍空），ide **0/3**（runconfig / debugserver 待 P0-3）。已经从 pack 一路走到"能烧的 elf"，也在 IDE 里有了可配置、可自检的入口；**下一步是 P0-2 第 3 步（向导 P1~P3）**。
 
 ## 9. 分阶段实施路线
 
@@ -1727,7 +1755,7 @@ E:\work\mcuPlugin\
 #### P0-2 设置页 + 新建工程向导（四步，见 §6.13.6）
 - [x] 第 1 步 `SettingsStore`（`McuPack/` 全部键 + 接口化后端）+ 设置页 5 子页 + `EnvironmentCheck` 诊断
 - [x] 第 2 步 `PackLocator` 扫目录 + 器件索引 + `mcupack_packs` CLI（实测 17/21 可解析）
-- [ ] 第 3 步 向导 P1~P3（器件 → 模板/内存 → 输出目录）直接调 `ProjectGenerator`
+- [x] 第 3 步 向导 P1~P3（器件 → 模板/内存 → 输出目录）直接调 `ProjectGenerator`（2026-11-10：`src/ui/wizard/` 四单元 + `IWizardFactory` 注册 + 菜单直达；端到端 4.9 s 配置通过）
 - [ ] 第 4 步 向导 P4~P6 + 写 `mcupack/mcu_project.json` + 预填 Run 配置参数
 - **验收**：向导产出的工程 `cmake --preset debug` 一次通过（不依赖 IDE Kit）；设置页改 gcc 路径后诊断由红转绿
 
@@ -1947,7 +1975,7 @@ E:\work\mcuPlugin\
 | M8 | **日志与诊断包**（日志目录、级别、一键导出 log+cfg+版本+探针信息） | 没它就只能靠用户截图，远程排障成本极高 | 加“MCU: 导出诊断包”动作 | 🟡 建议 |
 | M9 | **国际化**（`Tr::tr` 基础 + 中/英 `.ts`） | 后期补 i18n 要通改所有字符串 | 从 P0 起就用 `Tr::tr`，翻译文件后补 | 🟡 建议 |
 | M10 | **安装/升级/卸载与 IDE 版本校验**（dll 放哪、升级 IDE 后怎么办、CompatVersion 不匹配时给什么提示） | 20.0.x 非 LTS，升级冲突几乎必然发生 | 写“版本检测 + 明确提示 + 一键禁用”路径 | 🔴 必须 |
-| M11a | **本地测试入口**（构建完即跑单测；夹具缺失直接红） | 没有入口时“能编/能跑”只能靠人肉验证 | 已接：`build.ps1 -Test` → `ctest --output-on-failure`，实测 4/4、38 例、0 skip | ✅ 已实现 |
+| M11a | **本地测试入口**（构建完即跑单测；夹具缺失直接红） | 没有入口时“能编/能跑”只能靠人肉验证 | 已接：`build.ps1 -Test` → `ctest --output-on-failure`，实测 4/4、39 例、0 skip | ✅ 已实现 |
 | M11b | **远端 CI**（push 自动编译 + 跑单测 + 冒烟） | 本地入口不等于 CI：**没人在 push 时自动跑**，回归要靠人记得敲命令 | Gitee Go 流水线：`build.ps1 -Clean -Test` + `mcupack_packs tools` 冒烟 | 🔴 必须（**未做**：仓库 `.github/`、`.gitee/`、`.gitlab-ci.yml` 均不存在） |
 | M12 | **测试数据资产**（真实 pdsc 样本：ST/GD/Nordic 各 1~2 包；脏数据样本：缺字段/错命名空间/多 variant） | 解析器质量全靠样本覆盖，临时找包会拖慢 P1 | 建 `tests/data/packs/` 清单与来源说明；**已落地**：`mini-f1.pack`（pdsc + F103 SVD + 器件头，105 KB）与 `core_cm3.h`，路径自带说明与再生成脚本，**7 处 QSKIP 已全部删除**（缺夹具就是红灯） | ✅ 已完成 |
 | M13 | **竞品对照**（PlatformIO / EIDE(VSCode) / STM32CubeIDE / Keil / IAR）与定位口径 | 决定宣传话术与“为什么还要做这个”的说服力 | 一页五列对比表（配置成本、工具链、Pack、调试、授权） | 🟡 建议 |
@@ -1967,7 +1995,7 @@ E:\work\mcuPlugin\
 | M28 | **错误码与诊断 ID**（`MCU-E0xx` 表） | 报障只能靠截图；诊断包、UI 提示、文档三处对不上 | 一张表：ID / 一句话原因 / 修复动作 / 文档锚点；UI 与诊断包共用同一 ID | 🟡 建议 |
 | M22 | **打包形态校验**（产物只允许 1 个插件 dll + resources；三个静态库不得被误装成 dll；`pdsc2json` 独立发布） | 一旦把基础模块装成独立 dll，用户只更新其中一个就崩溃 | 打包脚本断言：`plugins/` 下只有 `McuPack.dll`；打包脚本断言 `plugins/` 下只有 `McuPack.dll`（本地可跑；M11b 落地后进 CI） | 🔴 必须 |
 | M29 | **调试运行配置自研**（D20 的落地物：`McuRunConfiguration` + `McuDebugWorker` + `SimpleDebugRunnerFactory`，server 进程生命周期与端口占用） | BareMetal 零导出（§3.4），不自研就没有"一键 F5"；这是 P3 的唯一可行路 | 一个 RunConfiguration + 一个 RunWorker，参数全部来自 `DebugPreset`；验收 = 点"调试"后断点停住，server 进程随会话退出 | 🔴 必须 |
-| M30 | **单元测试框架与目录**（Qt Test + ctest + `tests/data/` 假 pack 样本；"零代码加器件"回归用例） | 已有 `mcupack_pdsc_probe` 只是手工自检，不是回归；没有 ctest 就无法保证"加器件不改调用方"（M21） | `tests/` 目录 + `ctest` 接入 `build.ps1`；Qt6Test 已在本机（`D:\Qt\6.11.3\msvc2022_64\lib\Qt6Test.lib`）。**已落地 4 个用例（domain 11 / generator 7 / settings 10 / pack_locator 10 = 38 例，ctest 4/4 通过）**；`-Test` 开关与 `tests/data/` 已补齐（夹具到位后 38 例 0 skip，整套约 0.9 s） | ✅ 已完成 |
+| M30 | **单元测试框架与目录**（Qt Test + ctest + `tests/data/` 假 pack 样本；"零代码加器件"回归用例） | 已有 `mcupack_pdsc_probe` 只是手工自检，不是回归；没有 ctest 就无法保证"加器件不改调用方"（M21） | `tests/` 目录 + `ctest` 接入 `build.ps1`；Qt6Test 已在本机（`D:\Qt\6.11.3\msvc2022_64\lib\Qt6Test.lib`）。**已落地 4 个用例（domain 11 / generator 8 / settings 10 / pack_locator 10 = 39 例，ctest 4/4 通过）**；`-Test` 开关与 `tests/data/` 已补齐（夹具到位后 39 例 0 skip，整套约 1.3 s） | ✅ 已完成 |
 | M31 | **器件索引与缓存**（10 万器件的内存索引结构、搜索/别名匹配、pack 更新后的失效与重建、首扫放线程 + 进度） | M4 只定了指标，没定结构；器件数一多，"搜索卡 UI"是最常见的返工点 | **D22 已定落位**：JSON 缓存落 `ICore::userResourcePath("mcupack/cache/")`，键含 `pdscSha256`，失效即整包重建；归一化键 + 前缀索引；首扫在 worker 线程（2026-11-09：`PackScanTask`（QThread）已就位，向导第 3 步接上即异步） | 🟡 建议 |
 | M32 | **设置与状态持久化**（QSettings 作用域与 key 命名、`mcupack/` 与 IDE 设置的职责边界、多版本 pack 共存） | 混着放会出现"卸载插件后残留"和"两个工程互相覆盖" | **D22 已定**：全局偏好走 `Core::ICore::settings()` 键前缀 `McuPack/`；工程态只进 `mcupack/mcu_project.json`；多版本 pack 以 `packId@version` 区分缓存。**键表已定**：§6.13.2 + §6.13.2 的归属规则表；实现集中到 `app/SettingsStore` | ✅ 已实现（P0-2 第 1 步：`SettingsStore` + 设置页 5 子页 + 持久化实测） |
 | M33 | **生成失败回滚与并发**（半成品工程目录清理、生成期间的进度与取消、解析/生成的线程边界） | 生成到一半失败会留半个工程，用户以为"插件坏了" | 先在临时目录生成，成功后原子重命名；解析与生成都在 worker 线程执行 | 🟡 建议 |

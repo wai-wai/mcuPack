@@ -1,0 +1,276 @@
+// Copyright (C) 2026 mcuPlugin project
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "wizard/template_page.h"
+
+#include "settings_store.h"
+
+#include <QButtonGroup>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QFormLayout>
+#include <QGroupBox>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QRadioButton>
+#include <QSpinBox>
+#include <QVBoxLayout>
+
+namespace McuPack::Ui {
+
+namespace {
+
+QString ledPinFromSettings(const QString &s)
+{
+    return s.trimmed().isEmpty() ? QStringLiteral("A5") : s.trimmed();
+}
+
+} // namespace
+
+TemplatePage::TemplatePage(const App::SettingsStore &settings, QWidget *parent)
+    : QWizardPage(parent)
+{
+    setTitle(tr("P3 · 模板与时钟"));
+    setSubTitle(tr("模板决定源码形态；HSE、栈/堆、printf 串口与 LED 引脚都会写进生成的工程。"));
+
+    m_defaultHse = settings.hseHz();
+    m_defaultStack = settings.stackSize();
+    m_defaultHeap = settings.heapSize();
+
+    // ---- 模板 ----
+    QGroupBox *kindBox = new QGroupBox(tr("模板"), this);
+    QVBoxLayout *kindLayout = new QVBoxLayout(kindBox);
+    QButtonGroup *group = new QButtonGroup(this);
+    const QVector<App::TemplateSpec> specs = App::TemplateCatalog::all();
+    for (const App::TemplateSpec &spec : specs) {
+        QRadioButton *btn = new QRadioButton(
+            spec.implemented ? spec.displayName
+                             : QStringLiteral("%1（未实现：%2）").arg(spec.displayName,
+                                                                      spec.implementedNote),
+            kindBox);
+        btn->setEnabled(spec.implemented);
+        btn->setChecked(spec.kind == TemplateKind::Reg && spec.implemented);
+        btn->setProperty("kind", int(spec.kind));
+        group->addButton(btn);
+        m_kindButtons.append(btn);
+        kindLayout->addWidget(btn);
+    }
+
+    // ---- 时钟 ----
+    m_hse = new QComboBox(this);
+    m_hse->addItem(QStringLiteral("8 MHz"), 8000000);
+    m_hse->addItem(QStringLiteral("12 MHz"), 12000000);
+    m_hse->addItem(QStringLiteral("16 MHz"), 16000000);
+    m_hse->addItem(QStringLiteral("25 MHz"), 25000000);
+    m_hse->addItem(tr("自定义"), 0);
+    int hseIndex = 0;
+    for (int i = 0; i < m_hse->count(); ++i) {
+        if (m_hse->itemData(i).toUInt() == m_defaultHse) {
+            hseIndex = i;
+            break;
+        }
+    }
+    if (m_hse->itemData(hseIndex).toUInt() == 0 && m_defaultHse != 0)
+        hseIndex = m_hse->count() - 1;   // 落到“自定义”
+    m_hse->setCurrentIndex(hseIndex);
+
+    m_hseCustom = new QSpinBox(this);
+    m_hseCustom->setRange(1, 50);
+    m_hseCustom->setSuffix(QStringLiteral(" MHz"));
+    m_hseCustom->setValue(int(m_defaultHse / 1000000));
+    m_hseCustom->setEnabled(m_hse->currentData().toUInt() == 0);
+
+    QHBoxLayout *hseRow = new QHBoxLayout;
+    hseRow->addWidget(m_hse);
+    hseRow->addWidget(m_hseCustom);
+    hseRow->addStretch(1);
+
+    // ---- 内存 ----
+    m_stackKb = new QSpinBox(this);
+    m_stackKb->setRange(1, 256);
+    m_stackKb->setSuffix(QStringLiteral(" KB"));
+    m_stackKb->setValue(int(m_defaultStack / 1024));
+
+    m_heapKb = new QSpinBox(this);
+    m_heapKb->setRange(1, 256);
+    m_heapKb->setSuffix(QStringLiteral(" KB"));
+    m_heapKb->setValue(int(m_defaultHeap / 1024));
+
+    // ---- 串口 ----
+    m_uart = new QComboBox(this);
+    for (const char *u : {"USART1", "USART2", "USART3"})
+        m_uart->addItem(QString::fromLatin1(u));
+    m_uart->addItem(tr("关闭（不用 printf）"), QStringLiteral("-"));
+    const QString defaultUart = settings.printfUart();
+    for (int i = 0; i < m_uart->count(); ++i) {
+        if (m_uart->itemData(i).toString() == defaultUart) {
+            m_uart->setCurrentIndex(i);
+            break;
+        }
+    }
+
+    // ---- LED ----
+    m_ledPort = new QComboBox(this);
+    m_ledPort->addItem(tr("不点灯"), QStringLiteral("-"));
+    for (const char *p : {"A", "B", "C", "D", "E", "F", "G"})
+        m_ledPort->addItem(QStringLiteral("GPIO%1").arg(QString::fromLatin1(p)), QString::fromLatin1(p));
+
+    m_ledPin = new QSpinBox(this);
+    m_ledPin->setRange(0, 15);
+
+    const QString led = ledPinFromSettings(settings.ledPin());
+    if (led == QLatin1String("-")) {
+        m_ledPort->setCurrentIndex(0);
+    } else {
+        const QString port = led.left(1);
+        bool ok = false;
+        const int pin = led.mid(1).toInt(&ok);
+        for (int i = 0; i < m_ledPort->count(); ++i) {
+            if (m_ledPort->itemData(i).toString() == port)
+                m_ledPort->setCurrentIndex(i);
+        }
+        if (ok)
+            m_ledPin->setValue(qBound(0, pin, 15));
+    }
+
+    m_ledLow = new QCheckBox(tr("低电平点亮（阳极接 3.3V）"), this);
+
+    QFormLayout *form = new QFormLayout;
+    form->addRow(tr("HSE："), hseRow);
+    form->addRow(tr("栈："), m_stackKb);
+    form->addRow(tr("堆："), m_heapKb);
+    form->addRow(tr("printf 串口："), m_uart);
+    QHBoxLayout *ledLine = new QHBoxLayout;
+    ledLine->addWidget(m_ledPort);
+    ledLine->addWidget(new QLabel(tr("引脚"), this));
+    ledLine->addWidget(m_ledPin);
+    ledLine->addWidget(m_ledLow);
+    ledLine->addStretch(1);
+    form->addRow(tr("LED："), ledLine);
+
+    m_state = new QLabel(this);
+    m_state->setWordWrap(true);
+
+    QVBoxLayout *root = new QVBoxLayout(this);
+    root->addWidget(kindBox);
+    root->addLayout(form);
+    root->addWidget(m_state);
+    root->addStretch(1);
+
+    connect(group, &QButtonGroup::idClicked, this, [this, group](int id) {
+        if (QAbstractButton *b = group->button(id))
+            m_kind = TemplateKind(b->property("kind").toInt());
+        refreshState();
+    });
+    for (QRadioButton *b : m_kindButtons) {
+        if (b->isChecked())
+            m_kind = TemplateKind(b->property("kind").toInt());
+    }
+
+    connect(m_hse, &QComboBox::currentIndexChanged, this, [this] {
+        m_hseCustom->setEnabled(m_hse->currentData().toUInt() == 0);
+        refreshState();
+    });
+    connect(m_hseCustom, &QSpinBox::valueChanged, this, &TemplatePage::refreshState);
+    connect(m_stackKb, &QSpinBox::valueChanged, this, &TemplatePage::refreshState);
+    connect(m_heapKb, &QSpinBox::valueChanged, this, &TemplatePage::refreshState);
+    connect(m_uart, &QComboBox::currentIndexChanged, this, &TemplatePage::refreshState);
+    connect(m_ledPort, &QComboBox::currentIndexChanged, this, &TemplatePage::refreshState);
+    connect(m_ledPin, &QSpinBox::valueChanged, this, &TemplatePage::refreshState);
+
+    refreshState();
+}
+
+void TemplatePage::setDevice(const Domain::DeviceDescriptor *device)
+{
+    m_ramBytes = device ? device->dataSizeBytes() : 0;
+    refreshState();
+}
+
+TemplateKind TemplatePage::kind() const
+{
+    return m_kind;
+}
+
+quint32 TemplatePage::hseHz() const
+{
+    const uint v = m_hse->currentData().toUInt();
+    return v == 0 ? quint32(m_hseCustom->value()) * 1000000u : v;
+}
+
+quint32 TemplatePage::stackSize() const
+{
+    return quint32(m_stackKb->value()) * 1024u;
+}
+
+quint32 TemplatePage::heapSize() const
+{
+    return quint32(m_heapKb->value()) * 1024u;
+}
+
+QString TemplatePage::printfUart() const
+{
+    return m_uart->currentData().toString();
+}
+
+QString TemplatePage::ledPort() const
+{
+    return m_ledPort->currentData().toString();
+}
+
+int TemplatePage::ledPin() const
+{
+    return m_ledPin->value();
+}
+
+bool TemplatePage::ledActiveLow() const
+{
+    return m_ledLow->isChecked();
+}
+
+bool TemplatePage::isComplete() const
+{
+    App::TemplateSpec spec;
+    if (!App::TemplateCatalog::find(m_kind, &spec) || !spec.implemented)
+        return false;
+
+    const quint32 hse = hseHz();
+    if (hse < 1000000u || hse > 50000000u)
+        return false;
+
+    if (m_ramBytes > 0 && stackSize() + heapSize() > m_ramBytes / 4)
+        return false;
+
+    return true;
+}
+
+void TemplatePage::refreshState()
+{
+    QString text;
+    bool ok = isComplete();
+
+    App::TemplateSpec spec;
+    if (!App::TemplateCatalog::find(m_kind, &spec)) {
+        text = tr("模板不存在。");
+    } else if (!spec.implemented) {
+        text = tr("该模板本期未实现：%1").arg(spec.implementedNote);
+    } else if (hseHz() < 1000000u || hseHz() > 50000000u) {
+        text = tr("HSE 必须在 1~50 MHz（当前 %1 MHz）。").arg(hseHz() / 1000000);
+    } else if (m_ramBytes > 0 && stackSize() + heapSize() > m_ramBytes / 4) {
+        text = tr("栈+堆 %1 KB 超过 RAM 的 1/4（%2 KB）。")
+                   .arg((stackSize() + heapSize()) / 1024)
+                   .arg(m_ramBytes / 4096);
+    } else {
+        text = tr("将使用 %1，HSE %2 MHz，栈 %3 KB + 堆 %4 KB。")
+                   .arg(spec.displayName)
+                   .arg(hseHz() / 1000000)
+                   .arg(stackSize() / 1024)
+                   .arg(heapSize() / 1024);
+    }
+
+    m_state->setText(text);
+    m_state->setStyleSheet(ok ? QString() : QStringLiteral("color:#c0392b;"));
+    emit completeChanged();
+}
+
+} // namespace McuPack::Ui

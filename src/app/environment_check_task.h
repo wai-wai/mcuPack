@@ -19,6 +19,8 @@ class EnvironmentCheckTask : public QThread
 
 public:
     explicit EnvironmentCheckTask(EnvironmentRequest request, QObject *parent = nullptr);
+    // 插件卸载/对象销毁时可能还在探测：等住，别让 QThread 在 run 中被析构
+    ~EnvironmentCheckTask() override;
 
     // 只在 finished 之后由主线程调用
     EnvironmentReport report() const { return m_report; }

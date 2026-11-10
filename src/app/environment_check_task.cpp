@@ -16,4 +16,13 @@ void EnvironmentCheckTask::run()
     m_report = EnvironmentCheck::run(m_request);
 }
 
+
+EnvironmentCheckTask::~EnvironmentCheckTask()
+{
+    if (!isFinished()) {
+        requestInterruption();
+        wait(10000);
+    }
+}
+
 } // namespace McuPack::App
