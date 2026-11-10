@@ -217,6 +217,7 @@ private slots:
     void uiUsesNoRawSettingsApi();
     void sideLayersExist();
     void noGodClasses();
+    void pluginEntryStaysAssemblyOnly();
 
 private:
     QString repoRoot() const;
@@ -321,6 +322,45 @@ void TestLayering::noGodClasses()
     QVERIFY2(offenders.isEmpty(),
              qPrintable(QStringLiteral("有 %1 个类的公有方法超过 %2 个")
                             .arg(offenders.size()).arg(kMaxPublicMethods)));
+}
+
+void TestLayering::pluginEntryStaysAssemblyOnly()
+{
+    // §5.4 规则 5。这条以前只写在注释里，于是 mcupackplugin.cpp 一路长到 271 行：
+    // 里面有结果文案拼接、QMessageBox 图标分支、QFileDialog，还有两个 worker 线程的编排。
+    // 现在这些都在 ide/menu_actions + app/pack_report + app/use_cases/run_selfcheck，
+    // 入口只 new + register；谁把它们写回来，这条会红。
+    static const QStringList forbidden{
+        QStringLiteral("QMessageBox"), QStringLiteral("QFileDialog"),
+        QStringLiteral("EnvironmentCheckTask"), QStringLiteral("PackParseTask"),
+        QStringLiteral("setOverrideCursor"), QStringLiteral("QFileDialog::")};
+
+    QFile f(repoRoot() + QStringLiteral("/src/mcupackplugin.cpp"));
+    QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到插件入口文件");
+    const QStringList raw = QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'));
+
+    QStringList hits;
+    for (int i = 0; i < raw.size(); ++i) {
+        const QString line = stripCommentsAndStrings(raw.at(i));
+        for (const QString &bad : forbidden) {
+            if (line.contains(bad)) {
+                hits << QStringLiteral("src/mcupackplugin.cpp:%1  %2").arg(i + 1).arg(raw.at(i).trimmed());
+                break;
+            }
+        }
+    }
+    if (!hits.isEmpty()) {
+        qWarning().noquote() << "插件入口出现了业务/呈现代码：";
+        for (const QString &h : hits)
+            qWarning().noquote() << "  " << h;
+        qWarning().noquote() << "  规则 5：入口只组装。菜单动作放 ide/menu_actions，文案放 app 的纯函数。";
+    }
+    QVERIFY2(hits.isEmpty(), qPrintable(QStringLiteral("入口越界 %1 处").arg(hits.size())));
+
+    // 另一头：入口不该自己起线程（两个 worker 的编排在 MenuActions 里）
+    QVERIFY2(!stripCommentsAndStrings(raw.join(QLatin1Char('\n')))
+                  .contains(QStringLiteral("new QThread")),
+             "插件入口不该自己起 QThread");
 }
 
 QTEST_GUILESS_MAIN(TestLayering)

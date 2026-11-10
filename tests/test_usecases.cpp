@@ -9,6 +9,7 @@
 
 #include "use_cases/create_project.h"
 #include "use_cases/run_selfcheck.h"
+#include "pack_report.h"
 #include "use_cases/scan_devices.h"
 
 #include <QCoreApplication>
@@ -65,6 +66,8 @@ private slots:
     void loadIndexFailsOnMissingPack();
     void selfCheckHeadlineAgreesWithCounts();
     void selfCheckPlainTextCarriesHeadline();
+    void packSummaryListsCounts();
+    void packSummaryReportsErrorAlone();
 };
 
 void TestUseCases::createProjectReportsEntryFile()
@@ -182,6 +185,40 @@ void TestUseCases::selfCheckPlainTextCarriesHeadline()
     const App::SelfCheckOutcome outcome = App::runSelfCheck(empty);
     QVERIFY(!outcome.report.items.isEmpty());
     QVERIFY(outcome.plainText.contains(outcome.headline));
+}
+
+void TestUseCases::packSummaryListsCounts()
+{
+    // v2.34：这几行原来在插件入口的 lambda 里拼，只能靠"点菜单看弹窗"验。
+    // 现在它是纯函数，可以逐字断言 —— 尤其是"器件数来自结构体，不是数摘要行"。
+    App::PackParseResult r;
+    r.packName = QStringLiteral("Mini.F1_DFP");
+    r.packVersion = QStringLiteral("1.0.0");
+    r.vendor = QStringLiteral("Test");
+    r.pdsc = QStringLiteral("Mini.F1_DFP.pdsc");
+    r.pdscBytes = 4096;
+    r.entryCount = 12;
+    r.deviceCount = 3;
+    r.deviceSummaries << QStringLiteral("STM32F103ZE (Cortex-M3)");
+
+    const QStringList lines = App::packParseSummary(r);
+    const QString all = lines.join(QLatin1Char('\n'));
+    QVERIFY(all.contains(QStringLiteral("Mini.F1_DFP")));
+    QVERIFY(all.contains(QStringLiteral("4096")));
+    QVERIFY(all.contains(QStringLiteral("器件数：3")));
+    QVERIFY(all.contains(QStringLiteral("STM32F103ZE")));
+    QCOMPARE(lines.size(), 6);          // 4 行统计 + 空行 + 1 行摘要
+}
+
+void TestUseCases::packSummaryReportsErrorAlone()
+{
+    App::PackParseResult r;
+    r.error = QStringLiteral("打不开 pack：文件被占用");
+    const QStringList lines = App::packParseSummary(r);
+    QCOMPARE(lines.size(), 1);
+    QCOMPARE(lines.first(), r.error);
+    // 失败时不许留着"器件数：0"这种空壳，否则弹窗会让人以为解析成功但没器件
+    QVERIFY(!lines.join(QLatin1Char('\n')).contains(QStringLiteral("器件数")));
 }
 
 QTEST_GUILESS_MAIN(TestUseCases)

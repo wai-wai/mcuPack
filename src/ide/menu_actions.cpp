@@ -1,0 +1,167 @@
+// Copyright (C) 2026 mcuPlugin project
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "menu_actions.h"
+
+#include "mcupacktr.h"
+#include "pack_report.h"
+
+#include "environment_check.h"
+#include "environment_check_task.h"
+#include "pack_parse_task.h"
+#include "settings_store.h"
+#include "thread_stop.h"
+
+#include "wizard_factory/wizard_factory_adapter.h"
+
+#include <coreplugin/actionmanager/actioncontainer.h>
+#include <coreplugin/actionmanager/actionmanager.h>
+#include <coreplugin/coreconstants.h>
+#include <coreplugin/icore.h>
+
+#include <utils/id.h>
+
+#include <QApplication>
+#include <QDebug>
+#include <QDir>
+#include <QFileDialog>
+#include <QMenu>
+#include <QMessageBox>
+#include <QThread>
+
+namespace McuPack::Internal {
+
+MenuActions::MenuActions(App::SettingsStore *settings, WizardFactoryAdapter *wizard,
+                         QObject *parent)
+    : QObject(parent)
+    , m_settings(settings)
+    , m_wizard(wizard)
+{}
+
+MenuActions::~MenuActions() = default;
+
+void MenuActions::stopTasks()
+{
+    App::stopThread(m_diagTask);
+    App::stopThread(m_parseTask);
+}
+
+void MenuActions::registerActions()
+{
+    const Utils::Id menuId = "McuPack.Menu";
+
+    Core::ActionContainer *menu = Core::ActionManager::createMenu(menuId);
+    menu->menu()->setTitle(Tr::tr("&MCU Pack"));
+    Core::ActionManager::actionContainer(Core::Constants::M_TOOLS)->addMenu(menu);
+
+    // 必须用全局 context：绑到自定义 context（如 "McuPack.MainView"）而该 context
+    // 从未 activate()，动作会永久处于 disabled，连父菜单都会显示成灰色。
+    Core::ActionBuilder newProject(this, "McuPack.NewProject");
+    newProject.setText(Tr::tr("新建 MCU Pack 工程…"));
+    newProject.setContext(Core::Context(Core::Constants::C_GLOBAL));
+    newProject.addToContainer(menuId);
+    newProject.addOnTriggered(this, [this] {
+        if (!m_wizard)
+            return;
+        m_wizard->runWizard(Utils::FilePath::fromString(QDir::homePath()),
+                            Utils::Id(), QVariantMap(), true);
+    });
+
+    Core::ActionBuilder selfCheck(this, "McuPack.SelfCheck");
+    selfCheck.setText(Tr::tr("环境诊断（P0-2）"));
+    selfCheck.setContext(Core::Context(Core::Constants::C_GLOBAL));
+    selfCheck.addToContainer(menuId);
+    selfCheck.addOnTriggered(this, [this] { runSelfCheck(); });
+
+    Core::ActionBuilder openSettings(this, "McuPack.OpenSettings");
+    openSettings.setText(Tr::tr("设置…（P0-2）"));
+    openSettings.setContext(Core::Context(Core::Constants::C_GLOBAL));
+    openSettings.addToContainer(menuId);
+    openSettings.addOnTriggered(this, [] {
+        Core::ICore::showSettings(Utils::Id::fromString(QStringLiteral("McuPack.Environment")),
+                                  Utils::Id::fromString(QStringLiteral("McuPack.Settings")));
+    });
+
+    Core::ActionBuilder parsePack(this, "McuPack.ParsePack");
+    parsePack.setText(Tr::tr("解析 Pack（P0-1 实测）"));
+    parsePack.setContext(Core::Context(Core::Constants::C_GLOBAL));
+    parsePack.addToContainer(menuId);
+    parsePack.addOnTriggered(this, [this] { parseSelectedPack(); });
+}
+
+void MenuActions::runSelfCheck()
+{
+    // M61：诊断走 worker 线程。GUI 线程只取一份设置快照，跑 QProcess 的活全在后台；
+    // 这样工具缺失、网络盘、杀毒拦截时不会再把整个 IDE 卡住数秒。
+    if (m_diagTask) {
+        QMessageBox::information(nullptr, Tr::tr("MCU Pack"),
+                                 Tr::tr("上一次环境诊断还在进行，请稍等。"));
+        return;
+    }
+    const App::EnvironmentRequest request = App::EnvironmentRequest::from(*m_settings);
+    auto *task = new App::EnvironmentCheckTask(request, this);
+    m_diagTask = task;
+    QApplication::setOverrideCursor(Qt::BusyCursor);
+    connect(task, &QThread::finished, this, [this, task] {
+        QApplication::restoreOverrideCursor();
+        // 结论与落盘文本都来自用例（app/use_cases/run_selfcheck），这里只负责弹窗与图标
+        const App::SelfCheckOutcome outcome = task->outcome();
+        {
+            App::LogOptions log = m_settings->log().read();
+            log.lastDiagCheck = outcome.plainText;
+            m_settings->log().write(log);
+        }
+        QMessageBox box(QMessageBox::Information, Tr::tr("MCU Pack 环境诊断"),
+                        outcome.plainText, QMessageBox::Ok);
+        if (!outcome.ok())
+            box.setIcon(QMessageBox::Warning);
+        else if (outcome.warnings > 0)
+            box.setIcon(QMessageBox::Information);
+        box.exec();
+        if (m_diagTask == task)
+            m_diagTask = nullptr;
+        task->deleteLater();
+    });
+    task->start();
+}
+
+void MenuActions::parseSelectedPack()
+{
+    // 与诊断同一条守卫：解析没跑完时再点会叠线程 + 叠外部 tar/unzip 进程
+    if (m_parseTask) {
+        QMessageBox::information(nullptr, Tr::tr("MCU Pack"),
+                                 Tr::tr("上一次 Pack 解析还在进行，请稍等。"));
+        return;
+    }
+
+    const QString path = QFileDialog::getOpenFileName(
+        nullptr, Tr::tr("选择 CMSIS-Pack"), QString(),
+        Tr::tr("CMSIS-Pack (*.pack);;所有文件 (*)"));
+    if (path.isEmpty())
+        return;
+
+    // M61：打开 + 读 pdsc + 解析全在 worker 线程（F4 那种走外部解压的包要 1 秒以上）
+    QApplication::setOverrideCursor(Qt::BusyCursor);
+    auto *task = new App::PackParseTask(path, this);
+    m_parseTask = task;
+    connect(task, &QThread::finished, this, [this, task] {
+        QApplication::restoreOverrideCursor();
+        if (m_parseTask == task)
+            m_parseTask = nullptr;
+        const App::PackParseResult r = task->result();
+        if (!r.error.isEmpty()) {
+            QMessageBox::warning(nullptr, Tr::tr("MCU Pack"), r.error);
+            task->deleteLater();
+            return;
+        }
+        // 文案在 app::packParseSummary（纯函数、可逐字断言），这里只管弹窗
+        QMessageBox::information(nullptr, Tr::tr("MCU Pack"),
+                                 App::packParseSummary(r).join(QLatin1Char('\n')));
+        qDebug().noquote() << "[McuPack] parsed" << r.packName << r.packVersion
+                           << "devices =" << r.deviceCount;
+        task->deleteLater();
+    });
+    task->start();
+}
+
+} // namespace McuPack::Internal

@@ -88,8 +88,14 @@ add_library(mcupack_app STATIC
   app/use_cases/scan_devices.cpp
   app/use_cases/run_selfcheck.h
   app/use_cases/run_selfcheck.cpp
+  # v2.34：解析结果的「给人看的几行」从插件入口搬出来（纯函数，可逐字断言）
+  app/pack_report.h
+  app/pack_report.cpp
 )
 target_include_directories(mcupack_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/app)
+# src/ 根只给 PRIVATE：为了 app 层能用统一的 Tr（mcupacktr.h 只依赖 QCoreApplication），
+# 不把它变成对外可见的搜索路径。
+target_include_directories(mcupack_app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(mcupack_app PUBLIC mcupack_infra)
 
 # ui 层：只摆控件 + 校验 + 写回 SettingsStore；不认识 cmake、不写工程文件
@@ -124,10 +130,15 @@ add_library(mcupack_ide STATIC
   # v2.32：IOptionsPage 的包装（ui 那边只剩纯 QWidget）
   ide/options_page/options_page_adapter.h
   ide/options_page/options_page_adapter.cpp
+  # v2.34：菜单与四个动作（含 worker 线程与弹窗）—— 插件入口只组装（§5.4 规则 5）
+  ide/menu_actions.h
+  ide/menu_actions.cpp
 )
 target_include_directories(mcupack_ide PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/ide)
 # 适配器要组装 ui 的页面类（装配方向：ide → ui，ui 不认识 ide）
 target_include_directories(mcupack_ide PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/ui)
+# src/ 根只给 PRIVATE：ide/menu_actions 要用统一的 Tr（mcupacktr.h 只依赖 QCoreApplication）
+target_include_directories(mcupack_ide PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(mcupack_ide PUBLIC mcupack_app QtCreator::ProjectExplorer QtCreator::Core)
 
 target_include_directories(mcupack_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/ui)
