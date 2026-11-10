@@ -70,6 +70,12 @@ McuProject McuProject::parse(const QByteArray &json)
         p.error = QStringLiteral("device.name 为空（生成的 json 不完整）");
         return p;
     }
+    if (p.projectName.isEmpty()) {
+        // v2.22 之前的生成器只在 device 段写字号，顶层没有 projectName。
+        // 这里不能"容忍"：Run 配置要靠它拼 <构建目录>/<projectName> 找产物。
+        p.error = QStringLiteral("顶层 projectName 为空（v2.22 之前生成的旧工程，用当前生成器重生成一次）");
+        return p;
+    }
 
     p.templateId = root.value(QStringLiteral("template")).toString();
 

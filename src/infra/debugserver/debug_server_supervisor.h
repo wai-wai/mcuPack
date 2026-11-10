@@ -40,6 +40,9 @@ struct DebugServerPlan
     QString packPath;        // pyocd --pack（可空：pack 已装进用户缓存时）
     bool freezeWatchdog = true;
     int readyTimeoutMs = 15000;
+    // 命令行不是 buildDebugServerPlan 拼的（例如 QEMU 的 -gdb tcp::PORT）：
+    // 端口被占时不能靠重拼来换端口，只能让调用方换一个 --port。
+    bool customCommandLine = false;
 
     QStringList notes;       // 人话：缺实现、看门狗未接线、端口被顺延
     QString error;           // 非空 = 不能起

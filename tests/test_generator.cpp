@@ -325,6 +325,13 @@ void GeneratorTests::generatedProjectJsonReadsBack()
         QStringLiteral("{\"schema\":\"mcupack/1\",\"device\":{}}").toUtf8());
     QVERIFY(!noDevice.valid);
     QVERIFY(noDevice.error.contains(QStringLiteral("device.name")));
+
+    // v2.22 之前的旧工程：有 device 段、顶层没有 projectName —— Run 配置拼不出产物路径，
+    // 必须当场报出来，而不是让"还没构建产物（）"这种空路径的提示去糊过去。
+    const auto legacy = App::McuProject::parse(
+        QStringLiteral("{\"schema\":\"mcupack/1\",\"device\":{\"name\":\"STM32F103ZE\"}}").toUtf8());
+    QVERIFY(!legacy.valid);
+    QVERIFY(legacy.error.contains(QStringLiteral("projectName")));
 }
 
 QTEST_MAIN(GeneratorTests)

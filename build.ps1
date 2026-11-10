@@ -139,4 +139,15 @@ if ($Install) {
     if (-not (Test-Path -LiteralPath $plugins)) { throw "插件目录不存在: $plugins" }
     Copy-Item -LiteralPath $dll -Destination $plugins -Force
     Write-Host "已安装到 $plugins\McuPack.dll" -ForegroundColor Green
+
+    # P0-3 第二片 b：Run 配置的 runnable() 要这个 CLI，它按 IDE bin 目录找
+    # （McuRunConfiguration::debugToolPath 的第 2 条来路）。
+    $dbgTool = Join-Path $BuildDir 'src\mcupack_debug.exe'
+    $ideBin = Join-Path $QtcRoot 'bin'
+    if (Test-Path -LiteralPath $dbgTool) {
+        Copy-Item -LiteralPath $dbgTool -Destination $ideBin -Force
+        Write-Host "已安装到 $ideBin\mcupack_debug.exe" -ForegroundColor Green
+    } else {
+        Write-Host "未找到 $dbgTool，F5 会因找不到调试工具被拦（先完整构建一次）" -ForegroundColor Yellow
+    }
 }

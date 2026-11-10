@@ -131,6 +131,11 @@ target_link_libraries(mcupack_gen PRIVATE mcupack_app)
 add_executable(mcupack_packs tools/packs_probe/main.cpp)
 target_link_libraries(mcupack_packs PRIVATE mcupack_app)
 
+# 调试链路 CLI（P0-3 第二片 b）：起 GDB server → gdb attach → break main。
+# Run 配置的 runnable() 就指这里，所以"F5 能跑"不依赖任何 IDE 内部类。
+add_executable(mcupack_debug tools/debug_probe/main.cpp)
+target_link_libraries(mcupack_debug PRIVATE mcupack_infra)
+
 # 注意：外部构建必须写 QtCreator:: 前缀。
 # IDE 内部构建时目标名是裸 `Core`，而 QtCreatorAPI.cmake 是先 get_property(TARGET)
 # 再剥前缀，所以外部构建写 `Core` 会报 “could not find TARGET Core”。
@@ -149,7 +154,8 @@ target_link_libraries(McuPack PRIVATE mcupack_ui mcupack_ide)
 # 源码含中文注释：MSVC 必须显式 /utf-8，否则按本地代码页解析会乱码甚至报错
 if (MSVC)
   foreach (tgt McuPack mcupack_domain mcupack_infra mcupack_app mcupack_ide mcupack_ui
-               mcupack_pdsc_probe mcupack_toolchain_probe mcupack_gen mcupack_packs)
+               mcupack_pdsc_probe mcupack_toolchain_probe mcupack_gen mcupack_packs
+               mcupack_debug)
     if (TARGET ${tgt})
       target_compile_options(${tgt} PRIVATE /utf-8 /W3 /permissive-)
     endif ()

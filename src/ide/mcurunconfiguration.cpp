@@ -7,9 +7,13 @@
 #include <projectexplorer/project.h>
 #include <projectexplorer/target.h>
 #include <utils/filepath.h>
+#include <utils/processinterface.h>
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
+#include <QProcessEnvironment>
+#include <QStandardPaths>
 
 namespace McuPack::Internal {
 
@@ -29,12 +33,37 @@ QString projectJsonPath(const ProjectExplorer::BuildConfiguration *bc)
         .toString();
 }
 
+// mcupack_debug.exe 的三种来路，按"最不容易出错"的顺序：
+// ① 环境变量（自己指定，排障用）；② IDE bin（-Install 时会拷过去，正好是
+// applicationDirPath()）；③ PATH。都不在就让 disabledReason 说清楚，别等 F5 才炸。
+QString findDebugTool()
+{
+    const QString fromEnv = QProcessEnvironment::systemEnvironment()
+                                .value(QStringLiteral("MCUPACK_DEBUG_TOOL"));
+    if (!fromEnv.isEmpty() && QFileInfo::exists(fromEnv))
+        return fromEnv;
+
+    const QString beside = QCoreApplication::applicationDirPath()
+                           + QStringLiteral("/mcupack_debug.exe");
+    if (QFileInfo::exists(beside))
+        return beside;
+
+    return QStandardPaths::findExecutable(QStringLiteral("mcupack_debug"));
+}
+
 } // namespace
 
 McuRunConfiguration::McuRunConfiguration(ProjectExplorer::BuildConfiguration *bc, Utils::Id id)
     : ProjectExplorer::RunConfiguration(bc, id)
 {
     setDefaultDisplayName(tr("MCU Pack 调试"));
+    // getter 每次求值，工程文件或构建目录变了不用重建配置
+    setCommandLineGetter([this]() { return debugCommandLine(); });
+    // CommandLine 本身不带工作目录：产物的相对路径、gdb 的 .gdbinit 都按构建目录算
+    setRunnableModifier([this](Utils::ProcessRunData &run) {
+        if (const auto *bc = buildConfiguration())
+            run.workingDirectory = bc->buildDirectory();
+    });
 }
 
 void McuRunConfiguration::ensureLoaded() const
@@ -59,6 +88,42 @@ void McuRunConfiguration::refresh()
     update();
 }
 
+QString McuRunConfiguration::debugToolPath() const
+{
+    return findDebugTool();
+}
+
+Utils::CommandLine McuRunConfiguration::debugCommandLine() const
+{
+    ensureLoaded();
+    const ProjectExplorer::BuildConfiguration *bc = buildConfiguration();
+    if (!bc || !m_data.valid)
+        return {};
+
+    const QString tool = debugToolPath();
+    if (tool.isEmpty())
+        return {};
+
+    const QString elf = bc->buildDirectory()
+                            .pathAppended(m_data.projectName)
+                            .toString();
+    const QString gdb = m_data.gccDir.isEmpty()
+                            ? QString()
+                            : m_data.gccDir + QStringLiteral("/bin/arm-none-eabi-gdb.exe");
+
+    QStringList args{
+        QStringLiteral("--elf"), elf,
+        QStringLiteral("--gdb"), gdb,
+        QStringLiteral("--target"), m_data.deviceName,
+        QStringLiteral("--backend"), m_data.debug.backend,
+        QStringLiteral("--port"), QString::number(m_data.debug.portBase),
+        QStringLiteral("--timeout"), QString::number(m_data.debug.timeoutSec),
+    };
+    // 不传 --pack：McuProject 只记了 pack 的 id（Keil.STM32F1xx_DFP@2.4.0），没有落盘路径；
+    // 拿 id 去拼一个"大概在那儿"的路径就是第二份事实来源。pyOCD 用已安装的 pack 也能起。
+    return Utils::CommandLine(Utils::FilePath::fromString(tool), args);
+}
+
 QString McuRunConfiguration::disabledReason(Utils::Id runMode) const
 {
     Q_UNUSED(runMode)
@@ -76,6 +141,12 @@ QString McuRunConfiguration::disabledReason(Utils::Id runMode) const
     const Utils::FilePath elf = bc->buildDirectory().pathAppended(m_data.projectName);
     if (m_data.projectName.isEmpty() || !elf.exists())
         return tr("还没构建产物（%1）；先 Build 一次").arg(elf.toUserOutput());
+
+    // 这一条也是"拦了才有用"：没有调试工具时按 F5 只会起一个空进程。
+    if (debugToolPath().isEmpty()) {
+        return tr("找不到 mcupack_debug.exe：把它放进 IDE 的 bin 目录或 PATH，"
+                  "或设环境变量 MCUPACK_DEBUG_TOOL");
+    }
 
     return {};
 }

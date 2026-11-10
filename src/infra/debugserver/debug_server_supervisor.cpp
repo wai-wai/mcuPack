@@ -154,6 +154,13 @@ bool DebugServerSupervisor::start(const DebugServerPlan &plan)
     // 端口先探测再启动：plan.gdbPort 是"希望"，实际端口要重拼一次命令行
     const int actualPort = pickFreeTcpPort(plan.gdbPort);
     DebugServerPlan effective = plan;
+    if (actualPort != plan.gdbPort && plan.customCommandLine) {
+        // 自定义命令行里端口是写死的，重拼会拼出一条完全不相干的命令
+        m_lastError = QStringLiteral("端口 %1 被占用，自定义命令行里无法替换端口；请换一个 --port 再试")
+                          .arg(plan.gdbPort);
+        emit failed(m_lastError);
+        return false;
+    }
     if (actualPort != plan.gdbPort) {
         effective = buildDebugServerPlan(plan.backend, plan.executable, plan.targetName,
                                          plan.packPath, actualPort, plan.freezeWatchdog);
