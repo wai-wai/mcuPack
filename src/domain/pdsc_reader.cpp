@@ -24,6 +24,68 @@ bool isTrue(QStringView v)
     return v == u'1' || v.compare(u"true", Qt::CaseInsensitive) == 0;
 }
 
+void applyFacts(DeviceDescriptor &d, const QString &element, const QXmlStreamAttributes &a)
+{
+    if (element == QLatin1String("processor")) {
+        if (a.hasAttribute(QLatin1String("Pname")))
+            d.processorName = a.value(QLatin1String("Pname")).toString();
+        if (a.hasAttribute(QLatin1String("Dclock")))
+            d.clockHz = toNumber(a.value(QLatin1String("Dclock")));
+    } else if (element == QLatin1String("compile")) {
+        if (a.hasAttribute(QLatin1String("header")))
+            d.compileHeader = a.value(QLatin1String("header")).toString();
+        if (a.hasAttribute(QLatin1String("define")))
+            d.compileDefines = a.value(QLatin1String("define")).toString()
+                                   .split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    } else if (element == QLatin1String("debug")) {
+        if (a.hasAttribute(QLatin1String("svd")))
+            d.svdPath = a.value(QLatin1String("svd")).toString();
+    } else if (element == QLatin1String("memory")) {
+        const QString id = a.value(a.hasAttribute(QLatin1String("id"))
+                                       ? QLatin1String("id") : QLatin1String("name")).toString();
+        if (id.isEmpty())
+            return;
+        qsizetype pos = 0;
+        while (pos < d.memories.size()
+               && d.memories.at(pos).id.compare(id, Qt::CaseInsensitive) != 0) {
+            ++pos;
+        }
+        if (pos == d.memories.size()) {
+            MemoryRegion memory;
+            memory.id = id;
+            d.memories.append(memory);
+        }
+        MemoryRegion &memory = d.memories[pos];
+        if (a.hasAttribute(QLatin1String("start")))
+            memory.start = toNumber(a.value(QLatin1String("start")));
+        if (a.hasAttribute(QLatin1String("size")))
+            memory.size = toNumber(a.value(QLatin1String("size")));
+        if (a.hasAttribute(QLatin1String("startup")))
+            memory.isStartup = isTrue(a.value(QLatin1String("startup")));
+        if (a.hasAttribute(QLatin1String("default")))
+            memory.isDefault = isTrue(a.value(QLatin1String("default")));
+    } else if (element == QLatin1String("algorithm")) {
+        const QString name = a.value(QLatin1String("name")).toString();
+        if (name.isEmpty())
+            return;
+        qsizetype pos = 0;
+        while (pos < d.algorithms.size() && d.algorithms.at(pos).name != name)
+            ++pos;
+        if (pos == d.algorithms.size()) {
+            FlashAlgorithm algorithm;
+            algorithm.name = name;
+            d.algorithms.append(algorithm);
+        }
+        FlashAlgorithm &algorithm = d.algorithms[pos];
+        if (a.hasAttribute(QLatin1String("start")))
+            algorithm.start = toNumber(a.value(QLatin1String("start")));
+        if (a.hasAttribute(QLatin1String("size")))
+            algorithm.size = toNumber(a.value(QLatin1String("size")));
+        if (a.hasAttribute(QLatin1String("default")))
+            algorithm.isDefault = isTrue(a.value(QLatin1String("default")));
+    }
+}
+
 } // namespace
 
 DeviceIndex PdscReader::parse(const QByteArray &xml, QString *error, const Limits &limits)
@@ -40,43 +102,30 @@ DeviceIndex PdscReader::parse(const QByteArray &xml, QString *error, const Limit
     }
 
     QXmlStreamReader r(xml);
-    QStringList stack;                     // 元素栈，用来判断“直接子元素”
-    DeviceDescriptor *current = nullptr;    // 当前 <device>
-    QString family;
-    QString subFamily;
-    QString familyVendor;
-    int depthInVariant = 0;                 // >0 表示在 <variant> 内
-    int elementsSeen = 0;                   // M40：累计 StartElement 计数
-    QString limitHit;                       // M40：撞上限的原因（非空即中止）
-
-    // 族/子族级默认值（实测：F4 的 Dclock 在 <subFamily>，svd 在 <subFamily>；
-    // F1 则写在每个 <device> 上）。device 内再次出现时覆盖继承值。
-    struct Inherited
+    QStringList stack;
+    struct Scope
     {
-        QString compileHeader;
-        QStringList compileDefines;
-        QString svdPath;
-        quint32 clockHz = 0;
-        QString processorName;
-    } inherited;
+        QString element;
+        QXmlStreamAttributes attributes;
+        QVector<QPair<QString, QXmlStreamAttributes>> declarations;
+        DeviceDescriptor resolved;
+        qsizetype parent = -1;
+        qsizetype depth = 0;
+        bool hasVendor = false;
+    };
+    QVector<Scope> scopes;
+    QVector<qsizetype> activeScopes;
+    int elementsSeen = 0;
+    QString limitHit;
 
     while (!r.atEnd()) {
         const QXmlStreamReader::TokenType token = r.readNext();
 
         if (token == QXmlStreamReader::EndElement) {
-            const QString name = r.name().toString();
+            if (!activeScopes.isEmpty() && scopes.at(activeScopes.last()).depth == stack.size())
+                activeScopes.removeLast();
             if (!stack.isEmpty())
                 stack.removeLast();
-            if (name == QLatin1String("variant") && depthInVariant > 0)
-                --depthInVariant;
-            else if (name == QLatin1String("device"))
-                current = nullptr;
-            else if (name == QLatin1String("subFamily"))
-                subFamily.clear();
-            else if (name == QLatin1String("family")) {
-                family.clear();
-                familyVendor.clear();
-            }
             continue;
         }
 
@@ -86,6 +135,12 @@ DeviceIndex PdscReader::parse(const QByteArray &xml, QString *error, const Limit
         const QString name = r.name().toString();
         const QXmlStreamAttributes a = r.attributes();
         const bool atPackageLevel = (stack.size() == 1 && stack.first() == QLatin1String("package"));
+        const bool atDevicesLevel = (stack.size() == 2 && stack.first() == QLatin1String("package")
+                                     && stack.last() == QLatin1String("devices"));
+        const bool atScopeLevel = !activeScopes.isEmpty()
+            && scopes.at(activeScopes.last()).depth == stack.size();
+        const QString parent = stack.isEmpty() ? QString{} : stack.last();
+        const bool parentIsGroup = parent == QLatin1String("family") || parent == QLatin1String("subFamily");
 
         stack.append(name);
 
@@ -119,91 +174,22 @@ DeviceIndex PdscReader::parse(const QByteArray &xml, QString *error, const Limit
             const QString v = a.value(QLatin1String("version")).toString();
             if (index.packVersion.isEmpty() && !v.isEmpty())
                 index.packVersion = v;
-        } else if (name == QLatin1String("family")) {
-            family = a.value(QLatin1String("Dfamily")).toString();
-            familyVendor = a.value(QLatin1String("Dvendor")).toString();
-            subFamily.clear();
-        } else if (name == QLatin1String("subFamily")) {
-            subFamily = a.value(QLatin1String("DsubFamily")).toString();
-        } else if (name == QLatin1String("device")) {
-            index.devices.append(DeviceDescriptor{});
-            current = &index.devices.last();
-            current->name = a.value(QLatin1String("Dname")).toString();
-            current->vendor = a.value(QLatin1String("Dvendor")).toString();
-            if (current->vendor.isEmpty())
-                current->vendor = familyVendor.isEmpty() ? index.vendor : familyVendor;
-            current->family = family;
-            current->subFamily = subFamily;
-            current->packName = index.packName;
-            current->packVersion = index.packVersion;
-            // 先继承族/子族默认值，device 内后续元素再覆盖
-            current->compileHeader = inherited.compileHeader;
-            current->compileDefines = inherited.compileDefines;
-            current->svdPath = inherited.svdPath;
-            current->clockHz = inherited.clockHz;
-            current->processorName = inherited.processorName;
-        } else if (name == QLatin1String("variant")) {
-            ++depthInVariant;
-            if (current) {
-                const QString v = a.value(QLatin1String("Dvariant")).toString();
-                if (!v.isEmpty())
-                    current->variants.append(v);
-            }
-        } else if (name == QLatin1String("processor")) {
-            if (current) {
-                current->processorName = a.value(QLatin1String("Pname")).toString();
-                current->clockHz = toNumber(a.value(QLatin1String("Dclock")));
-            } else {
-                inherited.processorName = a.value(QLatin1String("Pname")).toString();
-                inherited.clockHz = toNumber(a.value(QLatin1String("Dclock")));
-            }
-        } else if (name == QLatin1String("compile")) {
-            const QString header = a.value(QLatin1String("header")).toString();
-            const QString defs = a.value(QLatin1String("define")).toString();
-            const QStringList defineList = defs.isEmpty()
-                ? QStringList{}
-                : defs.split(QLatin1Char(' '), Qt::SkipEmptyParts);
-            if (current) {
-                if (!header.isEmpty())
-                    current->compileHeader = header;
-                if (!defineList.isEmpty())
-                    current->compileDefines = defineList;
-            } else {
-                if (!header.isEmpty())
-                    inherited.compileHeader = header;
-                if (!defineList.isEmpty())
-                    inherited.compileDefines = defineList;
-            }
-        } else if (name == QLatin1String("debug")) {
-            const QString svd = a.value(QLatin1String("svd")).toString();
-            if (!svd.isEmpty()) {
-                if (current)
-                    current->svdPath = svd;
-                else
-                    inherited.svdPath = svd;
-            }
-        } else if (name == QLatin1String("memory")) {
-            // CMSIS-Pack 用 id 属性（不是 name）；F1 pack 实测 <memory id="IROM1" .../>
-            if (current) {
-                MemoryRegion m;
-                m.id = a.value(QLatin1String("id")).toString();
-                m.start = toNumber(a.value(QLatin1String("start")));
-                m.size = toNumber(a.value(QLatin1String("size")));
-                m.isStartup = isTrue(a.value(QLatin1String("startup")));
-                m.isDefault = isTrue(a.value(QLatin1String("default")));
-                // variant 里重复声明的同名区不覆盖设备级定义
-                if (depthInVariant == 0 || current->findMemory(m.id) == nullptr)
-                    current->memories.append(m);
-            }
-        } else if (name == QLatin1String("algorithm")) {
-            if (current) {
-                FlashAlgorithm algo;
-                algo.name = a.value(QLatin1String("name")).toString();
-                algo.start = toNumber(a.value(QLatin1String("start")));
-                algo.size = toNumber(a.value(QLatin1String("size")));
-                algo.isDefault = isTrue(a.value(QLatin1String("default")));
-                if (!algo.name.isEmpty())
-                    current->algorithms.append(algo);
+        } else if ((atDevicesLevel && name == QLatin1String("family"))
+                   || (atScopeLevel
+                       && ((parentIsGroup && (name == QLatin1String("subFamily") || name == QLatin1String("device")))
+                           || (parent == QLatin1String("device") && name == QLatin1String("variant"))))) {
+            Scope scope;
+            scope.element = name;
+            scope.attributes = a;
+            scope.parent = atScopeLevel ? activeScopes.last() : -1;
+            scope.depth = stack.size();
+            scopes.append(scope);
+            activeScopes.append(scopes.size() - 1);
+        } else if (atScopeLevel) {
+            if (name == QLatin1String("processor") || name == QLatin1String("compile")
+                || name == QLatin1String("debug") || name == QLatin1String("memory")
+                || name == QLatin1String("algorithm")) {
+                scopes[activeScopes.last()].declarations.append({name, a});
             }
         }
     }
@@ -223,6 +209,55 @@ DeviceIndex PdscReader::parse(const QByteArray &xml, QString *error, const Limit
         return {};
     }
 
+    // 延迟解析：CMSIS-Pack 的继承与声明顺序无关——写在子设备之后的父级事实
+    // 同样要生效，所以解析时只记录声明，读完后再按 父→子 顺序统一合并。
+    for (qsizetype i = 0; i < scopes.size(); ++i) {
+        Scope &scope = scopes[i];
+        DeviceDescriptor d = scope.parent >= 0 ? scopes.at(scope.parent).resolved
+                                               : DeviceDescriptor{};
+        const QXmlStreamAttributes &a = scope.attributes;
+        scope.hasVendor = a.hasAttribute(QLatin1String("Dvendor"))
+            || (scope.parent >= 0 && scopes.at(scope.parent).hasVendor);
+        if (a.hasAttribute(QLatin1String("Dvendor")))
+            d.vendor = a.value(QLatin1String("Dvendor")).toString();
+        if (scope.element == QLatin1String("family") && a.hasAttribute(QLatin1String("Dfamily")))
+            d.family = a.value(QLatin1String("Dfamily")).toString();
+        if (scope.element == QLatin1String("subFamily") && a.hasAttribute(QLatin1String("DsubFamily")))
+            d.subFamily = a.value(QLatin1String("DsubFamily")).toString();
+        if (scope.element == QLatin1String("device")) {
+            if (a.hasAttribute(QLatin1String("Dname")))
+                d.name = a.value(QLatin1String("Dname")).toString();
+        } else if (scope.element == QLatin1String("variant")) {
+            d.variantOf = scopes.at(scope.parent).resolved.name;
+            d.name = a.value(QLatin1String("Dvariant")).toString();
+            d.variants.clear();
+        }
+        for (const auto &declaration : scope.declarations)
+            applyFacts(d, declaration.first, declaration.second);
+        scope.resolved = d;
+    }
+
+    QVector<QStringList> variantNames(scopes.size());
+    for (qsizetype i = 0; i < scopes.size(); ++i) {
+        const Scope &scope = scopes.at(i);
+        if (scope.element == QLatin1String("variant") && !scope.resolved.name.isEmpty())
+            variantNames[scope.parent].append(scope.resolved.name);
+    }
+    for (qsizetype i = 0; i < scopes.size(); ++i) {
+        const Scope &scope = scopes.at(i);
+        const bool isDevice = scope.element == QLatin1String("device");
+        const bool isVariant = scope.element == QLatin1String("variant")
+            && !scope.resolved.name.isEmpty();
+        if (!isDevice && !isVariant)
+            continue;
+        DeviceDescriptor d = scope.resolved;
+        if (isDevice)
+            d.variants = variantNames.at(i);
+        if (!scope.hasVendor)
+            d.vendor = index.vendor;
+        index.devices.append(d);
+    }
+
     // CMSIS-Pack 的 pack 标识是 "<vendor>.<name>"（如 Keil.STM32F1xx_DFP）；
     // pdsc 里 <vendor>/<name> 是分开写的，这里拼回去。
     if (!index.packName.isEmpty() && !index.packName.contains(QLatin1Char('.'))
@@ -230,9 +265,7 @@ DeviceIndex PdscReader::parse(const QByteArray &xml, QString *error, const Limit
         index.packName = index.vendor + QLatin1Char('.') + index.packName;
     }
 
-    // 回填 pack 名/版本（<release> 在包尾，设备在包中，故解析完统一补）
-    // 注意：设备创建时拿到的是“还没拼 vendor 前缀”的名字，所以这里必须无条件覆盖，
-    // 只在为空时回填会留下 "STM32F1xx_DFP" 而不是 "Keil.STM32F1xx_DFP"（实测踩过）。
+    // 包名/版本可能在设备之后出现，统一回填完整 pack 标识。
     for (DeviceDescriptor &d : index.devices) {
         if (!index.packName.isEmpty())
             d.packName = index.packName;

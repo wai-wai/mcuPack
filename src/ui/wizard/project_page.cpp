@@ -19,6 +19,64 @@
 
 namespace McuPack::Ui {
 
+namespace {
+
+// M50：中文路径下 ninja/gcc 偶发失败、超长路径会撞 MAX_PATH——
+// 这些问题在向导里就拦下来，别让用户生成完才发现编译不过。
+struct PathIssue
+{
+    bool blocking = false;
+    QString text;        // 非空 = 要给用户看的话
+};
+
+PathIssue checkOutputPath(const QString &out)
+{
+    PathIssue issue;
+
+    for (const QChar c : out) {
+        if (c.unicode() > 127) {
+            issue.blocking = true;
+            issue.text = QStringLiteral("路径含非 ASCII 字符：中文路径下 ninja/gcc 偶发失败。"
+                                        "请换纯英文目录，例如 C:\\mcupack-projects。");
+            return issue;
+        }
+    }
+
+    // Windows 会静默剥掉结尾的空格和点，ninja 拿到的路径就和用户以为的不一样了
+    const QStringList segments = out.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+    for (const QString &seg : segments) {
+        if (seg.endsWith(QLatin1Char(' ')) || seg.endsWith(QLatin1Char('.'))) {
+            issue.blocking = true;
+            issue.text = QStringLiteral("目录名「%1」以空格或点结尾：Windows 会把它剥掉，"
+                                        "构建时路径就对不上了。").arg(seg);
+            return issue;
+        }
+    }
+
+    if (out.size() > 200) {
+        issue.blocking = true;
+        issue.text = QStringLiteral("路径 %1 个字符，太长：构建产物会再加深几层，"
+                                    "会撞 Windows 260 字符上限。请换更短的目录。")
+                         .arg(out.size());
+        return issue;
+    }
+
+    if (out.size() > 150) {
+        issue.text = QStringLiteral("路径偏长（%1 个字符），建议换短一些的目录。").arg(out.size());
+        return issue;
+    }
+
+    if (out.contains(QLatin1Char(' '))) {
+        issue.text = QStringLiteral("路径里有空格：多数情况没事，个别工具会吃掉引号，"
+                                    "编译报错时先怀疑它。");
+        return issue;
+    }
+
+    return issue;
+}
+
+} // namespace
+
 ProjectPage::ProjectPage(App::SettingsStore &settings, QWidget *parent)
     : QWizardPage(parent)
 {
@@ -29,8 +87,10 @@ ProjectPage::ProjectPage(App::SettingsStore &settings, QWidget *parent)
 
     m_name = new QLineEdit(this);
     m_name->setPlaceholderText(tr("例如 stm32f103ze-blink"));
+    m_name->setObjectName(QStringLiteral("projectNameField"));
 
     m_dir = new QLineEdit(this);
+    m_dir->setObjectName(QStringLiteral("projectDirField"));
     QPushButton *browse = new QPushButton(tr("浏览…"), this);
     QHBoxLayout *dirRow = new QHBoxLayout;
     dirRow->addWidget(m_dir, 1);
@@ -44,6 +104,7 @@ ProjectPage::ProjectPage(App::SettingsStore &settings, QWidget *parent)
 
     m_state = new QLabel(this);
     m_state->setWordWrap(true);
+    m_state->setObjectName(QStringLiteral("projectState"));
 
     QFormLayout *form = new QFormLayout;
     form->addRow(tr("工程名："), m_name);
@@ -119,6 +180,10 @@ bool ProjectPage::isComplete() const
         return false;
 
     const QString out = outputDir();
+    const PathIssue issue = checkOutputPath(out);
+    if (issue.blocking)
+        return false;
+
     if (!out.isEmpty() && QFileInfo::exists(out)) {
         const QDir dir(out);
         const bool nonEmpty = !dir.isEmpty();
@@ -149,21 +214,39 @@ void ProjectPage::resetToDefaults()
 void ProjectPage::refreshState()
 {
     QString text;
+    QString warning;
     bool ok = isComplete();
 
-    if (projectName().isEmpty()) {
-        text = tr("工程名留空 → 生成时用器件名小写。");
-    } else if (!isComplete() && !baseDirectory().isEmpty()
-               && !QFileInfo(baseDirectory()).isDir()) {
-        text = tr("目录不存在或不可写：%1").arg(baseDirectory());
-    } else if (!isComplete() && QFileInfo::exists(outputDir())) {
-        text = tr("目标目录已有文件：%1（勾选“覆盖”才能继续）").arg(QDir::toNativeSeparators(outputDir()));
-    } else {
-        text = tr("将创建：%1").arg(QDir::toNativeSeparators(outputDir()));
+    const QString out = outputDir();
+    if (!out.isEmpty()) {
+        const PathIssue issue = checkOutputPath(out);
+        if (issue.blocking) {
+            text = issue.text;
+        } else if (!issue.text.isEmpty()) {
+            warning = issue.text;   // 不拦，但要让人看见
+        }
     }
 
+    if (text.isEmpty()) {
+        if (projectName().isEmpty()) {
+            text = tr("工程名留空 → 生成时用器件名小写。");
+        } else if (!isComplete() && !baseDirectory().isEmpty()
+                   && !QFileInfo(baseDirectory()).isDir()) {
+            text = tr("目录不存在或不可写：%1").arg(baseDirectory());
+        } else if (!isComplete() && QFileInfo::exists(outputDir())) {
+            text = tr("目标目录已有文件：%1（勾选“覆盖”才能继续）").arg(QDir::toNativeSeparators(outputDir()));
+        } else {
+            text = tr("将创建：%1").arg(QDir::toNativeSeparators(outputDir()));
+        }
+    }
+
+    if (!warning.isEmpty())
+        text += QStringLiteral("\n⚠ %1").arg(warning);
+
     m_state->setText(text);
-    m_state->setStyleSheet(ok ? QString() : QStringLiteral("color:#c0392b;"));
+    m_state->setStyleSheet(ok ? (warning.isEmpty() ? QString()
+                                                   : QStringLiteral("color:#b8860b;"))
+                              : QStringLiteral("color:#c0392b;"));
     emit completeChanged();
 }
 

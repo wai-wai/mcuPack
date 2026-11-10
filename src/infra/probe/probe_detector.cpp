@@ -78,13 +78,9 @@ ProbeScanResult parsePyOcd(const QString &output, int exitCode)
         QStringLiteral("No connected probes"),
     };
 
-    if (exitCode != 0)
-        return failFast(ProbeKind::PyOcd, output,
-                        QStringLiteral("pyocd list 退出码 %1").arg(exitCode));
-
+    // 先找表头：同时含 Probe 与 Unique ID 的那一行。退出码检查放在表解析之后 ——
+    // GBK 控制台 + 未知目标时 pyOCD 打完探针行才崩（退出码 1），数据已在表里。
     const QStringList lines = output.split(QLatin1Char('\n'));
-
-    // 找表头：同时含 Probe 与 Unique ID 的那一行
     int header = -1;
     for (int i = 0; i < lines.size(); ++i) {
         if (indexOfNoCase(lines[i], QStringLiteral("Probe")) >= 0
@@ -94,51 +90,68 @@ ProbeScanResult parsePyOcd(const QString &output, int exitCode)
         }
     }
 
-    if (header < 0) {
-        if (containsAny(output, noProbeSignals)) {
-            ProbeScanResult r;
-            r.kind = ProbeKind::PyOcd;
-            r.ok = true;
-            r.noProbesReported = true;
-            r.rawOutput = clipped(output);
+    if (header >= 0) {
+        const int colBoard = indexOfNoCase(lines[header], QStringLiteral("Probe"));
+        const int colId = indexOfNoCase(lines[header], QStringLiteral("Unique ID"));
+        const int colTarget = indexOfNoCase(lines[header], QStringLiteral("Target"));
+
+        ProbeScanResult r;
+        r.kind = ProbeKind::PyOcd;
+        r.ok = true;
+        r.rawOutput = clipped(output);
+
+        for (int i = header + 1; i < lines.size(); ++i) {
+            const QString &line = lines[i];
+            if (isSeparatorLine(line))
+                continue;
+            if (line.size() <= colBoard)
+                continue;
+
+            ProbeInfo p;
+            p.kind = ProbeKind::PyOcd;
+            p.rawLine = line.trimmed();
+            p.board = sliceColumn(line, colBoard, colId);
+            p.uniqueId = (colId > 0) ? sliceColumn(line, colId, colTarget) : QString();
+            p.target = (colTarget > 0) ? sliceColumn(line, colTarget, -1) : QString();
+
+            // 真探针行必有 Unique ID 且不含空格；崩出来的 traceback 碎片
+            // （"...codec can't encode character..."）两样至少缺一样，在这滤掉
+            const QString id = p.uniqueId.trimmed();
+            if (p.board.isEmpty() || id.isEmpty() || id.contains(QLatin1Char(' ')))
+                continue;
+            r.probes.append(p);
+        }
+
+        if (!r.probes.isEmpty()) {
+            if (exitCode != 0)
+                r.toolNote = QStringLiteral(
+                                 "pyocd list 异常退出（退出码 %1），输出被截断；探针按已收到的内容识别")
+                                 .arg(exitCode);
             return r;
         }
+        // 表在但一行数据都没解析出来
+        if (exitCode != 0)
+            return failFast(ProbeKind::PyOcd, output,
+                            QStringLiteral("pyocd list 退出码 %1").arg(exitCode));
+        r.noProbesReported = true;   // 表在、无数据行，仍算"没探针"
+        return r;
+    }
+
+    // 没有表头
+    if (exitCode != 0)
         return failFast(ProbeKind::PyOcd, output,
-                        QStringLiteral("认不出 pyocd list 的输出（既没有表头也没有「无探针」提示）"));
+                        QStringLiteral("pyocd list 退出码 %1").arg(exitCode));
+
+    if (containsAny(output, noProbeSignals)) {
+        ProbeScanResult r;
+        r.kind = ProbeKind::PyOcd;
+        r.ok = true;
+        r.noProbesReported = true;
+        r.rawOutput = clipped(output);
+        return r;
     }
-
-    const int colBoard = indexOfNoCase(lines[header], QStringLiteral("Probe"));
-    const int colId = indexOfNoCase(lines[header], QStringLiteral("Unique ID"));
-    const int colTarget = indexOfNoCase(lines[header], QStringLiteral("Target"));
-
-    ProbeScanResult r;
-    r.kind = ProbeKind::PyOcd;
-    r.ok = true;
-    r.rawOutput = clipped(output);
-
-    for (int i = header + 1; i < lines.size(); ++i) {
-        const QString &line = lines[i];
-        if (isSeparatorLine(line))
-            continue;
-        if (line.size() <= colBoard)
-            continue;
-
-        ProbeInfo p;
-        p.kind = ProbeKind::PyOcd;
-        p.rawLine = line.trimmed();
-        p.board = sliceColumn(line, colBoard, colId);
-        p.uniqueId = (colId > 0) ? sliceColumn(line, colId, colTarget) : QString();
-        p.target = (colTarget > 0) ? sliceColumn(line, colTarget, -1) : QString();
-
-        // 序号列（Probe/Board 左边）只用于排序，这里不关心；但 board 空的不是探针行
-        if (p.board.isEmpty())
-            continue;
-        r.probes.append(p);
-    }
-
-    if (r.probes.isEmpty())
-        r.noProbesReported = true;   // 表在、但没有数据行，仍算"没探针"
-    return r;
+    return failFast(ProbeKind::PyOcd, output,
+                    QStringLiteral("认不出 pyocd list 的输出（既没有表头也没有「无探针」提示）"));
 }
 
 // ---- SEGGER J-Link ----
@@ -276,12 +289,17 @@ QString ProbeInfo::describe() const
 QString ProbeScanResult::summary() const
 {
     const QString k = probeKindName(kind);
+    QString s;
     if (!ok)
-        return QStringLiteral("%1: 失败 —— %2").arg(k, error);
-    if (probes.isEmpty())
-        return QStringLiteral("%1: 没有可用探针%2").arg(k,
+        s = QStringLiteral("%1: 失败 —— %2").arg(k, error);
+    else if (probes.isEmpty())
+        s = QStringLiteral("%1: 没有可用探针%2").arg(k,
             noProbesReported ? QStringLiteral("（工具明确报告 0 个）") : QString());
-    return QStringLiteral("%1: %2 个探针").arg(k).arg(probes.size());
+    else
+        s = QStringLiteral("%1: %2 个探针").arg(k).arg(probes.size());
+    if (!toolNote.isEmpty())
+        s += QStringLiteral("（%1）").arg(toolNote);
+    return s;
 }
 
 ProbeScanResult parseProbeListing(ProbeKind kind, const QString &output, int exitCode,

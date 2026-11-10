@@ -47,6 +47,7 @@ struct ProbeScanResult
     bool noProbesReported = false;
 
     QString error;        // !ok 时给人看的原因
+    QString toolNote;     // ok 时的非致命异常说明（工具崩了但结果已解析），随 summary 展示
     QString rawOutput;    // 原始 stdout+stderr（截断到 4 KB）
 
     QString summary() const;
@@ -54,6 +55,9 @@ struct ProbeScanResult
 
 // 纯函数：把工具的输解析成探针列表。
 // exitCode != 0 一律视为 !ok（工具自己报错），但"没探针"这种正常回答退出码是 0。
+// 例外（2026-11 真机事故）：pyOCD 0.46 在 GBK 控制台遇到未知目标会以
+// UnicodeEncodeError 崩掉 —— 但探针行在此之前已经打全。这种"崩在打印尾部"的
+// 输出仍然解析出探针并经 toolNote 说明，不能把真探针报成工具失败。
 ProbeScanResult parseProbeListing(ProbeKind kind,
                                   const QString &output,
                                   int exitCode,

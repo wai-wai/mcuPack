@@ -17,6 +17,7 @@ private slots:
     void jlinkPlanUsesItsOwnFlagShape();
     void openOcdIsNotSilentlyFake();
     void missingExecutableExplainsWhy();
+    void probeUidAndConnectModeReachTheCommandLine();
     void portBumpsWhenPreferredIsTaken();
     void backendNamesRoundTrip();
 

@@ -164,13 +164,34 @@ if ($Test) {
         if ($LASTEXITCODE -ne 0) { throw "host_sim 工程生成失败（退出码 $LASTEXITCODE，见 build\sim-gen.log）" }
 
         $SimScript = Join-Path $SrcDir 'tests\host_sim\run-sim.ps1'
+        # 用 ScriptBlock 执行而不是 & $SimScript：本机执行策略若是 Restricted，
+        # 脚本文件会被拦（实测），-Command 里的代码块不受限；-ScriptDir 补上
+        # ScriptBlock 场景下为空的脚本根目录（run-sim.ps1 靠它找兄弟源文件）
+        $SimInvoke = [ScriptBlock]::Create([IO.File]::ReadAllText($SimScript, [Text.Encoding]::UTF8))
+        $SimHere = Split-Path -Parent $SimScript
         Write-Host '[test] host_sim main.c（点灯/波特率/端口时钟）...' -ForegroundColor Cyan
-        & $SimScript -Project $SimOut
+        & $SimInvoke -Project $SimOut -ScriptDir $SimHere
         if ($LASTEXITCODE -ne 0) { throw "host_sim main 失败（退出码 $LASTEXITCODE）" }
 
         Write-Host '[test] host_sim system_clock.c（PLL 不锁 / SWS 切不过）...' -ForegroundColor Cyan
-        & $SimScript -Project $SimOut -Clock
+        & $SimInvoke -Project $SimOut -ScriptDir $SimHere -Clock
         if ($LASTEXITCODE -ne 0) { throw "host_sim 时钟分支失败（退出码 $LASTEXITCODE）" }
+
+        Write-Host '[test] host_sim syscalls.c（USART1 BRR @ apb2）...' -ForegroundColor Cyan
+        & $SimInvoke -Project $SimOut -ScriptDir $SimHere -Uart -Mode apb2
+        if ($LASTEXITCODE -ne 0) { throw "host_sim uart（USART1/apb2）失败（退出码 $LASTEXITCODE）" }
+
+        # USART2 在 APB1：BRR 必须按 CFGR 的 PPRE1 分频算——审核问题 7 的回归，
+        # fallback 场景即「降级写回 HSI 后 CFGR 仍 ÷2，按主频硬算差 2 倍」的旧 bug。
+        $SimOut2 = Join-Path $env:TEMP 'mcupack-build-sim-usart2'
+        if (Test-Path -LiteralPath $SimOut2) { Remove-Item -LiteralPath $SimOut2 -Recurse -Force }
+        & $GenExe $SimPack --device STM32F103ZET6 --out $SimOut2 --hse 8000000 --printf-uart USART2 --force *> (Join-Path $BuildDir 'sim-gen-usart2.log')
+        if ($LASTEXITCODE -ne 0) { throw "host_sim USART2 工程生成失败（退出码 $LASTEXITCODE，见 build\sim-gen-usart2.log）" }
+        foreach ($simMode in 'apb2', 'apb1div2', 'fallback') {
+            Write-Host ('[test] host_sim syscalls.c（USART2 BRR @ ' + $simMode + '）...') -ForegroundColor Cyan
+            & $SimInvoke -Project $SimOut2 -ScriptDir $SimHere -Uart -Mode $simMode
+            if ($LASTEXITCODE -ne 0) { throw ("host_sim uart（USART2/" + $simMode + "）失败（退出码 $LASTEXITCODE）") }
+        }
     }
 }
 
@@ -179,6 +200,19 @@ if ($Install) {
     if (-not (Test-Path -LiteralPath $plugins)) { throw "插件目录不存在: $plugins" }
     Copy-Item -LiteralPath $dll -Destination $plugins -Force
     Write-Host "已安装到 $plugins\McuPack.dll" -ForegroundColor Green
+
+    # 审核问题 9：工具链文件随插件资源分发（GenerationDefaults::installedResourceRoot
+    # 找的就是 <plugins>\McuPack\cmake\arm-none-eabi.cmake）。发布后仓库不在机器上，
+    # 没这份拷贝生成器会按必需资产缺失拒绝生成。
+    $tcSrc = Join-Path $SrcDir 'cmake\arm-none-eabi.cmake'
+    $tcDst = Join-Path $plugins 'McuPack\cmake'
+    if (Test-Path -LiteralPath $tcSrc) {
+        New-Item -ItemType Directory -Force -Path $tcDst | Out-Null
+        Copy-Item -LiteralPath $tcSrc -Destination $tcDst -Force
+        Write-Host "已安装到 $tcDst\arm-none-eabi.cmake" -ForegroundColor Green
+    } else {
+        Write-Host "未找到 $tcSrc，安装态的生成会被必需资产检查拦下" -ForegroundColor Yellow
+    }
 
     # P0-3 第二片 b：Run 配置的 runnable() 要这个 CLI，它按 IDE bin 目录找
     # （McuRunConfiguration::debugToolPath 的第 2 条来路）。

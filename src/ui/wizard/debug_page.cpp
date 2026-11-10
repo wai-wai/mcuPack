@@ -4,6 +4,9 @@
 #include "wizard/debug_page.h"
 
 #include "settings_store.h"
+#include "probe_scan_task.h"
+#include "probe/probe_detector.h"
+#include "probe/probe_selector.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -13,13 +16,18 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QPushButton>
 #include <QSpinBox>
 #include <QVBoxLayout>
 
 namespace McuPack::Ui {
 
+using Infra::ProbeInfo;
+using Infra::ProbeScanResult;
+
 DebugPage::DebugPage(App::SettingsStore &settings, QWidget *parent)
     : QWizardPage(parent)
+    , m_settings(settings)
 {
     setTitle(tr("P5 · 调试与烧录"));
     setSubTitle(tr("这些值会写进 mcupack/mcu_project.json 的 debug 段；真正启动调试在 P0-3。"));
@@ -27,6 +35,7 @@ DebugPage::DebugPage(App::SettingsStore &settings, QWidget *parent)
     m_pyocdDir = settings.env().read().pyocdDir;
     m_jlinkDir = settings.env().read().jlinkDir;
     m_openocdDir = settings.env().read().openocdDir;
+    m_backends = Infra::ProbeDetector::defaultBackends(settings.env().toolsRoot());
 
     m_backend = new QComboBox(this);
     m_backend->addItem(QStringLiteral("pyOCD（默认）"), QStringLiteral("pyocd"));
@@ -38,7 +47,25 @@ DebugPage::DebugPage(App::SettingsStore &settings, QWidget *parent)
     }
 
     m_serial = new QLineEdit(this);
-    m_serial->setPlaceholderText(tr("探针序列号；留空 = 自动选第一个（D30）"));
+    m_serial->setPlaceholderText(tr("探针序列号；留空 = 按优先级自动选（D30）"));
+    m_serial->setObjectName(QStringLiteral("debugProbeSerial"));
+
+    m_probeCombo = new QComboBox(this);
+    m_probeCombo->setObjectName(QStringLiteral("debugProbeCombo"));
+    m_probeCombo->setEnabled(false);
+    m_probeCombo->addItem(tr("还没探测——点右边的按钮"), QString());
+
+    m_scan = new QPushButton(tr("探测探针"), this);
+    m_scan->setObjectName(QStringLiteral("debugProbeScan"));
+
+    m_connect = new QComboBox(this);
+    m_connect->setObjectName(QStringLiteral("debugConnectMode"));
+    m_connect->addItem(tr("正常连接"), QStringLiteral("auto"));
+    m_connect->addItem(tr("连接期间保持复位（under-reset，老 ST-Link 适用）"),
+                       QStringLiteral("under-reset"));
+    m_connect->addItem(tr("连接前先复位一次（pre-reset，固件改过调试脚时用）"),
+                       QStringLiteral("pre-reset"));
+    m_connect->setCurrentIndex(0);
 
     m_port = new QSpinBox(this);
     m_port->setRange(1024, 65535);
@@ -58,9 +85,18 @@ DebugPage::DebugPage(App::SettingsStore &settings, QWidget *parent)
     m_hint = new QLabel(this);
     m_hint->setWordWrap(true);
 
+    m_scanStatus = new QLabel(this);
+    m_scanStatus->setWordWrap(true);
+
     QFormLayout *form = new QFormLayout;
     form->addRow(tr("后端："), m_backend);
+
+    auto *probeRow = new QHBoxLayout;
+    probeRow->addWidget(m_probeCombo, 1);
+    probeRow->addWidget(m_scan);
     form->addRow(tr("探针："), m_serial);
+    form->addRow(QString(), probeRow);
+    form->addRow(tr("连接模式："), m_connect);
     form->addRow(tr("GDB Server 起始端口："), m_port);
     form->addRow(tr("调试超时："), m_timeout);
     form->addRow(QString(), m_freeze);
@@ -69,15 +105,34 @@ DebugPage::DebugPage(App::SettingsStore &settings, QWidget *parent)
     QVBoxLayout *root = new QVBoxLayout(this);
     root->addLayout(form);
     root->addWidget(m_hint);
+    root->addWidget(m_scanStatus);
     root->addStretch(1);
 
     connect(m_backend, &QComboBox::currentIndexChanged, this, [this] {
         refreshBackendHint();
         refreshState();
     });
+    connect(m_scan, &QPushButton::clicked, this, &DebugPage::startProbeScan);
+    connect(m_probeCombo, &QComboBox::activated, this, [this](int index) {
+        // 手改也记住：D30 的"记住上次序列号"包括用户显式选的场景
+        const QString uid = m_probeCombo->itemData(index).toString();
+        if (!uid.isEmpty())
+            m_serial->setText(uid);
+    });
+    connect(m_serial, &QLineEdit::textChanged, this, [this] { refreshState(); });
 
     refreshBackendHint();
     refreshState();
+}
+
+DebugPage::~DebugPage()
+{
+    // 页面销毁时扫描可能还在跑：先断开再接住线程（同 PackDevicePage 的纪律）
+    if (m_scanTask) {
+        m_scanTask->disconnect(this);
+        delete m_scanTask;   // ProbeScanTask 析构里会 wait
+        m_scanTask = nullptr;
+    }
 }
 
 QString DebugPage::backend() const
@@ -88,6 +143,11 @@ QString DebugPage::backend() const
 QString DebugPage::probeSerial() const
 {
     return m_serial->text().trimmed();
+}
+
+QString DebugPage::connectMode() const
+{
+    return m_connect->currentData().toString();
 }
 
 int DebugPage::portBase() const
@@ -152,6 +212,81 @@ void DebugPage::refreshBackendHint()
 void DebugPage::refreshState()
 {
     emit completeChanged();
+}
+
+void DebugPage::startProbeScan()
+{
+    // 重复点击直接拦下（M61 的防重入纪律）
+    if (m_scanTask)
+        return;
+
+    m_scan->setEnabled(false);
+    m_probeCombo->setEnabled(false);
+    m_scanStatus->setText(tr("正在探测探针（pyOCD / J-Link，几秒钟）…"));
+    m_scanStatus->setStyleSheet(QString());
+
+    m_scanTask = new App::ProbeScanTask(m_backends, this);
+    connect(m_scanTask, &QThread::finished, this, [this] {
+        if (!m_scanTask)
+            return;
+        const QList<ProbeScanResult> results = m_scanTask->results();
+        m_scanTask->deleteLater();
+        m_scanTask = nullptr;
+        m_scan->setEnabled(true);
+
+        Infra::ProbeInfo picked;
+        QString reason;
+        const bool found = Infra::selectProbe(results, m_settings.debug().read().probePreference,
+                                              m_settings.debug().read().lastProbeSerial,
+                                              &picked, &reason);
+        if (!found) {
+            m_probeCombo->clear();
+            m_probeCombo->addItem(tr("没有可选的探针"), QString());
+            m_scanStatus->setText(tr("🔴 %1").arg(reason));
+            m_scanStatus->setStyleSheet(QStringLiteral("color:#c0392b;"));
+            refreshState();
+            return;
+        }
+
+        m_probeCombo->blockSignals(true);
+        m_probeCombo->clear();
+        int pickIndex = 0;
+        for (const ProbeScanResult &r : results) {
+            if (!r.ok)
+                continue;
+            for (const ProbeInfo &p : r.probes) {
+                if (p.uniqueId.trimmed().isEmpty())
+                    continue;
+                const QString label = QStringLiteral("%1（%2）")
+                                          .arg(p.describe(), Infra::probeKindName(p.kind));
+                m_probeCombo->addItem(label, p.uniqueId.trimmed());
+                if (QString::compare(p.uniqueId.trimmed(), picked.uniqueId.trimmed(),
+                                     Qt::CaseInsensitive) == 0)
+                    pickIndex = m_probeCombo->count() - 1;
+            }
+        }
+        m_probeCombo->blockSignals(false);
+        m_probeCombo->setEnabled(m_probeCombo->count() > 0);
+        m_probeCombo->setCurrentIndex(pickIndex);
+
+        adoptProbe(picked, reason);
+    });
+    m_scanTask->start();
+}
+
+void DebugPage::adoptProbe(const ProbeInfo &probe, const QString &reason)
+{
+    m_serial->setText(probe.uniqueId.trimmed());
+
+    App::DebugOptions opt = m_settings.debug().read();
+    if (opt.lastProbeSerial != probe.uniqueId.trimmed()) {
+        opt.lastProbeSerial = probe.uniqueId.trimmed();
+        m_settings.debug().write(opt);
+    }
+
+    m_scanStatus->setText(tr("🟢 已选 %1 —— %2").arg(probe.describe(), reason));
+    m_scanStatus->setStyleSheet(QStringLiteral("color:#1e8449;"));
+    refreshState();
 }
 
 } // namespace McuPack::Ui

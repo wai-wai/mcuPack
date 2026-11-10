@@ -16,10 +16,26 @@ class DomainTests : public QObject
 private slots:
     void pdscReadsDeviceFacts();
     void pdscInheritsSubFamilyFacts();
+    void pdscIsolatesHierarchyScopes();
+    void pdscMergesInheritedMemoriesAndAlgorithms();
+    void pdscMaterializesVariantFacts();
+    void pdscKeepsVariantSnapshotsStable();
+    void pdscIgnoresUnrelatedFacts();
+    void pdscPatchesLateMetadata();
+    void pdscInheritsLateParentDeclarations();
+    void deviceIndexMatchesExplicitNamesOnly();
+    void pdscRejectsMalformedXml();
     void ldScriptUsesDeviceMemory();
     void ldScriptWithoutMemoryFails();
+    void partitionLayoutAcceptsValidLayouts();
+    void partitionLayoutRejectsBadLayouts();
+    void ldScriptForLayoutLinksActiveRegion();
     void svdInterruptsParsedAndDeduped();
     void svdTruncatedKeepsEntries();
+    void headerIrqsDispatchesDensityBranches();
+    void headerIrqsFillsGapsAndStopsAtFirstEnum();
+    void headerIrqsEvaluatesConditions();
+    void headerIrqsMissingEnumReportsError();
     void pdscRejectsTooDeepNesting();
     void pdscRejectsTooManyElements();
     void pdscRejectsOversizedInput();

@@ -17,7 +17,7 @@ namespace McuPack::Domain {
 // CMSIS-Pack <memory id="..." start size startup init default/>
 struct MemoryRegion
 {
-    QString id;          // IROM1 / IRAM1 / IRAM2 / ...
+    QString id;          // id（缺省时取 name）：IROM1 / IRAM1 / IRAM2 / ...
     quint32 start = 0;
     quint32 size = 0;
     bool isStartup = false;   // startup="1"：启动代码所在区（通常就是 Flash）
@@ -37,8 +37,9 @@ struct FlashAlgorithm
 struct DeviceDescriptor
 {
     // ---- 身份 ----
-    QString name;             // <device Dname="STM32F103ZE">
-    QStringList variants;     // <variant Dvariant="STM32F103ZET6"/>（订购型号）
+    QString name;             // Dname，或独立 variant 条目的 Dvariant
+    QString variantOf;        // variant 的父设备 Dname；基础设备留空
+    QStringList variants;     // 父设备上的 variant 名称元数据；事实在各独立条目中
     QString vendor;           // <device Dvendor="STMicroelectronics:13">
     QString family;           // <family Dfamily="STM32F1 Series">
     QString subFamily;        // <subFamily DsubFamily="STM32F103">
@@ -80,8 +81,8 @@ struct DeviceIndex
 
     int count() const { return devices.size(); }
 
-    // 按器件名、订购型号(variant)都能命中；§6.1.1 规则①的别名搜索在 app 层做
-    const DeviceDescriptor *find(const QString &nameOrVariant) const;
+    // 仅匹配独立条目的名称（含 variant）；订购型号前缀推导在 app 层做
+    const DeviceDescriptor *find(const QString &name) const;
 };
 
 } // namespace McuPack::Domain

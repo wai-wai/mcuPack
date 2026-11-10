@@ -3,6 +3,7 @@
 
 #include "template_catalog.h"
 
+#include <QFileInfo>
 #include <QVector>
 
 namespace McuPack::App {
@@ -111,16 +112,55 @@ QStringList TemplateCatalog::missingAssets(const TemplateSpec &spec,
     if (!spec.implemented)
         missing << spec.implementedNote;
 
-    if (dev.compileHeader.isEmpty())
-        missing << QStringLiteral("pdsc 未给出设备头（header 字段为空）");
-    else if (!packEntries.contains(dev.compileHeader, Qt::CaseInsensitive))
-        missing << QStringLiteral("pack 内找不到设备头：%1").arg(dev.compileHeader);
+    // 设备头按 pdsc 的 compile@header 找：写全路径就按全路径比，只写文件名
+    // 就在 Device/Include 下按 basename 比（与生成器的定位同口径）
+    const QString headerName = QFileInfo(dev.compileHeader).fileName();
+    bool headerInPack = false;
+    for (const QString &entry : packEntries) {
+        if (entry.compare(dev.compileHeader, Qt::CaseInsensitive) == 0
+            || (entry.startsWith(QLatin1String("Device/Include/"), Qt::CaseInsensitive)
+                && QFileInfo(entry).fileName().compare(headerName, Qt::CaseInsensitive) == 0)) {
+            headerInPack = true;
+            break;
+        }
+    }
+    if (!headerInPack)
+        missing << (dev.compileHeader.isEmpty()
+                        ? QStringLiteral("pdsc 未给出设备头（header 字段为空）")
+                        : QStringLiteral("pack 内找不到设备头：%1").arg(dev.compileHeader));
 
     for (const auto &asset : spec.requiredAssets) {
         if (asset.contains(QLatin1String("StdPeriph")) && dev.packName.isEmpty())
             missing << asset;
     }
     return missing;
+}
+
+QString TemplateCatalog::deviceSupportError(const TemplateSpec &spec,
+                                            const Domain::DeviceDescriptor &dev)
+{
+    if (spec.kind != TemplateKind::Reg)
+        return {};   // 其余模板实现落地时在此补充各自的系列约束
+
+    const QString header = QFileInfo(dev.compileHeader).fileName();
+    const bool f1Header = header.compare(QLatin1String("stm32f10x.h"), Qt::CaseInsensitive) == 0;
+    bool f1Define = false;
+    for (const QString &define : dev.compileDefines) {
+        if (define.startsWith(QLatin1String("STM32F10X_"), Qt::CaseInsensitive))
+            f1Define = true;
+    }
+    if (!f1Header && !f1Define) {
+        return QStringLiteral("REG 模板的寄存器实现目前只面向 STM32F1："
+                              "器件 %1（头 %2，define %3）不匹配，生成也不会可运行。")
+            .arg(dev.name, header.isEmpty() ? QStringLiteral("(空)") : header,
+                 dev.compileDefines.isEmpty() ? QStringLiteral("(空)")
+                                              : dev.compileDefines.join(QStringLiteral(", ")));
+    }
+    if (dev.clockHz != 0 && dev.clockHz > 72000000u) {
+        return QStringLiteral("器件时钟 %1 Hz 超过 REG 模板按 F1 上限生成的 72 MHz 时钟树。")
+            .arg(dev.clockHz);
+    }
+    return {};
 }
 
 } // namespace McuPack::App

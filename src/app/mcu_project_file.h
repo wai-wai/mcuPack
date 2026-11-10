@@ -14,7 +14,8 @@ namespace McuPack::App {
 struct McuProjectDebug
 {
     QString backend = QStringLiteral("pyocd");
-    QString probeSerial;
+    QString probeSerial;     // 空 = 自动选（D30）
+    QString connectMode;     // 空/auto = 正常；under-reset / pre-reset（M47）
     int portBase = 3333;
     bool freezeWatchdog = true;
     bool flashVerify = true;

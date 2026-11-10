@@ -65,18 +65,14 @@ QString DeviceDescriptor::summary() const
         .arg(compileDefines.isEmpty() ? QStringLiteral("-") : compileDefines.join(QLatin1Char(' ')));
 }
 
-const DeviceDescriptor *DeviceIndex::find(const QString &nameOrVariant) const
+const DeviceDescriptor *DeviceIndex::find(const QString &name) const
 {
-    const QString key = nameOrVariant.trimmed();
+    const QString key = name.trimmed();
     if (key.isEmpty())
         return nullptr;
     for (const DeviceDescriptor &d : devices) {
         if (d.name.compare(key, Qt::CaseInsensitive) == 0)
             return &d;
-        for (const QString &v : d.variants) {
-            if (v.compare(key, Qt::CaseInsensitive) == 0)
-                return &d;
-        }
     }
     return nullptr;
 }

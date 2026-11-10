@@ -51,51 +51,74 @@ QStringList debugServerExecutableNames(DebugBackend backend)
     return {QStringLiteral("pyocd.exe"), QStringLiteral("pyocd")};
 }
 
-DebugServerPlan buildDebugServerPlan(DebugBackend backend,
-                                     const QString &executable,
-                                     const QString &targetName,
-                                     const QString &packPath,
-                                     int preferredGdbPort,
-                                     bool freezeWatchdog)
+QString normalizeConnectMode(const QString &mode)
+{
+    const QString m = mode.trimmed().toLower();
+    if (m.isEmpty() || m == QLatin1String("auto") || m == QLatin1String("default"))
+        return QString();
+    if (m == QLatin1String("under-reset") || m == QLatin1String("under_reset"))
+        return QStringLiteral("under-reset");
+    if (m == QLatin1String("pre-reset") || m == QLatin1String("pre_reset"))
+        return QStringLiteral("pre-reset");
+    return QString();
+}
+
+DebugServerPlan buildDebugServerPlan(const DebugServerRequest &request)
 {
     DebugServerPlan plan;
-    plan.backend = backend;
-    plan.executable = executable;
-    plan.targetName = targetName;
-    plan.packPath = packPath;
-    plan.gdbPort = preferredGdbPort;
-    plan.freezeWatchdog = freezeWatchdog;
+    plan.backend = request.backend;
+    plan.executable = request.executable;
+    plan.targetName = request.targetName;
+    plan.packPath = request.packPath;
+    plan.probeUid = request.probeUid.trimmed();
+    plan.connectMode = normalizeConnectMode(request.connectMode);
+    plan.gdbPort = request.gdbPort;
+    plan.freezeWatchdog = request.freezeWatchdog;
 
-    if (executable.isEmpty()) {
+    if (request.executable.isEmpty()) {
         plan.error = QStringLiteral("没找到调试服务器可执行文件（%1）")
-                         .arg(debugServerExecutableNames(backend).join(QStringLiteral(" / ")));
+                         .arg(debugServerExecutableNames(request.backend).join(QStringLiteral(" / ")));
         return plan;
     }
-    if (targetName.isEmpty() && backend != DebugBackend::OpenOcd) {
+    if (request.targetName.isEmpty() && request.backend != DebugBackend::OpenOcd) {
         plan.error = QStringLiteral("器件名为空，无法推导调试目标（mcu_project.json 的 device.name）");
         return plan;
     }
 
-    const QString port = QString::number(preferredGdbPort > 0 ? preferredGdbPort : 3333);
+    const QString port = QString::number(request.gdbPort > 0 ? request.gdbPort : 3333);
+    const QString uid = plan.probeUid;
+    const QString connectMode = plan.connectMode;
 
-    switch (backend) {
+    switch (request.backend) {
     case DebugBackend::PyOcd:
-        // pyocd gdbserver --target <dev> [--pack <path>] -p <port>（§6.6.5 表里实测的那条）
-        plan.arguments << QStringLiteral("gdbserver") << QStringLiteral("--target") << targetName
-                       << QStringLiteral("-p") << port;
-        if (!packPath.isEmpty())
-            plan.arguments << QStringLiteral("--pack") << packPath;
-        if (freezeWatchdog)
+        // pyocd gdbserver --target <dev> [--uid <sn>] [--connect <mode>] [-p port]（§6.6.5）
+        plan.arguments << QStringLiteral("gdbserver") << QStringLiteral("--target")
+                       << request.targetName;
+        if (!uid.isEmpty())
+            plan.arguments << QStringLiteral("--uid") << uid;
+        if (!connectMode.isEmpty()) {
+            // 老 ST-Link 断点停不住就靠这个：复位线上挂住再连（M47）
+            plan.arguments << QStringLiteral("--connect") << connectMode;
+        }
+        plan.arguments << QStringLiteral("-p") << port;
+        if (!request.packPath.isEmpty())
+            plan.arguments << QStringLiteral("--pack") << request.packPath;
+        if (request.freezeWatchdog)
             plan.notes << QStringLiteral("看门狗冻结：pyOCD 侧要靠 target 的 SVD/device 描述，本版未接线");
         break;
 
     case DebugBackend::JLink:
-        // JLinkGDBServerCL -device <dev> -if SWD -speed 4000 -port <port>
-        plan.arguments << QStringLiteral("-device") << targetName
-                       << QStringLiteral("-if") << QStringLiteral("SWD")
+        // JLinkGDBServerCL -device <dev> [-select USB=<sn>] -if SWD -speed 4000 -port <port>
+        plan.arguments << QStringLiteral("-device") << request.targetName;
+        if (!uid.isEmpty())
+            plan.arguments << QStringLiteral("-select") << QStringLiteral("USB=%1").arg(uid);
+        plan.arguments << QStringLiteral("-if") << QStringLiteral("SWD")
                        << QStringLiteral("-speed") << QStringLiteral("4000")
                        << QStringLiteral("-port") << port;
         plan.notes << QStringLiteral("J-Link 不认 .pack：flash 算法走 SEGGER 自家库");
+        if (!connectMode.isEmpty())
+            plan.notes << QStringLiteral("J-Link GDB Server 没有 --connect 等价参数，连接模式 %1 仅对 pyOCD 生效")
+                              .arg(connectMode);
         break;
 
     case DebugBackend::OpenOcd:
@@ -220,8 +243,16 @@ bool DebugServerSupervisor::start(const DebugServerPlan &plan)
         return false;
     }
     if (actualPort != plan.gdbPort) {
-        effective = buildDebugServerPlan(plan.backend, plan.executable, plan.targetName,
-                                         plan.packPath, actualPort, plan.freezeWatchdog);
+        DebugServerRequest rebuilt;
+        rebuilt.backend = plan.backend;
+        rebuilt.executable = plan.executable;
+        rebuilt.targetName = plan.targetName;
+        rebuilt.packPath = plan.packPath;
+        rebuilt.probeUid = plan.probeUid;
+        rebuilt.connectMode = plan.connectMode;
+        rebuilt.freezeWatchdog = plan.freezeWatchdog;
+        rebuilt.gdbPort = actualPort;
+        effective = buildDebugServerPlan(rebuilt);
         effective.notes << QStringLiteral("GDB 端口 %1 被占用，顺延到 %2")
                                .arg(plan.gdbPort)
                                .arg(actualPort);

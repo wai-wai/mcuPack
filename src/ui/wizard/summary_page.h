@@ -14,6 +14,7 @@ namespace McuPack::Ui {
 
 class ProjectPage;
 class PackDevicePage;
+class PartitionPage;
 class TemplatePage;
 class ToolchainPage;
 class DebugPage;
@@ -24,7 +25,8 @@ class SummaryPage : public QWizardPage
 
 public:
     SummaryPage(ProjectPage *project, PackDevicePage *device, TemplatePage *tpl,
-                ToolchainPage *tool, DebugPage *debug, QWidget *parent = nullptr);
+                PartitionPage *partition, ToolchainPage *tool, DebugPage *debug,
+                QWidget *parent = nullptr);
 
 protected:
     void initializePage() override;   // 用户改完前页再回来时刷新
@@ -33,6 +35,7 @@ private:
     ProjectPage *m_project = nullptr;
     PackDevicePage *m_device = nullptr;
     TemplatePage *m_template = nullptr;
+    PartitionPage *m_partition = nullptr;
     ToolchainPage *m_toolchain = nullptr;
     DebugPage *m_debug = nullptr;
     QTextBrowser *m_view = nullptr;

@@ -173,7 +173,14 @@ int main(int argc, char **argv)
                 break;
             }
         }
-        plan = buildDebugServerPlan(backend, serverPath, targetName, packPath, port, true);
+        DebugServerRequest req;
+        req.backend = backend;
+        req.executable = serverPath;
+        req.targetName = targetName;
+        req.packPath = packPath;
+        req.gdbPort = port;
+        req.freezeWatchdog = true;
+        plan = buildDebugServerPlan(req);
     }
     if (!plan.isValid()) {
         out() << "参数不成立：" << plan.error << Qt::endl;

@@ -2,32 +2,62 @@
 #
 #   .\tests\host_sim\run-sim.ps1 -Project 'E:\work\mcuPlugin\out\board-m3s'
 #   .\tests\host_sim\run-sim.ps1 -Project 'E:\work\mcuPlugin\out\board-m3s' -Clock
+#   .\tests\host_sim\run-sim.ps1 -Project 'E:\work\mcuPlugin\out\board-m3s' -Uart -Mode fallback
 #
 # 默认模式：跑 src\main.c，验证「点灯极性与翻转 + 波特率参数 + 端口时钟」。
 # -Clock 模式：跑 src\system_clock.c 的两条超时分支（PLL 不锁 / SWS 切不过），
 #               断言都回退 HSI 并置降级标志，且第二处超时**必须把 SW 写回 HSI**（M56 回归）。
+# -Uart 模式：跑 src\syscalls.c（CRT 同名符号用 /D 改名），断言 mcupack_uart_baud
+#               写出的 BRR = 按 CFGR 的 PPRE1 分频后的 APB 时钟（审核问题 7 回归；
+#               fallback 场景即「降级后 APB1 仍 ÷2、按主频算差 2 倍」的旧 bug）。
 #
-# 退出码：0 通过；2 断言失败（见 stderr 的 SIM 行）；3 没跑到 4 个 tick；4 编译失败
+# build.ps1 以 ScriptBlock 方式执行本脚本（受限执行策略拦脚本文件），此时：
+#   - 退出码经 $LASTEXITCODE 回传（ScriptBlock 里的 exit 会连带终止调用方，实测）；
+#   - 脚本目录由调用方经 -ScriptDir 传入（$PSScriptRoot 为空）。
+# 直接以 .ps1 文件方式运行时仍走 exit，便于手工使用。
+#
+# 退出码：0 通过；2 断言失败（见 stderr 的 SIM 行）；3 没跑到 4 个 tick / 没识别到 USART；4 编译失败
 param(
     [Parameter(Mandatory = $true)][string]$Project,
-    [switch]$Clock
+    [switch]$Clock,
+    [switch]$Uart,
+    [string]$Mode = 'apb2',
+    [string]$ScriptDir
 )
 $ErrorActionPreference = 'Stop'
 
+$CmdExe = 'C:\Windows\System32\cmd.exe'
+
+# PS5.1 在 EAP=Stop 下把原生 exe stderr 的每一行包成 ErrorRecord 直接终止脚本，
+# 2> 文件与 2>&1 | Out-File 两种写法都实测误杀 SIM 信息行；cmd /c 转发又会剥掉
+# PS 补的外层引号，重定向路径残缺（"系统找不到指定的路径"）。统一用 Start-Process：
+# 重定向发生在 CreateProcess 层，PS 全程不接触 sim 的 stderr 流。
+# （下方 cl.exe 步骤仍用 2>&1 | Out-File：成功编译时 stderr 恒为空，实测可行。）
+function Invoke-SimExe {
+    param([string]$Exe, [string]$ErrFile, [string[]]$ExeArgs = @())
+    Remove-Item -LiteralPath $ErrFile -ErrorAction SilentlyContinue
+    $sp = @{ FilePath = $Exe; NoNewWindow = $true; Wait = $true; PassThru = $true;
+             RedirectStandardError = $ErrFile }
+    if ($ExeArgs.Count -gt 0) { $sp.ArgumentList = $ExeArgs }
+    $proc = Start-Process @sp
+    return $proc.ExitCode
+}
+
 # ---- 与 build.ps1 一致的 MSVC/SDK 环境（本机注册表 SDK 根目录是坏的，必须手工补 INCLUDE/LIB）----
-$CmdExe  = 'C:\Windows\System32\cmd.exe'
 $VcVars  = 'C:\Program Files\Microsoft Visual Studio\18\Insiders\VC\Auxiliary\Build\vcvars64.bat'
 $MsvcVer = '14.44'
 $SdkVer  = '10.0.26100.0'
 $SdkRoot = 'C:\Program Files (x86)\Windows Kits\10'
 $SdkBin  = "$SdkRoot\bin\$SdkVer\x64"
 
-$Here = Split-Path -Parent $MyInvocation.MyCommand.Path
+$Here = if (-not [string]::IsNullOrEmpty($ScriptDir)) { $ScriptDir }
+        elseif ($PSScriptRoot) { $PSScriptRoot }
+        else { Split-Path -Parent $MyInvocation.MyCommand.Path }
 $Work = Join-Path $env:TEMP 'mcupack-host-sim'
 New-Item -ItemType Directory -Force -Path $Work | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $Work 'obj') | Out-Null
 
-$envLines = & $CmdExe /c "`"$VcVars`" -vcvars_ver=$MsvcVer >nul && set"
+$envLines = & $CmdExe /c "`"$VcVars`" -vcvars_ver=$MsvcVer >/dev/null && set"
 foreach ($line in $envLines) {
     $eq = $line.IndexOf('=')
     if ($eq -lt 1) { continue }
@@ -39,44 +69,79 @@ $env:Path    = "$SdkBin;C:\Windows\System32;" + $env:Path
 $env:INCLUDE = "$SdkRoot\Include\$SdkVer\ucrt;$SdkRoot\Include\$SdkVer\um;$SdkRoot\Include\$SdkVer\shared;$SdkRoot\Include\$SdkVer\winrt;" + $env:INCLUDE
 $env:LIB     = "$SdkRoot\Lib\$SdkVer\um\x64;$SdkRoot\Lib\$SdkVer\ucrt\x64;" + $env:LIB
 
-if ($Clock) {
-    # ---- 时钟失败分支（M56）：跑生成工程的 system_clock.c ----
-    $ClockC = Join-Path $Project 'src\system_clock.c'
-    if (-not (Test-Path -LiteralPath $ClockC)) { throw "找不到 $ClockC（先跑 mcupack_gen 生成工程）" }
+function Invoke-SimRun {
+    if ($Clock) {
+        # ---- 时钟失败分支（M56）：跑生成工程的 system_clock.c ----
+        $ClockC = Join-Path $Project 'src\system_clock.c'
+        if (-not (Test-Path -LiteralPath $ClockC)) { throw "找不到 $ClockC（先跑 mcupack_gen 生成工程）" }
 
-    $Exe = Join-Path $Work 'sim_clock.exe'
-    & cl.exe /nologo /W3 /utf-8 /c "/I$Here" $ClockC "/Fo$Work\obj\clock.obj" 2>&1 | Out-File -LiteralPath (Join-Path $Work 'cl-clock.log') -Encoding utf8
+        $Exe = Join-Path $Work 'sim_clock.exe'
+        & cl.exe /nologo /W3 /utf-8 /c "/I$Here" $ClockC "/Fo$Work\obj\clock.obj" 2>&1 | Out-File -LiteralPath (Join-Path $Work 'cl-clock.log') -Encoding utf8
+        $rc1 = $LASTEXITCODE
+        & cl.exe /nologo /W3 /utf-8 /c "/I$Here" (Join-Path $Here 'sim_clock.c') "/Fo$Work\obj\sim_clock.obj" 2>&1 | Out-File -LiteralPath (Join-Path $Work 'cl-simclock.log') -Encoding utf8
+        $rc2 = $LASTEXITCODE
+        if ($rc1 -ne 0) { Get-Content -LiteralPath (Join-Path $Work 'cl-clock.log') | Write-Host }
+        if ($rc2 -ne 0) { Get-Content -LiteralPath (Join-Path $Work 'cl-simclock.log') | Write-Host }
+        if ($rc1 -ne 0 -or $rc2 -ne 0) { return 4 }
+        & cl.exe /nologo "/Fe$Exe" "/Fo$Work\obj\" "$Work\obj\clock.obj" "$Work\obj\sim_clock.obj" 2>&1 | Out-File -LiteralPath (Join-Path $Work 'cl-link.log') -Encoding utf8
+        if ($LASTEXITCODE -ne 0) { Get-Content -LiteralPath (Join-Path $Work 'cl-link.log') | Write-Host; return 4 }
+
+        $rc = Invoke-SimExe -Exe $Exe -ErrFile (Join-Path $Work 'run-clock.err')
+        Get-Content -LiteralPath (Join-Path $Work 'run-clock.err') | Write-Host
+        return $rc
+    }
+
+    if ($Uart) {
+        # ---- syscalls 的波特率与发送路径（审核问题 7）：跑生成工程的 syscalls.c ----
+        # newlib 的 _write/_read/… 与 MSVC CRT 同名同义不同签名，头文件里没有这些声明
+        # （syscalls.c 只 include errno/stdint/sys/stat），所以 /D 改名不撞声明、链接不撞 CRT。
+        $UartC = Join-Path $Project 'src\syscalls.c'
+        if (-not (Test-Path -LiteralPath $UartC)) { throw "找不到 $UartC（先跑 mcupack_gen 生成工程）" }
+
+        $Exe = Join-Path $Work 'sim_uart.exe'
+        & cl.exe /nologo /W3 /utf-8 /c "/I$Here" `
+            '/D_write=mcupack_sim_write' '/D_read=mcupack_sim_read' '/D_sbrk=mcupack_sim_sbrk' `
+            '/D_close=mcupack_sim_close' '/D_fstat=mcupack_sim_fstat' '/D_isatty=mcupack_sim_isatty' `
+            '/D_lseek=mcupack_sim_lseek' '/D_kill=mcupack_sim_kill' '/D_getpid=mcupack_sim_getpid' `
+            $UartC "/Fo$Work\obj\uart.obj" 2>&1 | Out-File -LiteralPath (Join-Path $Work 'cl-uart.log') -Encoding utf8
+        $rc1 = $LASTEXITCODE
+        & cl.exe /nologo /W3 /utf-8 /c "/I$Here" (Join-Path $Here 'sim_uart.c') "/Fo$Work\obj\sim_uart.obj" 2>&1 | Out-File -LiteralPath (Join-Path $Work 'cl-simuart.log') -Encoding utf8
+        $rc2 = $LASTEXITCODE
+        if ($rc1 -ne 0) { Get-Content -LiteralPath (Join-Path $Work 'cl-uart.log') | Write-Host }
+        if ($rc2 -ne 0) { Get-Content -LiteralPath (Join-Path $Work 'cl-simuart.log') | Write-Host }
+        if ($rc1 -ne 0 -or $rc2 -ne 0) { return 4 }
+        & cl.exe /nologo "/Fe$Exe" "/Fo$Work\obj\" "$Work\obj\uart.obj" "$Work\obj\sim_uart.obj" 2>&1 | Out-File -LiteralPath (Join-Path $Work 'cl-link.log') -Encoding utf8
+        if ($LASTEXITCODE -ne 0) { Get-Content -LiteralPath (Join-Path $Work 'cl-link.log') | Write-Host; return 4 }
+
+        $rc = Invoke-SimExe -Exe $Exe -ErrFile (Join-Path $Work 'run-uart.err') -ExeArgs @($Mode)
+        Get-Content -LiteralPath (Join-Path $Work 'run-uart.err') | Write-Host
+        return $rc
+    }
+
+    $MainC = Join-Path $Project 'src\main.c'
+    if (-not (Test-Path -LiteralPath $MainC)) { throw "找不到 $MainC（先跑 mcupack_gen 生成工程）" }
+
+    $Exe = Join-Path $Work 'sim_main.exe'
+    # 分两次编译：/D 只作用于生成代码，不能污染 sim_main.c
+    & cl.exe /nologo /W3 /utf-8 /c /Dmain=mcupack_app_main "/I$Here" $MainC "/Fo$Work\obj\main.obj" 2>&1 | Out-File -LiteralPath (Join-Path $Work 'cl-main.log') -Encoding utf8
     $rc1 = $LASTEXITCODE
-    & cl.exe /nologo /W3 /utf-8 /c "/I$Here" (Join-Path $Here 'sim_clock.c') "/Fo$Work\obj\sim_clock.obj" 2>&1 | Out-File -LiteralPath (Join-Path $Work 'cl-simclock.log') -Encoding utf8
+    & cl.exe /nologo /W3 /utf-8 /c "/I$Here" (Join-Path $Here 'sim_main.c') "/Fo$Work\obj\sim_main.obj" 2>&1 | Out-File -LiteralPath (Join-Path $Work 'cl-sim.log') -Encoding utf8
     $rc2 = $LASTEXITCODE
-    if ($rc1 -ne 0) { Get-Content -LiteralPath (Join-Path $Work 'cl-clock.log') }
-    if ($rc2 -ne 0) { Get-Content -LiteralPath (Join-Path $Work 'cl-simclock.log') }
-    if ($rc1 -ne 0 -or $rc2 -ne 0) { exit 4 }
-    & cl.exe /nologo "/Fe$Exe" "/Fo$Work\obj\" "$Work\obj\clock.obj" "$Work\obj\sim_clock.obj" 2>&1 | Out-File -LiteralPath (Join-Path $Work 'cl-link.log') -Encoding utf8
-    if ($LASTEXITCODE -ne 0) { Get-Content -LiteralPath (Join-Path $Work 'cl-link.log'); exit 4 }
+    if ($rc1 -ne 0) { Get-Content -LiteralPath (Join-Path $Work 'cl-main.log') | Write-Host }
+    if ($rc2 -ne 0) { Get-Content -LiteralPath (Join-Path $Work 'cl-sim.log') | Write-Host }
+    if ($rc1 -ne 0 -or $rc2 -ne 0) { return 4 }
+    & cl.exe /nologo "/Fe$Exe" "/Fo$Work\obj\" "$Work\obj\main.obj" "$Work\obj\sim_main.obj" 2>&1 | Out-File -LiteralPath (Join-Path $Work 'cl-link.log') -Encoding utf8
+    if ($LASTEXITCODE -ne 0) { Get-Content -LiteralPath (Join-Path $Work 'cl-link.log') | Write-Host; return 4 }
 
-    & $Exe 2> (Join-Path $Work 'run-clock.err')
-    $rc = $LASTEXITCODE
-    Get-Content -LiteralPath (Join-Path $Work 'run-clock.err')
-    exit $rc
+    $rc = Invoke-SimExe -Exe $Exe -ErrFile (Join-Path $Work 'run.err')
+    Get-Content -LiteralPath (Join-Path $Work 'run.err') | Write-Host
+    return $rc
 }
 
-$MainC = Join-Path $Project 'src\main.c'
-if (-not (Test-Path -LiteralPath $MainC)) { throw "找不到 $MainC（先跑 mcupack_gen 生成工程）" }
-
-$Exe = Join-Path $Work 'sim_main.exe'
-# 分两次编译：/D 只作用于生成代码，不能污染 sim_main.c
-& cl.exe /nologo /W3 /utf-8 /c /Dmain=mcupack_app_main "/I$Here" $MainC "/Fo$Work\obj\main.obj" 2>&1 | Out-File -LiteralPath (Join-Path $Work 'cl-main.log') -Encoding utf8
-$rc1 = $LASTEXITCODE
-& cl.exe /nologo /W3 /utf-8 /c "/I$Here" (Join-Path $Here 'sim_main.c') "/Fo$Work\obj\sim_main.obj" 2>&1 | Out-File -LiteralPath (Join-Path $Work 'cl-sim.log') -Encoding utf8
-$rc2 = $LASTEXITCODE
-if ($rc1 -ne 0) { Get-Content -LiteralPath (Join-Path $Work 'cl-main.log') }
-if ($rc2 -ne 0) { Get-Content -LiteralPath (Join-Path $Work 'cl-sim.log') }
-if ($rc1 -ne 0 -or $rc2 -ne 0) { exit 4 }
-& cl.exe /nologo "/Fe$Exe" "/Fo$Work\obj\" "$Work\obj\main.obj" "$Work\obj\sim_main.obj" 2>&1 | Out-File -LiteralPath (Join-Path $Work 'cl-link.log') -Encoding utf8
-if ($LASTEXITCODE -ne 0) { Get-Content -LiteralPath (Join-Path $Work 'cl-link.log'); exit 4 }
-
-& $Exe 2> (Join-Path $Work 'run.err')
-$rc = $LASTEXITCODE
-Get-Content -LiteralPath (Join-Path $Work 'run.err')
-exit $rc
+$rc = Invoke-SimRun
+if (-not [string]::IsNullOrEmpty($MyInvocation.MyCommand.Path)) {
+    # 以脚本文件方式运行：直接设进程退出码
+    exit $rc
+}
+# ScriptBlock 方式（build.ps1）：exit 会终止调用方，回填 $LASTEXITCODE 供其检查
+$global:LASTEXITCODE = $rc

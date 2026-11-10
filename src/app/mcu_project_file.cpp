@@ -104,6 +104,7 @@ McuProject McuProject::parse(const QByteArray &json)
     if (!dbg.isEmpty()) {
         p.debug.backend = dbg.value(QStringLiteral("backend")).toString(p.debug.backend);
         p.debug.probeSerial = dbg.value(QStringLiteral("probeSerial")).toString();
+        p.debug.connectMode = dbg.value(QStringLiteral("connectMode")).toString();
         p.debug.portBase = dbg.value(QStringLiteral("portBase")).toInt(p.debug.portBase);
         p.debug.freezeWatchdog = dbg.value(QStringLiteral("freezeWatchdog")).toBool(true);
         p.debug.flashVerify = dbg.value(QStringLiteral("flashVerify")).toBool(true);

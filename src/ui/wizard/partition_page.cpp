@@ -1,0 +1,367 @@
+// Copyright (C) 2026 mcuPlugin project
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "wizard/partition_page.h"
+
+#include <QComboBox>
+#include <QHeaderView>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QPushButton>
+#include <QSpinBox>
+#include <QTableWidget>
+#include <QVBoxLayout>
+
+#include <algorithm>
+
+namespace McuPack::Ui {
+
+namespace {
+
+// 与 ld 脚本/生成的 C 宏一致的 8 位大写十六进制形式
+QString hexAddr(quint32 v)
+{
+    return QStringLiteral("0x%1").arg(v, 8, 16, QLatin1Char('0')).toUpper();
+}
+
+} // namespace
+
+PartitionPage::PartitionPage(QWidget *parent)
+    : QWizardPage(parent)
+{
+    setTitle(tr("分区布局（可选）"));
+    setSubTitle(tr("默认单镜像，和没有这一页完全一样；要 boot + app + 参数区（含双 App OTA）时在这里划。"
+                   "地址按代码区（IROM1/startup）校验，非法布局会在本页被拦下，不会带病生成。"));
+
+    m_table = new QTableWidget(0, 4, this);
+    m_table->setHorizontalHeaderLabels({tr("名称"), tr("类型"), tr("起始地址"), tr("大小 (KB)")});
+    m_table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    m_table->verticalHeader()->setVisible(false);
+    m_table->setMinimumHeight(160);
+
+    m_add = new QPushButton(tr("添加分区"), this);
+    m_add->setObjectName(QStringLiteral("partitionAdd"));
+    m_remove = new QPushButton(tr("删除选中行"), this);
+    m_remove->setObjectName(QStringLiteral("partitionRemove"));
+    const QVector<QPair<QString, int>> presets = {
+        {tr("预设：单镜像"), PresetSingle},
+        {tr("预设：Boot+App+Param"), PresetBootAppParam},
+        {tr("预设：双 App OTA"), PresetOta},
+    };
+    for (const auto &p : presets) {
+        auto *btn = new QPushButton(p.first, this);
+        btn->setObjectName(QStringLiteral("partitionPreset%1").arg(p.second));
+        btn->setEnabled(false);   // 没选器件之前预设没意义（地址无从谈起）
+        m_presets << btn;
+        connect(btn, &QPushButton::clicked, this, [this, preset = p.second] { applyPreset(preset); });
+    }
+
+    m_active = new QComboBox(this);
+    m_active->setObjectName(QStringLiteral("partitionActive"));
+    m_active->setToolTip(tr("全部代码段（.text/.rodata/拷贝表）落到启动镜像分区"));
+
+    m_state = new QLabel(this);
+    m_state->setObjectName(QStringLiteral("partitionState"));
+    m_state->setWordWrap(true);
+
+    auto *btnRow = new QHBoxLayout;
+    btnRow->addWidget(m_add);
+    btnRow->addWidget(m_remove);
+    btnRow->addStretch(1);
+    for (QPushButton *btn : std::as_const(m_presets))
+        btnRow->addWidget(btn);
+
+    auto *activeRow = new QHBoxLayout;
+    activeRow->addWidget(new QLabel(tr("启动镜像："), this));
+    activeRow->addWidget(m_active, 1);
+
+    auto *root = new QVBoxLayout(this);
+    root->addWidget(m_table);
+    root->addLayout(btnRow);
+    root->addLayout(activeRow);
+    root->addWidget(m_state);
+
+    connect(m_add, &QPushButton::clicked, this, [this] {
+        quint32 start = 0x08000000u;
+        if (m_hasDevice) {
+            if (const auto *code = m_device.codeMemory(); code && code->size > 0)
+                start = code->start;
+        }
+        // 默认名在现有行（不区分大小写）基础上顺延：APP、APP2、APP3…
+        for (int n = 1;; ++n) {
+            const QString candidate = n == 1 ? QStringLiteral("APP") : QStringLiteral("APP%1").arg(n);
+            bool taken = false;
+            for (int r = 0; r < m_table->rowCount(); ++r) {
+                if (m_table->item(r, 0)->text().compare(candidate, Qt::CaseInsensitive) == 0) {
+                    taken = true;
+                    break;
+                }
+            }
+            if (!taken) {
+                addRow(candidate, Domain::PartitionKind::App, start, 16);
+                break;
+            }
+        }
+        refreshState();
+    });
+
+    connect(m_remove, &QPushButton::clicked, this, [this] { removeSelectedRows(); });
+
+    connect(m_table, &QTableWidget::cellChanged, this,
+            [this](int, int) { refreshState(); });
+
+    refreshState();
+}
+
+void PartitionPage::setDevice(const Domain::DeviceDescriptor *device)
+{
+    m_hasDevice = device != nullptr;
+    if (device)
+        m_device = *device;
+    for (QPushButton *btn : std::as_const(m_presets))
+        btn->setEnabled(m_hasDevice);
+    refreshState();
+}
+
+Domain::PartitionLayout PartitionPage::partitionLayout() const
+{
+    Domain::PartitionLayout layout;
+    QString unused;
+    collectLayout(&layout, &unused);
+    return layout;
+}
+
+bool PartitionPage::isComplete() const
+{
+    return m_layoutOk;
+}
+
+void PartitionPage::addRow(const QString &name, Domain::PartitionKind kind, quint32 start,
+                           quint32 sizeKb)
+{
+    const int row = m_table->rowCount();
+    m_table->insertRow(row);
+
+    {
+        const QSignalBlocker blocker(m_table);
+        m_table->setItem(row, 0, new QTableWidgetItem(name));
+        m_table->setItem(row, 2, new QTableWidgetItem(hexAddr(start)));
+    }
+
+    auto *kindCombo = new QComboBox(m_table);
+    kindCombo->addItem(tr("boot"), int(Domain::PartitionKind::Boot));
+    kindCombo->addItem(tr("app"), int(Domain::PartitionKind::App));
+    kindCombo->addItem(tr("param"), int(Domain::PartitionKind::Param));
+    {
+        const QSignalBlocker blocker(kindCombo);
+        kindCombo->setCurrentIndex(int(kind));
+    }
+    connect(kindCombo, &QComboBox::currentIndexChanged, this, [this](int) { refreshState(); });
+    m_table->setCellWidget(row, 1, kindCombo);
+
+    auto *sizeBox = new QSpinBox(m_table);
+    sizeBox->setRange(1, 65536);
+    sizeBox->setFrame(false);
+    {
+        const QSignalBlocker blocker(sizeBox);
+        sizeBox->setValue(int(sizeKb));
+    }
+    connect(sizeBox, &QSpinBox::valueChanged, this, [this](int) { refreshState(); });
+    m_table->setCellWidget(row, 3, sizeBox);
+}
+
+void PartitionPage::removeSelectedRows()
+{
+    QList<QModelIndex> rows;
+    if (const auto *sel = m_table->selectionModel())
+        rows = sel->selectedRows();
+    QList<int> rowIdx;
+    for (const QModelIndex &idx : rows)
+        rowIdx << idx.row();
+    if (rowIdx.isEmpty() && m_table->currentRow() >= 0)
+        rowIdx << m_table->currentRow();
+    std::sort(rowIdx.begin(), rowIdx.end(), std::greater<int>());
+    for (int r : rowIdx)
+        m_table->removeRow(r);
+    refreshState();
+}
+
+void PartitionPage::applyPreset(int preset)
+{
+    if (preset == PresetSingle) {
+        const QSignalBlocker blocker(m_table);
+        m_table->clearContents();
+        m_table->setRowCount(0);
+        refreshState();
+        return;
+    }
+    if (!m_hasDevice)
+        return;
+    const auto *code = m_device.codeMemory();
+    if (!code || code->size == 0)
+        return;
+    const quint32 base = code->start;
+    const quint32 total = code->size;
+
+    {
+        const QSignalBlocker blocker(m_table);
+        m_table->clearContents();
+        m_table->setRowCount(0);
+    }
+
+    if (preset == PresetBootAppParam) {
+        // BOOT 16K + APP 其余 + PARAM 16K；不足 48 KB 放不下这条预设，不硬塞
+        if (total < 48u * 1024u) {
+            m_layoutOk = false;
+            m_state->setText(tr("🟡 代码区 %1 KB 放不下 16K boot + 16K param，请手动划或换器件。")
+                                 .arg(total / 1024));
+            emit completeChanged();
+            return;
+        }
+        addRow(QStringLiteral("BOOT"), Domain::PartitionKind::Boot, base, 16);
+        addRow(QStringLiteral("APP"), Domain::PartitionKind::App, base + 0x4000,
+               (total - 32u * 1024u) / 1024u);
+        addRow(QStringLiteral("PARAM"), Domain::PartitionKind::Param, base + total - 0x4000, 16);
+        setActiveImage(QStringLiteral("APP"));
+    } else {
+        // 双 App OTA：BL 16K，剩余对半；对半不齐时后半区吃掉余数
+        const quint32 appSize = (total - 16u * 1024u) / 2u;
+        if (appSize < 512u) {
+            m_layoutOk = false;
+            m_state->setText(tr("🟡 代码区 %1 KB 划不出两个 App 区，请手动划或换器件。")
+                                 .arg(total / 1024));
+            emit completeChanged();
+            return;
+        }
+        addRow(QStringLiteral("BOOT"), Domain::PartitionKind::Boot, base, 16);
+        addRow(QStringLiteral("OTA_A"), Domain::PartitionKind::App, base + 0x4000,
+               appSize / 1024u);
+        addRow(QStringLiteral("OTA_B"), Domain::PartitionKind::App, base + 0x4000 + appSize,
+               (total - 16u * 1024u - appSize) / 1024u);
+        setActiveImage(QStringLiteral("OTA_A"));
+    }
+    refreshState();
+}
+
+void PartitionPage::setActiveImage(const QString &name)
+{
+    refreshActiveCombo();
+    const int idx = m_active->findText(name);
+    if (idx < 0)
+        return;
+    const QSignalBlocker blocker(m_active);
+    m_active->setCurrentIndex(idx);
+}
+
+bool PartitionPage::collectLayout(Domain::PartitionLayout *out, QString *error) const
+{
+    out->partitions.clear();
+    for (int r = 0; r < m_table->rowCount(); ++r) {
+        Domain::MemoryPartition p;
+        p.name = m_table->item(r, 0)->text().trimmed();
+        const auto *kindCombo = qobject_cast<const QComboBox *>(m_table->cellWidget(r, 1));
+        if (!kindCombo) {
+            if (error)
+                *error = tr("第 %1 行类型控件丢失").arg(r + 1);
+            return false;
+        }
+        p.kind = Domain::PartitionKind(kindCombo->currentData().toInt());
+
+        QString hex = m_table->item(r, 2)->text().trimmed();
+        if (hex.startsWith(QLatin1String("0x"), Qt::CaseInsensitive))
+            hex.remove(0, 2);
+        bool ok = false;
+        p.start = hex.toUInt(&ok, 16);
+        if (!ok) {
+            if (error)
+                *error = tr("第 %1 行起始地址不是合法十六进制（形如 0x08004000）").arg(r + 1);
+            return false;
+        }
+
+        const auto *sizeKb = qobject_cast<const QSpinBox *>(m_table->cellWidget(r, 3));
+        if (!sizeKb) {
+            if (error)
+                *error = tr("第 %1 行大小控件丢失").arg(r + 1);
+            return false;
+        }
+        p.size = quint32(sizeKb->value()) * 1024u;
+        out->partitions << p;
+    }
+    out->activeImage = m_active->currentText();
+    return true;
+}
+
+void PartitionPage::refreshActiveCombo()
+{
+    const QString prev = m_active->currentText();
+    {
+        const QSignalBlocker blocker(m_active);
+        m_active->clear();
+        for (int r = 0; r < m_table->rowCount(); ++r) {
+            const auto *kindCombo = qobject_cast<const QComboBox *>(m_table->cellWidget(r, 1));
+            if (!kindCombo)
+                continue;
+            const auto kind = Domain::PartitionKind(kindCombo->currentData().toInt());
+            if (kind == Domain::PartitionKind::Boot || kind == Domain::PartitionKind::App)
+                m_active->addItem(m_table->item(r, 0)->text().trimmed());
+        }
+        const int idx = m_active->findText(prev);
+        if (idx >= 0)
+            m_active->setCurrentIndex(idx);
+    }
+}
+
+void PartitionPage::refreshState()
+{
+    refreshActiveCombo();
+
+    Domain::PartitionLayout layout;
+    QString err;
+    if (!collectLayout(&layout, &err)) {
+        m_layoutOk = false;
+        m_state->setText(tr("🔴 %1").arg(err));
+        m_state->setStyleSheet(QStringLiteral("color:#c0392b;"));
+        emit completeChanged();
+        return;
+    }
+
+    if (layout.isEmpty()) {
+        m_layoutOk = true;
+        m_state->setText(tr("🟢 单镜像（不分区）：与既有行为一致"));
+        m_state->setStyleSheet(QStringLiteral("color:#1e8449;"));
+        emit completeChanged();
+        return;
+    }
+
+    if (!m_hasDevice) {
+        m_layoutOk = false;
+        m_state->setText(tr("🟡 已填分区但还没选器件：回上一页选 pack / 器件后才能按代码区校验。"));
+        m_state->setStyleSheet(QStringLiteral("color:#b8860b;"));
+        emit completeChanged();
+        return;
+    }
+
+    QString vErr;
+    if (!Domain::PartitionLayoutValidator::validate(layout, m_device, &vErr)) {
+        m_layoutOk = false;
+        m_state->setText(tr("🔴 %1").arg(vErr));
+        m_state->setStyleSheet(QStringLiteral("color:#c0392b;"));
+        emit completeChanged();
+        return;
+    }
+
+    quint32 total = 0;
+    for (const auto &p : std::as_const(layout.partitions))
+        total += p.size;
+    m_layoutOk = true;
+    m_state->setText(tr("🟢 %1 个分区共 %2 KB / 代码区 %3 KB；启动镜像 %4。"
+                        "生成时链接脚本按分区改写，并额外产出 src/partitions.h。")
+                         .arg(layout.partitions.size())
+                         .arg(total / 1024)
+                         .arg(m_device.codeSizeBytes() / 1024)
+                         .arg(layout.activeImage));
+    m_state->setStyleSheet(QStringLiteral("color:#1e8449;"));
+    emit completeChanged();
+}
+
+} // namespace McuPack::Ui

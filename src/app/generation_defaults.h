@@ -4,9 +4,9 @@
 // §6.13.5：app 层的“建议值推导”——设置页值 + 运行环境 → 生成器需要的路径。
 // UI 不许自己拼路径，向导与将来的命令行走同一份推导。
 //
-// D29 的现状：仓库里 cmake/arm-none-eabi.cmake 只有开发期可见；发布后要随插件资源分发
-// （P4 待办）。在那之前用“环境变量 → 可执行文件上溯 → tools 根上溯”三级找，找不到就
-// 让生成器按 warning 处理（工程仍可生成，只是不能交叉编译）。
+// 工具链文件的三级来源（审核问题 9）：安装态插件资源目录（<plugins>/McuPack/cmake/，
+// 随 build.ps1 -Install 分发）→ 仓库根（MCUPACK_REPO / 可执行文件上溯）。都找不到
+// 时返回空，生成器按“必需资产缺失”拒绝生成（审核问题 8 起不再只给 warning）。
 
 #pragma once
 
@@ -17,9 +17,11 @@ namespace McuPack::App {
 class GenerationDefaults
 {
 public:
+    // 安装态的插件资源根（<plugins>/McuPack，里面有 cmake/arm-none-eabi.cmake）；未安装返回空
+    static QString installedResourceRoot();
     // 仓库根（能找到 cmake/arm-none-eabi.cmake 的目录）；找不到返回空
     static QString repositoryRoot();
-    static QString toolchainFile();     // repositoryRoot() + /cmake/arm-none-eabi.cmake
+    static QString toolchainFile();     // installedResourceRoot() 或 repositoryRoot() 下的 cmake 文件
 };
 
 } // namespace McuPack::App

@@ -7,9 +7,41 @@
 #include <QDir>
 #include <QFileInfo>
 
+#ifdef Q_OS_WIN
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
+
 namespace McuPack::App {
 
 namespace {
+
+// 取这个空函数的地址 → 反查它所在的模块（插件 dll）的安装路径。
+// 借宿主进程里的自己定位资源目录，比猜 IDE 安装布局可靠。
+void resourceAnchor() {}
+
+#ifdef Q_OS_WIN
+
+QString moduleFilePath()
+{
+    HMODULE mod = nullptr;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS
+                                | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                            reinterpret_cast<LPCWSTR>(&resourceAnchor), &mod)
+        || mod == nullptr) {
+        return {};
+    }
+    wchar_t path[MAX_PATH] = {};
+    const DWORD n = GetModuleFileNameW(mod, path, MAX_PATH);
+    if (n == 0 || n >= MAX_PATH)
+        return {};
+    return QString::fromWCharArray(path, int(n));
+}
+
+#endif
 
 bool looksLikeRepo(const QString &dir)
 {
@@ -30,6 +62,26 @@ QString walkUp(QString dir, int maxDepth)
 
 } // namespace
 
+QString GenerationDefaults::installedResourceRoot()
+{
+#ifdef Q_OS_WIN
+    const QString modulePath = moduleFilePath();
+#else
+    Dl_info info{};
+    if (dladdr(reinterpret_cast<void *>(&resourceAnchor), &info) == 0 || info.dli_fname == nullptr)
+        return {};
+    const QString modulePath = QString::fromLocal8Bit(info.dli_fname);
+#endif
+    if (modulePath.isEmpty())
+        return {};
+    const QDir pluginDir = QFileInfo(modulePath).absoluteDir();
+    // 安装布局（build.ps1 -Install）：<IDE>/lib/qtcreator/plugins/McuPack/cmake/…
+    const QString root = pluginDir.filePath(QStringLiteral("McuPack"));
+    if (looksLikeRepo(root))
+        return root;
+    return {};
+}
+
 QString GenerationDefaults::repositoryRoot()
 {
     // 1) 显式环境变量（CI / 单测 / 开发机）
@@ -49,6 +101,13 @@ QString GenerationDefaults::repositoryRoot()
 
 QString GenerationDefaults::toolchainFile()
 {
+    // 1) 安装态：插件自己的资源目录（审核问题 9）。发布后仓库不在机器上，
+    //    工具链文件必须跟着插件走——-Install 会把它拷进 <plugins>/McuPack/cmake/。
+    const QString installed = installedResourceRoot();
+    if (!installed.isEmpty())
+        return QDir(installed).filePath(QStringLiteral("cmake/arm-none-eabi.cmake"));
+
+    // 2) 仓库根（开发机 / CI）
     const QString root = repositoryRoot();
     if (root.isEmpty())
         return {};

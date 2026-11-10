@@ -11,8 +11,12 @@
 
 #include "template_catalog.h"
 
+#include "fs/file_writer.h"
+#include "partitions.h"
+
 #include <QString>
 #include <QStringList>
+#include <QVector>
 
 namespace McuPack::App {
 
@@ -45,7 +49,8 @@ struct GenerationRequest
     QString cStd = QStringLiteral("gnu11");           // 写进 preset 的 MCU_C_STD（D26）
     QString printfUart = QStringLiteral("USART1");    // syscalls.c 的 _write 走哪个串口；"-" = 关闭
     QString debugBackend = QStringLiteral("pyocd");   // pyocd / jlink / openocd（P0-3 用）
-    QString probeSerial;                              // 探针序列号，空 = 自动选
+    QString probeSerial;                              // 探针序列号，空 = 自动选（D30）
+    QString connectMode;                              // 空/auto = 正常；under-reset / pre-reset（M47）
     int portBase = 3333;                              // GDB Server 起始端口（§6.6.4）
     bool freezeWatchdog = true;                       // 调试时冻结 IWDG（D31 建议③）
     bool flashVerify = true;                          // 烧录后校验
@@ -54,6 +59,11 @@ struct GenerationRequest
     // 空 = 不写进 preset（让 CMake 从 PATH 找 ninja）；非空才会覆盖。
     // 早先这里写死了 D:/Qt/Tools/Ninja/ninja.exe，换台机器就崩，违反 D27。
     QString ninjaPath;
+
+    // 分区布局（boot + app + 参数区，可多个）。空布局 = 单镜像落 IROM1（现状）；
+    // 非空时链接脚本改用 buildForLayout，并额外产出 src/partitions.h。
+    // 校验规则见 PartitionLayoutValidator：生成时先校验，不合法直接拒绝。
+    Domain::PartitionLayout partitions;
 };
 
 struct GenerationResult
@@ -71,6 +81,21 @@ struct GenerationResult
 class ProjectGenerator
 {
 public:
+    // render：只算不写。文件以（相对路径 + 内容）交还调用方，输出目录非空也不拦 ——
+    // 覆盖与否由调用方决定（CLI 在 generate 里拦，IDE 交给 Qt Creator 的覆盖对话框）。
+    struct RenderedProject
+    {
+        bool ok = false;
+        QString message;
+        QVector<Infra::TextFile> files; // 相对 outputDir 的路径 + 文本；本函数不写盘
+        QStringList warnings;
+        QString device;
+        QString projectName;
+        QString coreHeader;
+        int interruptCount = 0;
+    };
+
+    static RenderedProject render(const GenerationRequest &req);
     static GenerationResult generate(const GenerationRequest &req);
 };
 

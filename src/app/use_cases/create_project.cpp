@@ -8,19 +8,19 @@
 
 namespace McuPack::App {
 
-namespace {
-
 // "哪个文件算工程"的判断只在这里做一次。CMake 工程当然看 CMakeLists.txt，
 // 但规则写在用例里，而不是写在向导工厂的回调里 —— 那样 CLI 想打开工程时就得抄一遍。
-bool isProjectEntryFile(const QString &path)
+QString projectEntryFile(const QStringList &paths)
 {
-    const QString name = QFileInfo(path).fileName();
-    return name == QLatin1String("CMakeLists.txt")
-        || name.endsWith(QLatin1String(".uvprojx"))
-        || name.endsWith(QLatin1String(".ewp"));
+    for (const QString &path : paths) {
+        const QString name = QFileInfo(path).fileName();
+        if (name == QLatin1String("CMakeLists.txt")
+            || name.endsWith(QLatin1String(".uvprojx"))
+            || name.endsWith(QLatin1String(".ewp")))
+            return path;
+    }
+    return QString();
 }
-
-} // namespace
 
 CreatedProject createProject(const GenerationRequest &request)
 {
@@ -49,12 +49,7 @@ CreatedProject createProject(const GenerationRequest &request)
         return out;
     }
 
-    for (const QString &path : std::as_const(out.files)) {
-        if (isProjectEntryFile(path)) {
-            out.projectFile = path;
-            break;
-        }
-    }
+    out.projectFile = projectEntryFile(out.files);
 
     out.ok = true;
     return out;

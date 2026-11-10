@@ -38,6 +38,8 @@ struct DebugServerPlan
     int gdbPort = 3333;
     QString targetName;      // pyocd --target / jlink -device
     QString packPath;        // pyocd --pack（可空：pack 已装进用户缓存时）
+    QString probeUid;        // 原样保留：端口顺延重拼命令行时不能把 uid 弄丢（D30）
+    QString connectMode;     // 同上（M47）
     bool freezeWatchdog = true;
     int readyTimeoutMs = 15000;
     // 命令行不是 buildDebugServerPlan 拼的（例如 QEMU 的 -gdb tcp::PORT）：
@@ -50,14 +52,28 @@ struct DebugServerPlan
     bool isValid() const { return error.isEmpty() && !executable.isEmpty(); }
 };
 
+// 连接模式（M47）：空 / "auto" = 正常连接；pyOCD 另支持 under-reset / pre-reset。
+// 归一化后只可能是空 / under-reset / pre-reset；认不出的值返回空（宁可少一个参数，
+// 也不把用户手滑的字符串直接塞给后端）。
+QString normalizeConnectMode(const QString &mode);
+
+// buildDebugServerPlan 的入参。位置参数到第 6 个就开始认不动了（M47 加 uid/连接模式
+// 时改成结构体）：调用方按字段名给值，端口顺延重拼时也只改 gdbPort 一个字段。
+struct DebugServerRequest
+{
+    DebugBackend backend = DebugBackend::PyOcd;
+    QString executable;      // 绝对路径；空 = 没找到
+    QString targetName;      // pyocd --target / jlink -device
+    QString packPath;        // pyocd --pack（可空）
+    int gdbPort = 3333;
+    bool freezeWatchdog = true;
+    QString probeUid;        // D30：多探针时钉死哪一块（空 = 让后端自己挑）
+    QString connectMode;     // 空/auto/under-reset/pre-reset（M47）
+};
+
 // 纯函数：命令行怎么拼。三个后端的参数形态完全不同，别让 Run 配置各写一遍。
 // error 非空时调用方应把理由原样显示，而不是起一个必失败的进程。
-DebugServerPlan buildDebugServerPlan(DebugBackend backend,
-                                     const QString &executable,
-                                     const QString &targetName,
-                                     const QString &packPath,
-                                     int preferredGdbPort,
-                                     bool freezeWatchdog);
+DebugServerPlan buildDebugServerPlan(const DebugServerRequest &request);
 
 // 端口占用：bind 试探成功即空闲；冲突顺延（§6.6.1 的 3333 → 3334/3335）
 int pickFreeTcpPort(int preferredPort, int maxTries = 10);

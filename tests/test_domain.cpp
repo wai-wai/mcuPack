@@ -6,7 +6,9 @@
 
 #include "test_domain.h"
 
+#include "header_irqs.h"
 #include "ld_script_builder.h"
+#include "partitions.h"
 #include "pdsc_reader.h"
 #include "svd_interrupts.h"
 
@@ -85,7 +87,7 @@ void DomainTests::pdscReadsDeviceFacts()
     QString err;
     const DeviceIndex idx = PdscReader::parse(QByteArray(kPdsc), &err);
     QVERIFY2(err.isEmpty(), qPrintable(err));
-    QCOMPARE(idx.count(), 1);
+    QCOMPARE(idx.count(), 2);
     const DeviceDescriptor &d = idx.devices.first();
     QCOMPARE(d.name, QStringLiteral("STM32F103ZE"));
     QCOMPARE(d.packName, QStringLiteral("Keil.STM32F1xx_DFP"));
@@ -97,7 +99,23 @@ void DomainTests::pdscReadsDeviceFacts()
     QCOMPARE(d.svdPath, QStringLiteral("SVD/STM32F103xx.svd"));
     QCOMPARE(d.clockHz, 72000000u);
     QVERIFY(d.findMemory(QStringLiteral("IROM1"))->isStartup);
-    QVERIFY(idx.find(QStringLiteral("STM32F103ZET6")) == &d);   // 订购型号也能命中
+    QVERIFY(d.variantOf.isEmpty());
+    QCOMPARE(d.variants, QStringList{QStringLiteral("STM32F103ZET6")});
+    const DeviceDescriptor *variant = idx.find(QStringLiteral(" stm32f103zet6 "));
+    QVERIFY(variant != nullptr);
+    QVERIFY(variant != &d);
+    QCOMPARE(variant->name, QStringLiteral("STM32F103ZET6"));
+    QCOMPARE(variant->variantOf, d.name);
+    QVERIFY(variant->variants.isEmpty());
+    QCOMPARE(variant->compileHeader, d.compileHeader);
+    QCOMPARE(variant->codeSizeBytes(), d.codeSizeBytes());
+    QCOMPARE(variant->dataSizeBytes(), d.dataSizeBytes());
+    QCOMPARE(variant->algorithms.size(), d.algorithms.size());
+    QCOMPARE(variant->packName, d.packName);
+    QCOMPARE(variant->packVersion, d.packVersion);
+    QCOMPARE(variant->vendor, d.vendor);
+    QCOMPARE(variant->family, d.family);
+    QCOMPARE(variant->subFamily, d.subFamily);
 }
 
 void DomainTests::pdscInheritsSubFamilyFacts()
@@ -113,6 +131,503 @@ void DomainTests::pdscInheritsSubFamilyFacts()
     QCOMPARE(d.clockHz, 168000000u);
     QCOMPARE(d.processorName, QStringLiteral("Cortex-M4"));
     QVERIFY(d.findMemory(QStringLiteral("IRAM2")) != nullptr);   // 第二块 RAM 要被识别
+}
+
+void DomainTests::pdscIsolatesHierarchyScopes()
+{
+    const QByteArray xml = R"XML(<package vendor="PackVendor" name="ScopePack"><devices>
+      <family Dfamily="First" Dvendor="FamilyVendor">
+        <processor Pname="FamilyCore" Dclock="100"/>
+        <compile header="family.h" define="FAMILY"/>
+        <debug svd="family.svd"/>
+        <memory id="IROM1" start="0x08000000" size="0x1000" startup="1"/>
+        <algorithm name="family.FLM" start="0x08000000" size="0x1000" default="1"/>
+        <subFamily DsubFamily="Outer" Dvendor="SubVendor">
+          <processor Dclock="200"/>
+          <compile header="outer.h"/>
+          <subFamily DsubFamily="Inner">
+            <processor Pname="InnerCore"/>
+            <compile define="INNER"/>
+            <debug svd="inner.svd"/>
+            <memory id="IROM1" size="0x2000"/>
+            <algorithm name="inner.FLM" size="0x2000"/>
+            <device Dname="InnerDevice"/>
+          </subFamily>
+          <device Dname="OuterDevice">
+            <processor Dclock="300"/>
+            <compile define="DEVICE"/>
+          </device>
+          <device Dname="OuterSibling"/>
+          <subFamily><device Dname="UnnamedSubFamilyDevice"/></subFamily>
+        </subFamily>
+        <subFamily DsubFamily="Sibling"><device Dname="SubSibling"/></subFamily>
+        <device Dname="FamilyDevice"/>
+      </family>
+      <family Dfamily="Second"><device Dname="NextFamilyDevice"/></family>
+    </devices></package>)XML";
+    QString err;
+    const DeviceIndex idx = PdscReader::parse(xml, &err);
+    QVERIFY2(err.isEmpty(), qPrintable(err));
+    QCOMPARE(idx.count(), 7);
+    const auto *inner = idx.find(QStringLiteral("InnerDevice"));
+    const auto *outer = idx.find(QStringLiteral("OuterDevice"));
+    const auto *sibling = idx.find(QStringLiteral("OuterSibling"));
+    const auto *unnamed = idx.find(QStringLiteral("UnnamedSubFamilyDevice"));
+    const auto *subSibling = idx.find(QStringLiteral("SubSibling"));
+    const auto *family = idx.find(QStringLiteral("FamilyDevice"));
+    const auto *next = idx.find(QStringLiteral("NextFamilyDevice"));
+    QVERIFY(inner && outer && sibling && unnamed && subSibling && family && next);
+    QCOMPARE(inner->subFamily, QStringLiteral("Inner"));
+    QCOMPARE(inner->vendor, QStringLiteral("SubVendor"));
+    QCOMPARE(inner->processorName, QStringLiteral("InnerCore"));
+    QCOMPARE(inner->clockHz, 200u);
+    QCOMPARE(inner->compileHeader, QStringLiteral("outer.h"));
+    QCOMPARE(inner->compileDefines, QStringList{QStringLiteral("INNER")});
+    QCOMPARE(inner->svdPath, QStringLiteral("inner.svd"));
+    QCOMPARE(inner->codeSizeBytes(), 0x2000u);
+    QCOMPARE(inner->algorithms.size(), 2);
+    QCOMPARE(outer->subFamily, QStringLiteral("Outer"));
+    QCOMPARE(outer->clockHz, 300u);
+    QCOMPARE(outer->compileDefines, QStringList{QStringLiteral("DEVICE")});
+    for (const auto *d : {outer, sibling, unnamed}) {
+        QCOMPARE(d->family, QStringLiteral("First"));
+        QCOMPARE(d->subFamily, QStringLiteral("Outer"));
+        QCOMPARE(d->vendor, QStringLiteral("SubVendor"));
+        QCOMPARE(d->processorName, QStringLiteral("FamilyCore"));
+        QCOMPARE(d->compileHeader, QStringLiteral("outer.h"));
+        QCOMPARE(d->svdPath, QStringLiteral("family.svd"));
+        QCOMPARE(d->codeSizeBytes(), 0x1000u);
+        QCOMPARE(d->algorithms.size(), 1);
+    }
+    QCOMPARE(sibling->clockHz, 200u);
+    QCOMPARE(sibling->compileDefines, QStringList{QStringLiteral("FAMILY")});
+    QCOMPARE(unnamed->clockHz, 200u);
+    QCOMPARE(unnamed->compileDefines, sibling->compileDefines);
+    for (const auto *d : {subSibling, family}) {
+        QCOMPARE(d->vendor, QStringLiteral("FamilyVendor"));
+        QCOMPARE(d->processorName, QStringLiteral("FamilyCore"));
+        QCOMPARE(d->clockHz, 100u);
+        QCOMPARE(d->compileHeader, QStringLiteral("family.h"));
+        QCOMPARE(d->compileDefines, QStringList{QStringLiteral("FAMILY")});
+        QCOMPARE(d->svdPath, QStringLiteral("family.svd"));
+        QCOMPARE(d->codeSizeBytes(), 0x1000u);
+        QCOMPARE(d->algorithms.size(), 1);
+    }
+    QCOMPARE(subSibling->subFamily, QStringLiteral("Sibling"));
+    QVERIFY(family->subFamily.isEmpty());
+    QCOMPARE(next->family, QStringLiteral("Second"));
+    QCOMPARE(next->vendor, QStringLiteral("PackVendor"));
+    QVERIFY(next->subFamily.isEmpty());
+    QVERIFY(next->processorName.isEmpty());
+    QCOMPARE(next->clockHz, 0u);
+    QVERIFY(next->compileHeader.isEmpty());
+    QVERIFY(next->compileDefines.isEmpty());
+    QVERIFY(next->svdPath.isEmpty());
+    QVERIFY(next->memories.isEmpty());
+    QVERIFY(next->algorithms.isEmpty());
+}
+
+void DomainTests::pdscMergesInheritedMemoriesAndAlgorithms()
+{
+    const QByteArray xml = R"XML(<package><devices><family Dfamily="F">
+      <processor Pname="Core" Dclock="100"/>
+      <compile header="family.h" define="FAMILY"/>
+      <debug svd="family.svd"/>
+      <memory id="IROM1" name="NotTheKey" start="0x08000000" size="0x1000" startup="true" default="1"/>
+      <memory name="IRAM1" start="0x20000000" size="0x400" default="1"/>
+      <algorithm name="Flash/shared.FLM" start="0x08000000" size="0x8000" default="true"/>
+      <subFamily DsubFamily="S">
+        <memory id="IROM1" size="0x2000"/>
+        <memory name="IRAM1" size="0x800"/>
+        <algorithm name="Flash/shared.FLM" size="0x4000"/>
+        <device Dname="Override">
+          <processor Pname="DeviceCore"/>
+          <processor/>
+          <compile define="DEVICE"/>
+          <compile/>
+          <debug/>
+          <memory id="IROM1" start="0x08100000" default="false"/>
+          <memory id="IROM1" size="0x3000"/>
+          <memory id="IRAM1" default="0"/>
+          <memory name="IRAM2" start="0x10000000" size="0x100"/>
+          <algorithm name="Flash/shared.FLM" start="0x08100000" default="0"/>
+          <algorithm name="Flash/shared.FLM"/>
+          <algorithm name="Flash/extra.FLM" size="0x2000"/>
+        </device>
+        <device Dname="Sibling"/>
+      </subFamily>
+    </family></devices></package>)XML";
+    QString err;
+    const DeviceIndex idx = PdscReader::parse(xml, &err);
+    QVERIFY2(err.isEmpty(), qPrintable(err));
+    QCOMPARE(idx.count(), 2);
+    const auto *d = idx.find(QStringLiteral("Override"));
+    const auto *sibling = idx.find(QStringLiteral("Sibling"));
+    QVERIFY(d && sibling);
+    QCOMPARE(d->clockHz, 100u);
+    QCOMPARE(d->processorName, QStringLiteral("DeviceCore"));
+    QCOMPARE(d->compileHeader, QStringLiteral("family.h"));
+    QCOMPARE(d->compileDefines, QStringList{QStringLiteral("DEVICE")});
+    QCOMPARE(d->svdPath, QStringLiteral("family.svd"));
+    QCOMPARE(d->memories.size(), 3);
+    QVERIFY(!d->findMemory(QStringLiteral("NotTheKey")));
+    const auto *rom = d->findMemory(QStringLiteral("IROM1"));
+    const auto *ram = d->findMemory(QStringLiteral("IRAM1"));
+    QVERIFY(rom && ram && d->findMemory(QStringLiteral("IRAM2")));
+    QCOMPARE(rom->start, 0x08100000u);
+    QCOMPARE(rom->size, 0x3000u);
+    QVERIFY(rom->isStartup);
+    QVERIFY(!rom->isDefault);
+    QCOMPARE(ram->start, 0x20000000u);
+    QCOMPARE(ram->size, 0x800u);
+    QVERIFY(!ram->isStartup);
+    QVERIFY(!ram->isDefault);
+    QCOMPARE(d->algorithms.size(), 2);
+    QCOMPARE(d->algorithms.first().name, QStringLiteral("Flash/shared.FLM"));
+    QCOMPARE(d->algorithms.first().start, 0x08100000u);
+    QCOMPARE(d->algorithms.first().size, 0x4000u);
+    QVERIFY(!d->algorithms.first().isDefault);
+    QCOMPARE(d->algorithms.last().name, QStringLiteral("Flash/extra.FLM"));
+    QCOMPARE(sibling->memories.size(), 2);
+    QCOMPARE(sibling->codeSizeBytes(), 0x2000u);
+    QVERIFY(sibling->codeMemory());
+    QCOMPARE(sibling->codeMemory()->start, 0x08000000u);
+    QVERIFY(sibling->codeMemory()->isDefault);
+    QCOMPARE(sibling->algorithms.size(), 1);
+    QCOMPARE(sibling->algorithms.first().start, 0x08000000u);
+    QCOMPARE(sibling->algorithms.first().size, 0x4000u);
+    QVERIFY(sibling->algorithms.first().isDefault);
+}
+
+void DomainTests::pdscMaterializesVariantFacts()
+{
+    const QByteArray xml = R"XML(<package vendor="PackVendor" name="Variants"><devices>
+      <family Dfamily="F" Dvendor="FamilyVendor"><subFamily DsubFamily="S">
+        <processor Pname="Core" Dclock="100"/>
+        <compile header="family.h" define="FAMILY"/>
+        <debug svd="family.svd"/>
+        <memory id="IROM1" start="0x08000000" size="0x1000" startup="1" default="1"/>
+        <memory id="IRAM1" start="0x20000000" size="0x400"/>
+        <algorithm name="shared.FLM" start="0x08000000" size="0x8000" default="1"/>
+        <device Dname="BaseDevice">
+          <processor Dclock="200"/>
+          <compile header="base.h" define="BASE"/>
+          <debug svd="base.svd"/>
+          <memory id="IROM1" size="0x2000"/>
+          <variant Dvariant="VariantA" Dvendor="VariantVendor">
+            <processor Pname="VariantCore" Dclock="300"/>
+            <compile header="a.h" define="A EXTRA"/>
+            <debug svd="a.svd"/>
+            <memory id="IROM1" size="0x4000"/>
+            <memory id="IRAM1" size="0x800"/>
+            <algorithm name="shared.FLM" size="0x4000" default="false"/>
+          </variant>
+          <variant Dvariant="VariantB">
+            <processor Dclock="400"/>
+            <compile header="b.h" define="B"/>
+            <debug svd="b.svd"/>
+            <memory id="IROM1" size="0x8000"/>
+          </variant>
+          <variant Dvariant="InheritedVariant">
+            <processor/><compile/><debug/>
+            <memory id="IROM1"/><algorithm name="shared.FLM"/>
+          </variant>
+          <variant Dvariant="ClearedVariant" Dvendor="">
+            <processor Pname="" Dclock="0"/>
+            <compile header="" define=""/><debug svd=""/>
+            <memory id="IROM1" start="0" size="0" startup="0" default="false"/>
+            <algorithm name="shared.FLM" start="0" size="0" default="0"/>
+          </variant>
+        </device>
+      </subFamily></family>
+    </devices><release version="3.2.1"/></package>)XML";
+    QString err;
+    const DeviceIndex idx = PdscReader::parse(xml, &err);
+    QVERIFY2(err.isEmpty(), qPrintable(err));
+    QCOMPARE(idx.count(), 5);
+    const auto *base = idx.find(QStringLiteral("BaseDevice"));
+    const auto *a = idx.find(QStringLiteral("VariantA"));
+    const auto *b = idx.find(QStringLiteral("VariantB"));
+    const auto *inherited = idx.find(QStringLiteral("InheritedVariant"));
+    const auto *cleared = idx.find(QStringLiteral("ClearedVariant"));
+    QVERIFY(base && a && b && inherited && cleared);
+    QCOMPARE(base->variants, (QStringList{QStringLiteral("VariantA"), QStringLiteral("VariantB"),
+                                         QStringLiteral("InheritedVariant"), QStringLiteral("ClearedVariant")}));
+    QVERIFY(base->variantOf.isEmpty());
+    QCOMPARE(base->compileHeader, QStringLiteral("base.h"));
+    QCOMPARE(base->compileDefines, QStringList{QStringLiteral("BASE")});
+    QCOMPARE(base->svdPath, QStringLiteral("base.svd"));
+    QCOMPARE(base->processorName, QStringLiteral("Core"));
+    QCOMPARE(base->clockHz, 200u);
+    QCOMPARE(base->codeSizeBytes(), 0x2000u);
+    QCOMPARE(base->dataSizeBytes(), 0x400u);
+    QCOMPARE(base->algorithms.size(), 1);
+    QCOMPARE(base->algorithms.first().size, 0x8000u);
+    QVERIFY(base->algorithms.first().isDefault);
+    QCOMPARE(base->vendor, QStringLiteral("FamilyVendor"));
+    for (const auto *d : {base, a, b, inherited, cleared}) {
+        QCOMPARE(d->packName, QStringLiteral("PackVendor.Variants"));
+        QCOMPARE(d->packVersion, QStringLiteral("3.2.1"));
+        QCOMPARE(d->family, QStringLiteral("F"));
+        QCOMPARE(d->subFamily, QStringLiteral("S"));
+        QCOMPARE(d->memories.size(), 2);
+        QCOMPARE(d->algorithms.size(), 1);
+        QVERIFY(d->findMemory(QStringLiteral("IROM1")));
+        if (d != base) {
+            QCOMPARE(d->variantOf, base->name);
+            QVERIFY(d->variants.isEmpty());
+        }
+    }
+    QCOMPARE(a->name, QStringLiteral("VariantA"));
+    QCOMPARE(a->vendor, QStringLiteral("VariantVendor"));
+    QCOMPARE(a->compileHeader, QStringLiteral("a.h"));
+    QCOMPARE(a->compileDefines, (QStringList{QStringLiteral("A"), QStringLiteral("EXTRA")}));
+    QCOMPARE(a->svdPath, QStringLiteral("a.svd"));
+    QCOMPARE(a->processorName, QStringLiteral("VariantCore"));
+    QCOMPARE(a->clockHz, 300u);
+    QCOMPARE(a->codeSizeBytes(), 0x4000u);
+    QCOMPARE(a->dataSizeBytes(), 0x800u);
+    QCOMPARE(a->findMemory(QStringLiteral("IROM1"))->start, 0x08000000u);
+    QVERIFY(a->findMemory(QStringLiteral("IROM1"))->isStartup);
+    QVERIFY(a->findMemory(QStringLiteral("IROM1"))->isDefault);
+    QCOMPARE(a->algorithms.first().start, 0x08000000u);
+    QCOMPARE(a->algorithms.first().size, 0x4000u);
+    QVERIFY(!a->algorithms.first().isDefault);
+    QCOMPARE(b->name, QStringLiteral("VariantB"));
+    QCOMPARE(b->vendor, base->vendor);
+    QCOMPARE(b->compileHeader, QStringLiteral("b.h"));
+    QCOMPARE(b->compileDefines, QStringList{QStringLiteral("B")});
+    QCOMPARE(b->svdPath, QStringLiteral("b.svd"));
+    QCOMPARE(b->processorName, base->processorName);
+    QCOMPARE(b->clockHz, 400u);
+    QCOMPARE(b->codeSizeBytes(), 0x8000u);
+    QCOMPARE(b->dataSizeBytes(), base->dataSizeBytes());
+    QCOMPARE(b->algorithms.first().size, base->algorithms.first().size);
+    QVERIFY(b->algorithms.first().isDefault);
+    QCOMPARE(inherited->vendor, base->vendor);
+    QCOMPARE(inherited->compileHeader, base->compileHeader);
+    QCOMPARE(inherited->compileDefines, base->compileDefines);
+    QCOMPARE(inherited->svdPath, base->svdPath);
+    QCOMPARE(inherited->processorName, base->processorName);
+    QCOMPARE(inherited->clockHz, base->clockHz);
+    QCOMPARE(inherited->codeSizeBytes(), base->codeSizeBytes());
+    QCOMPARE(inherited->dataSizeBytes(), base->dataSizeBytes());
+    QCOMPARE(inherited->algorithms.first().size, base->algorithms.first().size);
+    QVERIFY(inherited->algorithms.first().isDefault);
+    QVERIFY(cleared->vendor.isEmpty());
+    QVERIFY(cleared->compileHeader.isEmpty());
+    QVERIFY(cleared->compileDefines.isEmpty());
+    QVERIFY(cleared->svdPath.isEmpty());
+    QVERIFY(cleared->processorName.isEmpty());
+    QCOMPARE(cleared->clockHz, 0u);
+    const auto *rom = cleared->findMemory(QStringLiteral("IROM1"));
+    QCOMPARE(rom->start, 0u);
+    QCOMPARE(rom->size, 0u);
+    QVERIFY(!rom->isStartup);
+    QVERIFY(!rom->isDefault);
+    QCOMPARE(cleared->algorithms.first().start, 0u);
+    QCOMPARE(cleared->algorithms.first().size, 0u);
+    QVERIFY(!cleared->algorithms.first().isDefault);
+}
+
+void DomainTests::pdscKeepsVariantSnapshotsStable()
+{
+    QByteArray xml = R"XML(<package><devices><family Dfamily="F">
+      <compile header="family.h"/>
+      <memory id="IROM1" start="0x08000000" size="4096" startup="1"/>
+      <algorithm name="shared.FLM" size="8192"/>
+      <device Dname="BaseDevice">)XML";
+    constexpr int variantCount = 128;
+    for (int i = 0; i < variantCount; ++i) {
+        xml += "<variant Dvariant=\"Variant" + QByteArray::number(i) + "\">";
+        xml += "<memory id=\"IROM1\" size=\"" + QByteArray::number(i + 1) + "\"/>";
+        xml += "<algorithm name=\"shared.FLM\" size=\"" + QByteArray::number(i + 2) + "\"/>";
+        xml += "</variant>";
+    }
+    xml += "</device><device Dname=\"Sibling\"/></family></devices></package>";
+    QString err;
+    const DeviceIndex idx = PdscReader::parse(xml, &err);
+    QVERIFY2(err.isEmpty(), qPrintable(err));
+    QCOMPARE(idx.count(), variantCount + 2);
+    const auto *base = idx.find(QStringLiteral("BaseDevice"));
+    const auto *sibling = idx.find(QStringLiteral("Sibling"));
+    QVERIFY(base && sibling);
+    QCOMPARE(base->variants.size(), variantCount);
+    QCOMPARE(base->codeSizeBytes(), 4096u);
+    QCOMPARE(base->algorithms.first().size, 8192u);
+    QCOMPARE(sibling->codeSizeBytes(), 4096u);
+    QCOMPARE(sibling->algorithms.first().size, 8192u);
+    QVERIFY(sibling->variants.isEmpty());
+    for (int i = 0; i < variantCount; ++i) {
+        const auto *d = idx.find(QStringLiteral("Variant%1").arg(i));
+        QVERIFY(d);
+        QCOMPARE(d->variantOf, base->name);
+        QCOMPARE(d->compileHeader, base->compileHeader);
+        QCOMPARE(d->memories.size(), 1);
+        QCOMPARE(d->codeSizeBytes(), quint32(i + 1));
+        QCOMPARE(d->algorithms.size(), 1);
+        QCOMPARE(d->algorithms.first().size, quint32(i + 2));
+    }
+}
+
+void DomainTests::pdscIgnoresUnrelatedFacts()
+{
+    const QByteArray xml = R"XML(<package vendor="Vendor" name="Pack">
+      <compile header="outside.h" define="OUTSIDE"/><processor Dclock="999"/>
+      <debug svd="outside.svd"/><memory id="IROM1" size="999"/>
+      <algorithm name="outside.FLM"/>
+      <components><family Dfamily="NotDevices"><device Dname="OutsideDevice"/></family></components>
+      <devices>
+        <compile header="devices.h"/><memory id="IROM1" size="999"/>
+        <device Dname="MissingFamily"/>
+        <family Dfamily="F">
+          <compile header="valid.h" define="VALID"/>
+          <processor Pname="Core" Dclock="100"/>
+          <debug svd="valid.svd"/>
+          <memory id="IROM1" start="0x08000000" size="4096" startup="1"/>
+          <algorithm name="valid.FLM" size="4096"/>
+          <extension>
+            <compile header="wrapped.h"/><memory id="IROM1" size="999"/>
+            <device Dname="WrappedDevice"/>
+          </extension>
+          <variant Dvariant="OrphanVariant"><compile header="orphan.h"/></variant>
+          <device Dname="ValidDevice">
+            <extension>
+              <compile header="wrapped-device.h" define="BAD"/>
+              <processor Pname="BadCore" Dclock="999"/><debug svd="bad.svd"/>
+              <memory id="IROM1" size="999"/><algorithm name="bad.FLM"/>
+              <variant Dvariant="WrappedVariant"/>
+              <subFamily DsubFamily="Bad"><device Dname="NestedDevice"/></subFamily>
+            </extension>
+          </device>
+        </family>
+      </devices>
+    </package>)XML";
+    QString err;
+    const DeviceIndex idx = PdscReader::parse(xml, &err);
+    QVERIFY2(err.isEmpty(), qPrintable(err));
+    QCOMPARE(idx.count(), 1);
+    const auto &d = idx.devices.first();
+    QCOMPARE(d.name, QStringLiteral("ValidDevice"));
+    QCOMPARE(d.family, QStringLiteral("F"));
+    QVERIFY(d.subFamily.isEmpty());
+    QCOMPARE(d.compileHeader, QStringLiteral("valid.h"));
+    QCOMPARE(d.compileDefines, QStringList{QStringLiteral("VALID")});
+    QCOMPARE(d.processorName, QStringLiteral("Core"));
+    QCOMPARE(d.clockHz, 100u);
+    QCOMPARE(d.svdPath, QStringLiteral("valid.svd"));
+    QCOMPARE(d.memories.size(), 1);
+    QCOMPARE(d.codeSizeBytes(), 4096u);
+    QCOMPARE(d.algorithms.size(), 1);
+    QCOMPARE(d.algorithms.first().name, QStringLiteral("valid.FLM"));
+    QVERIFY(d.variants.isEmpty());
+}
+
+void DomainTests::pdscPatchesLateMetadata()
+{
+    const QByteArray xml = R"XML(<package><devices>
+      <family Dfamily="F">
+        <device Dname="Base"><variant Dvariant="Variant"/></device>
+      </family>
+      <family Dfamily="G" Dvendor="DeviceVendor">
+        <device Dname="Other"><variant Dvariant="OtherVariant"/></device>
+      </family>
+    </devices><vendor>LateVendor</vendor><name>LatePack</name>
+    <releases><release version="2.0"/><release version="1.0"/></releases></package>)XML";
+    QString err;
+    const DeviceIndex idx = PdscReader::parse(xml, &err);
+    QVERIFY2(err.isEmpty(), qPrintable(err));
+    QCOMPARE(idx.count(), 4);
+    QCOMPARE(idx.vendor, QStringLiteral("LateVendor"));
+    QCOMPARE(idx.packName, QStringLiteral("LateVendor.LatePack"));
+    QCOMPARE(idx.packVersion, QStringLiteral("2.0"));
+    for (const auto &d : idx.devices) {
+        QCOMPARE(d.packName, idx.packName);
+        QCOMPARE(d.packVersion, idx.packVersion);
+        QCOMPARE(d.vendor, d.family == QStringLiteral("F") ? idx.vendor : QStringLiteral("DeviceVendor"));
+    }
+}
+
+void DomainTests::pdscInheritsLateParentDeclarations()
+{
+    // CMSIS-Pack 继承与声明顺序无关：写在设备之后的 family 事实仍要继承；
+    // 设备自己的同名声明优先于后写的父级声明。
+    const QByteArray xml = R"XML(<package vendor="V" name="P"><devices>
+      <family Dfamily="F">
+        <device Dname="Early">
+          <memory id="IROM1" size="0x1000"/>
+        </device>
+        <processor Pname="LateCore" Dclock="72"/>
+        <compile header="late.h" define="LATE"/>
+        <debug svd="late.svd"/>
+        <memory id="IROM1" start="0x08000000" size="0x8000" startup="1"/>
+        <memory id="IRAM1" start="0x20000000" size="0x2000"/>
+        <algorithm name="late.FLM" start="0x08000000" size="0x8000" default="1"/>
+        <device Dname="Late">
+          <variant Dvariant="LateVariant"/>
+        </device>
+      </family>
+    </devices></package>)XML";
+    QString err;
+    const DeviceIndex idx = PdscReader::parse(xml, &err);
+    QVERIFY2(err.isEmpty(), qPrintable(err));
+    QCOMPARE(idx.count(), 3);
+    const auto *early = idx.find(QStringLiteral("Early"));
+    const auto *late = idx.find(QStringLiteral("Late"));
+    const auto *variant = idx.find(QStringLiteral("LateVariant"));
+    QVERIFY(early && late && variant);
+    for (const auto *d : {early, late, variant}) {
+        QCOMPARE(d->processorName, QStringLiteral("LateCore"));
+        QCOMPARE(d->clockHz, 72u);
+        QCOMPARE(d->compileHeader, QStringLiteral("late.h"));
+        QCOMPARE(d->compileDefines, QStringList{QStringLiteral("LATE")});
+        QCOMPARE(d->svdPath, QStringLiteral("late.svd"));
+        QCOMPARE(d->memories.size(), 2);
+        QCOMPARE(d->dataSizeBytes(), 0x2000u);
+        QCOMPARE(d->algorithms.size(), 1);
+        QVERIFY(d->algorithms.first().isDefault);
+    }
+    QCOMPARE(early->codeSizeBytes(), 0x1000u);
+    QVERIFY(early->findMemory(QStringLiteral("IROM1"))->isStartup);
+    QCOMPARE(early->findMemory(QStringLiteral("IROM1"))->start, 0x08000000u);
+    QCOMPARE(late->codeSizeBytes(), 0x8000u);
+    QCOMPARE(late->variants, QStringList{QStringLiteral("LateVariant")});
+    QCOMPARE(variant->variantOf, QStringLiteral("Late"));
+    QCOMPARE(variant->codeSizeBytes(), 0x8000u);
+}
+
+void DomainTests::deviceIndexMatchesExplicitNamesOnly()
+{
+    DeviceDescriptor base;
+    base.name = QStringLiteral("Base");
+    base.variants = {QStringLiteral("Variant"), QStringLiteral("MissingAlias")};
+    DeviceDescriptor variant;
+    variant.name = QStringLiteral("Variant");
+    variant.variantOf = base.name;
+    DeviceIndex idx;
+    idx.devices = {base, variant};
+    QCOMPARE(idx.find(QStringLiteral("base")), &idx.devices.at(0));
+    QCOMPARE(idx.find(QStringLiteral(" variant ")), &idx.devices.at(1));
+    QVERIFY(!idx.find(QStringLiteral("MissingAlias")));
+    QVERIFY(!idx.find(QStringLiteral("VariantSuffix")));
+    QVERIFY(!idx.find(QStringLiteral(" ")));
+}
+
+void DomainTests::pdscRejectsMalformedXml()
+{
+    const QList<QByteArray> inputs = {
+        QByteArray(kPdsc).chopped(10),
+        QByteArrayLiteral("<package><devices><family><device Dname=\"D\"><variant Dvariant=\"V\"/>"
+                          "</device></family></devices><broken></package>"),
+        QByteArrayLiteral("<package><devices><family><device Dname=\"&undefined;\"/>"
+                          "</family></devices></package>")
+    };
+    for (const QByteArray &xml : inputs) {
+        QString err;
+        const DeviceIndex idx = PdscReader::parse(xml, &err);
+        QCOMPARE(idx.count(), 0);
+        QVERIFY2(err.contains(QStringLiteral("解析失败")), qPrintable(err));
+    }
 }
 
 void DomainTests::ldScriptUsesDeviceMemory()
@@ -146,6 +661,198 @@ void DomainTests::ldScriptWithoutMemoryFails()
     QVERIFY(!err.isEmpty());
 }
 
+void DomainTests::partitionLayoutAcceptsValidLayouts()
+{
+    DeviceDescriptor d;
+    d.name = QStringLiteral("STM32F103ZE");
+    d.memories = {{QStringLiteral("IROM1"), 0x08000000, 0x80000, true, true},
+                  {QStringLiteral("IRAM1"), 0x20000000, 0x10000, false, false}};
+
+    PartitionLayout layout;
+    layout.partitions = {{QStringLiteral("BOOT"), PartitionKind::Boot, 0x08000000, 0x4000},
+                         {QStringLiteral("APP"), PartitionKind::App, 0x08004000, 0x78000},
+                         {QStringLiteral("PARAM"), PartitionKind::Param, 0x0807C000, 0x4000}};
+    layout.activeImage = QStringLiteral("APP");
+    QString err;
+    QVERIFY2(PartitionLayoutValidator::validate(layout, d, &err), qPrintable(err));
+
+    // 双 App OTA：双 Boot + AppA/AppB + 参数区，恰好铺满 512K
+    PartitionLayout ota;
+    ota.partitions = {{QStringLiteral("BL1"), PartitionKind::Boot, 0x08000000, 0x2000},
+                      {QStringLiteral("OTA_A"), PartitionKind::App, 0x08002000, 0x3E000},
+                      {QStringLiteral("OTA_B"), PartitionKind::App, 0x08040000, 0x3E000},
+                      {QStringLiteral("CAL"), PartitionKind::Param, 0x0807E000, 0x2000}};
+    ota.activeImage = QStringLiteral("OTA_A");
+    QVERIFY2(PartitionLayoutValidator::validate(ota, d, &err), qPrintable(err));
+
+    // 单 App：无 Boot 无 Param
+    PartitionLayout single;
+    single.partitions = {{QStringLiteral("APP"), PartitionKind::App, 0x08000000, 0x80000}};
+    single.activeImage = QStringLiteral("APP");
+    QVERIFY2(PartitionLayoutValidator::validate(single, d, &err), qPrintable(err));
+
+    // 空布局合法（生成器按无分区处理）
+    QVERIFY(PartitionLayoutValidator::validate(PartitionLayout{}, d, &err));
+
+    // 名称归一为符号/区名形式
+    QCOMPARE(PartitionLayoutValidator::regionName(QStringLiteral("ota_a")),
+             QStringLiteral("OTA_A"));
+}
+
+void DomainTests::partitionLayoutRejectsBadLayouts()
+{
+    DeviceDescriptor d;
+    d.name = QStringLiteral("STM32F103ZE");
+    d.memories = {{QStringLiteral("IROM1"), 0x08000000, 0x80000, true, true},
+                  {QStringLiteral("IRAM1"), 0x20000000, 0x10000, false, false}};
+    DeviceDescriptor noCode;
+    noCode.name = QStringLiteral("NoCode");
+
+    const auto expectFail = [](const char *what, const PartitionLayout &layout,
+                               const DeviceDescriptor &dev, const QString &needle) {
+        QString err;
+        const bool ok = PartitionLayoutValidator::validate(layout, dev, &err);
+        QVERIFY2(!ok, qPrintable(QStringLiteral("%1：校验意外通过").arg(QLatin1String(what))));
+        QVERIFY2(err.contains(needle), qPrintable(err));
+    };
+
+    expectFail("名称以数字开头",
+               PartitionLayout{{{QStringLiteral("9BAD"), PartitionKind::Boot, 0x08000000, 0x4000},
+                                {QStringLiteral("APP"), PartitionKind::App, 0x08004000, 0x78000}},
+                               QStringLiteral("APP")},
+               d, QStringLiteral("不是合法标识符"));
+
+    expectFail("名称含连字符",
+               PartitionLayout{{{QStringLiteral("A-B"), PartitionKind::Boot, 0x08000000, 0x4000},
+                                {QStringLiteral("APP"), PartitionKind::App, 0x08004000, 0x78000}},
+                               QStringLiteral("APP")},
+               d, QStringLiteral("不是合法标识符"));
+
+    expectFail("名称过长",
+               PartitionLayout{{{QStringLiteral("ABCDEFGHIJKLMNOPQ"), PartitionKind::App,
+                                 0x08000000, 0x80000}},
+                               QStringLiteral("ABCDEFGHIJKLMNOPQ")},
+               d, QStringLiteral("不是合法标识符"));
+
+    expectFail("大小写重复",
+               PartitionLayout{{{QStringLiteral("app"), PartitionKind::Boot, 0x08000000, 0x4000},
+                                {QStringLiteral("APP"), PartitionKind::App, 0x08004000, 0x78000}},
+                               QStringLiteral("APP")},
+               d, QStringLiteral("重复"));
+
+    expectFail("无 App",
+               PartitionLayout{{{QStringLiteral("BOOT"), PartitionKind::Boot, 0x08000000, 0x4000},
+                                {QStringLiteral("PARAM"), PartitionKind::Param, 0x08004000, 0x4000}},
+                               QStringLiteral("BOOT")},
+               d, QStringLiteral("至少需要一个 App"));
+
+    expectFail("地址重叠",
+               PartitionLayout{{{QStringLiteral("BOOT"), PartitionKind::Boot, 0x08000000, 0x4000},
+                                {QStringLiteral("APP"), PartitionKind::App, 0x08002000, 0x78000}},
+                               QStringLiteral("APP")},
+               d, QStringLiteral("重叠"));
+
+    expectFail("起始未对齐",
+               PartitionLayout{{{QStringLiteral("APP"), PartitionKind::App, 0x08000100, 0x78000}},
+                               QStringLiteral("APP")},
+               d, QStringLiteral("512 字节对齐"));
+
+    expectFail("长度未对齐",
+               PartitionLayout{{{QStringLiteral("APP"), PartitionKind::App, 0x08000000, 0x300}},
+                               QStringLiteral("APP")},
+               d, QStringLiteral("512 字节对齐"));
+
+    expectFail("零长度",
+               PartitionLayout{{{QStringLiteral("APP"), PartitionKind::App, 0x08000000, 0}},
+                               QStringLiteral("APP")},
+               d, QStringLiteral("512 字节对齐"));
+
+    expectFail("超出代码区",
+               PartitionLayout{{{QStringLiteral("APP"), PartitionKind::App, 0x0807C000, 0x8000}},
+                               QStringLiteral("APP")},
+               d, QStringLiteral("超出器件代码区"));
+
+    expectFail("activeImage 为空",
+               PartitionLayout{{{QStringLiteral("BOOT"), PartitionKind::Boot, 0x08000000, 0x4000},
+                                {QStringLiteral("APP"), PartitionKind::App, 0x08004000, 0x78000}},
+                               QString()},
+               d, QStringLiteral("activeImage"));
+
+    expectFail("activeImage 未命中",
+               PartitionLayout{{{QStringLiteral("BOOT"), PartitionKind::Boot, 0x08000000, 0x4000},
+                                {QStringLiteral("APP"), PartitionKind::App, 0x08004000, 0x78000}},
+                               QStringLiteral("NOPE")},
+               d, QStringLiteral("activeImage"));
+
+    expectFail("activeImage 指向参数区",
+               PartitionLayout{{{QStringLiteral("BOOT"), PartitionKind::Boot, 0x08000000, 0x4000},
+                                {QStringLiteral("APP"), PartitionKind::App, 0x08004000, 0x78000},
+                                {QStringLiteral("PARAM"), PartitionKind::Param, 0x0807C000, 0x4000}},
+                               QStringLiteral("PARAM")},
+               d, QStringLiteral("activeImage"));
+
+    expectFail("器件无代码区",
+               PartitionLayout{{{QStringLiteral("APP"), PartitionKind::App, 0x08000000, 0x80000}},
+                               QStringLiteral("APP")},
+               noCode, QStringLiteral("没有可用的代码区"));
+}
+
+void DomainTests::ldScriptForLayoutLinksActiveRegion()
+{
+    DeviceDescriptor d;
+    d.name = QStringLiteral("STM32F103ZE");
+    d.packName = QStringLiteral("Keil.STM32F1xx_DFP");
+    d.packVersion = QStringLiteral("2.4.0");
+    d.memories = {{QStringLiteral("IROM1"), 0x08000000, 0x80000, true, true},
+                  {QStringLiteral("IRAM1"), 0x20000000, 0x10000, false, false}};
+
+    PartitionLayout layout;
+    layout.partitions = {{QStringLiteral("BOOT"), PartitionKind::Boot, 0x08000000, 0x4000},
+                         {QStringLiteral("APP"), PartitionKind::App, 0x08004000, 0x78000},
+                         {QStringLiteral("PARAM"), PartitionKind::Param, 0x0807C000, 0x4000}};
+    layout.activeImage = QStringLiteral("APP");
+
+    QString err;
+    const QString ld = LdScriptBuilder::buildForLayout(d, layout, &err);
+    QVERIFY2(!ld.isEmpty(), qPrintable(err));
+
+    // 每个分区一个 MEMORY 区：Boot/App 可执行，Param 只读
+    QVERIFY(ld.contains(QStringLiteral("  BOOT (rx)  : ORIGIN = 0x08000000, LENGTH = 0x00004000")));
+    QVERIFY(ld.contains(QStringLiteral("  APP  (rx)  : ORIGIN = 0x08004000, LENGTH = 0x00078000")));
+    QVERIFY(ld.contains(QStringLiteral("  PARAM (r)   : ORIGIN = 0x0807C000, LENGTH = 0x00004000")));
+    QVERIFY(ld.contains(QStringLiteral("  RAM   (rwx) : ORIGIN = __RAM_BASE, LENGTH = __RAM_SIZE")));
+
+    // 代码段落在活动镜像区，脚本里不再出现 FLASH
+    QVERIFY(ld.contains(QStringLiteral("  } > APP")));
+    QVERIFY(!ld.contains(QStringLiteral("> FLASH")));
+
+    // 分区符号全量给出（Param 区没有段，只有符号）
+    QVERIFY(ld.contains(QStringLiteral("__BOOT_BASE = 0x08000000;")));
+    QVERIFY(ld.contains(QStringLiteral("__BOOT_SIZE = 0x00004000;")));
+    QVERIFY(ld.contains(QStringLiteral("__APP_BASE = 0x08004000;")));
+    QVERIFY(ld.contains(QStringLiteral("__APP_SIZE = 0x00078000;")));
+    QVERIFY(ld.contains(QStringLiteral("__PARAM_BASE = 0x0807C000;")));
+    QVERIFY(ld.contains(QStringLiteral("__PARAM_SIZE = 0x00004000;")));
+
+    // RAM 常量与运行时结构不受分区影响
+    QVERIFY(ld.contains(QStringLiteral("__RAM_BASE = 0x20000000;")));
+    QVERIFY(ld.contains(QStringLiteral(".data : AT (__etext)")));
+    QVERIFY(ld.contains(QStringLiteral("ASSERT(")));
+    QVERIFY(ld.contains(QStringLiteral("启动镜像 = APP")));
+
+    // 空布局与 buildFor 字节级一致
+    const QString plain = LdScriptBuilder::buildFor(d, &err);
+    QVERIFY2(!plain.isEmpty(), qPrintable(err));
+    QCOMPARE(LdScriptBuilder::buildForLayout(d, PartitionLayout{}, &err), plain);
+
+    // 非法布局：返回空串并置 error
+    PartitionLayout bad = layout;
+    bad.partitions[0].start = 0x08002000;    // 与 APP 重叠
+    QString badErr;
+    QVERIFY(LdScriptBuilder::buildForLayout(d, bad, &badErr).isEmpty());
+    QVERIFY2(badErr.contains(QStringLiteral("重叠")), qPrintable(badErr));
+}
+
 void DomainTests::svdInterruptsParsedAndDeduped()
 {
     QString err;
@@ -172,6 +879,156 @@ void DomainTests::svdTruncatedKeepsEntries()
         &err);
     QCOMPARE(entries.size(), 1);
     QVERIFY(!err.isEmpty());   // 只报错，不丢数据
+}
+
+// ---- 设备头 IRQn_Type 解析（审核问题 11）----
+
+namespace {
+
+// 仿 stm32f10x.h 的密度分派骨架：同一 IRQ 号在不同密度下名字不同（F1 实情：
+// HD 的 25 号叫 TIM1_UP，XL 叫 TIM1_UP_TIM9）
+QByteArray f1StyleHeader()
+{
+    return QByteArrayLiteral(
+        "#ifndef __STM32F10x_H\n"
+        "#define __STM32F10x_H\n"
+        "\n"
+        "#ifdef USE_STDPERIPH_DRIVER\n"
+        "#include \"stm32f10x_conf.h\"\n"
+        "#endif\n"
+        "\n"
+        "#if !defined (STM32F10X_LD) && !defined (STM32F10X_HD) && !defined (STM32F10X_XL)\n"
+        " #error \"Please select first the target STM32F10x device\"\n"
+        "#endif\n"
+        "\n"
+        "#ifdef STM32F10X_XL\n"
+        "typedef enum IRQn_Type\n"
+        "{\n"
+        "  WWDG_IRQn = 0,\n"
+        "  TIM1_BRK_TIM9_IRQn = 24,\n"
+        "  TIM1_UP_TIM9_IRQn = 25,\n"
+        "} IRQn_Type;\n"
+        "#else\n"
+        "typedef enum IRQn_Type\n"
+        "{\n"
+        "  WWDG_IRQn = 0,\n"
+        "  TIM1_UP_IRQn = 25,\n"
+        "  DMA2_Channel4_5_IRQn = 59,\n"
+        "} IRQn_Type;\n"
+        "#endif\n"
+        "\n"
+        "#endif /* __STM32F10x_H */\n");
+}
+
+} // namespace
+
+void DomainTests::headerIrqsDispatchesDensityBranches()
+{
+    // 密度 define 吃进来才分派对分支：HD 走 #else，XL 走 #ifdef —— 名字对不上的
+    // 正是 SVD 的痛处（TIM1_UP vs TIM1_UP_TIM10/TIM9）
+    const QStringList hd{QStringLiteral("STM32F10X_HD")};
+    const QStringList xl{QStringLiteral("STM32F10X_XL")};
+
+    const QStringList hdNames = HeaderIrqs::externalNames(f1StyleHeader(), hd);
+    QCOMPARE(hdNames.size(), 60);
+    QCOMPARE(hdNames.at(0), QStringLiteral("WWDG"));
+    QCOMPARE(hdNames.at(25), QStringLiteral("TIM1_UP"));
+    QCOMPARE(hdNames.at(59), QStringLiteral("DMA2_Channel4_5"));
+
+    const QStringList xlNames = HeaderIrqs::externalNames(f1StyleHeader(), xl);
+    QCOMPARE(xlNames.size(), 26);   // 向量长度 = 头里最大 IRQn 号 + 1（XL 段最大 25）
+    QCOMPARE(xlNames.at(24), QStringLiteral("TIM1_BRK_TIM9"));
+    QCOMPARE(xlNames.at(25), QStringLiteral("TIM1_UP_TIM9"));
+    QVERIFY(!xlNames.contains(QStringLiteral("TIM1_UP")));   // 名字去掉 _IRQn 后缀
+}
+
+void DomainTests::headerIrqsFillsGapsAndStopsAtFirstEnum()
+{
+    // 枚举号不连续（0 → 25）：中间的号用空串占位，保证向量表下标 = 真实 IRQn
+    const QStringList hd{QStringLiteral("STM32F10X_HD")};
+    const QStringList names = HeaderIrqs::externalNames(f1StyleHeader(), hd);
+    QCOMPARE(names.at(1).isEmpty(), true);
+    QCOMPARE(names.at(24).isEmpty(), true);
+    QCOMPARE(names.size(), 60);   // 最大号 59 → 尺寸 60
+
+    // 头里如果还有第二个枚举（如非 IRQn 的枚举），只认第一段 typedef enum
+    QByteArray dup = QByteArrayLiteral(
+        "#define D\n"
+        "#ifdef D\n"
+        "typedef enum IRQn_Type { A_IRQn = 0, B_IRQn = 1 } IRQn_Type;\n"
+        "#endif\n"
+        "typedef enum { OTHER_A = 0, OTHER_B = 1 } Other;\n");
+    const QStringList two = HeaderIrqs::externalNames(dup, {QStringLiteral("D")});
+    QCOMPARE(two.size(), 2);
+    QCOMPARE(two.at(0), QStringLiteral("A"));
+    QCOMPARE(two.at(1), QStringLiteral("B"));
+}
+
+void DomainTests::headerIrqsEvaluatesConditions()
+{
+    const QByteArray header = QByteArrayLiteral(
+        "#define HAS_HD 1\n"
+        "#ifdef HAS_HD\n"
+        "typedef enum IRQn_Type { X_IRQn = 0, Y_IRQn = 3 } IRQn_Type;\n"
+        "#else\n"
+        "typedef enum IRQn_Type { ONLY_HSI_IRQn = 0 } IRQn_Type;\n"
+        "#endif\n");
+    const QStringList names = HeaderIrqs::externalNames(header, {});
+    QCOMPARE(names.size(), 4);
+    QCOMPARE(names.at(0), QStringLiteral("X"));
+    QCOMPARE(names.at(3), QStringLiteral("Y"));
+
+    // #if defined(A) && !defined(B)：B 未定义 → 走该分支
+    const QByteArray cond = QByteArrayLiteral(
+        "#if defined(STM32F10X_HD) && !defined(STM32F10X_XL)\n"
+        "typedef enum IRQn_Type { H_D_IRQn = 2 } IRQn_Type;\n"
+        "#elif defined(STM32F10X_XL)\n"
+        "typedef enum IRQn_Type { XL_ONLY_IRQn = 4 } IRQn_Type;\n"
+        "#endif\n");
+    const QStringList a = HeaderIrqs::externalNames(
+        cond, {QStringLiteral("STM32F10X_HD")});
+    QCOMPARE(a.size(), 3);
+    QCOMPARE(a.at(2), QStringLiteral("H_D"));
+    const QStringList b = HeaderIrqs::externalNames(
+        cond, {QStringLiteral("STM32F10X_XL")});
+    QCOMPARE(b.size(), 5);
+    QCOMPARE(b.at(4), QStringLiteral("XL_ONLY"));
+
+    // 不支持的表达式（算术比较）按 false 处理：宁可落 SVD 兜底也不抽错集合
+    const QByteArray unsupported = QByteArrayLiteral(
+        "#if (FOO == 1)\n"
+        "typedef enum IRQn_Type { BAD_IRQn = 0 } IRQn_Type;\n"
+        "#else\n"
+        "typedef enum IRQn_Type { GOOD_IRQn = 1 } IRQn_Type;\n"
+        "#endif\n");
+    const QStringList safe = HeaderIrqs::externalNames(unsupported, {});
+    QCOMPARE(safe.size(), 2);
+    QVERIFY(safe.at(0).isEmpty());
+    QCOMPARE(safe.at(1), QStringLiteral("GOOD"));
+
+    // #ifndef 反向分支
+    const QByteArray inverted = QByteArrayLiteral(
+        "#ifndef NOT_SET\n"
+        "typedef enum IRQn_Type { INVERTED_IRQn = 0 } IRQn_Type;\n"
+        "#endif\n");
+    const QStringList inv = HeaderIrqs::externalNames(inverted, {});
+    QCOMPARE(inv.size(), 1);
+    QCOMPARE(inv.at(0), QStringLiteral("INVERTED"));
+}
+
+void DomainTests::headerIrqsMissingEnumReportsError()
+{
+    QString err;
+    const QStringList none = HeaderIrqs::externalNames(
+        QByteArrayLiteral("#include <stdint.h>\n"), {}, &err);
+    QVERIFY(none.isEmpty());
+    QVERIFY(!err.isEmpty());
+
+    // define 不齐时 ST 头的 #error 保护块生效 → 同样抽不出枚举（生成器退回 SVD）
+    err.clear();
+    const QStringList guarded = HeaderIrqs::externalNames(f1StyleHeader(), {}, &err);
+    QVERIFY(guarded.isEmpty());
+    QVERIFY(!err.isEmpty());
 }
 
 void DomainTests::pdscRejectsTooDeepNesting()

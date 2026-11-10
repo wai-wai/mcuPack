@@ -9,6 +9,7 @@
 //
 // 注意：这里刻意**不**断言"排版好看"，只断言"事实有没有落进去"。
 
+#include "partitions.h"
 #include "project_renderer.h"
 
 #include <QtTest>
@@ -27,6 +28,12 @@ private slots:
     void mainSkipsLedWhenPortEmpty();
     void systemClockCarriesHse();
     void readmeCountsInterrupts();
+    void cStringEscapesQuotesAndControlChars();
+    void jsonEscapeKeepsPresetsValid();
+    void presetsEscapeUserStrings();
+    void mainPrintfKeepsDeviceOutOfFormatString();
+    void uartBrrUsesTheRightClockDomain();
+    void partitionsHeaderEmitsRegionMacros();
 };
 
 void TestRenderer::cmakeListsCarriesElfSuffix()
@@ -105,6 +112,141 @@ void TestRenderer::readmeCountsInterrupts()
                                                       QStringLiteral("Keil.STM32F1xx_DFP@2.4.0"), 60);
     QVERIFY(txt.contains(QStringLiteral("60 个外设中断")));
     QVERIFY(txt.contains(QStringLiteral("Keil.STM32F1xx_DFP@2.4.0")));
+}
+
+// 审核问题 10：外部字符串进 C 字符串字面量必须转义——引号/反斜杠改变语义，
+// 控制字符用三位八进制（\x 会把后面的十六进制字符吃进同一个转义）。
+void TestRenderer::cStringEscapesQuotesAndControlChars()
+{
+    QCOMPARE(ProjectRenderer::cStringLiteral(QStringLiteral("STM32F103ZE")),
+             QStringLiteral("STM32F103ZE"));
+    QCOMPARE(ProjectRenderer::cStringLiteral(QStringLiteral("a\"b")),
+             QStringLiteral("a\\\"b"));
+    QCOMPARE(ProjectRenderer::cStringLiteral(QStringLiteral("a\\b")),
+             QStringLiteral("a\\\\b"));
+    QCOMPARE(ProjectRenderer::cStringLiteral(QStringLiteral("a\nb")),
+             QStringLiteral("a\\nb"));
+    QCOMPARE(ProjectRenderer::cStringLiteral(QStringLiteral("a\tb")),
+             QStringLiteral("a\\tb"));
+    QCOMPARE(ProjectRenderer::cStringLiteral(QString(QChar(0x1B))),
+             QStringLiteral("\\033"));
+    QCOMPARE(ProjectRenderer::cStringLiteral(QString(QChar(0x7F))),
+             QStringLiteral("\\177"));
+    // \033 后跟字母不能被吞：三位八进制保证下一位原样
+    QCOMPARE(ProjectRenderer::cStringLiteral(QString(QChar(0x1B)) + QLatin1Char('a')),
+             QStringLiteral("\\033a"));
+}
+
+void TestRenderer::jsonEscapeKeepsPresetsValid()
+{
+    QCOMPARE(ProjectRenderer::jsonEscape(QStringLiteral("a\"b")),
+             QStringLiteral("a\\\"b"));
+    QCOMPARE(ProjectRenderer::jsonEscape(QStringLiteral("a\\b")),
+             QStringLiteral("a\\\\b"));
+    QCOMPARE(ProjectRenderer::jsonEscape(QStringLiteral("a\nb\tc")),
+             QStringLiteral("a\\nb\\tc"));
+    QCOMPARE(ProjectRenderer::jsonEscape(QString(QChar(0x01))),
+             QStringLiteral("\\u0001"));
+    QCOMPARE(ProjectRenderer::jsonEscape(QStringLiteral("plain")),
+             QStringLiteral("plain"));
+}
+
+// 审核问题 10：preset 是严格 JSON，用户输入（工程名、路径、cStd、优化档）先转义再拼。
+void TestRenderer::presetsEscapeUserStrings()
+{
+    GenerationRequest req;
+    req.gccDir = QStringLiteral("C:/my gcc");      // 带空格的路径照样合法
+    req.cStd = QStringLiteral("c11");
+    req.optLevelDebug = QStringLiteral("-Og");
+    const QString presets = ProjectRenderer::presetsSource(
+        QStringLiteral("we\"ird"), req, QStringLiteral("cortex-m3"), true, true);
+    QVERIFY(presets.contains(QStringLiteral("\"displayName\": \"we\\\"ird (Debug)\"")));
+    QVERIFY(presets.contains(QStringLiteral("\"displayName\": \"we\\\"ird (Release)\"")));
+    QVERIFY(presets.contains(QStringLiteral("\"MCU_GCC_DIR\": \"C:/my gcc\"")));
+    QVERIFY(presets.contains(QStringLiteral("\"MCU_LD_SCRIPT\": \"${sourceDir}/ld/we\\\"ird.ld\"")));
+    // 上面转义后的 JSON 必须还能被解析回原值
+    const QJsonDocument doc = QJsonDocument::fromJson(presets.toUtf8());
+    QVERIFY2(doc.isObject(), "presetsSource 的输出不是合法 JSON");
+    QCOMPARE(doc.object().value(QStringLiteral("configurePresets")).toArray().at(0)
+                 .toObject().value(QStringLiteral("displayName")).toString(),
+             QStringLiteral("we\"ird (Debug)"));
+}
+
+void TestRenderer::mainPrintfKeepsDeviceOutOfFormatString()
+{
+    GenerationRequest req;
+    req.ledPort = QStringLiteral("-");
+    const QString mainC = ProjectRenderer::mainSource(
+        QStringLiteral("stm32f10x.h"), QStringLiteral("We%rd\"X"), req);
+    // 器件名不得进格式串；作 %s 的实参要转义
+    QVERIFY(mainC.contains(QStringLiteral("printf(\"\\r\\n[mcupack] %s ready, core %lu Hz\\r\\n\", "
+                                         "\"We%rd\\\"X\", (unsigned long)SystemCoreClock);")));
+}
+
+// 审核问题 7：BRR 必须按 APB 时钟域算 —— USART1 在 APB2（=主频）；
+// USART2/3 在 APB1，时钟在运行期读 CFGR 的 PPRE1 位域（时钟降级后 CFGR 仍保留 ÷2）。
+void TestRenderer::uartBrrUsesTheRightClockDomain()
+{
+    QStringList warnings;
+    const QString uart1 = ProjectRenderer::syscallsSource(
+        QStringLiteral("stm32f10x.h"), QStringLiteral("USART1"), &warnings);
+    QVERIFY(uart1.contains(QStringLiteral("USART1->BRR = (SystemCoreClock + baud / 2u) / baud;")));
+    QVERIFY(!uart1.contains(QStringLiteral("ppre1")));
+    QVERIFY(warnings.isEmpty());
+
+    const QString uart2 = ProjectRenderer::syscallsSource(
+        QStringLiteral("stm32f10x.h"), QStringLiteral("USART2"), &warnings);
+    QVERIFY(uart2.contains(QStringLiteral("RCC->APB1ENR |= RCC_APB1ENR_USART2EN;")));
+    QVERIFY(uart2.contains(QStringLiteral("const uint32_t ppre1 = (RCC->CFGR >> 8) & 0x7u;")));
+    QVERIFY(uart2.contains(QStringLiteral("if (ppre1 >= 0x4u)")));
+    QVERIFY(uart2.contains(QStringLiteral("pclk >>= (ppre1 - 0x3u);")));
+    QVERIFY(uart2.contains(QStringLiteral("USART2->BRR = (pclk + baud / 2u) / baud;")));
+    QVERIFY(!uart2.contains(QStringLiteral("USART2->BRR = (SystemCoreClock")));
+    QVERIFY(warnings.isEmpty());
+
+    const QString uart3 = ProjectRenderer::syscallsSource(
+        QStringLiteral("stm32f10x.h"), QStringLiteral("USART3"), nullptr);
+    QVERIFY(uart3.contains(QStringLiteral("USART3->BRR = (pclk + baud / 2u) / baud;")));
+
+    // 不支持的串口：告警并回退 USART1，不悄悄生成错的东西
+    warnings.clear();
+    const QString bad = ProjectRenderer::syscallsSource(
+        QStringLiteral("stm32f10x.h"), QStringLiteral("UART4"), &warnings);
+    QVERIFY(!warnings.isEmpty());
+    QVERIFY(bad.contains(QStringLiteral("USART1->BRR = (SystemCoreClock + baud / 2u) / baud;")));
+
+    const QString off = ProjectRenderer::syscallsSource(
+        QStringLiteral("stm32f10x.h"), QStringLiteral("-"), nullptr);
+    QVERIFY(!off.contains(QStringLiteral("BRR")));
+    QVERIFY(off.contains(QStringLiteral("(void)baud;")));
+}
+
+// 分区布局：partitions.h 的宏必须与 ld 的 MEMORY 区、__<NAME>_* 符号一一对应，
+// 启动镜像额外给 ACTIVE 宏（应用程序用它判断自己落在哪个分区）。
+void TestRenderer::partitionsHeaderEmitsRegionMacros()
+{
+    Domain::PartitionLayout layout;
+    layout.partitions = {{QStringLiteral("boot"), Domain::PartitionKind::Boot, 0x08000000u, 0x4000u},
+                         {QStringLiteral("app"), Domain::PartitionKind::App, 0x08004000u, 0x78000u},
+                         {QStringLiteral("param"), Domain::PartitionKind::Param, 0x0807C000u, 0x4000u}};
+    layout.activeImage = QStringLiteral("app");
+
+    const QString h = ProjectRenderer::partitionsHeader(layout);
+    QVERIFY(h.contains(QStringLiteral("#define MCUPACK_REGION_BOOT_BASE 0x08000000u")));
+    QVERIFY(h.contains(QStringLiteral("#define MCUPACK_REGION_BOOT_SIZE 0x00004000u")));
+    QVERIFY(h.contains(QStringLiteral("#define MCUPACK_REGION_APP_BASE 0x08004000u")));
+    QVERIFY(h.contains(QStringLiteral("#define MCUPACK_REGION_APP_SIZE 0x00078000u")));
+    QVERIFY(h.contains(QStringLiteral("#define MCUPACK_REGION_PARAM_BASE 0x0807C000u")));
+    QVERIFY(h.contains(QStringLiteral("#define MCUPACK_REGION_PARAM_SIZE 0x00004000u")));
+    QVERIFY(h.contains(QStringLiteral("#define MCUPACK_ACTIVE_IMAGE_APP 1")));
+    QVERIFY(!h.contains(QStringLiteral("MCUPACK_ACTIVE_IMAGE_BOOT")));
+    QVERIFY(!h.contains(QStringLiteral("MCUPACK_ACTIVE_IMAGE_PARAM")));
+    // include 守卫 + 可独立编译的形状
+    QVERIFY(h.contains(QStringLiteral("#ifndef MCUPACK_PARTITIONS_H")));
+    QVERIFY(h.contains(QStringLiteral("#endif /* MCUPACK_PARTITIONS_H */")));
+
+    // 生成文本一律 CRLF：每个 LF 都必须是 CRLF 的一部分
+    QCOMPARE(h.count(QLatin1Char('\n')), h.count(QStringLiteral("\r\n")));
 }
 
 QTEST_GUILESS_MAIN(TestRenderer)

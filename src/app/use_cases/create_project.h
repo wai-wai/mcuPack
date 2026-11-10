@@ -32,4 +32,9 @@ struct CreatedProject
 // 同步、可控、可测：不弹窗、不碰 QWidget、不做事后交互。
 CreatedProject createProject(const GenerationRequest &request);
 
+// "哪个文件算工程"的规则只在这里写一次（CMakeLists.txt / .uvprojx / .ewp），
+// createProject 用它挑 projectFile，renderProject 用它标 OpenProjectAttribute。
+// 返回值空 = 清单里没有工程入口。
+QString projectEntryFile(const QStringList &paths);
+
 } // namespace McuPack::App

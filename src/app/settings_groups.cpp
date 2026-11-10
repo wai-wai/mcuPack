@@ -41,6 +41,7 @@ constexpr const char *kForce            = "gen/force";
 
 constexpr const char *kDebugBackend     = "debug/backend";
 constexpr const char *kProbePref        = "debug/probePreference";
+constexpr const char *kLastProbeSerial  = "debug/lastProbeSerial";
 constexpr const char *kPortBase         = "debug/portBase";
 constexpr const char *kFreezeWatchdog   = "debug/freezeWatchdog";
 constexpr const char *kFlashVerify      = "debug/flashVerify";
@@ -305,6 +306,7 @@ DebugOptions DebugSettings::read() const
     DebugOptions opt;
     opt.backend = str(kDebugBackend, QStringLiteral("pyocd"));
     opt.probePreference = str(kProbePref, QStringLiteral("jlink-first"));
+    opt.lastProbeSerial = str(kLastProbeSerial, QString());
     const int port = number(kPortBase, 3333);
     opt.portBase = (port < 1024 || port > 65500) ? 3333 : port;
     opt.freezeWatchdog = flag(kFreezeWatchdog, true);
@@ -320,6 +322,7 @@ void DebugSettings::write(const DebugOptions &opt)
     const DebugOptions def;   // 默认实例：判定「这个字段用户动过没有」
     putIfNotDefault(kDebugBackend, opt.backend, def.backend);
     putIfNotDefault(kProbePref, opt.probePreference, def.probePreference);
+    putIfNotDefault(kLastProbeSerial, opt.lastProbeSerial.trimmed(), def.lastProbeSerial);
     putIfNotDefault(kPortBase, opt.portBase, def.portBase);
     putIfNotDefault(kFreezeWatchdog, opt.freezeWatchdog, def.freezeWatchdog);
     putIfNotDefault(kFlashVerify, opt.flashVerify, def.flashVerify);

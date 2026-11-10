@@ -13,6 +13,7 @@
 #pragma once
 
 #include "devicedescriptor.h"
+#include "partitions.h"
 
 #include <QString>
 
@@ -43,6 +44,14 @@ public:
     // 便捷：configFor + build
     static QString buildFor(const DeviceDescriptor &dev, QString *error = nullptr,
                             quint32 stackSize = 0x400, quint32 heapSize = 0xC00);
+
+    // 带分区布局：每个分区一个 MEMORY 区（Boot/App 为 rx，Param 为 r），
+    // 全部代码段落在 activeImage 区，__<NAME>_BASE/__<NAME>_SIZE 符号覆盖全部分区
+    // （Param 区没有段，只有符号）。空布局与 buildFor 字节级一致。
+    // 布局非法（见 PartitionLayoutValidator）时返回空串并置 error。
+    static QString buildForLayout(const DeviceDescriptor &dev, const PartitionLayout &layout,
+                                  QString *error = nullptr, quint32 stackSize = 0x400,
+                                  quint32 heapSize = 0xC00);
 };
 
 } // namespace McuPack::Domain

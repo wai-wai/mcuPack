@@ -16,7 +16,35 @@ private slots:
     void deviceResolverPrefersLongestPrefix();
     void generateF103Ze();
     void generateVct6UsesSmallerMemory();
+    void generateWithPartitionsEmitsHeaderAndLayoutLd();
+    void generateRejectsInvalidPartitions();
     void unimplementedTemplateRejected();
+    void deviceSupportGateRejectsNonF1();
+    void rejectsInvalidLedPortAndPin();
+    void missingCmsisRequiredHeaderFails();
+    void missingDeviceHeaderFails();
     void generationDefaultsFindToolchain();
     void generatedProjectJsonReadsBack();
+    void rejectsUnsafeProjectNames_data();
+    void rejectsUnsafeProjectNames();
+    void acceptsPortableProjectName();
+    void failedAssetReadPreservesExistingProject();
+    void outputConflictPreservesExistingProject();
+    void rejectsUnsafeOutputPaths_data();
+    void rejectsUnsafeOutputPaths();
+    void rejectsDuplicateOutputPaths();
+    void rejectsLinkedOutputPaths_data();
+    void rejectsLinkedOutputPaths();
+    void rollsBackCommittedFiles();
+    void rollsBackCreatedDirectories();
+    void preservesUnrelatedFilesOnSuccess();
+    void hiddenFilesRequireOverwrite();
+#ifdef Q_OS_WIN
+    void rollsBackWhenExistingFileIsLocked();
+    void rejectsUnavailableOutputRoot();
+    void rollbackReportsLockedCreatedDirectory();
+#else
+    void stagesInsideOutputWhenParentReadOnly();
+#endif
+    void resolvesVariantFacts();
 };

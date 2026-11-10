@@ -45,6 +45,12 @@ public:
     // 对指定器件，检查该模板的必需资产是否齐全（此处只校验“pack 内是否可见”）
     static QStringList missingAssets(const TemplateSpec &spec, const Domain::DeviceDescriptor &dev,
                                      const QStringList &packEntries);
+
+    // 模板的寄存器级实现面向特定系列（REG 目前是 STM32F1）：器件不匹配时
+    // 返回给人看的原因，匹配返回空。“能解析这个器件”不等于“能生成可运行的
+    // 工程”，这道门槛在生成前挡住（审核问题 6）。
+    static QString deviceSupportError(const TemplateSpec &spec,
+                                      const Domain::DeviceDescriptor &dev);
 };
 
 } // namespace McuPack::App

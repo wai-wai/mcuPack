@@ -8,12 +8,14 @@
 // 可以脱机断言 —— 这是"把编排从 UI 里拉出来"的可验证回报，不是目录搬家。
 
 #include "use_cases/create_project.h"
+#include "use_cases/render_project.h"
 #include "use_cases/run_selfcheck.h"
 #include "pack_report.h"
 #include "use_cases/scan_devices.h"
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -60,6 +62,9 @@ private slots:
     void createProjectReportsEntryFile();
     void createProjectRejectsEmptyOutputDir();
     void createProjectRejectsMissingPack();
+    void renderProjectWritesNothingToDisk();
+    void renderProjectToleratesNonEmptyDir();
+    void renderProjectRejectsMissingPack();
     void scanFindsMiniPack();
     void scanReportsBadRoot();
     void loadIndexFindsDeviceByVariant();
@@ -119,6 +124,96 @@ void TestUseCases::createProjectRejectsMissingPack()
     const App::CreatedProject created = App::createProject(req);
     QVERIFY(!created.ok);
     QVERIFY(!created.error.isEmpty());
+}
+
+namespace {
+bool dirIsEmpty(const QString &path)
+{
+    return QDir(path).entryList(QDir::AllEntries | QDir::Hidden | QDir::System
+                                | QDir::NoDotAndDotDot).isEmpty();
+}
+} // namespace
+
+// v2.36：向导工厂走这条路径。渲染绝不能写盘 —— Qt Creator 的 promptOverwrite
+// 只看"盘上有没有文件"，我们若在它检查前落盘，每次生成都会弹覆盖框。
+void TestUseCases::renderProjectWritesNothingToDisk()
+{
+    const QString pack = miniPack();
+    QVERIFY2(QFileInfo::exists(pack), qPrintable(pack));
+
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+
+    App::GenerationRequest req;
+    req.packPath = pack;
+    req.deviceName = QStringLiteral("STM32F103ZE");
+    req.outputDir = tmp.path();
+    req.projectName = QStringLiteral("stm32f103ze");
+    req.gccDir = repoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+    req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+    req.cmsisIncludeDir = repoRoot() + QStringLiteral("/tests/data/cmsis/Include");
+
+    const App::RenderedProjectOutcome rendered = App::renderProject(req);
+    QVERIFY2(rendered.ok, qPrintable(rendered.error));
+    QVERIFY(!rendered.files.isEmpty());
+    QVERIFY(rendered.projectFile.endsWith(QStringLiteral("CMakeLists.txt")));
+    // 清单里的路径 = outputDir + 相对路径，内容不许是空的
+    bool hasCmake = false;
+    for (const App::RenderedFile &file : rendered.files) {
+        QVERIFY(file.path.startsWith(QDir::cleanPath(tmp.path())));
+        QVERIFY(!file.contents.isEmpty());
+        if (file.path.endsWith(QStringLiteral("CMakeLists.txt")))
+            hasCmake = true;
+    }
+    QVERIFY(hasCmake);
+    QVERIFY2(dirIsEmpty(tmp.path()), "renderProject 之后输出目录必须仍然是空的");
+}
+
+// 输出目录非空时 render 不拦：覆盖与否不是渲染的决定，是覆盖对话框的决定。
+// 且调用方目录里的原有文件必须原样保留。
+void TestUseCases::renderProjectToleratesNonEmptyDir()
+{
+    const QString pack = miniPack();
+    QVERIFY2(QFileInfo::exists(pack), qPrintable(pack));
+
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString preExisting = tmp.filePath(QStringLiteral("user.txt"));
+    QFile keeper(preExisting);
+    QVERIFY2(keeper.open(QIODevice::WriteOnly), "预置文件建不出来");
+    keeper.write("user data");
+    keeper.close();
+
+    App::GenerationRequest req;
+    req.packPath = pack;
+    req.deviceName = QStringLiteral("STM32F103ZE");
+    req.outputDir = tmp.path();
+    req.gccDir = repoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+    req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+    req.cmsisIncludeDir = repoRoot() + QStringLiteral("/tests/data/cmsis/Include");
+
+    const App::RenderedProjectOutcome rendered = App::renderProject(req);
+    QVERIFY2(rendered.ok, qPrintable(rendered.error));
+    QCOMPARE(QFileInfo(preExisting).size(), qint64(9));
+    // 原有文件不在清单里 —— 清单只描述"我们要写的"，不含别人的
+    for (const App::RenderedFile &file : rendered.files)
+        QVERIFY(file.path != preExisting);
+}
+
+void TestUseCases::renderProjectRejectsMissingPack()
+{
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    App::GenerationRequest req;
+    req.packPath = tmp.path() + QStringLiteral("/not-a-pack.pack");
+    req.deviceName = QStringLiteral("STM32F103ZE");
+    req.outputDir = tmp.path();
+
+    const App::RenderedProjectOutcome rendered = App::renderProject(req);
+    QVERIFY(!rendered.ok);
+    QVERIFY(!rendered.error.isEmpty());
+    QVERIFY(rendered.files.isEmpty());
+    QVERIFY2(dirIsEmpty(tmp.path()), "失败路径同样不许写盘");
 }
 
 void TestUseCases::scanFindsMiniPack()

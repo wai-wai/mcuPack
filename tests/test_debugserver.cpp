@@ -13,12 +13,14 @@
 
 using McuPack::Infra::DebugBackend;
 using McuPack::Infra::DebugServerPlan;
+using McuPack::Infra::DebugServerRequest;
 using McuPack::Infra::DebugServerSupervisor;
 using McuPack::Infra::buildDebugServerPlan;
 using McuPack::Infra::debugBackendFromName;
 using McuPack::Infra::debugBackendName;
 using McuPack::Infra::buildGdbArguments;
 using McuPack::Infra::GdbSessionOptions;
+using McuPack::Infra::normalizeConnectMode;
 using McuPack::Infra::parseListeningPort;
 using McuPack::Infra::pickFreeTcpPort;
 using McuPack::Infra::splitCompleteLines;
@@ -28,6 +30,19 @@ namespace {
 QString systemExe(const QString &name)
 {
     return QStringLiteral("C:/Windows/System32/") + name;
+}
+
+DebugServerRequest serverReq(DebugBackend backend, const QString &exe, const QString &target,
+                             const QString &pack, int port, bool freeze)
+{
+    DebugServerRequest req;
+    req.backend = backend;
+    req.executable = exe;
+    req.targetName = target;
+    req.packPath = pack;
+    req.gdbPort = port;
+    req.freezeWatchdog = freeze;
+    return req;
 }
 
 // 假 GDB server：真进程、真 stdout、需要被真杀掉
@@ -58,11 +73,10 @@ bool processExists(qint64 pid)
 
 void TestDebugServer::pyOcdPlanCarriesTargetPortAndPack()
 {
-    const DebugServerPlan p = buildDebugServerPlan(DebugBackend::PyOcd,
-                                                   QStringLiteral("D:/tools/pyocd/pyocd.exe"),
-                                                   QStringLiteral("STM32F103ZET6"),
-                                                   QStringLiteral("E:/packs/Keil.STM32F1xx_DFP.pack"),
-                                                   3333, true);
+    const DebugServerPlan p = buildDebugServerPlan(serverReq(
+        DebugBackend::PyOcd, QStringLiteral("D:/tools/pyocd/pyocd.exe"),
+        QStringLiteral("STM32F103ZET6"), QStringLiteral("E:/packs/Keil.STM32F1xx_DFP.pack"),
+        3333, true));
     QVERIFY(p.isValid());
     const QString args = p.arguments.join(QLatin1Char(' '));
     QVERIFY(args.startsWith(QStringLiteral("gdbserver")));
@@ -75,10 +89,9 @@ void TestDebugServer::pyOcdPlanCarriesTargetPortAndPack()
 
 void TestDebugServer::jlinkPlanUsesItsOwnFlagShape()
 {
-    const DebugServerPlan p = buildDebugServerPlan(DebugBackend::JLink,
-                                                   QStringLiteral("D:/SEGGER/JLinkGDBServerCL.exe"),
-                                                   QStringLiteral("STM32F103ZE"),
-                                                   QString(), 3400, false);
+    const DebugServerPlan p = buildDebugServerPlan(serverReq(
+        DebugBackend::JLink, QStringLiteral("D:/SEGGER/JLinkGDBServerCL.exe"),
+        QStringLiteral("STM32F103ZE"), QString(), 3400, false));
     QVERIFY(p.isValid());
     const QString args = p.arguments.join(QLatin1Char(' '));
     QVERIFY(args.contains(QStringLiteral("-device STM32F103ZE")));
@@ -89,10 +102,9 @@ void TestDebugServer::jlinkPlanUsesItsOwnFlagShape()
 
 void TestDebugServer::openOcdIsNotSilentlyFake()
 {
-    const DebugServerPlan p = buildDebugServerPlan(DebugBackend::OpenOcd,
-                                                   QStringLiteral("D:/openocd/openocd.exe"),
-                                                   QStringLiteral("STM32F103ZE"),
-                                                   QString(), 3333, true);
+    const DebugServerPlan p = buildDebugServerPlan(serverReq(
+        DebugBackend::OpenOcd, QStringLiteral("D:/openocd/openocd.exe"),
+        QStringLiteral("STM32F103ZE"), QString(), 3333, true));
     QVERIFY(!p.isValid());
     QVERIFY(p.error.contains(QStringLiteral("OpenOCD")));
     QVERIFY(p.arguments.isEmpty());   // 宁可不拼，也别拼一条只会报错的命令
@@ -100,18 +112,61 @@ void TestDebugServer::openOcdIsNotSilentlyFake()
 
 void TestDebugServer::missingExecutableExplainsWhy()
 {
-    const DebugServerPlan p = buildDebugServerPlan(DebugBackend::PyOcd, QString(),
-                                                   QStringLiteral("STM32F103ZET6"), QString(),
-                                                   3333, true);
+    const DebugServerPlan p = buildDebugServerPlan(serverReq(
+        DebugBackend::PyOcd, QString(), QStringLiteral("STM32F103ZET6"), QString(), 3333, true));
     QVERIFY(!p.isValid());
     QVERIFY(!p.error.isEmpty());
     QVERIFY(p.error.contains(QStringLiteral("pyocd.exe")));
 
-    const DebugServerPlan noTarget = buildDebugServerPlan(DebugBackend::PyOcd,
-                                                          QStringLiteral("pyocd.exe"), QString(),
-                                                          QString(), 3333, true);
+    const DebugServerPlan noTarget = buildDebugServerPlan(serverReq(
+        DebugBackend::PyOcd, QStringLiteral("pyocd.exe"), QString(), QString(), 3333, true));
     QVERIFY(!noTarget.isValid());
     QVERIFY(noTarget.error.contains(QStringLiteral("器件名")));
+}
+
+void TestDebugServer::probeUidAndConnectModeReachTheCommandLine()
+{
+    // M47：多探针时靠 uid 钉死哪一块；老 ST-Link 靠 under-reset 才连得上
+    DebugServerRequest req = serverReq(DebugBackend::PyOcd,
+                                       QStringLiteral("D:/tools/pyocd/pyocd.exe"),
+                                       QStringLiteral("STM32F103ZET6"), QString(), 3333, true);
+    req.probeUid = QStringLiteral("070000011A5A5CC6...");
+    req.connectMode = QStringLiteral("under-reset");
+    const DebugServerPlan p = buildDebugServerPlan(req);
+    QVERIFY(p.isValid());
+    const QString args = p.arguments.join(QLatin1Char(' '));
+    QVERIFY(args.contains(QStringLiteral("--uid 070000011A5A5CC6...")));
+    QVERIFY(args.contains(QStringLiteral("--connect under-reset")));
+
+    // 端口顺延重拼时 uid/连接模式不能被弄丢
+    QVERIFY(p.probeUid == req.probeUid);
+    QCOMPARE(p.connectMode, QStringLiteral("under-reset"));
+
+    // pre-reset 也认；大小写与下划线变体归一化
+    QCOMPARE(normalizeConnectMode(QStringLiteral("Pre_Reset")), QStringLiteral("pre-reset"));
+    QCOMPARE(normalizeConnectMode(QStringLiteral("AUTO")), QString());
+    QCOMPARE(normalizeConnectMode(QStringLiteral("hot-plug")), QString());   // 认不出 → 宁缺勿错
+
+    // J-Link 用 -select USB=<sn>；连接模式没有等价参数，必须留 note 不许静默吞掉
+    DebugServerRequest jl = serverReq(DebugBackend::JLink,
+                                      QStringLiteral("D:/SEGGER/JLinkGDBServerCL.exe"),
+                                      QStringLiteral("STM32F103ZE"), QString(), 3333, false);
+    jl.probeUid = QStringLiteral("59701234");
+    jl.connectMode = QStringLiteral("under-reset");
+    const DebugServerPlan pj = buildDebugServerPlan(jl);
+    QVERIFY(pj.isValid());
+    const QString jargs = pj.arguments.join(QLatin1Char(' '));
+    QVERIFY(jargs.contains(QStringLiteral("-select USB=59701234")));
+    QVERIFY2(pj.notes.join(QLatin1Char(' ')).contains(QStringLiteral("under-reset")),
+             "J-Link 的连接模式只能进 notes，静默吞掉会让用户以为生效了");
+
+    // 认不出的连接模式：不加参数也不报错（宁缺勿错），但 plan 里不留脏值
+    DebugServerRequest bad = req;
+    bad.connectMode = QStringLiteral("hot-plug");
+    const DebugServerPlan pb = buildDebugServerPlan(bad);
+    QVERIFY(pb.isValid());
+    QVERIFY(!pb.arguments.join(QLatin1Char(' ')).contains(QStringLiteral("--connect")));
+    QCOMPARE(pb.connectMode, QString());
 }
 
 void TestDebugServer::portBumpsWhenPreferredIsTaken()

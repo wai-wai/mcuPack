@@ -29,31 +29,23 @@ ResolvedDevice DeviceResolver::resolve(const Domain::DeviceIndex &index, const Q
     if (wanted.isEmpty())
         return r;
 
-    // 1) 器件名全等
+    // 1) 独立条目名称全等（包括 variant）
     for (const auto &d : index.devices) {
         if (normalize(d.name) == wanted) {
             r.device = &d;
-            r.strategy = QStringLiteral("exact-name");
+            r.strategy = d.variantOf.isEmpty() ? QStringLiteral("exact-name")
+                                              : QStringLiteral("exact-variant");
             return r;
         }
     }
 
-    // 2) 订购型号全等（pack 带 <variant> 时走这条）
-    for (const auto &d : index.devices) {
-        for (const QString &v : d.variants) {
-            if (normalize(v) == wanted) {
-                r.device = &d;
-                r.strategy = QStringLiteral("exact-variant");
-                return r;
-            }
-        }
-    }
-
-    // 3) 最长器件名前缀：STM32F103VCT6 → STM32F103VC
+    // 2) 最长基础器件名前缀：STM32F103VCT6 → STM32F103VC
     //    限制：器件名至少 8 字符；剩余后缀不超过 4 字符（封装 1~2 + 温度 1~2）
     const Domain::DeviceDescriptor *best = nullptr;
     int bestLen = 0;
     for (const auto &d : index.devices) {
+        if (!d.variantOf.isEmpty())
+            continue;
         const QString dn = normalize(d.name);
         if (dn.size() < 8 || wanted.size() <= dn.size())
             continue;

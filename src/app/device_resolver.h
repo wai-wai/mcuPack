@@ -26,7 +26,7 @@ struct ResolvedDevice
 class DeviceResolver
 {
 public:
-    // 三级匹配：器件名全等 → 订购型号全等 → 最长器件名前缀
+    // 独立器件/variant 名称全等 → 最长基础器件名前缀
     static ResolvedDevice resolve(const Domain::DeviceIndex &index, const QString &query);
 };
 

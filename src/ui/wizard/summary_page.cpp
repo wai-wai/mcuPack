@@ -3,9 +3,11 @@
 
 #include "wizard/summary_page.h"
 
+#include "partitions.h"
 #include "template_catalog.h"
 #include "wizard/debug_page.h"
 #include "wizard/pack_device_page.h"
+#include "wizard/partition_page.h"
 #include "wizard/project_page.h"
 #include "wizard/template_page.h"
 #include "wizard/toolchain_page.h"
@@ -18,16 +20,18 @@
 namespace McuPack::Ui {
 
 SummaryPage::SummaryPage(ProjectPage *project, PackDevicePage *device, TemplatePage *tpl,
-                         ToolchainPage *tool, DebugPage *debug, QWidget *parent)
+                         PartitionPage *partition, ToolchainPage *tool, DebugPage *debug,
+                         QWidget *parent)
     : QWizardPage(parent)
     , m_project(project)
     , m_device(device)
     , m_template(tpl)
+    , m_partition(partition)
     , m_toolchain(tool)
     , m_debug(debug)
 {
     setTitle(tr("P6 · 汇总"));
-    setSubTitle(tr("点「完成」后才会写盘；写盘只由 ProjectGenerator 做。"));
+    setSubTitle(tr("点「完成」后才会写盘：清单先在内存里渲染，落盘交给 Qt Creator，覆盖前逐文件询问。"));
 
     m_view = new QTextBrowser(this);
     m_view->setOpenExternalLinks(false);
@@ -85,6 +89,28 @@ void SummaryPage::initializePage()
                                          .arg(m_template->ledActiveLow() ? tr("（低电平点亮）")
                                                                          : QString()));
 
+    // ---- 分区 ----
+    const Domain::PartitionLayout layout = m_partition->partitionLayout();
+    if (layout.isEmpty()) {
+        lines << tr("分区：单镜像（不分区）");
+    } else {
+        QStringList parts;
+        quint32 total = 0;
+        for (const auto &p : std::as_const(layout.partitions)) {
+            const char *kindName = p.kind == Domain::PartitionKind::Boot
+                                       ? "boot"
+                                       : (p.kind == Domain::PartitionKind::Param ? "param" : "app");
+            parts << QStringLiteral("%1(%2K %3)")
+                         .arg(p.name.toHtmlEscaped())
+                         .arg(p.size / 1024)
+                         .arg(QLatin1String(kindName));
+            total += p.size;
+        }
+        lines << tr("分区：%1；启动镜像 %2，共 %3 KB")
+                     .arg(parts.join(QStringLiteral(" + ")), layout.activeImage.toHtmlEscaped())
+                     .arg(total / 1024);
+    }
+
     // ---- 工具链 ----
     lines << tr("gcc：%1（%2）")
                  .arg(QDir::toNativeSeparators(m_toolchain->gccDir()),
@@ -105,11 +131,14 @@ void SummaryPage::initializePage()
 
     // ---- 文件 ----
     lines << QStringLiteral("<hr><b>%1</b>").arg(tr("生成器会落盘这些（实际清单以生成结果为准）："));
-    lines << QStringLiteral("CMakeLists.txt · CMakePresets.json · README.md · "
-                            "cmake/arm-none-eabi.cmake · ld/&lt;器件&gt;.ld · "
-                            "src/{startup,system_clock,syscalls,main}.c · "
-                            "include/{器件头, system_stm32f10x.h, core_*.h, cmsis_*.h} · "
-                            "mcupack/mcu_project.json");
+    const QString fileList = QStringLiteral(
+        "CMakeLists.txt · CMakePresets.json · README.md · cmake/arm-none-eabi.cmake · "
+        "ld/&lt;器件&gt;.ld · src/{startup,system_clock,syscalls,main}.c · "
+        "include/{器件头, system_stm32f10x.h, core_*.h, cmsis_*.h} · mcupack/mcu_project.json");
+    if (layout.isEmpty())
+        lines << fileList;
+    else
+        lines << QStringLiteral("%1 · <b>src/partitions.h</b>").arg(fileList);
     lines << QStringLiteral("<i>%1</i>")
                  .arg(tr("实际 Flash/RAM 占用要等编译后才知道（生成阶段没有 size 结果），"
                          "所以这里不给预测数字。"));

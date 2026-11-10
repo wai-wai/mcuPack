@@ -28,7 +28,13 @@ QString toSlash(QString p);
 // 内核名 → CMSIS Core 头文件名（cortex-m3 → core_cm3.h）
 QString coreHeaderFor(const QString &cpu);
 
-// 启动文件：向量表来自 SVD，系统异常 16 项固定
+// 外部字符串（器件名、工程名等）进 C 字符串字面量前的转义（审核问题 10）
+QString cStringLiteral(const QString &raw);
+
+// 同上，写进 CMakePresets.json 的值用 JSON 转义
+QString jsonEscape(const QString &raw);
+
+// 启动文件：向量表按 IRQn 序对齐设备头（SVD 只是兜底），系统异常 16 项固定
 QString startupSources(const QVector<QString> &vectors, const QString &device);
 
 // 合成 system_stm32f10x.h（M63）：器件头会无条件 include 它，部分 pack 里没有
@@ -39,6 +45,10 @@ QString systemClockSource(const QString &deviceHeader, quint32 hseHz);
 QString syscallsSource(const QString &deviceHeader, const QString &uartName, QStringList *warnings);
 
 QString mainSource(const QString &deviceHeader, const QString &device, const GenerationRequest &req);
+
+// 分区布局头（src/partitions.h）：MCUPACK_REGION_<NAME>_BASE/SIZE 与启动镜像宏，
+// 地址与 ld/<工程>.ld 的 MEMORY 区一一对应。布局为空时调用方不应生成该文件。
+QString partitionsHeader(const Domain::PartitionLayout &layout);
 
 QString cmakeListsSource(const QString &projectName, const QStringList &defines);
 

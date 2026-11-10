@@ -15,8 +15,12 @@ add_library(mcupack_domain STATIC
   domain/pdsc_reader.cpp
   domain/svd_interrupts.h
   domain/svd_interrupts.cpp
+  domain/header_irqs.h
+  domain/header_irqs.cpp
   domain/ld_script_builder.h
   domain/ld_script_builder.cpp
+  domain/partitions.h
+  domain/partitions.cpp
   domain/toolchain_profile.h
   domain/toolchain_profile.cpp
 )
@@ -37,6 +41,8 @@ add_library(mcupack_infra STATIC
   # M35：探针枚举（只回答"有哪些探针"，用哪个由 D30 决定）
   infra/probe/probe_detector.h
   infra/probe/probe_detector.cpp
+  infra/probe/probe_selector.h
+  infra/probe/probe_selector.cpp
   # v2.31：写盘归 infra（原先藏在生成器的匿名 namespace 里）
   infra/fs/file_writer.h
   infra/fs/file_writer.cpp
@@ -68,6 +74,8 @@ add_library(mcupack_app STATIC
   app/environment_check_task.cpp
   app/pack_scan_task.h
   app/pack_scan_task.cpp
+  app/probe_scan_task.h
+  app/probe_scan_task.cpp
   app/pack_parse_task.h
   app/pack_parse_task.cpp
   app/generation_defaults.h
@@ -84,6 +92,9 @@ add_library(mcupack_app STATIC
   # §5.2 用例层（v2.30）：一个用例一个文件，UI/线程类只做壳
   app/use_cases/create_project.h
   app/use_cases/create_project.cpp
+  # v2.36：向导工厂的 generateFiles 必须无副作用 —— 渲染进内存，写盘交给 Qt Creator
+  app/use_cases/render_project.h
+  app/use_cases/render_project.cpp
   app/use_cases/scan_devices.h
   app/use_cases/scan_devices.cpp
   app/use_cases/run_selfcheck.h
@@ -111,6 +122,8 @@ add_library(mcupack_ui STATIC
   ui/wizard/pack_device_page.cpp
   ui/wizard/template_page.h
   ui/wizard/template_page.cpp
+  ui/wizard/partition_page.h
+  ui/wizard/partition_page.cpp
   ui/wizard/toolchain_page.h
   ui/wizard/toolchain_page.cpp
   ui/wizard/debug_page.h

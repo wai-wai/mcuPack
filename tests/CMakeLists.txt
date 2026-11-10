@@ -75,10 +75,24 @@ add_executable(test_settings_ui test_settings_ui.cpp)
 target_link_libraries(test_settings_ui PRIVATE mcupack_ui Qt6::Test Qt6::Core Qt6::Widgets)
 add_test(NAME settings_ui COMMAND test_settings_ui)
 
+# 分区向导页的真控件测试：offscreen 真点预设、真改表格，断言布局还原与 isComplete。
+add_executable(test_partition_page test_partition_page.cpp)
+target_link_libraries(test_partition_page PRIVATE mcupack_ui Qt6::Test Qt6::Core Qt6::Widgets)
+add_test(NAME partition_page COMMAND test_partition_page)
+
+# 工程向导第 1 页的真控件测试（M50）：真打非 ASCII / 结尾点 / 超长路径，
+# 断言「该拦的拦、该提醒的提醒」与 isComplete 联动。
+add_executable(test_project_page
+  test_project_page.cpp
+  test_project_page.h
+)
+target_link_libraries(test_project_page PRIVATE mcupack_ui Qt6::Test Qt6::Core Qt6::Widgets)
+add_test(NAME project_page COMMAND test_project_page)
+
 if (MSVC)
   foreach (tgt test_domain test_generator test_settings test_pack_locator test_debugserver
                test_probedetector test_locator test_usecases test_renderer test_layering
-               test_settings_ui)
+               test_settings_ui test_partition_page test_project_page)
     target_compile_options(${tgt} PRIVATE /utf-8 /W3 /permissive-)
   endforeach ()
 endif ()

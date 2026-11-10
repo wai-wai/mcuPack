@@ -71,11 +71,32 @@ extern GPIO_TypeDef sim_gpioa, sim_gpiob, sim_gpioc, sim_gpiod, sim_gpioe, sim_g
 #define RCC_CFGR_SWS_HSI    (0u << 2)
 #define RCC_CFGR_SWS_PLL    (2u << 2)
 #define RCC_CFGR_HPRE_DIV1  (0u << 4)
-#define RCC_CFGR_PPRE1_DIV2 (2u << 8)
+/* RM0008：PPRE1 位域 [10:8]，100b（=4<<8）才是 ÷2 —— 与真实 stm32f10x.h 的 0x400 一致 */
+#define RCC_CFGR_PPRE1_DIV2 (4u << 8)
 #define RCC_CFGR_PPRE2_DIV1 (0u << 11)
 #define RCC_CFGR_ADCPRE_DIV6 (2u << 14)
 #define RCC_CFGR_PLLSRC     (1u << 16)
 #define RCC_CFGR_PLLMULL9   (7u << 18)
+
+/* ---- USART（sim_uart 用：syscalls.c 的波特率与发送路径）---- */
+typedef struct {
+    volatile uint32_t SR, DR, BRR, CR1;
+} USART_TypeDef;
+
+extern USART_TypeDef sim_usart1, sim_usart2, sim_usart3;
+
+#define USART1 (&sim_usart1)
+#define USART2 (&sim_usart2)
+#define USART3 (&sim_usart3)
+
+#define RCC_APB2ENR_USART1EN (1u << 4)
+#define RCC_APB1ENR_USART2EN (1u << 17)
+#define RCC_APB1ENR_USART3EN (1u << 18)
+
+#define USART_SR_TXE        (1u << 7)
+#define USART_CR1_RE        (1u << 2)
+#define USART_CR1_TE        (1u << 3)
+#define USART_CR1_UE        (1u << 13)
 
 /* 生成代码的 delay() 用 CMSIS 的 __NOP() 做最小延时，这里换成计数桩：
  * sim_nop() 每被调用一次就前进一步，靠它把「delay 循环」变成可观测的时间轴。 */

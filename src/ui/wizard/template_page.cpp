@@ -98,8 +98,10 @@ TemplatePage::TemplatePage(App::SettingsStore &settings, QWidget *parent)
 
     // ---- 串口 ----
     m_uart = new QComboBox(this);
+    // 名字与取值都要进 userData：printfUart() 读 currentData()，只放文本的话
+    // 选 USART2/3 会拿到空串，生成器静默回退 USART1（审核问题 7）。
     for (const char *u : {"USART1", "USART2", "USART3"})
-        m_uart->addItem(QString::fromLatin1(u));
+        m_uart->addItem(QString::fromLatin1(u), QString::fromLatin1(u));
     m_uart->addItem(tr("关闭（不用 printf）"), QStringLiteral("-"));
     const QString defaultUart = settings.generate().read().printfUart;
     for (int i = 0; i < m_uart->count(); ++i) {

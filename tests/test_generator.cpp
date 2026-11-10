@@ -8,6 +8,9 @@
 #include "test_generator.h"
 
 #include "device_resolver.h"
+#include "fs/file_writer.h"
+#include "ld_script_builder.h"
+#include "pdsc_reader.h"
 #include "mcu_project_file.h"
 #include "project_generator.h"
 #include "template_catalog.h"
@@ -18,7 +21,15 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QProcess>
 #include <QTemporaryDir>
+
+#include <atomic>
+#include <chrono>
+#include <thread>
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#endif
 #include <QCoreApplication>
 #include <QTest>
 
@@ -67,6 +78,100 @@ QString readFile(const QString &path)
     return QString::fromUtf8(f.readAll());
 }
 
+bool writeFixtureFile(const QString &path, const QByteArray &data)
+{
+    if (!QDir().mkpath(QFileInfo(path).absolutePath()))
+        return false;
+    QFile file(path);
+    return file.open(QIODevice::WriteOnly) && file.write(data) == data.size();
+}
+
+// —— 最小 zip 打包助手（stored 模式）——仓库只有读端（QZipReader），测试要造 pack
+// 必须自己写。只支持“无压缩单文件条目”，够覆盖“pdsc 在、资产缺”这类夹具。
+quint32 zipCrc32(const QByteArray &data)
+{
+    quint32 crc = 0xFFFFFFFFu;
+    for (const unsigned char ch : data) {
+        crc ^= ch;
+        for (int i = 0; i < 8; ++i)
+            crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
+    }
+    return ~crc;
+}
+
+void appendU16(QByteArray *out, quint16 v)
+{
+    out->append(char(v & 0xFFu));
+    out->append(char((v >> 8) & 0xFFu));
+}
+
+void appendU32(QByteArray *out, quint32 v)
+{
+    out->append(char(v & 0xFFu));
+    out->append(char((v >> 8) & 0xFFu));
+    out->append(char((v >> 16) & 0xFFu));
+    out->append(char((v >> 24) & 0xFFu));
+}
+
+bool buildPack(const QString &path, const QByteArray &pdsc)
+{
+    const QString name = QStringLiteral("Audit.NoHeader.pdsc");
+    const QByteArray nameBytes = name.toUtf8();
+    const quint32 crc = zipCrc32(pdsc);
+    const quint32 size = quint32(pdsc.size());
+
+    QByteArray local;
+    local.append("PK\x03\x04", 4);
+    appendU16(&local, 20);   // version needed
+    appendU16(&local, 0);    // flags
+    appendU16(&local, 0);    // method: stored
+    appendU16(&local, 0);    // time
+    appendU16(&local, 0);    // date
+    appendU32(&local, crc);
+    appendU32(&local, size);
+    appendU32(&local, size);
+    appendU16(&local, quint16(nameBytes.size()));
+    appendU16(&local, 0);    // extra
+    local.append(nameBytes);
+    local.append(pdsc);
+    const quint32 localSize = quint32(local.size());
+
+    QByteArray central;
+    central.append("PK\x01\x02", 4);
+    appendU16(&central, 20);   // version made by
+    appendU16(&central, 20);   // version needed
+    appendU16(&central, 0);    // flags
+    appendU16(&central, 0);    // method
+    appendU16(&central, 0);    // time
+    appendU16(&central, 0);    // date
+    appendU32(&central, crc);
+    appendU32(&central, size);
+    appendU32(&central, size);
+    appendU16(&central, quint16(nameBytes.size()));
+    appendU16(&central, 0);    // extra
+    appendU16(&central, 0);    // comment
+    appendU16(&central, 0);    // disk
+    appendU16(&central, 0);    // internal attrs
+    appendU32(&central, 0);    // external attrs
+    appendU32(&central, 0);    // local header 偏移：唯一条目就在文件头（偏移 0）；
+                               // 写成 central 起始偏移会让读取端寻址到中央目录字节
+    central.append(nameBytes);
+
+    QByteArray eocd;
+    eocd.append("PK\x05\x06", 4);
+    appendU16(&eocd, 0);
+    appendU16(&eocd, 0);
+    appendU16(&eocd, 1);   // entry count（disk / total）
+    appendU16(&eocd, 1);
+    appendU32(&eocd, quint32(central.size()));
+    appendU32(&eocd, localSize);
+    appendU16(&eocd, 0);
+
+    const QByteArray blob = local + central + eocd;
+    QFile file(path);
+    return file.open(QIODevice::WriteOnly) && file.write(blob) == blob.size();
+}
+
 } // namespace
 
 void GeneratorTests::templateCatalogIsConsistent()
@@ -90,7 +195,11 @@ void GeneratorTests::deviceResolverPrefersLongestPrefix()
     Domain::DeviceDescriptor b;
     b.name = QStringLiteral("STM32F103V");
     b.variants = {QStringLiteral("STM32F103VBT6")};
-    idx.devices = {a, b};
+    Domain::DeviceDescriptor variant = b;
+    variant.name = QStringLiteral("STM32F103VBT6");
+    variant.variantOf = b.name;
+    variant.variants.clear();
+    idx.devices = {a, b, variant};
 
     QCOMPARE(App::DeviceResolver::resolve(idx, QStringLiteral("STM32F103VC")).strategy,
              QStringLiteral("exact-name"));
@@ -126,7 +235,9 @@ void GeneratorTests::generateF103Ze()
     QVERIFY2(res.ok, qPrintable(res.message));
     QCOMPARE(res.device, QStringLiteral("STM32F103ZE"));
     QCOMPARE(res.coreHeader, QStringLiteral("core_cm3.h"));
-    QVERIFY(res.interruptCount >= 60);   // F1 实测 68 项（0..67）
+    // 审核问题 11：向量表以设备头 IRQn_Type 为准 —— F1 高密度 0..59 恰好 60 个外设中断，
+    // 且符号是头的 TIM1_UP（SVD 名 TIM1_UP_TIM10 不许再出现，否则弱符号对不上手写 ISR）
+    QCOMPARE(res.interruptCount, 60);
 
     const QString out = tmp.path();
     const QStringList expected = {QStringLiteral("/CMakeLists.txt"),
@@ -156,7 +267,15 @@ void GeneratorTests::generateF103Ze()
     const QString startup = readFile(out + QStringLiteral("/src/startup.c"));
     QVERIFY(startup.contains(QStringLiteral("g_pfnVectors")));
     QVERIFY(startup.contains(QStringLiteral("USART1_IRQHandler")));
+    QVERIFY(startup.contains(QStringLiteral("TIM1_UP_IRQHandler")));
+    QVERIFY(!startup.contains(QStringLiteral("TIM1_UP_TIM10_IRQHandler")));
     QVERIFY(startup.contains(QStringLiteral("__StackTop")));
+
+    // 审核问题 7：syscalls.c 的 BRR 必须写对时钟域 —— USART1 在 APB2（=主频），
+    // USART2/3 在 APB1（运行期读 PPRE1 分频）。默认请求 USART1。
+    const QString syscalls = readFile(out + QStringLiteral("/src/syscalls.c"));
+    QVERIFY(syscalls.contains(QStringLiteral("USART1->BRR = (SystemCoreClock + baud / 2u) / baud;")));
+    QVERIFY(!syscalls.contains(QStringLiteral("ppre1")));
 
     // M56：PLL 两处等待都必须限时，失败要回退 HSI 并留下降级标志
     const QString clock = readFile(out + QStringLiteral("/src/system_clock.c"));
@@ -205,7 +324,14 @@ void GeneratorTests::generateF103Ze()
 
     const QJsonObject rt = doc.object().value(QStringLiteral("runtime")).toObject();
     QCOMPARE(rt.value(QStringLiteral("printfUart")).toString(), QStringLiteral("USART1"));
+    QCOMPARE(rt.value(QStringLiteral("vectorSource")).toString(), QStringLiteral("header"));
     QCOMPARE(rt.value(QStringLiteral("led")).toObject().value(QStringLiteral("pin")).toInt(), 5);
+
+    // 审核问题 10：器件名走 %s 实参，不进 printf 的格式串
+    const QString mainC = readFile(out + QStringLiteral("/src/main.c"));
+    QVERIFY(mainC.contains(QStringLiteral(
+        "printf(\"\\r\\n[mcupack] %s ready, core %lu Hz\\r\\n\", "
+        "\"STM32F103ZE\", (unsigned long)SystemCoreClock);")));
 
     const QJsonObject tool = doc.object().value(QStringLiteral("toolchain")).toObject();
     QCOMPARE(tool.value(QStringLiteral("profile")).toString(), QStringLiteral("gcc-arm"));
@@ -241,6 +367,87 @@ void GeneratorTests::generateVct6UsesSmallerMemory()
     QVERIFY(ld.contains(QStringLiteral("__RAM_SIZE = 0x0000C000")));   // 48 KB
 }
 
+// 分区布局（boot + app + 参数）：请求里给了非空布局时，链接脚本必须改用分区 MEMORY
+// 区（不再有整块 FLASH），并额外产出 src/partitions.h 给应用判位。
+void GeneratorTests::generateWithPartitionsEmitsHeaderAndLayoutLd()
+{
+    const QString pack = f1Pack();
+    QVERIFY2(QFileInfo::exists(pack), qPrintable(QStringLiteral("夹具缺失：") + pack));
+
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+
+    App::GenerationRequest req;
+    req.packPath = pack;
+    req.deviceName = QStringLiteral("STM32F103ZE");
+    req.outputDir = tmp.path();
+    req.kind = App::TemplateKind::Reg;
+    req.gccDir = repoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+    req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+    req.cmsisIncludeDir = cmsisInclude();
+    // 恰好铺满 F103ZE 的 512 K 代码区：boot 16K + app 480K + param 16K
+    req.partitions.partitions = {
+        {QStringLiteral("boot"), Domain::PartitionKind::Boot, 0x08000000u, 0x4000u},
+        {QStringLiteral("app"), Domain::PartitionKind::App, 0x08004000u, 0x78000u},
+        {QStringLiteral("param"), Domain::PartitionKind::Param, 0x0807C000u, 0x4000u}};
+    req.partitions.activeImage = QStringLiteral("app");
+
+    const App::GenerationResult res = App::ProjectGenerator::generate(req);
+    QVERIFY2(res.ok, qPrintable(res.message));
+
+    // 分区头：宏与布局一致，ACTIVE 指向 app
+    QVERIFY(QFileInfo::exists(tmp.path() + QStringLiteral("/src/partitions.h")));
+    const QString ph = readFile(tmp.path() + QStringLiteral("/src/partitions.h"));
+    QVERIFY(ph.contains(QStringLiteral("#define MCUPACK_REGION_BOOT_BASE 0x08000000u")));
+    QVERIFY(ph.contains(QStringLiteral("#define MCUPACK_REGION_APP_SIZE 0x00078000u")));
+    QVERIFY(ph.contains(QStringLiteral("#define MCUPACK_REGION_PARAM_BASE 0x0807C000u")));
+    QVERIFY(ph.contains(QStringLiteral("#define MCUPACK_ACTIVE_IMAGE_APP 1")));
+
+    // 链接脚本：三个分区各自成 MEMORY 区，代码段落进启动镜像 APP；
+    // 整块 FLASH 不许再出现（否则启动文件会把向量表放进不存在的区）。
+    const QString ld = readFile(tmp.path() + QStringLiteral("/ld/stm32f103ze.ld"));
+    QVERIFY(ld.contains(QStringLiteral(": ORIGIN = 0x08000000, LENGTH = 0x00004000")));
+    QVERIFY(ld.contains(QStringLiteral(": ORIGIN = 0x08004000, LENGTH = 0x00078000")));
+    QVERIFY(ld.contains(QStringLiteral(": ORIGIN = 0x0807C000, LENGTH = 0x00004000")));
+    QVERIFY(ld.contains(QStringLiteral("__BOOT_BASE = 0x08000000;")));
+    QVERIFY(ld.contains(QStringLiteral("__APP_SIZE = 0x00078000;")));
+    QVERIFY(ld.contains(QStringLiteral("__PARAM_SIZE = 0x00004000;")));
+    QVERIFY(ld.contains(QStringLiteral("} > APP")));
+    QVERIFY(!ld.contains(QStringLiteral("> FLASH")));
+    QVERIFY(ld.contains(QStringLiteral("启动镜像 = APP")));
+    QVERIFY(ld.contains(QStringLiteral("__RAM_BASE = 0x20000000;")));   // RAM 仍整块保留
+}
+
+// 校验挡在生成之前：非法布局（这里用 BOOT/APP 重叠）必须整体拒绝，而不是带病产出。
+void GeneratorTests::generateRejectsInvalidPartitions()
+{
+    const QString pack = f1Pack();
+    QVERIFY2(QFileInfo::exists(pack), qPrintable(QStringLiteral("夹具缺失：") + pack));
+
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+
+    App::GenerationRequest req;
+    req.packPath = pack;
+    req.deviceName = QStringLiteral("STM32F103ZE");
+    req.outputDir = tmp.path();
+    req.kind = App::TemplateKind::Reg;
+    req.gccDir = repoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+    req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+    req.cmsisIncludeDir = cmsisInclude();
+    req.partitions.partitions = {
+        {QStringLiteral("boot"), Domain::PartitionKind::Boot, 0x08000000u, 0x4000u},
+        {QStringLiteral("app"), Domain::PartitionKind::App, 0x08002000u, 0x78000u}};
+    req.partitions.activeImage = QStringLiteral("app");
+
+    const App::GenerationResult res = App::ProjectGenerator::generate(req);
+    QVERIFY(!res.ok);
+    QVERIFY(res.message.contains(QStringLiteral("分区布局不合法")));
+    QVERIFY(res.message.contains(QStringLiteral("重叠")));
+    // 拒绝时不能留下半份工程
+    QVERIFY(!QFileInfo::exists(tmp.path() + QStringLiteral("/src/partitions.h")));
+}
+
 void GeneratorTests::unimplementedTemplateRejected()
 {
     const QString pack = f1Pack();
@@ -256,6 +463,127 @@ void GeneratorTests::unimplementedTemplateRejected()
     const App::GenerationResult res = App::ProjectGenerator::generate(req);
     QVERIFY(!res.ok);
     QVERIFY(res.message.contains(QStringLiteral("未实现")));
+}
+
+// 审核问题 6：REG 的寄存器实现只面向 STM32F1 —— 非系列器件在生成前被挡下，
+// 而不是产出一份编译不过/跑不起来的工程。
+void GeneratorTests::deviceSupportGateRejectsNonF1()
+{
+    Domain::DeviceDescriptor f1;
+    f1.name = QStringLiteral("STM32F103ZE");
+    f1.compileHeader = QStringLiteral("Device/Include/stm32f10x.h");
+    f1.compileDefines = {QStringLiteral("STM32F10X_HD")};
+    f1.clockHz = 72000000u;
+    App::TemplateSpec reg;
+    QVERIFY(App::TemplateCatalog::find(App::TemplateKind::Reg, &reg));
+    QVERIFY2(App::TemplateCatalog::deviceSupportError(reg, f1).isEmpty(),
+             qPrintable(App::TemplateCatalog::deviceSupportError(reg, f1)));
+
+    Domain::DeviceDescriptor f4 = f1;
+    f4.name = QStringLiteral("STM32F407ZG");
+    f4.compileHeader = QStringLiteral("Drivers/CMSIS/Device/ST/stm32f4xx.h");
+    f4.compileDefines = {QStringLiteral("STM32F407xx")};
+    f4.clockHz = 168000000u;
+    const QString f4Error = App::TemplateCatalog::deviceSupportError(reg, f4);
+    QVERIFY(!f4Error.isEmpty());
+    QVERIFY(f4Error.contains(QStringLiteral("STM32F1")));
+
+    // 头像 F1 但时钟超 F1 上限：同样不许生成（时钟树按 72 MHz 生成）
+    Domain::DeviceDescriptor overclocked = f1;
+    overclocked.clockHz = 120000000u;
+    QVERIFY(!App::TemplateCatalog::deviceSupportError(reg, overclocked).isEmpty());
+
+    // 没有 F1 头也没有 F1 define 的合成器件：由头字段判非 F1
+    Domain::DeviceDescriptor fake = f1;
+    fake.compileHeader = QStringLiteral("Device/Include/custom_soc.h");
+    fake.compileDefines.clear();
+    QVERIFY(!App::TemplateCatalog::deviceSupportError(reg, fake).isEmpty());
+}
+
+// 审核问题 10 的边界校验：ledPort 只认 A~G、ledPin 只认 0~15 —— 超界的请求
+// 直接拒绝，而不是生成一份访问不存在 GPIO 的工程。
+void GeneratorTests::rejectsInvalidLedPortAndPin()
+{
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    App::GenerationRequest req;
+    req.packPath = f1Pack();
+    req.deviceName = QStringLiteral("STM32F103ZE");
+    req.outputDir = tmp.filePath(QStringLiteral("project"));
+    req.force = true;
+    req.cmsisIncludeDir = cmsisInclude();
+    req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+
+    req.ledPort = QStringLiteral("H");   // F1 没有 GPIOH
+    auto result = App::ProjectGenerator::generate(req);
+    QVERIFY(!result.ok);
+    QVERIFY2(result.message.contains(QStringLiteral("ledPort")), qPrintable(result.message));
+
+    req.ledPort = QStringLiteral("E");
+    req.ledPin = 16;
+    result = App::ProjectGenerator::generate(req);
+    QVERIFY(!result.ok);
+    QVERIFY2(result.message.contains(QStringLiteral("ledPin")), qPrintable(result.message));
+
+    req.ledPin = 5;
+    req.ledPort = QStringLiteral("-");   // 不点灯是合法取值
+    result = App::ProjectGenerator::generate(req);
+    QVERIFY2(result.ok, qPrintable(result.message));
+}
+
+// 审核问题 8：CMSIS 缺核心头（core_cm3.h / cmsis_gcc.h / …）是必需资产缺失，
+// 必须拒绝生成 —— 旧实现只给 warning，产出一份必挂的工程。
+void GeneratorTests::missingCmsisRequiredHeaderFails()
+{
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString partial = tmp.filePath(QStringLiteral("partial-include"));
+    QVERIFY(QDir().mkpath(partial));
+    QVERIFY(writeFixtureFile(partial + QStringLiteral("/core_cm3.h"), QByteArrayLiteral("#pragma once\n")));
+    // cmsis_gcc.h 缺失 → 必需集合不全
+
+    App::GenerationRequest req;
+    req.packPath = f1Pack();
+    req.deviceName = QStringLiteral("STM32F103ZE");
+    req.outputDir = tmp.filePath(QStringLiteral("project"));
+    req.force = true;
+    req.cmsisIncludeDir = partial;
+    req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+    const auto result = App::ProjectGenerator::generate(req);
+    QVERIFY(!result.ok);
+    QVERIFY2(result.message.contains(QStringLiteral("CMSIS Core 必需头缺失")), qPrintable(result.message));
+    QVERIFY(result.files.isEmpty());
+    QVERIFY(!QFileInfo::exists(req.outputDir + QStringLiteral("/src")));
+}
+
+// 审核问题 8：pack 内找不到设备头同样是必需资产缺失，拒绝生成。
+void GeneratorTests::missingDeviceHeaderFails()
+{
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QByteArray xml = R"XML(<package vendor="Audit" name="NoHeader"><devices>
+      <family Dname="NOHEAD">
+        <device Dname="NOHEAD1">
+          <compile header="Device/Include/stm32f10x.h" define="STM32F10X_HD"/>
+          <memory id="IROM1" start="0x08000000" size="0x10000" startup="1"/>
+          <memory id="IRAM1" start="0x20000000" size="0x4000"/>
+        </device>
+      </family>
+    </devices></package>)XML";
+    const QString packPath = tmp.filePath(QStringLiteral("noheader.pack"));
+    QVERIFY(buildPack(packPath, xml));   // pdsc 在，但 zip 里没有那个头
+
+    App::GenerationRequest req;
+    req.packPath = packPath;
+    req.deviceName = QStringLiteral("NOHEAD1");
+    req.outputDir = tmp.filePath(QStringLiteral("project"));
+    req.force = true;
+    req.cmsisIncludeDir = cmsisInclude();
+    req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+    const auto result = App::ProjectGenerator::generate(req);
+    QVERIFY(!result.ok);
+    QVERIFY2(result.message.contains(QStringLiteral("必需资产缺失")), qPrintable(result.message));
+    QVERIFY(result.files.isEmpty());
 }
 
 // §6.13.5：向导与命令行共用的路径推导。找不到 toolchain 文件时生成器只 warning，
@@ -296,6 +624,7 @@ void GeneratorTests::generatedProjectJsonReadsBack()
     req.ledActiveLow = true;
     req.debugBackend = QStringLiteral("jlink");
     req.probeSerial = QStringLiteral("000123456789");
+    req.connectMode = QStringLiteral("under-reset");
     req.portBase = 3344;
     req.freezeWatchdog = false;
     req.flashVerify = false;
@@ -325,6 +654,7 @@ void GeneratorTests::generatedProjectJsonReadsBack()
 
     QCOMPARE(p.debug.backend, QStringLiteral("jlink"));
     QCOMPARE(p.debug.probeSerial, QStringLiteral("000123456789"));
+    QCOMPARE(p.debug.connectMode, QStringLiteral("under-reset"));
     QCOMPARE(p.debug.portBase, 3344);
     QVERIFY(!p.debug.freezeWatchdog);
     QVERIFY(!p.debug.flashVerify);
@@ -350,6 +680,403 @@ void GeneratorTests::generatedProjectJsonReadsBack()
         QStringLiteral("{\"schema\":\"mcupack/1\",\"device\":{\"name\":\"STM32F103ZE\"}}").toUtf8());
     QVERIFY(!legacy.valid);
     QVERIFY(legacy.error.contains(QStringLiteral("projectName")));
+}
+
+void GeneratorTests::rejectsUnsafeProjectNames_data()
+{
+    QTest::addColumn<QString>("name");
+    const QStringList names{QStringLiteral("../../escape"), QStringLiteral("..\\escape"),
+                            QStringLiteral("/absolute"), QStringLiteral("C:/absolute"),
+                            QStringLiteral("a:b"), QStringLiteral("a b"), QStringLiteral("a\"b"),
+                            QStringLiteral(".."), QStringLiteral("trailing."), QStringLiteral("CON"),
+                            QStringLiteral("nul.txt"), QStringLiteral("${name}"), QStringLiteral("a\nb")};
+    for (int i = 0; i < names.size(); ++i)
+        QTest::newRow(qPrintable(QString::number(i))) << names.at(i);
+}
+
+void GeneratorTests::rejectsUnsafeProjectNames()
+{
+    QFETCH(QString, name);
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString root = tmp.filePath(QStringLiteral("project"));
+    const QString existing = root + QStringLiteral("/ld/original.ld");
+    const QString outside = tmp.filePath(QStringLiteral("escape.ld"));
+    QVERIFY(writeFixtureFile(existing, "original"));
+    QVERIFY(writeFixtureFile(outside, "outside"));
+
+    App::GenerationRequest req;
+    req.packPath = f1Pack();
+    req.deviceName = QStringLiteral("STM32F103ZE");
+    req.projectName = name;
+    req.outputDir = root;
+    req.force = true;
+    const auto result = App::ProjectGenerator::generate(req);
+    QVERIFY(!result.ok);
+    QVERIFY2(result.message.contains(QStringLiteral("非法工程名")), qPrintable(result.message));
+    QVERIFY(result.files.isEmpty());
+    QCOMPARE(readFile(existing), QStringLiteral("original"));
+    QCOMPARE(readFile(outside), QStringLiteral("outside"));
+    QVERIFY(!QFileInfo::exists(root + QStringLiteral("/src")));
+}
+
+void GeneratorTests::acceptsPortableProjectName()
+{
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    App::GenerationRequest req;
+    req.packPath = f1Pack();
+    req.deviceName = QStringLiteral("STM32F103ZE");
+    req.projectName = QStringLiteral("board-1.v2");
+    req.outputDir = tmp.filePath(QStringLiteral("nested/project"));
+    req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+    req.cmsisIncludeDir = cmsisInclude();
+    const auto result = App::ProjectGenerator::generate(req);
+    QVERIFY2(result.ok, qPrintable(result.message));
+    QVERIFY(QFileInfo::exists(req.outputDir + QStringLiteral("/ld/board-1.v2.ld")));
+    for (const QString &path : result.files)
+        QVERIFY2(path.startsWith(req.outputDir + QLatin1Char('/')) && QFileInfo(path).isFile(), qPrintable(path));
+}
+
+void GeneratorTests::failedAssetReadPreservesExistingProject()
+{
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    App::GenerationRequest req;
+    req.packPath = f1Pack();
+    req.deviceName = QStringLiteral("STM32F103ZE");
+    req.outputDir = tmp.filePath(QStringLiteral("project"));
+    req.force = true;
+    req.cmsisIncludeDir = cmsisInclude();
+    req.toolchainFile = tmp.filePath(QStringLiteral("not-a-file"));
+    QVERIFY(QDir().mkpath(req.toolchainFile));
+    const QString existing = req.outputDir + QStringLiteral("/ld/stm32f103ze.ld");
+    QVERIFY(writeFixtureFile(existing, "original linker script"));
+
+    const auto result = App::ProjectGenerator::generate(req);
+    QVERIFY(!result.ok);
+    QVERIFY2(result.message.contains(QStringLiteral("读工具链文件失败")), qPrintable(result.message));
+    QVERIFY(result.files.isEmpty());
+    QCOMPARE(readFile(existing), QStringLiteral("original linker script"));
+    QVERIFY(!QFileInfo::exists(req.outputDir + QStringLiteral("/src")));
+}
+
+void GeneratorTests::outputConflictPreservesExistingProject()
+{
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    App::GenerationRequest req;
+    req.packPath = f1Pack();
+    req.deviceName = QStringLiteral("STM32F103ZE");
+    req.outputDir = tmp.filePath(QStringLiteral("project"));
+    req.force = true;
+    req.cmsisIncludeDir = cmsisInclude();
+    // 审核问题 8：工具链文件是必需资产，必须在冲突检查之前配齐，才能走到写盘的冲突路径
+    req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+    const QString existing = req.outputDir + QStringLiteral("/ld/stm32f103ze.ld");
+    QVERIFY(writeFixtureFile(existing, "original linker script"));
+    QVERIFY(QDir().mkpath(req.outputDir + QStringLiteral("/mcupack/mcu_project.json")));
+
+    const auto result = App::ProjectGenerator::generate(req);
+    QVERIFY(!result.ok);
+    QVERIFY2(result.message.contains(QStringLiteral("类型冲突")), qPrintable(result.message));
+    QVERIFY(result.files.isEmpty());
+    QCOMPARE(readFile(existing), QStringLiteral("original linker script"));
+    QVERIFY(!QFileInfo::exists(req.outputDir + QStringLiteral("/src")));
+}
+
+void GeneratorTests::rejectsUnsafeOutputPaths_data()
+{
+    QTest::addColumn<QString>("path");
+    const QStringList paths{QStringLiteral("../outside.txt"), QStringLiteral("a/../../outside.txt"),
+                            QStringLiteral("/absolute"), QStringLiteral("C:/absolute"),
+                            QStringLiteral("..\\outside.txt"), QStringLiteral("a:stream"),
+                            QStringLiteral("a//b"), QStringLiteral("a/./b"),
+                            QStringLiteral("a./b"), QStringLiteral("a /b"),
+                            QStringLiteral("con.txt"), QStringLiteral("a/LPT1"), QString()};
+    for (int i = 0; i < paths.size(); ++i)
+        QTest::newRow(qPrintable(QString::number(i))) << paths.at(i);
+}
+
+void GeneratorTests::rejectsUnsafeOutputPaths()
+{
+    QFETCH(QString, path);
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString root = tmp.filePath(QStringLiteral("project"));
+    QVERIFY(writeFixtureFile(root + QStringLiteral("/keep.txt"), "original"));
+    QVERIFY(writeFixtureFile(tmp.filePath(QStringLiteral("outside.txt")), "outside"));
+    QString error;
+    QVERIFY(!Infra::writeTextFiles(root, {{QStringLiteral("keep.txt"), QStringLiteral("changed")},
+                                        {path, QStringLiteral("bad")}}, true, &error));
+    QVERIFY2(error.contains(QStringLiteral("非法输出相对路径")), qPrintable(error));
+    QCOMPARE(readFile(root + QStringLiteral("/keep.txt")), QStringLiteral("original"));
+    QCOMPARE(readFile(tmp.filePath(QStringLiteral("outside.txt"))), QStringLiteral("outside"));
+}
+
+void GeneratorTests::rejectsDuplicateOutputPaths()
+{
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    QVERIFY(writeFixtureFile(tmp.filePath(QStringLiteral("keep.txt")), "original"));
+    QString error;
+    QVERIFY(!Infra::writeTextFiles(tmp.path(),
+                                  {{QStringLiteral("keep.txt"), QStringLiteral("first")},
+                                   {QStringLiteral("KEEP.txt"), QStringLiteral("second")}}, true, &error));
+    QVERIFY2(error.contains(QStringLiteral("重复")), qPrintable(error));
+    QCOMPARE(readFile(tmp.filePath(QStringLiteral("keep.txt"))), QStringLiteral("original"));
+}
+
+void GeneratorTests::rejectsLinkedOutputPaths_data()
+{
+    QTest::addColumn<bool>("linkedRoot");
+    QTest::newRow("root") << true;
+    QTest::newRow("subdirectory") << false;
+}
+
+void GeneratorTests::rejectsLinkedOutputPaths()
+{
+    QFETCH(bool, linkedRoot);
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString outside = tmp.filePath(QStringLiteral("outside"));
+    const QString root = tmp.filePath(QStringLiteral("project"));
+    const QString link = linkedRoot ? root : root + QStringLiteral("/linked");
+    QVERIFY(writeFixtureFile(outside + QStringLiteral("/keep.txt"), "outside"));
+    QVERIFY(QDir().mkpath(QFileInfo(link).absolutePath()));
+#ifdef Q_OS_WIN
+    QCOMPARE(QProcess::execute(qEnvironmentVariable("ComSpec"),
+                              {QStringLiteral("/c"), QStringLiteral("mklink"), QStringLiteral("/J"),
+                               QDir::toNativeSeparators(link), QDir::toNativeSeparators(outside)}), 0);
+#else
+    QVERIFY(QFile::link(outside, link));
+#endif
+    QString error;
+    const QString relative = linkedRoot ? QStringLiteral("keep.txt") : QStringLiteral("linked/keep.txt");
+    const bool written = Infra::writeTextFiles(root, {{relative, QStringLiteral("changed")}}, true, &error);
+#ifdef Q_OS_WIN
+    const bool removed = QDir().rmdir(link);
+#else
+    const bool removed = QFile::remove(link);
+#endif
+    QVERIFY(!written);
+    QVERIFY2(error.contains(QStringLiteral("符号链接或目录联接")), qPrintable(error));
+    QCOMPARE(readFile(outside + QStringLiteral("/keep.txt")), QStringLiteral("outside"));
+    QVERIFY(removed);
+}
+
+void GeneratorTests::rollsBackCommittedFiles()
+{
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    QVERIFY(writeFixtureFile(tmp.filePath(QStringLiteral("keep.txt")), "original"));
+    QString error;
+    const QVector<Infra::TextFile> files{
+        {QStringLiteral("keep.txt"), QStringLiteral("changed")},
+        {QStringLiteral("block"), QStringLiteral("not a directory")},
+        {QStringLiteral("block/child.txt"), QStringLiteral("cannot commit")}
+    };
+    QVERIFY(!Infra::writeTextFiles(tmp.path(), files, true, &error));
+    QVERIFY2(error.contains(QStringLiteral("类型冲突")), qPrintable(error));
+    QVERIFY(!error.contains(QStringLiteral("回滚未完成")));
+    QCOMPARE(readFile(tmp.filePath(QStringLiteral("keep.txt"))), QStringLiteral("original"));
+    QVERIFY(!QFileInfo::exists(tmp.filePath(QStringLiteral("block"))));
+}
+
+void GeneratorTests::rollsBackCreatedDirectories()
+{
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString root = tmp.filePath(QStringLiteral("new/project"));
+    QString error;
+    QVERIFY(!Infra::writeTextFiles(root,
+                                  {{QStringLiteral("nested/first.txt"), QStringLiteral("first")},
+                                   {QStringLiteral("block"), QStringLiteral("not a directory")},
+                                   {QStringLiteral("block/child.txt"), QStringLiteral("cannot commit")}},
+                                  false, &error));
+    QVERIFY2(error.contains(QStringLiteral("类型冲突")), qPrintable(error));
+    QVERIFY(!QFileInfo::exists(tmp.filePath(QStringLiteral("new"))));
+}
+
+void GeneratorTests::preservesUnrelatedFilesOnSuccess()
+{
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    QVERIFY(writeFixtureFile(tmp.filePath(QStringLiteral("keep.txt")), "original"));
+    QVERIFY(writeFixtureFile(tmp.filePath(QStringLiteral("user.txt")), "user data"));
+    QString error;
+    QVERIFY2(Infra::writeTextFiles(tmp.path(),
+                                  {{QStringLiteral("keep.txt"), QStringLiteral("changed")},
+                                   {QStringLiteral("src/new.txt"), QStringLiteral("new")}}, true, &error),
+             qPrintable(error));
+    QCOMPARE(readFile(tmp.filePath(QStringLiteral("keep.txt"))), QStringLiteral("changed"));
+    QCOMPARE(readFile(tmp.filePath(QStringLiteral("user.txt"))), QStringLiteral("user data"));
+    QCOMPARE(readFile(tmp.filePath(QStringLiteral("src/new.txt"))), QStringLiteral("new"));
+}
+
+void GeneratorTests::hiddenFilesRequireOverwrite()
+{
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    QVERIFY(writeFixtureFile(tmp.filePath(QStringLiteral(".hidden")), "user data"));
+    QString error;
+    QVERIFY(!Infra::writeTextFiles(tmp.path(), {{QStringLiteral("new.txt"), QStringLiteral("new")}}, false, &error));
+    QVERIFY2(error.contains(QStringLiteral("非空")), qPrintable(error));
+    QCOMPARE(readFile(tmp.filePath(QStringLiteral(".hidden"))), QStringLiteral("user data"));
+    QVERIFY(!QFileInfo::exists(tmp.filePath(QStringLiteral("new.txt"))));
+}
+
+#ifdef Q_OS_WIN
+void GeneratorTests::rollsBackWhenExistingFileIsLocked()
+{
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString first = tmp.filePath(QStringLiteral("first.txt"));
+    const QString locked = tmp.filePath(QStringLiteral("locked.txt"));
+    QVERIFY(writeFixtureFile(first, "first original"));
+    QVERIFY(writeFixtureFile(locked, "locked original"));
+    const HANDLE handle = CreateFileW(reinterpret_cast<LPCWSTR>(locked.utf16()), GENERIC_READ,
+                                      FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    QVERIFY(handle != INVALID_HANDLE_VALUE);
+    QString error;
+    const bool written = Infra::writeTextFiles(tmp.path(),
+                                              {{QStringLiteral("first.txt"), QStringLiteral("changed")},
+                                               {QStringLiteral("new/file.txt"), QStringLiteral("new")},
+                                               {QStringLiteral("locked.txt"), QStringLiteral("changed")}},
+                                              true, &error);
+    CloseHandle(handle);
+    QVERIFY(!written);
+    QVERIFY2(error.contains(QStringLiteral("备份原文件失败")), qPrintable(error));
+    QVERIFY(!error.contains(QStringLiteral("回滚未完成")));
+    QCOMPARE(readFile(first), QStringLiteral("first original"));
+    QCOMPARE(readFile(locked), QStringLiteral("locked original"));
+    QVERIFY(!QFileInfo::exists(tmp.filePath(QStringLiteral("new"))));
+}
+#endif
+
+#ifdef Q_OS_WIN
+void GeneratorTests::rejectsUnavailableOutputRoot()
+{
+    const QFileInfoList drives = QDir::drives();
+    QString unavailable;
+    for (const QChar letter : QStringLiteral("QRSTUVWXYZ")) {
+        const QString root = QString(letter) + QStringLiteral(":/");
+        bool taken = false;
+        for (const QFileInfo &drive : drives) {
+            if (drive.absolutePath().compare(root, Qt::CaseInsensitive) == 0) {
+                taken = true;
+                break;
+            }
+        }
+        if (!taken) {
+            unavailable = root;
+            break;
+        }
+    }
+    if (unavailable.isEmpty())
+        QSKIP("所有候选盘符都已映射，无法构造不存在的根");
+    QString error;
+    // 旧实现在这里会死循环（根不存在时 absolutePath 原地返回）
+    QVERIFY(!Infra::writeTextFiles(unavailable + QStringLiteral("mcupack/project"),
+                                  {{QStringLiteral("a.txt"), QStringLiteral("a")}}, false, &error));
+    QVERIFY2(error.contains(QStringLiteral("输出根目录不存在")), qPrintable(error));
+}
+
+void GeneratorTests::rollbackReportsLockedCreatedDirectory()
+{
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString locked = tmp.filePath(QStringLiteral("locked.txt"));
+    QVERIFY(writeFixtureFile(locked, "locked original"));
+    const HANDLE fileHandle = CreateFileW(reinterpret_cast<LPCWSTR>(locked.utf16()), GENERIC_READ,
+                                          FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                                          FILE_ATTRIBUTE_NORMAL, nullptr);
+    QVERIFY(fileHandle != INVALID_HANDLE_VALUE);
+
+    //  watcher：等 nested/first.txt 装上后抓住 sub 目录句柄（不带 FILE_SHARE_DELETE），
+    //  回滚时 rmdir(sub) 必然失败，验证失败会被报告而不是静默吞掉。
+    const QString sub = tmp.filePath(QStringLiteral("sub"));
+    std::atomic<HANDLE> dirHandle{INVALID_HANDLE_VALUE};
+    std::thread watcher([&] {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        while (std::chrono::steady_clock::now() < deadline) {
+            if (QFileInfo::exists(tmp.filePath(QStringLiteral("sub/first.txt")))) {
+                dirHandle = CreateFileW(reinterpret_cast<LPCWSTR>(sub.utf16()), GENERIC_READ,
+                                        FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                                        FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+                return;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    });
+    QVector<Infra::TextFile> files{{QStringLiteral("sub/first.txt"), QStringLiteral("first")}};
+    for (int i = 0; i < 30; ++i)
+        files.append({QStringLiteral("pad-%1.txt").arg(i), QStringLiteral("padding")});
+    files.append({QStringLiteral("locked.txt"), QStringLiteral("changed")});
+    QString error;
+    const bool written = Infra::writeTextFiles(tmp.path(), files, true, &error);
+    watcher.join();
+    if (dirHandle != INVALID_HANDLE_VALUE)
+        CloseHandle(dirHandle);
+    CloseHandle(fileHandle);
+    QVERIFY(!written);
+    QVERIFY2(error.contains(QStringLiteral("备份原文件失败")), qPrintable(error));
+    QVERIFY2(error.contains(QStringLiteral("无法移除已创建的目录")), qPrintable(error));
+    QVERIFY2(error.contains(QStringLiteral("保留恢复目录")), qPrintable(error));
+    QVERIFY(QFileInfo::exists(sub));
+    QVERIFY(!QFileInfo::exists(tmp.filePath(QStringLiteral("sub/first.txt"))));
+    QCOMPARE(readFile(locked), QStringLiteral("locked original"));
+}
+#else
+void GeneratorTests::stagesInsideOutputWhenParentReadOnly()
+{
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString parent = tmp.filePath(QStringLiteral("shared"));
+    const QString output = parent + QStringLiteral("/project");
+    QVERIFY(QDir().mkpath(output));
+    QVERIFY(QFile::setPermissions(parent, QFile::ReadOwner | QFile::ExeOwner));
+    QString error;
+    const bool written = Infra::writeTextFiles(output, {{QStringLiteral("a.txt"), QStringLiteral("a")}},
+                                             false, &error);
+    QFile::setPermissions(parent, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    QVERIFY2(written, qPrintable(error));
+    QCOMPARE(readFile(output + QStringLiteral("/a.txt")), QStringLiteral("a"));
+}
+#endif
+
+void GeneratorTests::resolvesVariantFacts()
+{
+    const QByteArray xml = R"XML(<package vendor="Audit" name="Variants"><devices>
+      <family Dfamily="Family"><device Dname="BASE1234">
+        <compile header="Base.h" define="BASE"/>
+        <memory id="IROM1" start="0x08000000" size="0x10000" startup="1"/>
+        <memory id="IRAM1" start="0x20000000" size="0x4000"/>
+        <variant Dvariant="BASE1234S"><compile header="Small.h" define="SMALL"/>
+          <memory id="IROM1" size="0x8000"/></variant>
+        <variant Dvariant="BASE1234L"><compile header="Large.h" define="LARGE"/>
+          <memory id="IROM1" size="0x20000"/></variant>
+      </device></family></devices></package>)XML";
+    QString error;
+    const auto index = Domain::PdscReader::parse(xml, &error);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    const auto smallVariant = App::DeviceResolver::resolve(index, QStringLiteral("base1234-s"));
+    const auto large = App::DeviceResolver::resolve(index, QStringLiteral("BASE1234L"));
+    QVERIFY(smallVariant.device && large.device);
+    QCOMPARE(smallVariant.strategy, QStringLiteral("exact-variant"));
+    QCOMPARE(large.strategy, QStringLiteral("exact-variant"));
+    QCOMPARE(smallVariant.device->name, QStringLiteral("BASE1234S"));
+    QCOMPARE(smallVariant.device->compileHeader, QStringLiteral("Small.h"));
+    QCOMPARE(large.device->compileHeader, QStringLiteral("Large.h"));
+    QVERIFY(Domain::LdScriptBuilder::buildFor(*smallVariant.device, &error)
+                .contains(QStringLiteral("__ROM_SIZE = 0x00008000")));
+    QVERIFY(Domain::LdScriptBuilder::buildFor(*large.device, &error)
+                .contains(QStringLiteral("__ROM_SIZE = 0x00020000")));
+    const auto parent = App::DeviceResolver::resolve(index, QStringLiteral("BASE1234"));
+    QVERIFY(parent.device);
+    QCOMPARE(parent.strategy, QStringLiteral("exact-name"));
+    QCOMPARE(parent.device->codeSizeBytes(), 0x10000u);
+    QVERIFY(!App::DeviceResolver::resolve(index, QStringLiteral("BASE1234S1234")).device);
 }
 
 QTEST_MAIN(GeneratorTests)

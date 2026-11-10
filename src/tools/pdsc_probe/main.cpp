@@ -166,7 +166,8 @@ int main(int argc, char *argv[])
             expect(false, "应能找到 STM32F103VC");
         }
     } else if (isF4) {
-        expect(index.count() == 149, "F4 pack 器件数应为 149");
+        // variant 独立成条目后：149 个 <device> + 211 个 <variant>（2.17.1 实测）
+        expect(index.count() == 360, "F4 pack 条目数应为 360（149 器件 + 211 variant）");
 
         if (const auto *zg = index.find(QStringLiteral("STM32F407ZG"))) {
             const auto *rom = zg->codeMemory();
@@ -182,10 +183,11 @@ int main(int argc, char *argv[])
         } else {
             expect(false, "应能找到 STM32F407ZG");
         }
-        // 通过订购型号反查器件（§6.1.1 规则①）
+        // 通过订购型号反查器件（§6.1.1 规则①）：variant 独立成条目，variantOf 指回母器件
         const auto *byVariant = index.find(QStringLiteral("STM32F407ZGTx"));
-        expect(byVariant && byVariant->name == QLatin1String("STM32F407ZG"),
-               "按 ordering code STM32F407ZGTx 应能命中器件 STM32F407ZG");
+        expect(byVariant && byVariant->name == QLatin1String("STM32F407ZGTx")
+                   && byVariant->variantOf == QLatin1String("STM32F407ZG"),
+               "按 ordering code STM32F407ZGTx 应命中独立 variant 条目且 variantOf=STM32F407ZG");
     }
 
     out << (failures == 0 ? "OK 全部断言通过\n"

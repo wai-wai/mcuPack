@@ -55,6 +55,10 @@ int main(int argc, char **argv)
     QString optDebug = QStringLiteral("-O0");
     QString optRelease = QStringLiteral("-Os");
     QString ninja;
+    // 分区布局：--partition <名>:<boot|app|param>:<start>:<size>（可重复），
+    // --active-image <名> 指定启动镜像分区。start/size 支持 0x 前缀十六进制。
+    QList<McuPack::Domain::MemoryPartition> partitions;
+    QString activeImage;
 
     for (int i = 1; i < args.size(); ++i) {
         const QString a = args.at(i);
@@ -92,6 +96,39 @@ int main(int argc, char **argv)
             optRelease = next();
         else if (a == QLatin1String("--ninja"))
             ninja = next();
+        else if (a == QLatin1String("--partition")) {
+            // <名>:<boot|app|param>:<start>:<size>
+            const QStringList f = next().split(QLatin1Char(':'));
+            if (f.size() != 4) {
+                std::fprintf(stderr, "[ERR] --partition 需要 名:kind:start:size 四段（如 "
+                                     "BOOT:boot:0x08000000:0x4000）\n");
+                return 2;
+            }
+            McuPack::Domain::MemoryPartition p;
+            p.name = f.at(0);
+            const QString kind = f.at(1).toLower();
+            if (kind == QLatin1String("boot"))
+                p.kind = McuPack::Domain::PartitionKind::Boot;
+            else if (kind == QLatin1String("param"))
+                p.kind = McuPack::Domain::PartitionKind::Param;
+            else if (kind == QLatin1String("app"))
+                p.kind = McuPack::Domain::PartitionKind::App;
+            else {
+                std::fprintf(stderr, "[ERR] --partition kind 只支持 boot|app|param：%s\n",
+                             qPrintable(f.at(1)));
+                return 2;
+            }
+            p.start = parseSize(f.at(2), &ok);
+            const quint32 sz = parseSize(f.at(3), &ok);
+            if (!ok) {
+                std::fprintf(stderr, "[ERR] --partition start/size 解析失败：%s\n",
+                             qPrintable(f.join(QLatin1Char(':'))));
+                return 2;
+            }
+            p.size = sz;
+            partitions << p;
+        } else if (a == QLatin1String("--active-image"))
+            activeImage = next();
         else if (a == QLatin1String("--led-active-low"))
             ledActiveLow = true;
         else if (a == QLatin1String("--force"))
@@ -119,6 +156,8 @@ int main(int argc, char **argv)
                      "                     [--led E5] [--led-active-low] [--force]\n"
                      "                     [--printf-uart USART1|USART2|USART3|-] [--cstd gnu11]\n"
                      "                     [--opt-debug -O0] [--opt-release -Os] [--ninja <exe>]\n"
+                     "                     [--partition 名:boot|app|param:start:size ...]\n"
+                     "                     [--active-image 名]（分区时必填，须为 boot/app 分区）\n"
                      "      mcupack_gen --list-templates\n");
         return 2;
     }
@@ -156,6 +195,11 @@ int main(int argc, char **argv)
     req.optLevelDebug = optDebug;
     req.optLevelRelease = optRelease;
     req.ninjaPath = ninja;
+    // --partition 给了但没指定 --active-image：交给生成器的校验给出明确报错
+    if (!partitions.isEmpty()) {
+        req.partitions.partitions = partitions;
+        req.partitions.activeImage = activeImage;
+    }
     App::TemplateSpec spec;
     if (!App::TemplateCatalog::findById(tmpl, &spec)) {
         std::fprintf(stderr, "[ERR] 未知模板：%s\n", qPrintable(tmpl));

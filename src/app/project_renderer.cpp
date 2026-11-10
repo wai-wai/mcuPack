@@ -5,6 +5,7 @@
 
 #include "device_resolver.h"
 #include "ld_script_builder.h"
+#include "partitions.h"
 #include "pdsc_reader.h"
 #include "svd_interrupts.h"
 
@@ -61,21 +62,60 @@ QString sanitizeIdentifier(const QString &raw)
     return out;
 }
 
-bool writeText(const QString &path, const QString &text, GenerationResult &res)
+// 审核问题 10：器件名等外部字符串不能原样拼进 C 字符串字面量——名字里出现
+// 引号/反斜杠会把生成代码变成另一段语义。控制字符用三位八进制（\x 后跟十六
+// 进制字符会被 C 吃进同一个转义，\ooo 无歧义）。
+QString cStringLiteral(const QString &raw)
 {
-    QDir().mkpath(QFileInfo(path).absolutePath());
-    QFile f(path);
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        res.message = QStringLiteral("写文件失败：%1（%2）").arg(path, f.errorString());
-        return false;
+    QString out;
+    out.reserve(raw.size() + 2);
+    for (const QChar ch : raw) {
+        const ushort u = ch.unicode();
+        if (ch == QLatin1Char('\\'))
+            out += QStringLiteral("\\\\");
+        else if (ch == QLatin1Char('"'))
+            out += QStringLiteral("\\\"");
+        else if (u == '\r')
+            out += QStringLiteral("\\r");
+        else if (u == '\n')
+            out += QStringLiteral("\\n");
+        else if (u == '\t')
+            out += QStringLiteral("\\t");
+        else if (u < 0x20 || u == 0x7f)
+            out += QStringLiteral("\\%1").arg(u, 3, 8, QLatin1Char('0'));
+        else
+            out.append(ch);
     }
-    const QByteArray bytes = text.toUtf8();
-    if (f.write(bytes) != bytes.size()) {
-        res.message = QStringLiteral("写文件不完整：%1").arg(path);
-        return false;
+    return out;
+}
+
+// 审核问题 10：写进 CMakePresets.json 的字符串值做 JSON 转义（项目名来自用户输入）。
+QString jsonEscape(const QString &raw)
+{
+    QString out;
+    out.reserve(raw.size() + 2);
+    for (const QChar ch : raw) {
+        const ushort u = ch.unicode();
+        if (ch == QLatin1Char('\\'))
+            out += QStringLiteral("\\\\");
+        else if (ch == QLatin1Char('"'))
+            out += QStringLiteral("\\\"");
+        else if (u == '\b')
+            out += QStringLiteral("\\b");
+        else if (u == '\f')
+            out += QStringLiteral("\\f");
+        else if (u == '\n')
+            out += QStringLiteral("\\n");
+        else if (u == '\r')
+            out += QStringLiteral("\\r");
+        else if (u == '\t')
+            out += QStringLiteral("\\t");
+        else if (u < 0x20)
+            out += QStringLiteral("\\u%1").arg(u, 4, 16, QLatin1Char('0'));
+        else
+            out.append(ch);
     }
-    res.files << toSlash(path);
-    return true;
+    return out;
 }
 
 QString startupSources(const QVector<QString> &vectors, const QString &device)
@@ -84,7 +124,8 @@ QString startupSources(const QVector<QString> &vectors, const QString &device)
     out << QStringLiteral("/*");
     out << QStringLiteral(" * startup.c —— 由 McuPack 生成，请勿手改（重新生成会覆盖）");
     out << QStringLiteral(" * 器件：%1").arg(device);
-    out << QStringLiteral(" * 向量表来源：SVD 的 <interrupt> 列表；系统异常 16 项固定");
+    out << QStringLiteral(" * 向量表来源：设备头 IRQn_Type 优先（对齐器件真实的 IRQ 序号），"
+                         "SVD <interrupt> 兜底；系统异常 16 项固定");
     out << QStringLiteral(" */");
     out << QString();
     out << QStringLiteral("#include <stdint.h>");
@@ -330,12 +371,13 @@ struct UartPlan
     const char *uartClockReg;  // APB2ENR / APB1ENR
     const char *uartClockBit;  // RCC_APB2ENR_USART1EN
     const char *portClockBit;  // RCC_APB2ENR_IOPAEN
+    bool onApb1;               // APB1 的 PCLK 要按 CFGR 的 PPRE1 分频换算（审核问题 7）
 };
 
 const UartPlan kUartPlans[] = {
-    {"USART1", "GPIOA", 9, 10, "APB2ENR", "RCC_APB2ENR_USART1EN", "RCC_APB2ENR_IOPAEN"},
-    {"USART2", "GPIOA", 2, 3, "APB1ENR", "RCC_APB1ENR_USART2EN", "RCC_APB2ENR_IOPAEN"},
-    {"USART3", "GPIOB", 10, 11, "APB1ENR", "RCC_APB1ENR_USART3EN", "RCC_APB2ENR_IOPBEN"},
+    {"USART1", "GPIOA", 9, 10, "APB2ENR", "RCC_APB2ENR_USART1EN", "RCC_APB2ENR_IOPAEN", false},
+    {"USART2", "GPIOA", 2, 3, "APB1ENR", "RCC_APB1ENR_USART2EN", "RCC_APB2ENR_IOPAEN", true},
+    {"USART3", "GPIOB", 10, 11, "APB1ENR", "RCC_APB1ENR_USART3EN", "RCC_APB2ENR_IOPBEN", true},
 };
 
 const UartPlan *findUartPlan(const QString &name)
@@ -420,8 +462,21 @@ QString syscallsSource(const QString &deviceHeader, const QString &uartName, QSt
         out << QStringLiteral("    %1->ODR |= (1u << %2);   /* 上拉，避免悬空收到噪声 */")
                    .arg(QLatin1String(plan->port))
                    .arg(plan->rxPin);
-        out << QStringLiteral("    %1->BRR = (SystemCoreClock + baud / 2u) / baud;")
-                   .arg(QLatin1String(plan->name));
+        if (plan->onApb1) {
+            // 审核问题 7：APB1 外设时钟不等于主频——PPRE1 在 CFGR 里运行期才定，
+            // 且时钟降级（M56）写回 HSI 时仍保留 ÷2，按 SystemCoreClock 硬算差 2 倍。
+            out << QStringLiteral("    /* APB1 时钟 = HCLK / PPRE1 分频（读 CFGR 实际位，别按主频猜） */");
+            out << QStringLiteral("    uint32_t pclk = SystemCoreClock;");
+            out << QStringLiteral("    const uint32_t ppre1 = (RCC->CFGR >> 8) & 0x7u;");
+            out << QStringLiteral("    if (ppre1 >= 0x4u)");
+            out << QStringLiteral("        pclk >>= (ppre1 - 0x3u);   /* 100=÷2 101=÷4 110=÷8 111=÷16 */");
+            out << QStringLiteral("    %1->BRR = (pclk + baud / 2u) / baud;")
+                       .arg(QLatin1String(plan->name));
+        } else {
+            out << QStringLiteral("    /* USART1 在 APB2：本模板 APB2 恒不分频，时钟即主频 */");
+            out << QStringLiteral("    %1->BRR = (SystemCoreClock + baud / 2u) / baud;")
+                       .arg(QLatin1String(plan->name));
+        }
         out << QStringLiteral("    %1->CR1 = USART_CR1_UE | USART_CR1_TE | USART_CR1_RE;")
                    .arg(QLatin1String(plan->name));
     }
@@ -488,14 +543,29 @@ QString mainSource(const QString &deviceHeader, const QString &device, const Gen
     const int shift = (pin < 8) ? pin * 4 : (pin - 8) * 4;
     const QString reg = (pin < 8) ? QStringLiteral("CRL") : QStringLiteral("CRH");
 
+    // 注释里的串口与 syscalls.c 的实际选项一致（别再写死 USART1 —— 问题 7 的残余）
+    const bool uartOff = req.printfUart == QLatin1String("-");
+    const QString uartName = uartOff || req.printfUart.trimmed().isEmpty()
+        ? QStringLiteral("USART1")   // 与 syscallsSource 的默认一致
+        : req.printfUart.trimmed();
+
     QStringList out;
     out << QStringLiteral("/*");
     out << QStringLiteral(" * main.c —— 由 McuPack 生成的最小可跑工程（%1）").arg(device);
-    out << QStringLiteral(" * 行为：72 MHz 主频 + USART1 115200 打印一行%2")
-               .arg(hasLed ? QStringLiteral(" + %1P%2 点灯（%3电平点亮）")
-                                 .arg(port, QString::number(pin),
-                                      req.ledActiveLow ? QStringLiteral("低") : QStringLiteral("高"))
-                           : QStringLiteral(""));
+    if (uartOff) {
+        out << QStringLiteral(" * 行为：72 MHz 主频（printf 输出已关闭）%1")
+                   .arg(hasLed ? QStringLiteral(" + %1P%2 点灯（%3电平点亮）")
+                                     .arg(port, QString::number(pin),
+                                          req.ledActiveLow ? QStringLiteral("低") : QStringLiteral("高"))
+                              : QStringLiteral(""));
+    } else {
+        out << QStringLiteral(" * 行为：72 MHz 主频 + %1 115200 打印一行%2")
+                   .arg(uartName,
+                        hasLed ? QStringLiteral(" + %1P%2 点灯（%3电平点亮）")
+                                     .arg(port, QString::number(pin),
+                                          req.ledActiveLow ? QStringLiteral("低") : QStringLiteral("高"))
+                               : QStringLiteral(""));
+    }
     out << QStringLiteral(" */");
     out << QString();
     out << QStringLiteral("#include \"%1\"").arg(deviceHeader);
@@ -540,8 +610,10 @@ QString mainSource(const QString &deviceHeader, const QString &device, const Gen
     out << QStringLiteral("    SystemClock_Config();");
     out << QStringLiteral("    mcupack_uart_baud(115200u);");
     out << QString();
-    out << QStringLiteral("    printf(\"\\r\\n[mcupack] %1 ready, core %lu Hz\\r\\n\", (unsigned long)SystemCoreClock);")
-               .arg(device);
+    // 审核问题 10：器件名作 %s 实参（转义过）传给 printf，不进格式串——
+    // 名字里的 % 会改变格式语义，读出栈上随机值。
+    out << QStringLiteral("    printf(\"\\r\\n[mcupack] %s ready, core %lu Hz\\r\\n\", \"%1\", (unsigned long)SystemCoreClock);")
+               .arg(cStringLiteral(device));
     out << QStringLiteral("    if (g_mcupack_clock_failed != 0u) {");
     out << QStringLiteral("        printf(\"[mcupack] 时钟降级：PLL 未锁定，当前 8 MHz HSI（检查 HSE 晶振/焊接）\\r\\n\");");
     out << QStringLiteral("    }");
@@ -559,6 +631,42 @@ QString mainSource(const QString &deviceHeader, const QString &device, const Gen
     out << QStringLiteral("        delay(200000u);");
     out << QStringLiteral("    }");
     out << QStringLiteral("}");
+    return out.join(kCrLf) + kCrLf;
+}
+
+// 分区布局头：地址常量与 ld/<工程>.ld 的 MEMORY 区一一对应，用户代码据此寻址
+// 参数区（MCUPACK_REGION_PARAM_BASE）或做双区跳转（MCUPACK_REGION_APP_BASE）。
+// 名称已在 PartitionLayoutValidator 校验过是标识符，这里只做大小写归一。
+QString partitionsHeader(const Domain::PartitionLayout &layout)
+{
+    QStringList out;
+    out << QStringLiteral("/*");
+    out << QStringLiteral(" * partitions.h —— 由 McuPack 生成，请勿手改（重新生成会覆盖）");
+    out << QStringLiteral(" * 分区地址与 ld 目录下链接脚本的 MEMORY 区一一对应；");
+    out << QStringLiteral(" * 参数区没有代码段，只由这些宏给出位置与长度。");
+    out << QStringLiteral(" */");
+    out << QString();
+    out << QStringLiteral("#ifndef MCUPACK_PARTITIONS_H");
+    out << QStringLiteral("#define MCUPACK_PARTITIONS_H");
+    out << QString();
+    out << QStringLiteral("#include <stdint.h>");
+    out << QString();
+    QString active;
+    for (const Domain::MemoryPartition &p : layout.partitions) {
+        const QString upper = Domain::PartitionLayoutValidator::regionName(p.name);
+        const QString base = QString::number(p.start, 16).toUpper().rightJustified(8, QLatin1Char('0'));
+        const QString size = QString::number(p.size, 16).toUpper().rightJustified(8, QLatin1Char('0'));
+        out << QStringLiteral("#define MCUPACK_REGION_%1_BASE 0x%2u").arg(upper, base);
+        out << QStringLiteral("#define MCUPACK_REGION_%1_SIZE 0x%2u").arg(upper, size);
+        if (p.name == layout.activeImage)
+            active = upper;
+    }
+    out << QString();
+    out << QStringLiteral("/* 启动镜像所在分区：链接脚本的全部代码段（.text/.rodata/拷贝表）落在这里 */");
+    if (!active.isEmpty())
+        out << QStringLiteral("#define MCUPACK_ACTIVE_IMAGE_%1 1").arg(active);
+    out << QString();
+    out << QStringLiteral("#endif /* MCUPACK_PARTITIONS_H */");
     return out.join(kCrLf) + kCrLf;
 }
 
@@ -611,17 +719,19 @@ QString cmakeListsSource(const QString &projectName, const QStringList &defines)
 QString presetsSource(const QString &projectName, const GenerationRequest &req,
                       const QString &cpu, bool useNano, bool useNosys)
 {
-    const QString gcc = toSlash(req.gccDir);
+    // 审核问题 10：preset 是严格 JSON——用户输入（工程名、路径、cStd、优化档）先转义再拼。
+    const QString gcc = jsonEscape(toSlash(req.gccDir));
+    const QString name = jsonEscape(projectName);
 
     // M60：内核与 newlib 开关来自 Domain::ToolchainProfile + Infra::ToolchainProbe 的探测结果，
     // 而不是靠 cmake/arm-none-eabi.cmake 里写的 cortex-m3 默认（换工具链/换内核只改数据）。
     const Domain::ToolchainProfile profile = Domain::ToolchainProfile::gccArm();
     const Domain::ProcessorProfile proc = profile.processor;
     QStringList arch;
-    arch << QStringLiteral("        \"MCU_CPU\": \"%1\",").arg(cpu);
-    arch << QStringLiteral("        \"MCU_FPU\": \"%1\",").arg(proc.fpu);
+    arch << QStringLiteral("        \"MCU_CPU\": \"%1\",").arg(jsonEscape(cpu));
+    arch << QStringLiteral("        \"MCU_FPU\": \"%1\",").arg(jsonEscape(proc.fpu));
     arch << QStringLiteral("        \"MCU_FLOAT_ABI\": \"%1\",")
-                .arg(proc.floatAbi.isEmpty() ? QStringLiteral("soft") : proc.floatAbi);
+                .arg(jsonEscape(proc.floatAbi.isEmpty() ? QStringLiteral("soft") : proc.floatAbi));
     arch << QStringLiteral("        \"MCU_THUMB\": \"%1\",").arg(proc.thumb ? QStringLiteral("ON")
                                                                           : QStringLiteral("OFF"));
     arch << QStringLiteral("        \"MCU_USE_NANO\": \"%1\",").arg(useNano ? QStringLiteral("ON")
@@ -632,7 +742,7 @@ QString presetsSource(const QString &projectName, const GenerationRequest &req,
     // Ninja 路径只在用户显式给了才写死进 preset；否则交给 CMake 从 PATH 找（换机器不会崩）
     const QString ninjaLine = req.ninjaPath.isEmpty()
         ? QString()
-        : QStringLiteral("        \"CMAKE_MAKE_PROGRAM\": \"%1\",").arg(toSlash(req.ninjaPath));
+        : QStringLiteral("        \"CMAKE_MAKE_PROGRAM\": \"%1\",").arg(jsonEscape(toSlash(req.ninjaPath)));
 
     QStringList out;
     out << QStringLiteral("{");
@@ -641,7 +751,7 @@ QString presetsSource(const QString &projectName, const GenerationRequest &req,
     out << QStringLiteral("  \"configurePresets\": [");
     out << QStringLiteral("    {");
     out << QStringLiteral("      \"name\": \"debug\",");
-    out << QStringLiteral("      \"displayName\": \"%1 (Debug)\",").arg(projectName);
+    out << QStringLiteral("      \"displayName\": \"%1 (Debug)\",").arg(name);
     out << QStringLiteral("      \"binaryDir\": \"${sourceDir}/build/debug\",");
     out << QStringLiteral("      \"generator\": \"Ninja\",");
     out << QStringLiteral("      \"cacheVariables\": {");
@@ -650,15 +760,15 @@ QString presetsSource(const QString &projectName, const GenerationRequest &req,
     if (!ninjaLine.isEmpty())
         out << ninjaLine;
     out << QStringLiteral("        \"MCU_GCC_DIR\": \"%1\",").arg(gcc);
-    out << QStringLiteral("        \"MCU_C_STD\": \"%1\",").arg(req.cStd);
-    out << QStringLiteral("        \"MCU_OPT_LEVEL\": \"%1\",").arg(req.optLevelDebug);
+    out << QStringLiteral("        \"MCU_C_STD\": \"%1\",").arg(jsonEscape(req.cStd));
+    out << QStringLiteral("        \"MCU_OPT_LEVEL\": \"%1\",").arg(jsonEscape(req.optLevelDebug));
     out << archCache;
-    out << QStringLiteral("        \"MCU_LD_SCRIPT\": \"${sourceDir}/ld/%1.ld\"").arg(projectName);
+    out << QStringLiteral("        \"MCU_LD_SCRIPT\": \"${sourceDir}/ld/%1.ld\"").arg(name);
     out << QStringLiteral("      }");
     out << QStringLiteral("    },");
     out << QStringLiteral("    {");
     out << QStringLiteral("      \"name\": \"release\",");
-    out << QStringLiteral("      \"displayName\": \"%1 (Release)\",").arg(projectName);
+    out << QStringLiteral("      \"displayName\": \"%1 (Release)\",").arg(name);
     out << QStringLiteral("      \"binaryDir\": \"${sourceDir}/build/release\",");
     out << QStringLiteral("      \"generator\": \"Ninja\",");
     out << QStringLiteral("      \"cacheVariables\": {");
@@ -667,10 +777,10 @@ QString presetsSource(const QString &projectName, const GenerationRequest &req,
     if (!ninjaLine.isEmpty())
         out << ninjaLine;
     out << QStringLiteral("        \"MCU_GCC_DIR\": \"%1\",").arg(gcc);
-    out << QStringLiteral("        \"MCU_C_STD\": \"%1\",").arg(req.cStd);
-    out << QStringLiteral("        \"MCU_OPT_LEVEL\": \"%1\",").arg(req.optLevelRelease);
+    out << QStringLiteral("        \"MCU_C_STD\": \"%1\",").arg(jsonEscape(req.cStd));
+    out << QStringLiteral("        \"MCU_OPT_LEVEL\": \"%1\",").arg(jsonEscape(req.optLevelRelease));
     out << archCache;
-    out << QStringLiteral("        \"MCU_LD_SCRIPT\": \"${sourceDir}/ld/%1.ld\"").arg(projectName);
+    out << QStringLiteral("        \"MCU_LD_SCRIPT\": \"${sourceDir}/ld/%1.ld\"").arg(name);
     out << QStringLiteral("      }");
     out << QStringLiteral("    }");
     out << QStringLiteral("  ],");

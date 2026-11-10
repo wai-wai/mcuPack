@@ -6,25 +6,25 @@
 #include "generation_defaults.h"
 #include "project_generator.h"
 #include "settings_store.h"
-#include "use_cases/create_project.h"
+#include "use_cases/render_project.h"
 #include "wizard/debug_page.h"
 #include "wizard/pack_device_page.h"
+#include "wizard/partition_page.h"
 #include "wizard/project_page.h"
 #include "wizard/summary_page.h"
 #include "wizard/template_page.h"
 #include "wizard/toolchain_page.h"
 
 #include <coreplugin/basefilewizard.h>
+#include <projectexplorer/customwizard/customwizard.h>
 #include <utils/filepath.h>
-
-#include <QDir>
-#include <QFileInfo>
 
 namespace McuPack::Internal {
 
 // 装配方向：ide 认识 ui 的页面类，反过来不成立（ui 里一个 IDE 头都没有）
 using Ui::DebugPage;
 using Ui::PackDevicePage;
+using Ui::PartitionPage;
 using Ui::ProjectPage;
 using Ui::SummaryPage;
 using Ui::TemplatePage;
@@ -52,18 +52,23 @@ Core::BaseFileWizard *WizardFactoryAdapter::create(const Core::WizardDialogParam
     auto *projectPage = new ProjectPage(*m_settings, wizard);
     auto *devicePage = new PackDevicePage(*m_settings, wizard);
     auto *templatePage = new TemplatePage(*m_settings, wizard);
+    auto *partitionPage = new PartitionPage(wizard);
     auto *toolPage = new ToolchainPage(*m_settings, wizard);
     auto *debugPage = new DebugPage(*m_settings, wizard);
-    auto *summaryPage = new SummaryPage(projectPage, devicePage, templatePage,
+    auto *summaryPage = new SummaryPage(projectPage, devicePage, templatePage, partitionPage,
                                         toolPage, debugPage, wizard);
 
-    // P2 选中器件 → P3 立刻拿到 RAM 做“栈+堆 ≤ RAM/4”校验
+    // P2 选中器件 → P3 立刻拿到 RAM 做“栈+堆 ≤ RAM/4”校验；
+    // 分区页同样要拿器件事实做代码区校验与预设。
     connect(devicePage, &PackDevicePage::deviceChanged,
             templatePage, &TemplatePage::setDevice);
+    connect(devicePage, &PackDevicePage::deviceChanged,
+            partitionPage, &PartitionPage::setDevice);
 
     wizard->addPage(projectPage);
     wizard->addPage(devicePage);
     wizard->addPage(templatePage);
+    wizard->addPage(partitionPage);
     wizard->addPage(toolPage);
     wizard->addPage(debugPage);
     wizard->addPage(summaryPage);
@@ -75,9 +80,10 @@ Utils::Result<Core::GeneratedFiles> WizardFactoryAdapter::generateFiles(const QW
     const auto *projectPage = wizard->findChild<const ProjectPage *>();
     const auto *devicePage = wizard->findChild<const PackDevicePage *>();
     const auto *templatePage = wizard->findChild<const TemplatePage *>();
+    const auto *partitionPage = wizard->findChild<const PartitionPage *>();
     const auto *toolPage = wizard->findChild<const ToolchainPage *>();
     const auto *debugPage = wizard->findChild<const DebugPage *>();
-    if (!projectPage || !devicePage || !templatePage || !toolPage || !debugPage)
+    if (!projectPage || !devicePage || !templatePage || !partitionPage || !toolPage || !debugPage)
         return Utils::make_unexpected(tr("向导页面不完整，无法生成。"));
 
     App::GenerationRequest req;
@@ -85,7 +91,6 @@ Utils::Result<Core::GeneratedFiles> WizardFactoryAdapter::generateFiles(const QW
     req.deviceName = devicePage->deviceName();
     req.outputDir = projectPage->outputDir();
     req.projectName = projectPage->projectName();
-    req.force = projectPage->overwrite();
 
     req.kind = templatePage->kind();
     req.hseHz = templatePage->hseHz();
@@ -96,6 +101,9 @@ Utils::Result<Core::GeneratedFiles> WizardFactoryAdapter::generateFiles(const QW
     req.ledPin = templatePage->ledPin();
     req.ledActiveLow = templatePage->ledActiveLow();
 
+    // 分区：空布局 = 单镜像（现状）；非法布局在分区页就被拦下，这里拿到即合法。
+    req.partitions = partitionPage->partitionLayout();
+
     // P4 / P5 的数据一律从页面读：设置页只是它们的默认值来源。
     req.gccDir = toolPage->gccDir();
     req.cmsisIncludeDir = m_settings->env().cmsisIncludeDir();
@@ -105,6 +113,7 @@ Utils::Result<Core::GeneratedFiles> WizardFactoryAdapter::generateFiles(const QW
     req.cStd = toolPage->cStd();
     req.debugBackend = debugPage->backend();
     req.probeSerial = debugPage->probeSerial();
+    req.connectMode = debugPage->connectMode();
     req.portBase = debugPage->portBase();
     req.freezeWatchdog = debugPage->freezeWatchdog();
     req.flashVerify = debugPage->flashVerify();
@@ -115,25 +124,27 @@ Utils::Result<Core::GeneratedFiles> WizardFactoryAdapter::generateFiles(const QW
     if (req.packPath.isEmpty() || req.deviceName.isEmpty())
         return Utils::make_unexpected(tr("还没选 pack / 器件。"));
 
-    // 编排交给用例（app/use_cases/create_project）：包括"哪个文件算工程"这条规则，
-    // 以前写在这里的回调里，CLI 想打开工程时只能抄一遍。
-    const App::CreatedProject created = App::createProject(req);
-    if (!created.ok)
-        return Utils::make_unexpected(created.error);
+    // 渲染（v2.36）：这里绝不能写盘。Qt Creator 的 promptOverwrite 只看"盘上有没有
+    // 这个文件"，谁在它检查前写盘，谁就造出"每次生成必弹覆盖框"——连写进全新空目录
+    // 都弹。清单连内容一起交出去，写盘是基类 writeFiles 的事，覆盖与否它逐文件问。
+    const App::RenderedProjectOutcome rendered = App::renderProject(req);
+    if (!rendered.ok)
+        return Utils::make_unexpected(rendered.error);
 
     Core::GeneratedFiles files;
-    for (const QString &path : std::as_const(created.files)) {
-        Core::GeneratedFile file{Utils::FilePath::fromString(path)};
-        file.setAttributes(Core::GeneratedFile::CustomGeneratorAttribute
-                           | Core::GeneratedFile::ForceOverwrite);
-        if (path == created.projectFile)
-            file.setAttributes(file.attributes() | Core::GeneratedFile::OpenProjectAttribute);
-        files.append(file);
+    for (const App::RenderedFile &file : std::as_const(rendered.files)) {
+        Core::GeneratedFile generated{Utils::FilePath::fromString(file.path)};
+        generated.setContents(file.contents);
+        // 不能带 CustomGeneratorAttribute：writeFiles 把它当作"自定义向导已自己写好盘"
+        // 而跳过写盘，文件就真的一个都不写了。
+        if (file.path == rendered.projectFile)
+            generated.setAttributes(Core::GeneratedFile::OpenProjectAttribute);
+        files.append(generated);
     }
 
     // 生成器的 warning 不能吞：Qt Creator 会把它当“生成成功但有话要说”
-    if (!created.warnings.isEmpty())
-        qWarning().noquote() << "[McuPack] wizard:" << created.warnings.join(QStringLiteral("; "));
+    if (!rendered.warnings.isEmpty())
+        qWarning().noquote() << "[McuPack] wizard:" << rendered.warnings.join(QStringLiteral("; "));
 
     return files;
 }
@@ -142,7 +153,10 @@ Utils::Result<> WizardFactoryAdapter::postGenerateFiles(const QWizard *wizard,
                                                         const Core::GeneratedFiles &files) const
 {
     Q_UNUSED(wizard)
-    return postGenerateOpenEditors(files);
+    // 基类默认的 postGenerateOpenEditors 只开文本编辑器，不消费 OpenProjectAttribute ——
+    // Qt Creator 20 里整个工程"自动打开"逻辑在 ProjectExplorer 的 postGenerateOpen
+    // （CustomProjectWizard 的静态函数，内置工程向导都走它）。
+    return ProjectExplorer::CustomProjectWizard::postGenerateOpen(files);
 }
 
 } // namespace McuPack::Internal

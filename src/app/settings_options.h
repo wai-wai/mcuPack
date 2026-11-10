@@ -59,6 +59,7 @@ struct DebugOptions
 {
     QString backend = QStringLiteral("pyocd");       // D12
     QString probePreference = QStringLiteral("jlink-first");   // D30
+    QString lastProbeSerial;                         // D30「记住上次序列号」：调试页/调试时写、只读展示
     int portBase = 3333;                            // §6.6.4
     bool freezeWatchdog = true;                     // D31
     bool flashVerify = true;
