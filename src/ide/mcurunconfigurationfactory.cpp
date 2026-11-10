@@ -33,7 +33,7 @@ McuRunConfigurationFactory::availableCreators(ProjectExplorer::BuildConfiguratio
     if (!json.exists())
         return infos;   // 不是 MCU Pack 工程：一个都不造
 
-    App::McuProject data = App::McuProject::read(json.toString());
+    App::McuProject data = App::McuProject::read(json.toFSPathString());
     if (!data.valid)
         return infos;   // 文件在但读不出来：宁可不出配置，也别出一个点不动的
 

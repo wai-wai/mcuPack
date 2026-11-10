@@ -37,6 +37,9 @@ add_library(mcupack_infra STATIC
   # M35：探针枚举（只回答"有哪些探针"，用哪个由 D30 决定）
   infra/probe/probe_detector.h
   infra/probe/probe_detector.cpp
+  # v2.31：写盘归 infra（原先藏在生成器的匿名 namespace 里）
+  infra/fs/file_writer.h
+  infra/fs/file_writer.cpp
 )
 target_include_directories(mcupack_infra PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/infra)
 target_link_libraries(mcupack_infra PUBLIC mcupack_domain Qt6::Core Qt6::Network)
@@ -49,6 +52,9 @@ add_library(mcupack_app STATIC
   app/device_resolver.cpp
   app/project_generator.h
   app/project_generator.cpp
+  # v2.31：生成器拆分 —— 渲染（纯文本，可断言）与编排分开
+  app/project_renderer.h
+  app/project_renderer.cpp
   app/settings_store.h
   app/settings_store.cpp
   app/environment_check.h

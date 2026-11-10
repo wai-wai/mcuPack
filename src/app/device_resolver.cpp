@@ -62,7 +62,7 @@ ResolvedDevice DeviceResolver::resolve(const Domain::DeviceIndex &index, const Q
         const int remain = wanted.size() - dn.size();
         if (remain > 4)
             continue;
-        if (dn.size() > static_cast<size_t>(bestLen)) {
+        if (dn.size() > bestLen) {
             best = &d;
             bestLen = dn.size();
         }

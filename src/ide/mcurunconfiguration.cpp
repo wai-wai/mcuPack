@@ -31,9 +31,10 @@ QString projectJsonPath(const ProjectExplorer::BuildConfiguration *bc)
 {
     if (!bc || !bc->project())
         return {};
+    // toFSPathString：本地路径用这个，别用已废弃的 toString
     return bc->project()->projectDirectory()
         .pathAppended(QStringLiteral("mcupack/mcu_project.json"))
-        .toString();
+        .toFSPathString();
 }
 
 // mcupack_debug.exe 的三种来路，按"最不容易出错"的顺序：

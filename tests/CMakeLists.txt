@@ -52,6 +52,11 @@ add_executable(test_locator test_locator.cpp)
 target_link_libraries(test_locator PRIVATE mcupack_app Qt6::Test Qt6::Core)
 add_test(NAME locator COMMAND test_locator)
 
+# 渲染层（v2.31）：生成器拆出来之后，单文件内容可以脱机断言（不需要 pack、不需要临时目录）
+add_executable(test_renderer test_renderer.cpp)
+target_link_libraries(test_renderer PRIVATE mcupack_app Qt6::Test Qt6::Core)
+add_test(NAME renderer COMMAND test_renderer)
+
 # 用例层（v2.30）：脱机跑 create_project / scan_devices / run_selfcheck。
 # 这一组是"把编排从 UI 里拉出来"的直接回报：以前只能靠点向导验，现在能断言。
 add_executable(test_usecases test_usecases.cpp)
@@ -60,7 +65,7 @@ add_test(NAME usecases COMMAND test_usecases)
 
 if (MSVC)
   foreach (tgt test_domain test_generator test_settings test_pack_locator test_debugserver
-               test_probedetector test_locator test_usecases)
+               test_probedetector test_locator test_usecases test_renderer)
     target_compile_options(${tgt} PRIVATE /utf-8 /W3 /permissive-)
   endforeach ()
 endif ()
