@@ -5,8 +5,10 @@
 #include "environment_check.h"
 #include "environment_check_task.h"
 #include "pack_parse_task.h"
+#include "pack_scan_task.h"
 #include "settings_page/mcupack_options_page.h"
 #include "settings_store.h"
+#include "thread_stop.h"
 #include "wizard/mcupack_wizard_factory.h"
 
 #include <coreplugin/actionmanager/actioncontainer.h>
@@ -70,10 +72,23 @@ private:
 McuPackPlugin::McuPackPlugin() = default;
 McuPackPlugin::~McuPackPlugin()
 {
+    // 兜底：子对象 QThread 删除前必须已经停下，否则 Qt qFatal 直接 abort IDE。
+    App::stopThread(m_diagTask);
+    App::stopThread(m_parseTask);
+
     delete m_optionsPage;   // IOptionsPage 不归插件池所有
     m_optionsPage = nullptr;
     delete m_backend;       // SettingsStore 不持有注入的后端
     m_backend = nullptr;
+}
+
+ExtensionSystem::IPlugin::ShutdownFlag McuPackPlugin::aboutToShutdown()
+{
+    // 退出路径上先停线程再让插件池销毁我。诊断最坏要跑几十秒（多次 QProcess 探测），
+    // 这里等 20 s，超时由 stopThread 用 terminate 收尾。
+    App::stopThread(m_diagTask);
+    App::stopThread(m_parseTask);
+    return SynchronousShutdown;
 }
 
 void McuPackPlugin::registerSettingsPage()
@@ -174,6 +189,13 @@ void McuPackPlugin::initialize()
     parsePack.setContext(Core::Context(Core::Constants::C_GLOBAL));
     parsePack.addToContainer(menuId);
     parsePack.addOnTriggered(this, [this] {
+        // 与诊断同一条守卫：解析没跑完时再点会叠线程 + 叠外部 tar/unzip 进程
+        if (m_parseTask) {
+            QMessageBox::information(nullptr, Tr::tr("MCU Pack"),
+                                     Tr::tr("上一次 Pack 解析还在进行，请稍等。"));
+            return;
+        }
+
         const QString path = QFileDialog::getOpenFileName(
             nullptr, Tr::tr("选择 CMSIS-Pack"), QString(),
             Tr::tr("CMSIS-Pack (*.pack);;所有文件 (*)"));
@@ -183,8 +205,11 @@ void McuPackPlugin::initialize()
         // M61：打开 + 读 pdsc + 解析全在 worker 线程（F4 那种走外部解压的包要 1 秒以上）
         QApplication::setOverrideCursor(Qt::BusyCursor);
         auto *task = new App::PackParseTask(path, this);
+        m_parseTask = task;
         connect(task, &QThread::finished, this, [this, task] {
             QApplication::restoreOverrideCursor();
+            if (m_parseTask == task)
+                m_parseTask = nullptr;
             const App::PackParseResult r = task->result();
             if (!r.error.isEmpty()) {
                 QMessageBox::warning(nullptr, Tr::tr("MCU Pack"), r.error);

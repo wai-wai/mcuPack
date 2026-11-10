@@ -1,6 +1,7 @@
 // Copyright (C) 2026 mcuPlugin project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "thread_stop.h"
 #include "pack_scan_task.h"
 
 namespace McuPack::App {
@@ -19,10 +20,7 @@ void PackScanTask::run()
 
 PackScanTask::~PackScanTask()
 {
-    if (!isFinished()) {
-        requestInterruption();
-        wait(10000);
-    }
+    App::stopThread(this);
 }
 
 } // namespace McuPack::App

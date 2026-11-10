@@ -8,6 +8,10 @@
 
 #include "environment_check.h"
 #include "environment_check_task.h"
+#include "generation_defaults.h"
+#include "pack_parse_task.h"
+#include "pack_scan_task.h"
+#include "thread_stop.h"
 
 #include <QDir>
 #include <QSettings>
@@ -19,7 +23,12 @@
 using McuPack::App::EnvironmentCheck;
 using McuPack::App::EnvironmentCheckTask;
 using McuPack::App::EnvironmentRequest;
+using McuPack::App::GenerationDefaults;
+using McuPack::App::PackParseResult;
+using McuPack::App::PackParseTask;
+using McuPack::App::PackScanTask;
 using McuPack::App::SettingsStore;
+using McuPack::App::stopThread;
 
 class TestSettings : public QObject
 {
@@ -34,6 +43,9 @@ private slots:
     void clamping();
     void diagnosticSnapshotMatchesStore();
     void diagnosticTaskFinishesAndAgrees();
+    void packParseTaskReadsFixture();
+    void packScanTaskFindsFixturePacks();
+    void threadStopWaitsInsteadOfAborting();
 
 private:
     QTemporaryDir m_dir;
@@ -211,6 +223,75 @@ void TestSettings::diagnosticTaskFinishesAndAgrees()
     QVERIFY2(spy.wait(30000), "诊断任务 30 秒没跑完");
     QVERIFY(task.isFinished());
     QCOMPARE(task.report().toPlainText(), EnvironmentCheck::run(store).toPlainText());
+}
+
+// M61 的另外两个任务：此前只有诊断有测试，扫描/解析是"编进去没验过"。
+// 夹具路径走 GenerationDefaults（与向导同一份推导），顺带交叉验证它。
+void TestSettings::packParseTaskReadsFixture()
+{
+    const QString pack = GenerationDefaults::repositoryRoot()
+                         + QStringLiteral("/tests/data/packs/mini-f1.pack");
+    QVERIFY2(QFileInfo::exists(pack), qPrintable(QStringLiteral("夹具缺失：") + pack));
+
+    PackParseTask task(pack);
+    QSignalSpy spy(&task, &QThread::finished);
+    task.start();
+    QVERIFY2(spy.wait(30000), "解析任务 30 秒没跑完");
+    QVERIFY(task.isFinished());
+
+    const PackParseResult r = task.result();
+    QVERIFY2(r.error.isEmpty(), qPrintable(r.error));
+    QCOMPARE(r.deviceCount, 95);            // 夹具 pdsc 就是 95 个 <device>
+    QCOMPARE(r.packName, QStringLiteral("Keil.STM32F1xx_DFP"));
+    QVERIFY(r.entryCount >= 3);
+    QVERIFY(!r.deviceSummaries.isEmpty());
+}
+
+void TestSettings::packScanTaskFindsFixturePacks()
+{
+    const QString dir = GenerationDefaults::repositoryRoot() + QStringLiteral("/tests/data/packs");
+    QVERIFY2(QFileInfo(dir).isDir(), qPrintable(QStringLiteral("夹具目录缺失：") + dir));
+
+    PackScanTask task(QStringList{dir});
+    QSignalSpy spy(&task, &QThread::finished);
+    task.start();
+    QVERIFY2(spy.wait(30000), "扫描任务 30 秒没跑完");
+    QVERIFY(task.isFinished());
+
+    const auto packs = task.packs();
+    QVERIFY(!packs.isEmpty());
+    bool usable = false;
+    for (const auto &p : packs) {
+        if (p.isUsable() && p.fileName.contains(QStringLiteral("mini-f1")))
+            usable = true;
+    }
+    QVERIFY2(usable, "扫到的 mini-f1.pack 不可用（解析路径与 CLI 不一致）");
+}
+
+namespace {
+
+// 故意不响应中断的线程：模拟 QProcess::waitForFinished 那种"停不下来"的任务。
+class SlowThread : public QThread
+{
+protected:
+    void run() override { QThread::msleep(1200); }
+};
+
+} // namespace
+
+// 退出路径的核心保证：插件销毁时线程还在 run()，若直接 delete 会 qFatal 整个进程 abort。
+// 这里跑真线程再 delete —— 一旦 stopThread 失效，这个测试进程会直接 abort（红得很明显）。
+void TestSettings::threadStopWaitsInsteadOfAborting()
+{
+    auto *t = new SlowThread;
+    t->start();
+    QThread::msleep(50);
+    QVERIFY(t->isRunning());
+
+    QVERIFY2(stopThread(t, 5000), "wait 超时且 terminate 也没停下来");
+    QVERIFY(t->isFinished());
+    delete t;
+    QVERIFY(true);   // 走到这里 = 没有 qFatal
 }
 
 QTEST_MAIN(TestSettings)

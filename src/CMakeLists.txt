@@ -56,6 +56,8 @@ add_library(mcupack_app STATIC
   app/pack_parse_task.cpp
   app/generation_defaults.h
   app/generation_defaults.cpp
+  app/thread_stop.h
+  app/thread_stop.cpp
 )
 target_include_directories(mcupack_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/app)
 target_link_libraries(mcupack_app PUBLIC mcupack_infra)

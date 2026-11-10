@@ -7,6 +7,7 @@
 namespace McuPack::App {
 class SettingsStore;
 class EnvironmentCheckTask;
+class PackParseTask;
 }
 
 namespace McuPack::Ui {
@@ -30,6 +31,8 @@ public:
 
     void initialize() final;
     void extensionsInitialized() final;
+    // IDE 退出时先把 worker 线程停住：插件销毁会 delete 仍在 run() 里的 QThread → qFatal → abort
+    ExtensionSystem::IPlugin::ShutdownFlag aboutToShutdown() final;
 
 private:
     void registerSettingsPage();
@@ -37,7 +40,8 @@ private:
     App::SettingsStore *m_settings = nullptr;    // 唯一设置入口，页面与向导共用
     QtcSettingsBackend *m_backend = nullptr;     // 适配 Utils::QtcSettings（它私有继承 QSettings）
     McuPackOptionsPage *m_optionsPage = nullptr; // IOptionsPage 不是 QObject，手工持有
-    App::EnvironmentCheckTask *m_diagTask = nullptr;   // M61：诊断在 worker 线程跑，防重复点
+    QPointer<App::EnvironmentCheckTask> m_diagTask;    // M61：诊断在 worker 线程跑，防重复点
+    QPointer<App::PackParseTask> m_parseTask;          // M61：解析同一份守卫，别叠线程
     Ui::McuPackWizardFactory *m_wizardFactory = nullptr;  // §6.13.3 新建工程向导
 };
 
