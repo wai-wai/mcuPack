@@ -1,28 +1,17 @@
 // Copyright (C) 2026 mcuPlugin project
 // SPDX-License-Identifier: GPL-3.0-or-later
+//
+// M58 后本文件只剩**通用骨架**：newlib 桩、main 框架、向量表、CMake/preset。
+// 系列特定的硬件知识（F1 时钟树、GPIO CRL/CRH、USART 方案）已搬进 domain 的
+// ICoreProfile，这里通过档案接口取片段 —— 加一颗 F4 不需要改本文件。
 
 #include "project_renderer.h"
 
-#include "device_resolver.h"
-#include "ld_script_builder.h"
 #include "partitions.h"
-#include "pdsc_reader.h"
-#include "svd_interrupts.h"
 
-#include "pack/pack_archive.h"
-#include "toolchain_probe.h"
-#include "toolchain_profile.h"
-
-#include <QDateTime>
-#include <QDir>
-#include <QFile>
-#include <QFileInfo>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QJsonObject>
-#include <QRegularExpression>
-#include <QSet>
+#include <QString>
 #include <QStringList>
+#include <QVector>
 
 namespace McuPack::App::ProjectRenderer {
 
@@ -32,20 +21,6 @@ QString toSlash(QString p)
 {
     p.replace(QLatin1Char('\\'), QLatin1Char('/'));
     return p;
-}
-
-QString coreHeaderFor(const QString &cpu)
-{
-    const QString c = cpu.toLower();
-    if (c.contains(QLatin1String("m0plus")))
-        return QStringLiteral("core_cm0plus.h");
-    if (c.contains(QLatin1String("m0")))
-        return QStringLiteral("core_cm0.h");
-    if (c.contains(QLatin1String("m4")))
-        return QStringLiteral("core_cm4.h");
-    if (c.contains(QLatin1String("m7")))
-        return QStringLiteral("core_cm7.h");
-    return QStringLiteral("core_cm3.h");
 }
 
 QString sanitizeIdentifier(const QString &raw)
@@ -238,191 +213,37 @@ QString startupSources(const QVector<QString> &vectors, const QString &device)
     return out.join(kCrLf) + kCrLf;
 }
 
-// 合成 system_stm32f10x.h：器件头 include 它，但部分 pack 里没有这个文件（M63）。
-// 只声明、不定义 —— 实现仍在 src/system_clock.c，避免和 ST 原版头重复。
-QString systemHeaderSource(const QString &deviceHeader)
+// syscalls.c：newlib 通用骨架（_read/_sbrk/_close/… 与函数外壳）由这里组装，
+// 碰硬件的两段函数体（mcupack_uart_baud / _write 发送循环）问档案要。
+// 档案不认识请求对象，渲染器不认识任何 RCC/USART 寄存器 —— 各守一层（M58）。
+QString syscallsSource(const Domain::ICoreProfile &profile, const QString &deviceHeader,
+                       const QString &uartName, QStringList *warnings)
 {
-    QString out;
-    QTextStream stream(&out);
-    stream << "/* 由 mcuPack 生成器合成：" << deviceHeader << " 会无条件 #include 本头，\n"
-           << "   但这个 pack 的 Device/Include 里没有它。声明与 src/system_clock.c 一一对应。\n"
-           << "   不要换成 ST 原版 system_stm32f10x.h —— 原版自带 SystemInit 与 HSE_VALUE\n"
-           << "   配置，会和 src/system_clock.c 重复定义。 */\n"
-           << "#ifndef SYSTEM_STM32F10X_H\n"
-           << "#define SYSTEM_STM32F10X_H\n"
-           << "\n"
-           << "#include <stdint.h>\n"
-           << "\n"
-           << "#ifdef __cplusplus\n"
-           << "extern \"C\" {\n"
-           << "#endif\n"
-           << "\n"
-           << "extern uint32_t SystemCoreClock;\n"
-           << "extern void SystemInit(void);\n"
-           << "extern void SystemCoreClockUpdate(void);\n"
-           << "\n"
-           << "#ifdef __cplusplus\n"
-           << "}\n"
-           << "#endif\n"
-           << "\n"
-           << "#endif /* SYSTEM_STM32F10X_H */\n";
-    return out;
-}
+    const QVector<Domain::UartPlan> plans = profile.uartPlans();
+    const QString defaultUart = plans.isEmpty() ? QString() : plans.first().name;
+    const QString requested = uartName.trimmed().isEmpty() ? defaultUart : uartName.trimmed();
+    const bool disabled = requested == QLatin1String("-") || plans.isEmpty();
 
-QString systemClockSource(const QString &deviceHeader, quint32 hseHz)
-{
-    QStringList out;
-    out << QStringLiteral("/*");
-    out << QStringLiteral(" * system_clock.c —— 由 McuPack 生成，请勿手改");
-    out << QStringLiteral(" * 默认参数：HSE = %1 Hz，PLL 拉到 72 MHz（F1 上限）；HSE 起振失败自动退回 HSI 8 MHz。")
-               .arg(hseHz);
-    out << QStringLiteral(" * 改主频请改这里，或重新生成时指定 -DHSE 参数。");
-    out << QStringLiteral(" */");
-    out << QString();
-    out << QStringLiteral("#include \"%1\"").arg(deviceHeader);
-    out << QString();
-    out << QStringLiteral("#define MCU_HSE_HZ %1u").arg(hseHz);
-    out << QString();
-    out << QStringLiteral("uint32_t SystemCoreClock = 8000000u;");
-    out << QString();
-    out << QStringLiteral("void SystemInit(void)");
-    out << QStringLiteral("{");
-    out << QStringLiteral("    /* 重定位向量表到 Flash 起始（bootloader 场景下由外部改） */");
-    out << QStringLiteral("    SCB->VTOR = FLASH_BASE;");
-    out << QStringLiteral("}");
-    out << QString();
-    out << QStringLiteral("/* 8 MHz HSE → 72 MHz：Flash 2 等待、PLL 9 倍、APB1 二分频 */");
-    out << QStringLiteral("void SystemCoreClockUpdate(void)");
-    out << QStringLiteral("{");
-    out << QStringLiteral("    SystemCoreClock = 72000000u;");
-    out << QStringLiteral("}");
-    out << QString();
-    out << QStringLiteral("/* 时钟降级标志：1 = PLL 没锁上或没切过去，SystemCoreClock 停在 HSI（M56） */");
-    out << QStringLiteral("volatile unsigned char g_mcupack_clock_failed = 0u;");
-    out << QString();
-    out << QStringLiteral("void SystemClock_Config(void)");
-    out << QStringLiteral("{");
-    out << QStringLiteral("    if (MCU_HSE_HZ != 8000000u) {");
-    out << QStringLiteral("        /* 非 8 MHz 晶振需要按 PLL 倍数另算，模板不猜，直接停在 HSI */");
-    out << QStringLiteral("        SystemCoreClock = 8000000u;");
-    out << QStringLiteral("        return;");
-    out << QStringLiteral("    }");
-    out << QString();
-    out << QStringLiteral("    RCC->CR |= RCC_CR_HSEON;");
-    out << QStringLiteral("    for (uint32_t i = 0; i < 0x2000u; ++i) {");
-    out << QStringLiteral("        if (RCC->CR & RCC_CR_HSERDY) {");
-    out << QStringLiteral("            break;");
-    out << QStringLiteral("        }");
-    out << QStringLiteral("    }");
-    out << QStringLiteral("    if ((RCC->CR & RCC_CR_HSERDY) == 0u) {");
-    out << QStringLiteral("        /* 晶振没起振：退回 HSI，保证程序还能跑（串口打印会提示） */");
-    out << QStringLiteral("        RCC->CFGR &= ~RCC_CFGR_SW;");
-    out << QStringLiteral("        SystemCoreClock = 8000000u;");
-    out << QStringLiteral("        return;");
-    out << QStringLiteral("    }");
-    out << QString();
-    out << QStringLiteral("    FLASH->ACR = FLASH_ACR_PRFTBE | FLASH_ACR_LATENCY_2;");
-    out << QStringLiteral("    RCC->CFGR = RCC_CFGR_HPRE_DIV1 | RCC_CFGR_PPRE2_DIV1 | RCC_CFGR_PPRE1_DIV2");
-    out << QStringLiteral("               | RCC_CFGR_ADCPRE_DIV6 | RCC_CFGR_PLLSRC | RCC_CFGR_PLLMULL9;");
-    out << QStringLiteral("    RCC->CR |= RCC_CR_PLLON;");
-    out << QStringLiteral("    {");
-    out << QStringLiteral("        uint32_t timeout = 0x20000u;   /* 131072 次循环：@ HSI 8 MHz 实测 100~160 ms，只为不把板子等死 */");
-    out << QStringLiteral("        while ((RCC->CR & RCC_CR_PLLRDY) == 0u) {");
-    out << QStringLiteral("            if ((--timeout) == 0u) {");
-    out << QStringLiteral("                g_mcupack_clock_failed = 1u;   /* PLL 没锁上：保持 HSI，程序照跑 */");
-    out << QStringLiteral("                SystemCoreClock = 8000000u;");
-    out << QStringLiteral("                return;");
-    out << QStringLiteral("            }");
-    out << QStringLiteral("        }");
-    out << QStringLiteral("    }");
-    out << QStringLiteral("    RCC->CFGR = (RCC->CFGR & ~RCC_CFGR_SW) | RCC_CFGR_SW_PLL;");
-    out << QStringLiteral("    {");
-    out << QStringLiteral("        uint32_t timeout = 0x20000u;   /* 切换 SWS 同样限时（M56） */");
-    out << QStringLiteral("        while ((RCC->CFGR & RCC_CFGR_SWS) != RCC_CFGR_SWS_PLL) {");
-    out << QStringLiteral("            if ((--timeout) == 0u) {");
-    out << QStringLiteral("                /* 关键：SW 已经写成 PLL，超时后必须写回 HSI。");
-    out << QStringLiteral("                   否则硬件稍后真正锁定时实际跑 72 MHz，而软件按 8 MHz 算波特率/延时，全差 9 倍。 */");
-    out << QStringLiteral("                RCC->CFGR = (RCC->CFGR & ~RCC_CFGR_SW) | RCC_CFGR_SW_HSI;");
-    out << QStringLiteral("                timeout = 0x2000u;");
-    out << QStringLiteral("                while ((RCC->CFGR & RCC_CFGR_SWS) != RCC_CFGR_SWS_HSI) {");
-    out << QStringLiteral("                    if ((--timeout) == 0u)");
-    out << QStringLiteral("                        break;   /* HSI 是复位默认源；切不回去就只留标志给上层 */");
-    out << QStringLiteral("                }");
-    out << QStringLiteral("                g_mcupack_clock_failed = 1u;");
-    out << QStringLiteral("                SystemCoreClock = 8000000u;");
-    out << QStringLiteral("                return;");
-    out << QStringLiteral("            }");
-    out << QStringLiteral("        }");
-    out << QStringLiteral("    }");
-    out << QStringLiteral("    SystemCoreClock = 72000000u;");
-    out << QStringLiteral("}");
-    return out.join(kCrLf) + kCrLf;
-}
-
-// F1 REG 模板的串口事实表（只有"数据"，没有型号分支）。
-// F103 高密度只有 USART1/2/3；USART6 只在互联型(F105/107)、UART4/5 只在超大容量，
-// 所以这里只列这三个 —— 让用户选了不存在的串口是"生成后编译报错"，不如当场拒绝。
-struct UartPlan
-{
-    const char *name;          // USART1
-    const char *port;          // GPIOA
-    int txPin;
-    int rxPin;
-    const char *uartClockReg;  // APB2ENR / APB1ENR
-    const char *uartClockBit;  // RCC_APB2ENR_USART1EN
-    const char *portClockBit;  // RCC_APB2ENR_IOPAEN
-    bool onApb1;               // APB1 的 PCLK 要按 CFGR 的 PPRE1 分频换算（审核问题 7）
-};
-
-const UartPlan kUartPlans[] = {
-    {"USART1", "GPIOA", 9, 10, "APB2ENR", "RCC_APB2ENR_USART1EN", "RCC_APB2ENR_IOPAEN", false},
-    {"USART2", "GPIOA", 2, 3, "APB1ENR", "RCC_APB1ENR_USART2EN", "RCC_APB2ENR_IOPAEN", true},
-    {"USART3", "GPIOB", 10, 11, "APB1ENR", "RCC_APB1ENR_USART3EN", "RCC_APB2ENR_IOPBEN", true},
-};
-
-const UartPlan *findUartPlan(const QString &name)
-{
-    for (const UartPlan &p : kUartPlans) {
-        if (name.compare(QLatin1String(p.name), Qt::CaseInsensitive) == 0)
-            return &p;
+    const Domain::UartPlan *plan = nullptr;
+    if (!disabled) {
+        for (const Domain::UartPlan &p : plans) {
+            if (requested.compare(p.name, Qt::CaseInsensitive) == 0) {
+                plan = &p;
+                break;
+            }
+        }
+        if (!plan) {
+            if (warnings) {
+                QStringList names;
+                for (const Domain::UartPlan &p : plans)
+                    names << p.name;
+                *warnings << QStringLiteral("printfUart=%1 在当前内核档案里不支持（可用 %2），已回退 %3")
+                                 .arg(requested, names.join(QStringLiteral("/")), defaultUart);
+            }
+            plan = &plans.first();
+        }
     }
-    return nullptr;
-}
-
-// 生成端口模式的那一行：pin<8 走 CRL，否则走 CRH；每脚 4 位
-QString pinConfigLine(const QString &port, int pin, unsigned mode)
-{
-    const bool low = pin < 8;
-    const int shift = (low ? pin : pin - 8) * 4;
-    const QString cr = low ? QStringLiteral("CRL") : QStringLiteral("CRH");
-    const QString hex = QString::number(mode, 16).toUpper();   // 0xB（16 进制，不留小写）
-    return QStringLiteral("    %1->%2 = (%1->%2 & ~(0xFu << %3)) | (0x%4 << %3);")
-        .arg(port, cr)
-        .arg(shift)
-        .arg(hex);
-}
-
-// GPIOA + 2 → "PA2"（写进注释，读代码时不用自己换算）
-QString pinLabel(const QString &port, int pin)
-{
-    QString letter = port;
-    if (letter.startsWith(QLatin1String("GPIO")))
-        letter.remove(0, 4);
-    return QStringLiteral("P%1%2").arg(letter).arg(pin);
-}
-
-QString syscallsSource(const QString &deviceHeader, const QString &uartName, QStringList *warnings)
-{
-    const QString requested = uartName.trimmed().isEmpty() ? QStringLiteral("USART1")
-                                                            : uartName.trimmed();
-    const bool disabled = requested == QStringLiteral("-");
-    const UartPlan *plan = disabled ? nullptr : findUartPlan(requested);
-    if (!disabled && !plan && warnings) {
-        *warnings << QStringLiteral("printfUart=%1 在 F1 模板里不支持（可用 USART1/USART2/USART3），"
-                                    "已回退 USART1").arg(requested);
-    }
-    if (!disabled && !plan)
-        plan = &kUartPlans[0];
+    const Domain::UartCode code = disabled ? Domain::UartCode{} : profile.uartCode(*plan);
 
     QStringList out;
     out << QStringLiteral("/*");
@@ -430,7 +251,7 @@ QString syscallsSource(const QString &deviceHeader, const QString &uartName, QSt
         out << QStringLiteral(" * syscalls.c —— newlib 的最小系统调用实现（printf 输出已关闭）");
     } else {
         out << QStringLiteral(" * syscalls.c —— newlib 的最小系统调用实现（D25：_write 走 %1，TX=%2%3 / RX=%2%4）")
-                   .arg(QLatin1String(plan->name), QLatin1String(plan->port))
+                   .arg(plan->name, plan->port)
                    .arg(plan->txPin)
                    .arg(plan->rxPin);
     }
@@ -449,52 +270,19 @@ QString syscallsSource(const QString &deviceHeader, const QString &uartName, QSt
     out << QString();
     out << QStringLiteral("void mcupack_uart_baud(uint32_t baud)");
     out << QStringLiteral("{");
-    if (disabled) {
+    if (disabled)
         out << QStringLiteral("    (void)baud;");
-    } else {
-        out << QStringLiteral("    RCC->APB2ENR |= %1;").arg(QLatin1String(plan->portClockBit));
-        out << QStringLiteral("    RCC->%1 |= %2;")
-                   .arg(QLatin1String(plan->uartClockReg), QLatin1String(plan->uartClockBit));
-        out << QStringLiteral("    /* %1 复用推挽 50MHz（TX） */").arg(pinLabel(QLatin1String(plan->port), plan->txPin));
-        out << pinConfigLine(QLatin1String(plan->port), plan->txPin, 0xBu);
-        out << QStringLiteral("    /* %1 上拉输入（RX） */").arg(pinLabel(QLatin1String(plan->port), plan->rxPin));
-        out << pinConfigLine(QLatin1String(plan->port), plan->rxPin, 0x4u);
-        out << QStringLiteral("    %1->ODR |= (1u << %2);   /* 上拉，避免悬空收到噪声 */")
-                   .arg(QLatin1String(plan->port))
-                   .arg(plan->rxPin);
-        if (plan->onApb1) {
-            // 审核问题 7：APB1 外设时钟不等于主频——PPRE1 在 CFGR 里运行期才定，
-            // 且时钟降级（M56）写回 HSI 时仍保留 ÷2，按 SystemCoreClock 硬算差 2 倍。
-            out << QStringLiteral("    /* APB1 时钟 = HCLK / PPRE1 分频（读 CFGR 实际位，别按主频猜） */");
-            out << QStringLiteral("    uint32_t pclk = SystemCoreClock;");
-            out << QStringLiteral("    const uint32_t ppre1 = (RCC->CFGR >> 8) & 0x7u;");
-            out << QStringLiteral("    if (ppre1 >= 0x4u)");
-            out << QStringLiteral("        pclk >>= (ppre1 - 0x3u);   /* 100=÷2 101=÷4 110=÷8 111=÷16 */");
-            out << QStringLiteral("    %1->BRR = (pclk + baud / 2u) / baud;")
-                       .arg(QLatin1String(plan->name));
-        } else {
-            out << QStringLiteral("    /* USART1 在 APB2：本模板 APB2 恒不分频，时钟即主频 */");
-            out << QStringLiteral("    %1->BRR = (SystemCoreClock + baud / 2u) / baud;")
-                       .arg(QLatin1String(plan->name));
-        }
-        out << QStringLiteral("    %1->CR1 = USART_CR1_UE | USART_CR1_TE | USART_CR1_RE;")
-                   .arg(QLatin1String(plan->name));
-    }
+    else
+        out << code.baudBody;
     out << QStringLiteral("}");
     out << QString();
     out << QStringLiteral("int _write(int fd, char *ptr, int len)");
     out << QStringLiteral("{");
     out << QStringLiteral("    (void)fd;");
-    if (disabled) {
+    if (disabled)
         out << QStringLiteral("    (void)ptr;   /* printf 输出关闭：不碰硬件 */");
-    } else {
-        out << QStringLiteral("    for (int i = 0; i < len; ++i) {");
-        out << QStringLiteral("        while ((%1->SR & USART_SR_TXE) == 0u) {")
-                   .arg(QLatin1String(plan->name));
-        out << QStringLiteral("        }");
-        out << QStringLiteral("        %1->DR = (uint8_t)ptr[i];").arg(QLatin1String(plan->name));
-        out << QStringLiteral("    }");
-    }
+    else
+        out << code.writeBody;
     out << QStringLiteral("    return len;");
     out << QStringLiteral("}");
     out << QString();
@@ -533,34 +321,38 @@ QString syscallsSource(const QString &deviceHeader, const QString &uartName, QSt
     return out.join(kCrLf) + kCrLf;
 }
 
-QString mainSource(const QString &deviceHeader, const QString &device, const GenerationRequest &req)
+// main.c：通用框架（printf / 延时 / 循环）+ 档案给出的 GPIO 点灯片段。
+// 主频注释取档案上限，点灯的模式位/时钟使能问档案要 —— 不再写死 F1 的 CRL/72 MHz。
+QString mainSource(const Domain::ICoreProfile &profile, const QString &deviceHeader,
+                   const QString &device, const GenerationRequest &req)
 {
     const bool hasLed = !req.ledPort.isEmpty() && req.ledPort != QLatin1String("-");
     const QString port = req.ledPort.toUpper();
     const QString portObj = QStringLiteral("GPIO") + port;
-    const QString enBit = QStringLiteral("RCC_APB2ENR_IOP%1EN").arg(port);
     const int pin = req.ledPin;
-    const int shift = (pin < 8) ? pin * 4 : (pin - 8) * 4;
-    const QString reg = (pin < 8) ? QStringLiteral("CRL") : QStringLiteral("CRH");
+    const QString mhz = QString::number(profile.maxClockHz() / 1000000u);
 
-    // 注释里的串口与 syscalls.c 的实际选项一致（别再写死 USART1 —— 问题 7 的残余）
+    // 注释里的串口与 syscalls.c 的实际选项一致（默认取档案的第一个方案）
+    const QVector<Domain::UartPlan> plans = profile.uartPlans();
+    const QString defaultUart = plans.isEmpty() ? QString() : plans.first().name;
     const bool uartOff = req.printfUart == QLatin1String("-");
     const QString uartName = uartOff || req.printfUart.trimmed().isEmpty()
-        ? QStringLiteral("USART1")   // 与 syscallsSource 的默认一致
+        ? defaultUart
         : req.printfUart.trimmed();
 
     QStringList out;
     out << QStringLiteral("/*");
     out << QStringLiteral(" * main.c —— 由 McuPack 生成的最小可跑工程（%1）").arg(device);
     if (uartOff) {
-        out << QStringLiteral(" * 行为：72 MHz 主频（printf 输出已关闭）%1")
-                   .arg(hasLed ? QStringLiteral(" + %1P%2 点灯（%3电平点亮）")
+        out << QStringLiteral(" * 行为：%1 MHz 主频（printf 输出已关闭）%2")
+                   .arg(mhz,
+                        hasLed ? QStringLiteral(" + %1P%2 点灯（%3电平点亮）")
                                      .arg(port, QString::number(pin),
                                           req.ledActiveLow ? QStringLiteral("低") : QStringLiteral("高"))
-                              : QStringLiteral(""));
+                               : QStringLiteral(""));
     } else {
-        out << QStringLiteral(" * 行为：72 MHz 主频 + %1 115200 打印一行%2")
-                   .arg(uartName,
+        out << QStringLiteral(" * 行为：%1 MHz 主频 + %2 115200 打印一行%3")
+                   .arg(mhz, uartName,
                         hasLed ? QStringLiteral(" + %1P%2 点灯（%3电平点亮）")
                                      .arg(port, QString::number(pin),
                                           req.ledActiveLow ? QStringLiteral("低") : QStringLiteral("高"))
@@ -585,10 +377,7 @@ QString mainSource(const QString &deviceHeader, const QString &device, const Gen
         out << QString();
         out << QStringLiteral("static void led_init(void)");
         out << QStringLiteral("{");
-        out << QStringLiteral("    RCC->APB2ENR |= %1;").arg(enBit);
-        out << QStringLiteral("    /* 推挽输出 2 MHz：MODE=10, CNF=00 */");
-        out << QStringLiteral("    LED_PORT->%1 = (LED_PORT->%1 & ~(0xFu << %2)) | (0x2u << %2);")
-                   .arg(reg).arg(shift);
+        out << profile.gpioInitLines(port, QStringLiteral("LED_PORT"), pin, 0x2u);
         out << QStringLiteral("    LED_PORT->ODR = (LED_PORT->ODR & ~(1u << LED_PIN)) | (LED_OFF << LED_PIN);");
         out << QStringLiteral("}");
         out << QString();
@@ -615,7 +404,7 @@ QString mainSource(const QString &deviceHeader, const QString &device, const Gen
     out << QStringLiteral("    printf(\"\\r\\n[mcupack] %s ready, core %lu Hz\\r\\n\", \"%1\", (unsigned long)SystemCoreClock);")
                .arg(cStringLiteral(device));
     out << QStringLiteral("    if (g_mcupack_clock_failed != 0u) {");
-    out << QStringLiteral("        printf(\"[mcupack] 时钟降级：PLL 未锁定，当前 8 MHz HSI（检查 HSE 晶振/焊接）\\r\\n\");");
+    out << QStringLiteral("        printf(\"[mcupack] 时钟降级：已退回内部时钟（检查外部晶振/焊接）\\r\\n\");");
     out << QStringLiteral("    }");
     if (hasLed) {
         out << QString();
@@ -717,16 +506,15 @@ QString cmakeListsSource(const QString &projectName, const QStringList &defines)
 }
 
 QString presetsSource(const QString &projectName, const GenerationRequest &req,
-                      const QString &cpu, bool useNano, bool useNosys)
+                      const QString &cpu, const Domain::ProcessorProfile &proc,
+                      bool useNano, bool useNosys)
 {
     // 审核问题 10：preset 是严格 JSON——用户输入（工程名、路径、cStd、优化档）先转义再拼。
     const QString gcc = jsonEscape(toSlash(req.gccDir));
     const QString name = jsonEscape(projectName);
 
-    // M60：内核与 newlib 开关来自 Domain::ToolchainProfile + Infra::ToolchainProbe 的探测结果，
-    // 而不是靠 cmake/arm-none-eabi.cmake 里写的 cortex-m3 默认（换工具链/换内核只改数据）。
-    const Domain::ToolchainProfile profile = Domain::ToolchainProfile::gccArm();
-    const Domain::ProcessorProfile proc = profile.processor;
+    // M58 / D27：内核开关来自档案的 ProcessorProfile（-mcpu/-mfpu/-mfloat-abi/-mthumb），
+    // newlib 开关来自 ToolchainProbe 的探测结果 —— 换内核/换工具链只改数据，不改这里。
     QStringList arch;
     arch << QStringLiteral("        \"MCU_CPU\": \"%1\",").arg(jsonEscape(cpu));
     arch << QStringLiteral("        \"MCU_FPU\": \"%1\",").arg(jsonEscape(proc.fpu));

@@ -12,6 +12,8 @@
 #include "partitions.h"
 #include "project_renderer.h"
 
+#include "cm3_f1_profile.h"
+
 #include <QtTest>
 
 using namespace McuPack;
@@ -49,13 +51,14 @@ void TestRenderer::presetsToggleNanoAndNosys()
 {
     GenerationRequest req;
     req.gccDir = QStringLiteral("C:/gcc");
+    const Domain::CM3F1Profile profile;
     const QString off = ProjectRenderer::presetsSource(
-        QStringLiteral("p"), req, QStringLiteral("cortex-m3"), false, false);
+        QStringLiteral("p"), req, QStringLiteral("cortex-m3"), profile.processor(), false, false);
     QVERIFY(off.contains(QStringLiteral("\"MCU_USE_NANO\": \"OFF\"")));
     QVERIFY(off.contains(QStringLiteral("\"MCU_USE_NOSYS\": \"OFF\"")));
 
     const QString on = ProjectRenderer::presetsSource(
-        QStringLiteral("p"), req, QStringLiteral("cortex-m3"), true, true);
+        QStringLiteral("p"), req, QStringLiteral("cortex-m3"), profile.processor(), true, true);
     QVERIFY(on.contains(QStringLiteral("\"MCU_USE_NANO\": \"ON\"")));
     QVERIFY(on.contains(QStringLiteral("\"MCU_USE_NOSYS\": \"ON\"")));
 }
@@ -65,13 +68,14 @@ void TestRenderer::presetsOmitNinjaWhenNotGiven()
     // 早先这里写死过 D:/Qt/Tools/Ninja/ninja.exe，换台机器就崩（D27）
     GenerationRequest req;
     req.gccDir = QStringLiteral("C:/gcc");
+    const Domain::CM3F1Profile profile;
     QVERIFY(!ProjectRenderer::presetsSource(QStringLiteral("p"), req, QStringLiteral("cortex-m3"),
-                                            true, true)
+                                            profile.processor(), true, true)
                  .contains(QStringLiteral("CMAKE_MAKE_PROGRAM")));
 
     req.ninjaPath = QStringLiteral("D:/Qt/Tools/Ninja/ninja.exe");
     QVERIFY(ProjectRenderer::presetsSource(QStringLiteral("p"), req, QStringLiteral("cortex-m3"),
-                                           true, true)
+                                           profile.processor(), true, true)
                 .contains(QStringLiteral("CMAKE_MAKE_PROGRAM")));
 }
 
@@ -80,8 +84,9 @@ void TestRenderer::mainSkipsLedWhenPortEmpty()
     GenerationRequest req;
     req.ledPort = QStringLiteral("A");
     req.ledPin = 5;
+    const Domain::CM3F1Profile profile;
     const QString withLed = ProjectRenderer::mainSource(
-        QStringLiteral("stm32f10x.h"), QStringLiteral("STM32F103ZE"), req);
+        profile, QStringLiteral("stm32f10x.h"), QStringLiteral("STM32F103ZE"), req);
     QVERIFY(withLed.contains(QStringLiteral("GPIOA")));
 
     QVERIFY(withLed.contains(QStringLiteral("static void led_init(void)")));
@@ -90,7 +95,7 @@ void TestRenderer::mainSkipsLedWhenPortEmpty()
     // 注释里也会提到 LED，那种断言过不了也证明不了什么。
     req.ledPort.clear();
     const QString withoutLed = ProjectRenderer::mainSource(
-        QStringLiteral("stm32f10x.h"), QStringLiteral("STM32F103ZE"), req);
+        profile, QStringLiteral("stm32f10x.h"), QStringLiteral("STM32F103ZE"), req);
     QVERIFY(!withoutLed.contains(QStringLiteral("GPIOA")));
     QVERIFY(!withoutLed.contains(QStringLiteral("static void led_init(void)")));
     QVERIFY(!withoutLed.contains(QStringLiteral("#define LED_PORT")));
@@ -98,11 +103,12 @@ void TestRenderer::mainSkipsLedWhenPortEmpty()
 
 void TestRenderer::systemClockCarriesHse()
 {
-    const QString txt = ProjectRenderer::systemClockSource(QStringLiteral("stm32f10x.h"), 8000000u);
+    const Domain::CM3F1Profile profile;
+    const QString txt = profile.systemClockSource(QStringLiteral("stm32f10x.h"), 8000000u);
     QVERIFY(txt.contains(QStringLiteral("#define MCU_HSE_HZ 8000000u")));
     QVERIFY(txt.contains(QStringLiteral("#include \"stm32f10x.h\"")));
 
-    const QString other = ProjectRenderer::systemClockSource(QStringLiteral("stm32f10x.h"), 12000000u);
+    const QString other = profile.systemClockSource(QStringLiteral("stm32f10x.h"), 12000000u);
     QVERIFY(other.contains(QStringLiteral("#define MCU_HSE_HZ 12000000u")));
 }
 
@@ -158,8 +164,9 @@ void TestRenderer::presetsEscapeUserStrings()
     req.gccDir = QStringLiteral("C:/my gcc");      // 带空格的路径照样合法
     req.cStd = QStringLiteral("c11");
     req.optLevelDebug = QStringLiteral("-Og");
+    const Domain::CM3F1Profile profile;
     const QString presets = ProjectRenderer::presetsSource(
-        QStringLiteral("we\"ird"), req, QStringLiteral("cortex-m3"), true, true);
+        QStringLiteral("we\"ird"), req, QStringLiteral("cortex-m3"), profile.processor(), true, true);
     QVERIFY(presets.contains(QStringLiteral("\"displayName\": \"we\\\"ird (Debug)\"")));
     QVERIFY(presets.contains(QStringLiteral("\"displayName\": \"we\\\"ird (Release)\"")));
     QVERIFY(presets.contains(QStringLiteral("\"MCU_GCC_DIR\": \"C:/my gcc\"")));
@@ -176,8 +183,9 @@ void TestRenderer::mainPrintfKeepsDeviceOutOfFormatString()
 {
     GenerationRequest req;
     req.ledPort = QStringLiteral("-");
+    const Domain::CM3F1Profile profile;
     const QString mainC = ProjectRenderer::mainSource(
-        QStringLiteral("stm32f10x.h"), QStringLiteral("We%rd\"X"), req);
+        profile, QStringLiteral("stm32f10x.h"), QStringLiteral("We%rd\"X"), req);
     // 器件名不得进格式串；作 %s 的实参要转义
     QVERIFY(mainC.contains(QStringLiteral("printf(\"\\r\\n[mcupack] %s ready, core %lu Hz\\r\\n\", "
                                          "\"We%rd\\\"X\", (unsigned long)SystemCoreClock);")));
@@ -187,15 +195,16 @@ void TestRenderer::mainPrintfKeepsDeviceOutOfFormatString()
 // USART2/3 在 APB1，时钟在运行期读 CFGR 的 PPRE1 位域（时钟降级后 CFGR 仍保留 ÷2）。
 void TestRenderer::uartBrrUsesTheRightClockDomain()
 {
+    const Domain::CM3F1Profile profile;
     QStringList warnings;
     const QString uart1 = ProjectRenderer::syscallsSource(
-        QStringLiteral("stm32f10x.h"), QStringLiteral("USART1"), &warnings);
+        profile, QStringLiteral("stm32f10x.h"), QStringLiteral("USART1"), &warnings);
     QVERIFY(uart1.contains(QStringLiteral("USART1->BRR = (SystemCoreClock + baud / 2u) / baud;")));
     QVERIFY(!uart1.contains(QStringLiteral("ppre1")));
     QVERIFY(warnings.isEmpty());
 
     const QString uart2 = ProjectRenderer::syscallsSource(
-        QStringLiteral("stm32f10x.h"), QStringLiteral("USART2"), &warnings);
+        profile, QStringLiteral("stm32f10x.h"), QStringLiteral("USART2"), &warnings);
     QVERIFY(uart2.contains(QStringLiteral("RCC->APB1ENR |= RCC_APB1ENR_USART2EN;")));
     QVERIFY(uart2.contains(QStringLiteral("const uint32_t ppre1 = (RCC->CFGR >> 8) & 0x7u;")));
     QVERIFY(uart2.contains(QStringLiteral("if (ppre1 >= 0x4u)")));
@@ -205,18 +214,18 @@ void TestRenderer::uartBrrUsesTheRightClockDomain()
     QVERIFY(warnings.isEmpty());
 
     const QString uart3 = ProjectRenderer::syscallsSource(
-        QStringLiteral("stm32f10x.h"), QStringLiteral("USART3"), nullptr);
+        profile, QStringLiteral("stm32f10x.h"), QStringLiteral("USART3"), nullptr);
     QVERIFY(uart3.contains(QStringLiteral("USART3->BRR = (pclk + baud / 2u) / baud;")));
 
     // 不支持的串口：告警并回退 USART1，不悄悄生成错的东西
     warnings.clear();
     const QString bad = ProjectRenderer::syscallsSource(
-        QStringLiteral("stm32f10x.h"), QStringLiteral("UART4"), &warnings);
+        profile, QStringLiteral("stm32f10x.h"), QStringLiteral("UART4"), &warnings);
     QVERIFY(!warnings.isEmpty());
     QVERIFY(bad.contains(QStringLiteral("USART1->BRR = (SystemCoreClock + baud / 2u) / baud;")));
 
     const QString off = ProjectRenderer::syscallsSource(
-        QStringLiteral("stm32f10x.h"), QStringLiteral("-"), nullptr);
+        profile, QStringLiteral("stm32f10x.h"), QStringLiteral("-"), nullptr);
     QVERIFY(!off.contains(QStringLiteral("BRR")));
     QVERIFY(off.contains(QStringLiteral("(void)baud;")));
 }

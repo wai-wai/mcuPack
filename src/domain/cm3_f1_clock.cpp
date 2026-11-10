@@ -1,0 +1,107 @@
+// Copyright (C) 2026 mcuPlugin project
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// M58：CM3F1 档案的时钟树半边 —— F1 的 RCC 位名、72 MHz PLL 配置、M56 的两处
+// 限时等待与 HSI 回退（含 SWS 写回）。这段原来写在 app/project_renderer.cpp，
+// 是"系列特定知识"，搬进档案后渲染器不再认识任何 RCC 位名。
+// 文本逐字保留：tests/host_sim 的 -Clock 桩与 test_generator 都按这些字符串断言。
+
+#include "cm3_f1_profile.h"
+
+namespace McuPack::Domain {
+
+namespace {
+const QString kCrLf = QStringLiteral("\r\n");
+} // namespace
+
+QString CM3F1Profile::systemClockSource(const QString &deviceHeader, quint32 hseHz) const
+{
+    QStringList out;
+    out << QStringLiteral("/*");
+    out << QStringLiteral(" * system_clock.c —— 由 McuPack 生成，请勿手改");
+    out << QStringLiteral(" * 默认参数：HSE = %1 Hz，PLL 拉到 72 MHz（F1 上限）；HSE 起振失败自动退回 HSI 8 MHz。")
+               .arg(hseHz);
+    out << QStringLiteral(" * 改主频请改这里，或重新生成时指定 -DHSE 参数。");
+    out << QStringLiteral(" */");
+    out << QString();
+    out << QStringLiteral("#include \"%1\"").arg(deviceHeader);
+    out << QString();
+    out << QStringLiteral("#define MCU_HSE_HZ %1u").arg(hseHz);
+    out << QString();
+    out << QStringLiteral("uint32_t SystemCoreClock = 8000000u;");
+    out << QString();
+    out << QStringLiteral("void SystemInit(void)");
+    out << QStringLiteral("{");
+    out << QStringLiteral("    /* 重定位向量表到 Flash 起始（bootloader 场景下由外部改） */");
+    out << QStringLiteral("    SCB->VTOR = FLASH_BASE;");
+    out << QStringLiteral("}");
+    out << QString();
+    out << QStringLiteral("/* 8 MHz HSE → 72 MHz：Flash 2 等待、PLL 9 倍、APB1 二分频 */");
+    out << QStringLiteral("void SystemCoreClockUpdate(void)");
+    out << QStringLiteral("{");
+    out << QStringLiteral("    SystemCoreClock = 72000000u;");
+    out << QStringLiteral("}");
+    out << QString();
+    out << QStringLiteral("/* 时钟降级标志：1 = PLL 没锁上或没切过去，SystemCoreClock 停在 HSI（M56） */");
+    out << QStringLiteral("volatile unsigned char g_mcupack_clock_failed = 0u;");
+    out << QString();
+    out << QStringLiteral("void SystemClock_Config(void)");
+    out << QStringLiteral("{");
+    out << QStringLiteral("    if (MCU_HSE_HZ != 8000000u) {");
+    out << QStringLiteral("        /* 非 8 MHz 晶振需要按 PLL 倍数另算，模板不猜，直接停在 HSI */");
+    out << QStringLiteral("        SystemCoreClock = 8000000u;");
+    out << QStringLiteral("        return;");
+    out << QStringLiteral("    }");
+    out << QString();
+    out << QStringLiteral("    RCC->CR |= RCC_CR_HSEON;");
+    out << QStringLiteral("    for (uint32_t i = 0; i < 0x2000u; ++i) {");
+    out << QStringLiteral("        if (RCC->CR & RCC_CR_HSERDY) {");
+    out << QStringLiteral("            break;");
+    out << QStringLiteral("        }");
+    out << QStringLiteral("    }");
+    out << QStringLiteral("    if ((RCC->CR & RCC_CR_HSERDY) == 0u) {");
+    out << QStringLiteral("        /* 晶振没起振：退回 HSI，保证程序还能跑（串口打印会提示） */");
+    out << QStringLiteral("        RCC->CFGR &= ~RCC_CFGR_SW;");
+    out << QStringLiteral("        SystemCoreClock = 8000000u;");
+    out << QStringLiteral("        return;");
+    out << QStringLiteral("    }");
+    out << QString();
+    out << QStringLiteral("    FLASH->ACR = FLASH_ACR_PRFTBE | FLASH_ACR_LATENCY_2;");
+    out << QStringLiteral("    RCC->CFGR = RCC_CFGR_HPRE_DIV1 | RCC_CFGR_PPRE2_DIV1 | RCC_CFGR_PPRE1_DIV2");
+    out << QStringLiteral("               | RCC_CFGR_ADCPRE_DIV6 | RCC_CFGR_PLLSRC | RCC_CFGR_PLLMULL9;");
+    out << QStringLiteral("    RCC->CR |= RCC_CR_PLLON;");
+    out << QStringLiteral("    {");
+    out << QStringLiteral("        uint32_t timeout = 0x20000u;   /* 131072 次循环：@ HSI 8 MHz 实测 100~160 ms，只为不把板子等死 */");
+    out << QStringLiteral("        while ((RCC->CR & RCC_CR_PLLRDY) == 0u) {");
+    out << QStringLiteral("            if ((--timeout) == 0u) {");
+    out << QStringLiteral("                g_mcupack_clock_failed = 1u;   /* PLL 没锁上：保持 HSI，程序照跑 */");
+    out << QStringLiteral("                SystemCoreClock = 8000000u;");
+    out << QStringLiteral("                return;");
+    out << QStringLiteral("            }");
+    out << QStringLiteral("        }");
+    out << QStringLiteral("    }");
+    out << QStringLiteral("    RCC->CFGR = (RCC->CFGR & ~RCC_CFGR_SW) | RCC_CFGR_SW_PLL;");
+    out << QStringLiteral("    {");
+    out << QStringLiteral("        uint32_t timeout = 0x20000u;   /* 切换 SWS 同样限时（M56） */");
+    out << QStringLiteral("        while ((RCC->CFGR & RCC_CFGR_SWS) != RCC_CFGR_SWS_PLL) {");
+    out << QStringLiteral("            if ((--timeout) == 0u) {");
+    out << QStringLiteral("                /* 关键：SW 已经写成 PLL，超时后必须写回 HSI。");
+    out << QStringLiteral("                   否则硬件稍后真正锁定时实际跑 72 MHz，而软件按 8 MHz 算波特率/延时，全差 9 倍。 */");
+    out << QStringLiteral("                RCC->CFGR = (RCC->CFGR & ~RCC_CFGR_SW) | RCC_CFGR_SW_HSI;");
+    out << QStringLiteral("                timeout = 0x2000u;");
+    out << QStringLiteral("                while ((RCC->CFGR & RCC_CFGR_SWS) != RCC_CFGR_SWS_HSI) {");
+    out << QStringLiteral("                    if ((--timeout) == 0u)");
+    out << QStringLiteral("                        break;   /* HSI 是复位默认源；切不回去就只留标志给上层 */");
+    out << QStringLiteral("                }");
+    out << QStringLiteral("                g_mcupack_clock_failed = 1u;");
+    out << QStringLiteral("                SystemCoreClock = 8000000u;");
+    out << QStringLiteral("                return;");
+    out << QStringLiteral("            }");
+    out << QStringLiteral("        }");
+    out << QStringLiteral("    }");
+    out << QStringLiteral("    SystemCoreClock = 72000000u;");
+    out << QStringLiteral("}");
+    return out.join(kCrLf) + kCrLf;
+}
+
+} // namespace McuPack::Domain

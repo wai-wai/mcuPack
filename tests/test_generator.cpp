@@ -486,7 +486,9 @@ void GeneratorTests::deviceSupportGateRejectsNonF1()
     f4.clockHz = 168000000u;
     const QString f4Error = App::TemplateCatalog::deviceSupportError(reg, f4);
     QVERIFY(!f4Error.isEmpty());
-    QVERIFY(f4Error.contains(QStringLiteral("STM32F1")));
+    // M58：门槛改由内核档案注册表判定 —— F4 没有匹配档案，报错点名"内核档案"并列出已注册项
+    QVERIFY(f4Error.contains(QStringLiteral("内核档案")));
+    QVERIFY(f4Error.contains(QStringLiteral("cm3-f1")));
 
     // 头像 F1 但时钟超 F1 上限：同样不许生成（时钟树按 72 MHz 生成）
     Domain::DeviceDescriptor overclocked = f1;

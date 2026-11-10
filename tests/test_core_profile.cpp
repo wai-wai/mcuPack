@@ -1,0 +1,278 @@
+// Copyright (C) 2026 mcuPlugin project
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// M58：内核档案（ICoreProfile / CM3F1）的脱机用例。
+//
+// 三件事在这里钉死：
+//   1. CM3F1 档案把原来散在生成器里的 F1 事实（时钟树/GPIO/串口/内核参数）如实给出；
+//   2. 注册表是唯一的选档案入口 —— F1 命中 cm3-f1，F4 无档案（nullptr）；
+//   3. 渲染器/preset 真的"问档案要"：喂一份**假 F4 档案**，产出里出现的是假档案的
+//      片段而不是 F1 的 RCC/CRL/72 MHz —— 这就是"加 F4 只加档案、生成器不改"的可执行证明。
+
+#include "cm3_f1_profile.h"
+#include "core_profile.h"
+#include "project_renderer.h"
+
+#include <QtTest>
+
+using namespace McuPack;
+using namespace McuPack::App;
+
+namespace {
+
+Domain::DeviceDescriptor makeF1()
+{
+    Domain::DeviceDescriptor dev;
+    dev.name = QStringLiteral("STM32F103ZE");
+    dev.compileHeader = QStringLiteral("Device/Include/stm32f10x.h");
+    dev.compileDefines = {QStringLiteral("STM32F10X_HD")};
+    dev.clockHz = 72000000u;
+    return dev;
+}
+
+Domain::DeviceDescriptor makeF4()
+{
+    Domain::DeviceDescriptor dev;
+    dev.name = QStringLiteral("STM32F407ZG");
+    dev.compileHeader = QStringLiteral("Drivers/CMSIS/Device/ST/stm32f4xx.h");
+    dev.compileDefines = {QStringLiteral("STM32F407xx")};
+    dev.clockHz = 168000000u;
+    return dev;
+}
+
+// 假 F4 档案：每个方法都返回带 "FAKE" 标记的片段，便于断言渲染器确实取了档案的输出。
+// 它不注册进 CoreProfileCatalog（注册表是生成器的唯一入口），只直接喂给渲染器，
+// 证明渲染器对档案接口编程，而不是对 STM32F1 编程。
+class FakeF4Profile : public Domain::ICoreProfile
+{
+public:
+    QString id() const override { return QStringLiteral("cm4-f4"); }
+    Domain::CoreSupport evaluate(const Domain::DeviceDescriptor &dev) const override
+    {
+        const bool f4 = dev.compileHeader.contains(QLatin1String("stm32f4xx.h"));
+        return {f4, QString()};
+    }
+    QString coreHeader() const override { return QStringLiteral("core_cm4.h"); }
+    Domain::ProcessorProfile processor() const override
+    {
+        Domain::ProcessorProfile p;
+        p.id = QStringLiteral("cortex-m4");
+        p.cpu = QStringLiteral("cortex-m4");
+        p.fpu = QStringLiteral("fpufv4-sp-d16");
+        p.floatAbi = QStringLiteral("hard");
+        p.thumb = true;
+        p.runtimeDir = QStringLiteral("thumb/v7e-m/fpv4-sp");
+        return p;
+    }
+    QString systemHeaderName() const override { return QStringLiteral("system_stm32f4xx.h"); }
+    QString systemHeaderSource(const QString &deviceHeader) const override
+    {
+        return QStringLiteral("/* FAKE system header for %1 */\n").arg(deviceHeader);
+    }
+    QString systemClockSource(const QString &deviceHeader, quint32 hseHz) const override
+    {
+        return QStringLiteral("/* FAKE clock %1 @ %2 Hz */\n").arg(deviceHeader).arg(hseHz);
+    }
+    quint32 maxClockHz() const override { return 168000000u; }
+    QString gpioPortRange() const override { return QStringLiteral("ABCDEFGHIJK"); }
+    QStringList gpioInitLines(const QString &portLetter, const QString &portExpr,
+                              int pin, unsigned mode) const override
+    {
+        return {QStringLiteral("    /* FAKE gpio %1 mode %2 */").arg(portLetter).arg(mode),
+                QStringLiteral("    %1->FAKE = %2;").arg(portExpr).arg(pin)};
+    }
+    QVector<Domain::UartPlan> uartPlans() const override
+    {
+        return {{QStringLiteral("USART1"), QStringLiteral("GPIOA"), 9, 10, QStringLiteral("APB2ENR"),
+                 QStringLiteral("FAKE_USART1EN"), QStringLiteral("FAKE_IOPAEN"), false}};
+    }
+    Domain::UartCode uartCode(const Domain::UartPlan &plan) const override
+    {
+        Domain::UartCode code;
+        code.baudBody = {QStringLiteral("    /* FAKE baud %1 */").arg(plan.name),
+                         QStringLiteral("    FAKE_BRR = 42;")};
+        code.writeBody = {QStringLiteral("    /* FAKE write */"),
+                          QStringLiteral("    FAKE_DR = 1;")};
+        return code;
+    }
+};
+
+} // namespace
+
+class TestCoreProfile : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void cm3f1IdentityAndCore();
+    void cm3f1EvaluateGate();
+    void cm3f1GpioInitLines();
+    void cm3f1UartPlansAndCode();
+    void cm3f1ClockTreePreservesM56();
+    void cm3f1SystemHeaderIsDeclarationsOnly();
+    void catalogSelectsByDevice();
+    void rendererConsumesProfileFragments();
+    void presetsConsumeProcessorProfile();
+};
+
+void TestCoreProfile::cm3f1IdentityAndCore()
+{
+    const Domain::CM3F1Profile p;
+    QCOMPARE(p.id(), QStringLiteral("cm3-f1"));
+    QCOMPARE(p.coreHeader(), QStringLiteral("core_cm3.h"));
+    QCOMPARE(p.systemHeaderName(), QStringLiteral("system_stm32f10x.h"));
+    QCOMPARE(p.maxClockHz(), 72000000u);
+    QCOMPARE(p.gpioPortRange(), QStringLiteral("ABCDEFG"));
+
+    const Domain::ProcessorProfile proc = p.processor();
+    QCOMPARE(proc.cpu, QStringLiteral("cortex-m3"));
+    QCOMPARE(proc.floatAbi, QStringLiteral("soft"));
+    QVERIFY(proc.fpu.isEmpty());
+    QVERIFY(proc.thumb);
+}
+
+void TestCoreProfile::cm3f1EvaluateGate()
+{
+    const Domain::CM3F1Profile p;
+    const Domain::CoreSupport f1 = p.evaluate(makeF1());
+    QVERIFY(f1.matches);
+    QVERIFY(f1.error.isEmpty());
+
+    QVERIFY(!p.evaluate(makeF4()).matches);   // F4 不属于 F1 档案
+
+    Domain::DeviceDescriptor overclocked = makeF1();
+    overclocked.clockHz = 120000000u;
+    const Domain::CoreSupport oc = p.evaluate(overclocked);
+    QVERIFY(oc.matches);                       // 系列相符……
+    QVERIFY(!oc.error.isEmpty());              // ……但超频不可生成
+
+    Domain::DeviceDescriptor noClock = makeF1();
+    noClock.clockHz = 0;                       // 未给时钟：不拦（按上限生成）
+    QVERIFY(p.evaluate(noClock).error.isEmpty());
+}
+
+void TestCoreProfile::cm3f1GpioInitLines()
+{
+    const Domain::CM3F1Profile p;
+    // pin5 < 8 → CRL，shift = 5*4 = 20；推挽输出 2 MHz → mode 0x2
+    const QStringList lines = p.gpioInitLines(QStringLiteral("A"), QStringLiteral("LED_PORT"), 5, 0x2u);
+    QCOMPARE(lines.size(), 3);
+    QVERIFY(lines.at(0).contains(QStringLiteral("RCC->APB2ENR |= RCC_APB2ENR_IOPAEN;")));
+    QVERIFY(lines.at(2).contains(
+        QStringLiteral("LED_PORT->CRL = (LED_PORT->CRL & ~(0xFu << 20)) | (0x2 << 20);")));
+
+    // pin10 >= 8 → CRH，shift = (10-8)*4 = 8
+    const QStringList high = p.gpioInitLines(QStringLiteral("B"), QStringLiteral("GPIOB"), 10, 0xBu);
+    QVERIFY(high.at(0).contains(QStringLiteral("RCC_APB2ENR_IOPBEN")));
+    QVERIFY(high.at(2).contains(QStringLiteral("GPIOB->CRH = (GPIOB->CRH & ~(0xFu << 8)) | (0xB << 8);")));
+}
+
+void TestCoreProfile::cm3f1UartPlansAndCode()
+{
+    const Domain::CM3F1Profile p;
+    const QVector<Domain::UartPlan> plans = p.uartPlans();
+    QCOMPARE(plans.size(), 3);
+    QCOMPARE(plans.at(0).name, QStringLiteral("USART1"));
+    QVERIFY(!plans.at(0).onApb1);
+    QCOMPARE(plans.at(1).name, QStringLiteral("USART2"));
+    QVERIFY(plans.at(1).onApb1);
+
+    // USART1 在 APB2：BRR 按主频；不出现 PPRE1 分频
+    const Domain::UartCode u1 = p.uartCode(plans.at(0));
+    QVERIFY(u1.baudBody.join(QLatin1Char('\n'))
+                .contains(QStringLiteral("USART1->BRR = (SystemCoreClock + baud / 2u) / baud;")));
+    QVERIFY(!u1.baudBody.join(QLatin1Char('\n')).contains(QStringLiteral("ppre1")));
+    QVERIFY(u1.writeBody.join(QLatin1Char('\n')).contains(QStringLiteral("USART1->DR = (uint8_t)ptr[i];")));
+
+    // USART2 在 APB1：运行期读 CFGR 的 PPRE1（审核问题 7）
+    const Domain::UartCode u2 = p.uartCode(plans.at(1));
+    const QString b2 = u2.baudBody.join(QLatin1Char('\n'));
+    QVERIFY(b2.contains(QStringLiteral("RCC->APB1ENR |= RCC_APB1ENR_USART2EN;")));
+    QVERIFY(b2.contains(QStringLiteral("const uint32_t ppre1 = (RCC->CFGR >> 8) & 0x7u;")));
+    QVERIFY(b2.contains(QStringLiteral("USART2->BRR = (pclk + baud / 2u) / baud;")));
+}
+
+void TestCoreProfile::cm3f1ClockTreePreservesM56()
+{
+    const Domain::CM3F1Profile p;
+    const QString clock = p.systemClockSource(QStringLiteral("stm32f10x.h"), 8000000u);
+    QVERIFY(clock.contains(QStringLiteral("#define MCU_HSE_HZ 8000000u")));
+    QVERIFY(clock.contains(QStringLiteral("#include \"stm32f10x.h\"")));
+    QVERIFY(clock.contains(QStringLiteral("g_mcupack_clock_failed = 0u")));
+    QCOMPARE(clock.count(QStringLiteral("0x20000u")), 2);   // PLLRDY + SWS 两处限时
+    QVERIFY(clock.contains(QStringLiteral("(RCC->CFGR & ~RCC_CFGR_SW) | RCC_CFGR_SW_HSI")));
+    QVERIFY(clock.contains(QStringLiteral("RCC_CFGR_SWS_HSI")));
+}
+
+void TestCoreProfile::cm3f1SystemHeaderIsDeclarationsOnly()
+{
+    const Domain::CM3F1Profile p;
+    const QString h = p.systemHeaderSource(QStringLiteral("stm32f10x.h"));
+    QVERIFY(h.contains(QStringLiteral("#ifndef SYSTEM_STM32F10X_H")));
+    QVERIFY(h.contains(QStringLiteral("extern void SystemInit(void);")));
+    QVERIFY(h.contains(QStringLiteral("extern uint32_t SystemCoreClock;")));
+    QVERIFY(!h.contains(QStringLiteral("void SystemInit(void)\n{")));   // 只声明，不定义
+}
+
+void TestCoreProfile::catalogSelectsByDevice()
+{
+    QCOMPARE(Domain::CoreProfileCatalog::ids(), QStringList{QStringLiteral("cm3-f1")});
+
+    const Domain::ICoreProfile *f1 = Domain::CoreProfileCatalog::forDevice(makeF1());
+    QVERIFY(f1 != nullptr);
+    QCOMPARE(f1->id(), QStringLiteral("cm3-f1"));
+
+    // F4 还没有档案：注册表返回 nullptr —— 加 F4 只需在 all() 里注册一行，生成器不动
+    QVERIFY(Domain::CoreProfileCatalog::forDevice(makeF4()) == nullptr);
+}
+
+// 核心验收：渲染器对档案接口编程。喂假 F4 档案，产出的是 FAKE 片段，不是 F1 的寄存器。
+void TestCoreProfile::rendererConsumesProfileFragments()
+{
+    const FakeF4Profile fake;
+
+    QStringList warnings;
+    const QString sys = ProjectRenderer::syscallsSource(
+        fake, QStringLiteral("stm32f4xx.h"), QStringLiteral("USART1"), &warnings);
+    QVERIFY(warnings.isEmpty());
+    QVERIFY(sys.contains(QStringLiteral("FAKE_BRR = 42;")));
+    QVERIFY(sys.contains(QStringLiteral("/* FAKE baud USART1 */")));
+    QVERIFY(sys.contains(QStringLiteral("FAKE_DR = 1;")));
+    QVERIFY(sys.contains(QStringLiteral("#include \"stm32f4xx.h\"")));
+    QVERIFY(!sys.contains(QStringLiteral("RCC->APB2ENR")));   // F1 的时钟使能不该出现
+    QVERIFY(!sys.contains(QStringLiteral("ppre1")));
+
+    // 选了假档案没有的串口 → 告警并回退到档案的第一个方案（仍是 FAKE，不是 USART1 的 F1 代码）
+    warnings.clear();
+    const QString bad = ProjectRenderer::syscallsSource(
+        fake, QStringLiteral("stm32f4xx.h"), QStringLiteral("USART9"), &warnings);
+    QVERIFY(!warnings.isEmpty());
+    QVERIFY(bad.contains(QStringLiteral("FAKE_BRR = 42;")));
+
+    GenerationRequest req;
+    req.ledPort = QStringLiteral("A");
+    req.ledPin = 5;
+    req.printfUart = QStringLiteral("USART1");
+    const QString mainC = ProjectRenderer::mainSource(
+        fake, QStringLiteral("stm32f4xx.h"), QStringLiteral("STM32F407ZG"), req);
+    QVERIFY(mainC.contains(QStringLiteral("LED_PORT->FAKE = 5;")));   // 档案给的 GPIO 片段
+    QVERIFY(mainC.contains(QStringLiteral("168 MHz")));               // 档案的主频上限
+    QVERIFY(!mainC.contains(QStringLiteral("72 MHz")));
+    QVERIFY(!mainC.contains(QStringLiteral("CRL")));                  // F1 的 GPIO 寄存器不该出现
+}
+
+void TestCoreProfile::presetsConsumeProcessorProfile()
+{
+    const FakeF4Profile fake;
+    GenerationRequest req;
+    req.gccDir = QStringLiteral("C:/gcc");
+    const QString presets = ProjectRenderer::presetsSource(
+        QStringLiteral("p"), req, QStringLiteral("cortex-m4"), fake.processor(), true, true);
+    QVERIFY(presets.contains(QStringLiteral("\"MCU_CPU\": \"cortex-m4\"")));
+    QVERIFY(presets.contains(QStringLiteral("\"MCU_FPU\": \"fpufv4-sp-d16\"")));
+    QVERIFY(presets.contains(QStringLiteral("\"MCU_FLOAT_ABI\": \"hard\"")));
+    QVERIFY(presets.contains(QStringLiteral("\"MCU_THUMB\": \"ON\"")));
+}
+
+QTEST_GUILESS_MAIN(TestCoreProfile)
+#include "test_core_profile.moc"

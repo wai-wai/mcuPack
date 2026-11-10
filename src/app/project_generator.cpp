@@ -14,6 +14,7 @@
 #include "project_generator.h"
 
 #include "device_resolver.h"
+#include "core_profile.h"
 #include "header_irqs.h"
 #include "ld_script_builder.h"
 #include "pdsc_reader.h"
@@ -112,6 +113,13 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
         res.message = supportError;
         return res;
     }
+    // M58：系列特定知识（时钟树/GPIO/串口/内核头）都问档案要，生成器自己不做型号判断。
+    // 门槛已过 ⇒ 必有匹配档案；这里再取一次供渲染用（注册表是无状态策略对象，开销可忽略）。
+    const Domain::ICoreProfile *coreProfile = Domain::CoreProfileCatalog::forDevice(*dev);
+    if (!coreProfile) {
+        res.message = QStringLiteral("器件 %1 没有匹配的内核档案，无法生成").arg(dev->name);
+        return res;
+    }
     const QStringList missing = TemplateCatalog::missingAssets(spec, *dev, pack.filePaths());
     if (!missing.isEmpty()) {
         res.message = QStringLiteral("%1 模板的必需资产缺失，拒绝生成：\n  - %2")
@@ -133,10 +141,11 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
         res.message = QStringLiteral("设备头文件名含非法字符，拒绝生成：%1").arg(headerName);
         return res;
     }
+    const QString gpioPorts = coreProfile->gpioPortRange();
     if (!req.ledPort.isEmpty() && req.ledPort != QLatin1String("-")
-        && !QRegularExpression(QStringLiteral("^[A-Ga-g]$")).match(req.ledPort).hasMatch()) {
-        res.message = QStringLiteral("ledPort 只支持 A~G（F1 的 GPIO），留空或“-”表示不点灯；当前：%1")
-                          .arg(req.ledPort);
+        && (req.ledPort.size() != 1 || !gpioPorts.contains(req.ledPort.toUpper()))) {
+        res.message = QStringLiteral("ledPort 只支持 %1（当前内核档案的 GPIO），留空或“-”表示不点灯；当前：%2")
+                          .arg(gpioPorts, req.ledPort);
         return res;
     }
     if (req.ledPin < 0 || req.ledPin > 15) {
@@ -158,7 +167,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
     QString cpu = req.cpu;
     if (!dev->processorName.isEmpty())
         cpu = dev->processorName.toLower();
-    res.coreHeader = ProjectRenderer::coreHeaderFor(cpu);
+    res.coreHeader = coreProfile->coreHeader();
 
     // ---- 3. 中断向量：设备头 IRQn_Type 优先，SVD 兜底（审核问题 11）----
     // SVD 的 <interrupt> 名只是相近不保证同名（F1 高密度 TIM1_UP_IRQn 的 SVD
@@ -268,14 +277,14 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
     QVector<Infra::TextFile> files{
         {QStringLiteral("ld/") + ldName, ld},
         {QStringLiteral("src/startup.c"), ProjectRenderer::startupSources(vectors, dev->name)},
-        {QStringLiteral("src/system_clock.c"), ProjectRenderer::systemClockSource(headerName, req.hseHz)},
+        {QStringLiteral("src/system_clock.c"), coreProfile->systemClockSource(headerName, req.hseHz)},
         {QStringLiteral("src/syscalls.c"),
-         ProjectRenderer::syscallsSource(headerName, req.printfUart, &res.warnings)},
-        {QStringLiteral("src/main.c"), ProjectRenderer::mainSource(headerName, dev->name, req)},
+         ProjectRenderer::syscallsSource(*coreProfile, headerName, req.printfUart, &res.warnings)},
+        {QStringLiteral("src/main.c"), ProjectRenderer::mainSource(*coreProfile, headerName, dev->name, req)},
         {QStringLiteral("CMakeLists.txt"),
          ProjectRenderer::cmakeListsSource(projectName, dev->compileDefines)},
         {QStringLiteral("CMakePresets.json"),
-         ProjectRenderer::presetsSource(projectName, req, cpu, useNano, useNosys)},
+         ProjectRenderer::presetsSource(projectName, req, cpu, coreProfile->processor(), useNano, useNosys)},
         {QStringLiteral("README.md"),
          ProjectRenderer::readmeSource(projectName, dev->name,
                                       dev->packName + QLatin1Char('@') + dev->packVersion,
@@ -311,7 +320,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
         files.append({QStringLiteral("include/") + name, QString::fromUtf8(data)});
         if (name.compare(headerName, Qt::CaseInsensitive) == 0)
             copiedDeviceHeader = true;
-        if (name.compare(QLatin1String("system_stm32f10x.h"), Qt::CaseInsensitive) == 0)
+        if (name.compare(coreProfile->systemHeaderName(), Qt::CaseInsensitive) == 0)
             hasSystemHeader = true;
     }
     // compileHeader 写的是 pack 内完整路径但不落 Device/Include 的罕见布局：
@@ -326,10 +335,12 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
     }
 
     if (!hasSystemHeader) {
-        files.append({QStringLiteral("include/system_stm32f10x.h"),
-                      ProjectRenderer::systemHeaderSource(headerName)});
-        res.warnings << QStringLiteral("pack 的 Device/Include 里没有 system_stm32f10x.h，"
-                                       "已按 src/system_clock.c 的实现合成一份声明头");
+        const QString sysHeaderName = coreProfile->systemHeaderName();
+        files.append({QStringLiteral("include/") + sysHeaderName,
+                      coreProfile->systemHeaderSource(headerName)});
+        res.warnings << QStringLiteral("pack 的 Device/Include 里没有 %1，"
+                                       "已按 src/system_clock.c 的实现合成一份声明头")
+                            .arg(sysHeaderName);
     }
 
     const QString cmsisDir = req.cmsisIncludeDir;
@@ -399,6 +410,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
     deviceObj[QStringLiteral("subFamily")] = dev->subFamily;
     deviceObj[QStringLiteral("cpu")] = cpu;
     deviceObj[QStringLiteral("coreHeader")] = res.coreHeader;
+    deviceObj[QStringLiteral("coreProfile")] = coreProfile->id();
     deviceObj[QStringLiteral("pack")] = dev->packName + QLatin1Char('@') + dev->packVersion;
     deviceObj[QStringLiteral("svd")] = dev->svdPath;
     deviceObj[QStringLiteral("clockHz")] = static_cast<double>(dev->clockHz);

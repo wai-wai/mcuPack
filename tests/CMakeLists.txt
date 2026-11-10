@@ -57,6 +57,12 @@ add_executable(test_renderer test_renderer.cpp)
 target_link_libraries(test_renderer PRIVATE mcupack_app Qt6::Test Qt6::Core)
 add_test(NAME renderer COMMAND test_renderer)
 
+# M58：内核档案。CM3F1 事实 + 注册表选择 + 假 F4 档案证明渲染器/preset 对接口编程
+# （加 F4 只加档案、生成器不改）。链 app 以便同时驱动渲染器；domain 经 app 传递可用。
+add_executable(test_core_profile test_core_profile.cpp)
+target_link_libraries(test_core_profile PRIVATE mcupack_app Qt6::Test Qt6::Core)
+add_test(NAME core_profile COMMAND test_core_profile)
+
 # 用例层（v2.30）：脱机跑 create_project / scan_devices / run_selfcheck。
 # 这一组是"把编排从 UI 里拉出来"的直接回报：以前只能靠点向导验，现在能断言。
 add_executable(test_usecases test_usecases.cpp)
@@ -91,8 +97,8 @@ add_test(NAME project_page COMMAND test_project_page)
 
 if (MSVC)
   foreach (tgt test_domain test_generator test_settings test_pack_locator test_debugserver
-               test_probedetector test_locator test_usecases test_renderer test_layering
-               test_settings_ui test_partition_page test_project_page)
+               test_probedetector test_locator test_usecases test_renderer test_core_profile
+               test_layering test_settings_ui test_partition_page test_project_page)
     target_compile_options(${tgt} PRIVATE /utf-8 /W3 /permissive-)
   endforeach ()
 endif ()

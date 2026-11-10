@@ -1,0 +1,38 @@
+// Copyright (C) 2026 mcuPlugin project
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// M58：档案注册表。生成器/模板目录只通过这里选档案，自己不做型号判断。
+// 新增系列（如 F4）= 实现一份 ICoreProfile，再在 all() 里加一行 —— 这就是
+// M58 验收"加 F4 只加档案、生成器不改"的落点。
+
+#include "core_profile.h"
+
+#include "cm3_f1_profile.h"
+
+namespace McuPack::Domain {
+
+QVector<const ICoreProfile *> CoreProfileCatalog::all()
+{
+    // 档案是无状态策略对象（纯数据 + 纯函数），用函数内 static const 复用一份即可。
+    static const CM3F1Profile cm3f1;
+    return {&cm3f1};
+}
+
+const ICoreProfile *CoreProfileCatalog::forDevice(const DeviceDescriptor &dev)
+{
+    for (const ICoreProfile *p : all()) {
+        if (p->evaluate(dev).matches)
+            return p;
+    }
+    return nullptr;
+}
+
+QStringList CoreProfileCatalog::ids()
+{
+    QStringList out;
+    for (const ICoreProfile *p : all())
+        out << p->id();
+    return out;
+}
+
+} // namespace McuPack::Domain

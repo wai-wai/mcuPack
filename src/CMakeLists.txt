@@ -23,6 +23,14 @@ add_library(mcupack_domain STATIC
   domain/partitions.cpp
   domain/toolchain_profile.h
   domain/toolchain_profile.cpp
+  # M58：内核/系列档案（时钟树、GPIO、printf 串口方案从生成器搬进档案）
+  domain/core_profile.h
+  domain/core_profile.cpp
+  domain/cm3_f1_profile.h
+  domain/cm3_f1_profile.cpp
+  domain/cm3_f1_clock.cpp
+  domain/cm3_f1_uart.cpp
+  domain/cm3_f1_pins.h
 )
 target_include_directories(mcupack_domain PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/domain)
 target_link_libraries(mcupack_domain PUBLIC Qt6::Core)

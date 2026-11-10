@@ -3,6 +3,8 @@
 
 #include "template_catalog.h"
 
+#include "core_profile.h"
+
 #include <QFileInfo>
 #include <QVector>
 
@@ -142,25 +144,15 @@ QString TemplateCatalog::deviceSupportError(const TemplateSpec &spec,
     if (spec.kind != TemplateKind::Reg)
         return {};   // 其余模板实现落地时在此补充各自的系列约束
 
-    const QString header = QFileInfo(dev.compileHeader).fileName();
-    const bool f1Header = header.compare(QLatin1String("stm32f10x.h"), Qt::CaseInsensitive) == 0;
-    bool f1Define = false;
-    for (const QString &define : dev.compileDefines) {
-        if (define.startsWith(QLatin1String("STM32F10X_"), Qt::CaseInsensitive))
-            f1Define = true;
+    // M58：系列门槛交给内核档案判定，这里不做任何型号分支。
+    // 无匹配档案 → 不属于任何已实现系列；有档案但 error 非空 → 系列相符却不可生成（如超频）。
+    const Domain::ICoreProfile *profile = Domain::CoreProfileCatalog::forDevice(dev);
+    if (!profile) {
+        return QStringLiteral("REG 模板的寄存器实现需要匹配的内核档案；器件 %1 没有可用档案"
+                              "（已注册：%2），生成也不会可运行。")
+            .arg(dev.name, Domain::CoreProfileCatalog::ids().join(QStringLiteral(", ")));
     }
-    if (!f1Header && !f1Define) {
-        return QStringLiteral("REG 模板的寄存器实现目前只面向 STM32F1："
-                              "器件 %1（头 %2，define %3）不匹配，生成也不会可运行。")
-            .arg(dev.name, header.isEmpty() ? QStringLiteral("(空)") : header,
-                 dev.compileDefines.isEmpty() ? QStringLiteral("(空)")
-                                              : dev.compileDefines.join(QStringLiteral(", ")));
-    }
-    if (dev.clockHz != 0 && dev.clockHz > 72000000u) {
-        return QStringLiteral("器件时钟 %1 Hz 超过 REG 模板按 F1 上限生成的 72 MHz 时钟树。")
-            .arg(dev.clockHz);
-    }
-    return {};
+    return profile->evaluate(dev).error;
 }
 
 } // namespace McuPack::App
