@@ -30,6 +30,12 @@ DebugBackend debugBackendFromName(const QString &name);  // 认不出 → PyOcd�
 // 后端可执行文件名（探测与"是否装了"共用这一套，别在 UI 与探测里各写一份）
 QStringList debugServerExecutableNames(DebugBackend backend);
 
+// 后端可执行文件的**位置**解析：显式目录 → <toolRoot>/sdk/<tool>/ → PATH。
+// 诊断、向导 P5、mcupack_debug 必须共用这一份，否则会出现"诊断说 pyOCD 未找到、
+// 探针枚举却真跑通了它"（工具根已填、pyocd 在 sdk/pyocd 下但不在 PATH）。找不到返回空。
+QString resolveDebugServerExecutable(DebugBackend backend, const QString &explicitDir,
+                                     const QString &toolRoot);
+
 struct DebugServerPlan
 {
     DebugBackend backend = DebugBackend::PyOcd;

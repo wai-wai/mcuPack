@@ -7,6 +7,7 @@
 #include <QFileInfo>
 #include <QHostAddress>
 #include <QRegularExpression>
+#include <QStandardPaths>
 #include <QTcpServer>
 #include <QTimer>
 
@@ -49,6 +50,33 @@ QStringList debugServerExecutableNames(DebugBackend backend)
         break;
     }
     return {QStringLiteral("pyocd.exe"), QStringLiteral("pyocd")};
+}
+
+QString resolveDebugServerExecutable(DebugBackend backend, const QString &explicitDir,
+                                     const QString &toolRoot)
+{
+    const QStringList names = debugServerExecutableNames(backend);
+    if (!explicitDir.isEmpty()) {
+        for (const QString &name : names) {
+            const QString path = QDir(explicitDir).filePath(name);
+            if (QFileInfo::exists(path))
+                return path;
+        }
+    }
+    if (!toolRoot.isEmpty()) {
+        const QString sdkDir = toolRoot + QStringLiteral("/sdk/") + debugBackendName(backend);
+        for (const QString &name : names) {
+            const QString path = sdkDir + QLatin1Char('/') + name;
+            if (QFileInfo::exists(path))
+                return path;
+        }
+    }
+    for (const QString &name : names) {
+        const QString inPath = QStandardPaths::findExecutable(name);
+        if (!inPath.isEmpty())
+            return inPath;
+    }
+    return {};
 }
 
 QString normalizeConnectMode(const QString &mode)

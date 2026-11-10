@@ -8,6 +8,7 @@
 #include "toolchain_profile.h"
 #include "toolchain_probe.h"
 #include "probe/probe_detector.h"
+#include "debugserver/debug_server_supervisor.h"
 
 #include <QDir>
 #include <QFileInfo>
@@ -259,13 +260,22 @@ EnvironmentReport EnvironmentCheck::run(const EnvironmentRequest &request)
         report.items << make(id, label, CheckLevel::Warn, hint);
     };
 
-    optionalTool("pyocd", QStringLiteral("pyOCD"), request.pyocdDir, QStringLiteral("pyocd.exe"),
-                 QStringLiteral("未找到（默认烧录后端）；可用 pip 安装或指定目录"));
-    optionalTool("jlink", QStringLiteral("J-Link GDB Server"), request.jlinkDir,
-                 QStringLiteral("JLinkGDBServerCL.exe"),
-                 QStringLiteral("未找到（J-Link 探针需要它；只影响该后端"));
-    optionalTool("openocd", QStringLiteral("OpenOCD"), request.openocdDir,
-                 QStringLiteral("openocd.exe"), QStringLiteral("未找到（兜底后端）"));
+    // 三个调试后端的位置解析与探针/调试共用 resolveDebugServerExecutable（显式目录 →
+    // <toolRoot>/sdk/<tool> → PATH）。只查"设置目录+PATH"会把 sdk/pyocd 下真在用的
+    // pyocd 误报成"未找到"（工具根已填、但 pyocd 不在 PATH）。
+    auto backendTool = [&report, &request](const char *id, const QString &label,
+                                           Infra::DebugBackend backend, const QString &dir,
+                                           const QString &hint) {
+        const QString path = Infra::resolveDebugServerExecutable(backend, dir, request.toolsRoot);
+        report.items << make(id, label, path.isEmpty() ? CheckLevel::Warn : CheckLevel::Ok,
+                             path.isEmpty() ? hint : path);
+    };
+    backendTool("pyocd", QStringLiteral("pyOCD"), Infra::DebugBackend::PyOcd, request.pyocdDir,
+                QStringLiteral("未找到（默认烧录后端）；可用 pip 安装或指定目录"));
+    backendTool("jlink", QStringLiteral("J-Link GDB Server"), Infra::DebugBackend::JLink,
+                request.jlinkDir, QStringLiteral("未找到（J-Link 探针需要它；只影响该后端）"));
+    backendTool("openocd", QStringLiteral("OpenOCD"), Infra::DebugBackend::OpenOcd,
+                request.openocdDir, QStringLiteral("未找到（兜底后端）"));
     optionalTool("aria2", QStringLiteral("aria2"), QString(), QStringLiteral("aria2c.exe"),
                  QStringLiteral("未找到（下载器；缺了走 Qt 原生下载）"));
 

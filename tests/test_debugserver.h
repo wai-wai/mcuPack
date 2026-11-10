@@ -20,6 +20,7 @@ private slots:
     void probeUidAndConnectModeReachTheCommandLine();
     void portBumpsWhenPreferredIsTaken();
     void backendNamesRoundTrip();
+    void resolverFindsToolRootSdkAndPrefersExplicitDir();
 
     // v2.27：这一组盯的是"顺延之后，gdb 连的还是不是那个端口"
     void gdbArgumentsUseThePortServerActuallyListens();

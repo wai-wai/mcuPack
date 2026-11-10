@@ -7,11 +7,11 @@
 #include "probe_scan_task.h"
 #include "probe/probe_detector.h"
 #include "probe/probe_selector.h"
+#include "debugserver/debug_server_supervisor.h"
 
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDir>
-#include <QFileInfo>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -179,29 +179,23 @@ bool DebugPage::isComplete() const
 
 void DebugPage::refreshBackendHint()
 {
-    const QString backend = this->backend();
-    QString exe;
+    const Infra::DebugBackend kind = Infra::debugBackendFromName(backend());
     QString dir;
-    if (backend == QLatin1String("pyocd")) {
+    if (kind == Infra::DebugBackend::PyOcd)
         dir = m_pyocdDir;
-        exe = QStringLiteral("pyocd.exe");
-    } else if (backend == QLatin1String("jlink")) {
+    else if (kind == Infra::DebugBackend::JLink)
         dir = m_jlinkDir;
-        exe = QStringLiteral("JLinkGDBServerCL.exe");
-    } else {
+    else
         dir = m_openocdDir;
-        exe = QStringLiteral("openocd.exe");
-    }
 
-    if (dir.isEmpty()) {
-        m_hint->setText(tr("🔴 设置页里还没配 %1 的目录；生成不受影响，但 P0-3 之前点不了调试。")
-                            .arg(exe));
-        m_hint->setStyleSheet(QStringLiteral("color:#c0392b;"));
-        return;
-    }
-    const QString path = QDir(dir).filePath(exe);
-    if (!QFileInfo(path).isFile()) {
-        m_hint->setText(tr("🔴 %1 下没有 %2。").arg(QDir::toNativeSeparators(dir), exe));
+    // 与诊断、mcupack_debug 同一口径：显式目录 → 工具根 sdk/<tool> → PATH（v2.37）。
+    // 原来只查设置目录，于是"工具根下装了 pyocd、设置目录留空"会被误报成红字。
+    const QString path =
+        Infra::resolveDebugServerExecutable(kind, dir, m_settings.env().toolsRoot());
+    if (path.isEmpty()) {
+        m_hint->setText(tr("🔴 没找到 %1（设置目录、工具根 sdk、PATH 都没有）；"
+                           "生成不受影响，但 P0-3 之前点不了调试。")
+                            .arg(Infra::debugServerExecutableNames(kind).constFirst()));
         m_hint->setStyleSheet(QStringLiteral("color:#c0392b;"));
         return;
     }

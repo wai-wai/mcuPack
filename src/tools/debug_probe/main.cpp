@@ -17,11 +17,11 @@
 #include "debugserver/debug_server_supervisor.h"
 
 #include <QCoreApplication>
+#include <QDir>
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFileInfo>
 #include <QProcess>
-#include <QStandardPaths>
 #include <QTcpSocket>
 #include <QTextStream>
 #include <QThread>
@@ -158,21 +158,12 @@ int main(int argc, char **argv)
         plan.customCommandLine = true;
         plan.readyTimeoutMs = qMax(3000, timeoutSec * 1000 / 2);
     } else {
-        // 没给 --server：先看 gdb 同目录（同套装原则，§7.1 铁律 1），再走 PATH
-        QString serverPath;
+        // 没给 --server：gdb 同目录优先（同套装原则，§7.1 铁律 1），再 <toolRoot>/sdk/<tool>，
+        // 最后 PATH —— 与诊断/探针共用 resolveDebugServerExecutable，别再各写一份（v2.37）。
         const QString gdbDir = QFileInfo(gdbPath).absolutePath();
-        for (const QString &name : debugServerExecutableNames(backend)) {
-            const QString beside = gdbDir + QLatin1Char('/') + name;
-            if (QFileInfo::exists(beside)) {
-                serverPath = beside;
-                break;
-            }
-            const QString inPath = QStandardPaths::findExecutable(name);
-            if (!inPath.isEmpty()) {
-                serverPath = inPath;
-                break;
-            }
-        }
+        // gcc 在 <toolRoot>/sdk/gcc-x.y/bin，上溯三级到 toolRoot
+        const QString toolRoot = QDir(gdbDir + QStringLiteral("/../../..")).absolutePath();
+        const QString serverPath = resolveDebugServerExecutable(backend, gdbDir, toolRoot);
         DebugServerRequest req;
         req.backend = backend;
         req.executable = serverPath;

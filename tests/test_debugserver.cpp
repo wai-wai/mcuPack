@@ -5,10 +5,13 @@
 
 #include "debugserver/debug_server_supervisor.h"
 
+#include <QDir>
+#include <QFile>
 #include <QHostAddress>
 #include <QProcess>
 #include <QSignalSpy>
 #include <QTcpServer>
+#include <QTemporaryDir>
 #include <QtTest>
 
 using McuPack::Infra::DebugBackend;
@@ -23,6 +26,7 @@ using McuPack::Infra::GdbSessionOptions;
 using McuPack::Infra::normalizeConnectMode;
 using McuPack::Infra::parseListeningPort;
 using McuPack::Infra::pickFreeTcpPort;
+using McuPack::Infra::resolveDebugServerExecutable;
 using McuPack::Infra::splitCompleteLines;
 
 namespace {
@@ -188,6 +192,47 @@ void TestDebugServer::backendNamesRoundTrip()
     QCOMPARE(debugBackendFromName(QStringLiteral("openocd")), DebugBackend::OpenOcd);
     // 拼错不该把调试关掉：落回默认后端
     QCOMPARE(debugBackendFromName(QStringLiteral("pyocd?")), DebugBackend::PyOcd);
+}
+
+void TestDebugServer::resolverFindsToolRootSdkAndPrefersExplicitDir()
+{
+    // v2.37 回归：填了工具根、设置目录留空时，诊断/向导/调试都得找到
+    // <toolRoot>/sdk/pyocd/pyocd.exe。旧代码四处各查各的，只有探针找得到，
+    // 于是诊断误报"未找到"、B2 真被挡。解析只看存在性，空文件就够扮 pyocd。
+    QTemporaryDir root;
+    QVERIFY(root.isValid());
+    const QString toolRoot = root.path();
+
+    auto makeExe = [](const QString &dir, const QString &name) {
+        QDir().mkpath(dir);
+        QFile f(dir + QLatin1Char('/') + name);
+        return f.open(QIODevice::WriteOnly);
+    };
+
+    const QString sdkPyocd = toolRoot + QStringLiteral("/sdk/pyocd");
+    QVERIFY(makeExe(sdkPyocd, QStringLiteral("pyocd.exe")));
+    const QString expected = sdkPyocd + QStringLiteral("/pyocd.exe");
+
+    // ① 设置目录留空：靠工具根 sdk 找到（截图里误报红字的正是这个场景）
+    QCOMPARE(resolveDebugServerExecutable(DebugBackend::PyOcd, QString(), toolRoot), expected);
+
+    // ② 显式目录优先于工具根：两处都有时取设置目录那份
+    const QString explicitDir = toolRoot + QStringLiteral("/settings-pyocd");
+    QVERIFY(makeExe(explicitDir, QStringLiteral("pyocd.exe")));
+    QCOMPARE(resolveDebugServerExecutable(DebugBackend::PyOcd, explicitDir, toolRoot),
+             explicitDir + QStringLiteral("/pyocd.exe"));
+
+    // ③ 显式目录填了但里面没有 exe：回落到工具根 sdk，而不是直接判死
+    const QString emptyDir = toolRoot + QStringLiteral("/empty");
+    QVERIFY(QDir().mkpath(emptyDir));
+    QCOMPARE(resolveDebugServerExecutable(DebugBackend::PyOcd, emptyDir, toolRoot), expected);
+
+    // ④ 工具根下没有 sdk/pyocd：不许凭空捏一个临时目录里的路径。
+    //   真在 PATH 里就返回 PATH 那份，否则为空——两者都不该指向本临时目录。
+    QTemporaryDir bare;
+    QVERIFY(bare.isValid());
+    const QString hit = resolveDebugServerExecutable(DebugBackend::PyOcd, QString(), bare.path());
+    QVERIFY2(!hit.startsWith(bare.path()), qPrintable(hit));
 }
 
 void TestDebugServer::supervisorReportsReadyThenReaps()
