@@ -34,6 +34,9 @@ add_library(mcupack_infra STATIC
   infra/toolchain_probe.cpp
   infra/debugserver/debug_server_supervisor.h
   infra/debugserver/debug_server_supervisor.cpp
+  # M35：探针枚举（只回答"有哪些探针"，用哪个由 D30 决定）
+  infra/probe/probe_detector.h
+  infra/probe/probe_detector.cpp
 )
 target_include_directories(mcupack_infra PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/infra)
 target_link_libraries(mcupack_infra PUBLIC mcupack_domain Qt6::Core Qt6::Network)

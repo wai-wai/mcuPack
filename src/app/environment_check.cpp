@@ -7,12 +7,18 @@
 
 #include "toolchain_profile.h"
 #include "toolchain_probe.h"
+#include "probe/probe_detector.h"
 
 #include <QDir>
 #include <QFileInfo>
 #include <QStandardPaths>
 
 namespace McuPack::App {
+
+using Infra::ProbeBackend;
+using Infra::ProbeDetector;
+using Infra::ProbeKind;
+using Infra::ProbeScanResult;
 
 namespace {
 
@@ -262,6 +268,49 @@ EnvironmentReport EnvironmentCheck::run(const EnvironmentRequest &request)
                  QStringLiteral("openocd.exe"), QStringLiteral("未找到（兜底后端）"));
     optionalTool("aria2", QStringLiteral("aria2"), QString(), QStringLiteral("aria2c.exe"),
                  QStringLiteral("未找到（下载器；缺了走 Qt 原生下载）"));
+
+    // ---- 探针（M35）：文件在不在是一回事，"真能枚举到探针"是另一回事 ----
+    // 只读、只跑一次 list。没有探针按 Q11 判 Warn（界面标黄、用预填默认值），
+    // 不是 Error —— 没插板子时整个工具链照样可用。
+    {
+        QList<ProbeBackend> backends = ProbeDetector::defaultBackends(request.toolsRoot);
+        if (!request.pyocdDir.isEmpty()) {
+            for (ProbeBackend &b : backends) {
+                if (b.kind == ProbeKind::PyOcd)
+                    b.exe = QDir(request.pyocdDir).filePath(QStringLiteral("pyocd.exe"));
+            }
+        }
+
+        QList<ProbeScanResult> results;
+        ProbeDetector detector(backends);
+        for (const ProbeBackend &b : backends) {
+            // 上面 optionalTool 已经为"没装"报过 Warn，这里只枚举真装了的，
+            // 免得同一个"未找到"出现两遍
+            const bool hasDirPart = b.exe.contains(QLatin1Char('/'))
+                                    || b.exe.contains(QLatin1Char('\\'));
+            const bool present = hasDirPart ? QFileInfo::exists(b.exe)
+                                            : !QStandardPaths::findExecutable(b.exe).isEmpty();
+            if (!present)
+                continue;
+            results << detector.scan(b);
+        }
+
+        int total = 0;
+        for (const ProbeScanResult &r : results)
+            total += r.probes.size();
+
+        QStringList detailParts;
+        for (const ProbeScanResult &r : results)
+            detailParts << r.summary();
+        const QString detail = detailParts.isEmpty()
+                ? QStringLiteral("没有可用的枚举工具（pyOCD / J-Link 都没装）")
+                : detailParts.join(QStringLiteral("；"));
+
+        report.items << make("probes", QStringLiteral("调试探针（真枚举）"),
+                             total > 0 ? CheckLevel::Ok : CheckLevel::Warn,
+                             total > 0 ? QStringLiteral("%1 个：%2").arg(total).arg(detail)
+                                       : detail + QStringLiteral("（上电并接好 SWD 后再试）"));
+    }
 
     return report;
 }

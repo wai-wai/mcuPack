@@ -108,10 +108,14 @@ string(JOIN " " _mcu_arch ${_mcu_arch_flags})
 set(MCU_C_STD    "gnu11" CACHE STRING "C 语言标准（gnu11 / c11 / gnu17）")
 set(MCU_OPT_LEVEL ""     CACHE STRING "优化等级（-O0 / -Og / -Os / -O2；空 = 不写，交给构建类型）")
 
+# 调试信息格式固定 DWARF4（附录 B 铁律 2）：GCC 11 起默认发 DWARF5，
+# 而 arm-none-eabi-gdb 的版本可能落后于 gcc（用户换工具链时尤其如此），
+# 那时会"能编译、能下载，但断点落不到源码行"。显式钉成 4 让两边永远对得上。
+# 注：-gdwarf-4 隐含 -g，Release 也会带调试信息；实测 elf 仍 35.9 KB，代价可忽略。
 set(CMAKE_C_FLAGS_INIT
-    "${_mcu_arch} -std=${MCU_C_STD} ${MCU_OPT_LEVEL} -ffunction-sections -fdata-sections -fno-common -Wall -Wextra -finput-charset=UTF-8 -fexec-charset=UTF-8")
+    "${_mcu_arch} -std=${MCU_C_STD} ${MCU_OPT_LEVEL} -gdwarf-4 -ffunction-sections -fdata-sections -fno-common -Wall -Wextra -finput-charset=UTF-8 -fexec-charset=UTF-8")
 set(CMAKE_CXX_FLAGS_INIT
-    "${_mcu_arch} -std=gnu++17 -fno-exceptions -fno-rtti -fno-use-cxa-atexit -ffunction-sections -fdata-sections")
+    "${_mcu_arch} -std=gnu++17 -gdwarf-4 -fno-exceptions -fno-rtti -fno-use-cxa-atexit -ffunction-sections -fdata-sections")
 
 set(_mcu_specs "")
 if (MCU_USE_NANO)

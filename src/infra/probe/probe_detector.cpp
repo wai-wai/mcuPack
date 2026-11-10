@@ -1,0 +1,436 @@
+// Copyright (C) 2026 mcuPlugin project
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "probe_detector.h"
+
+#include <QDir>
+#include <QFileInfo>
+#include <QProcess>
+#include <QTemporaryFile>
+
+namespace McuPack::Infra {
+
+namespace {
+
+// 输出可能很长（pyOCD 在无探针时也会打一堆日志），留 4 KB 够排错又不撑爆日志
+QString clipped(const QString &s, int maxBytes = 4096)
+{
+    if (s.size() <= maxBytes)
+        return s;
+    return s.left(maxBytes) + QStringLiteral("\n... (截断)");
+}
+
+int indexOfNoCase(const QString &hay, const QString &needle, int from = 0)
+{
+    return hay.indexOf(needle, from, Qt::CaseInsensitive);
+}
+
+bool containsAny(const QString &hay, const QStringList &needles)
+{
+    for (const QString &n : needles) {
+        if (indexOfNoCase(hay, n) >= 0)
+            return true;
+    }
+    return false;
+}
+
+// 切一列：从 from 到 to（to < 0 表示到行尾），再 trim
+QString sliceColumn(const QString &line, int from, int to)
+{
+    if (from < 0 || from >= line.size())
+        return {};
+    const int len = (to > from) ? (to - from) : (line.size() - from);
+    return line.mid(from, len).trimmed();
+}
+
+bool isSeparatorLine(const QString &line)
+{
+    const QString t = line.trimmed();
+    if (t.isEmpty())
+        return true;
+    // pyOCD 的表头分隔行：全是 - 或 = （允许夹杂空格）
+    for (const QChar c : t) {
+        if (c != QLatin1Char('-') && c != QLatin1Char('=') && c != QLatin1Char(' '))
+            return false;
+    }
+    return true;
+}
+
+ProbeScanResult failFast(ProbeKind kind, const QString &output, const QString &why)
+{
+    ProbeScanResult r;
+    r.kind = kind;
+    r.ok = false;
+    r.error = why;
+    r.rawOutput = clipped(output);
+    return r;
+}
+
+// ---- pyOCD ----
+ProbeScanResult parsePyOcd(const QString &output, int exitCode)
+{
+    // 0.46 的输出形态：一张 "Probe/Board | Unique ID | Target" 的等宽表；
+    // 没有探针时是一句 "No available debug probes are connected"。
+    static const QStringList noProbeSignals{
+        QStringLiteral("No available debug probes"),
+        QStringLiteral("No debug probes"),
+        QStringLiteral("No probes were found"),
+        QStringLiteral("No connected probes"),
+    };
+
+    if (exitCode != 0)
+        return failFast(ProbeKind::PyOcd, output,
+                        QStringLiteral("pyocd list 退出码 %1").arg(exitCode));
+
+    const QStringList lines = output.split(QLatin1Char('\n'));
+
+    // 找表头：同时含 Probe 与 Unique ID 的那一行
+    int header = -1;
+    for (int i = 0; i < lines.size(); ++i) {
+        if (indexOfNoCase(lines[i], QStringLiteral("Probe")) >= 0
+            && indexOfNoCase(lines[i], QStringLiteral("Unique ID")) >= 0) {
+            header = i;
+            break;
+        }
+    }
+
+    if (header < 0) {
+        if (containsAny(output, noProbeSignals)) {
+            ProbeScanResult r;
+            r.kind = ProbeKind::PyOcd;
+            r.ok = true;
+            r.noProbesReported = true;
+            r.rawOutput = clipped(output);
+            return r;
+        }
+        return failFast(ProbeKind::PyOcd, output,
+                        QStringLiteral("认不出 pyocd list 的输出（既没有表头也没有「无探针」提示）"));
+    }
+
+    const int colBoard = indexOfNoCase(lines[header], QStringLiteral("Probe"));
+    const int colId = indexOfNoCase(lines[header], QStringLiteral("Unique ID"));
+    const int colTarget = indexOfNoCase(lines[header], QStringLiteral("Target"));
+
+    ProbeScanResult r;
+    r.kind = ProbeKind::PyOcd;
+    r.ok = true;
+    r.rawOutput = clipped(output);
+
+    for (int i = header + 1; i < lines.size(); ++i) {
+        const QString &line = lines[i];
+        if (isSeparatorLine(line))
+            continue;
+        if (line.size() <= colBoard)
+            continue;
+
+        ProbeInfo p;
+        p.kind = ProbeKind::PyOcd;
+        p.rawLine = line.trimmed();
+        p.board = sliceColumn(line, colBoard, colId);
+        p.uniqueId = (colId > 0) ? sliceColumn(line, colId, colTarget) : QString();
+        p.target = (colTarget > 0) ? sliceColumn(line, colTarget, -1) : QString();
+
+        // 序号列（Probe/Board 左边）只用于排序，这里不关心；但 board 空的不是探针行
+        if (p.board.isEmpty())
+            continue;
+        r.probes.append(p);
+    }
+
+    if (r.probes.isEmpty())
+        r.noProbesReported = true;   // 表在、但没有数据行，仍算"没探针"
+    return r;
+}
+
+// ---- SEGGER J-Link ----
+ProbeScanResult parseJLink(const QString &output, int exitCode)
+{
+    static const QStringList noProbeSignals{
+        QStringLiteral("No emulators connected"),
+        QStringLiteral("No emulators found"),
+        QStringLiteral("No J-Link emulators"),
+        QStringLiteral("No emulators are connected"),
+        QStringLiteral("No Emulators"),
+    };
+
+    if (exitCode != 0)
+        return failFast(ProbeKind::JLink, output,
+                        QStringLiteral("J-Link Commander 退出码 %1").arg(exitCode));
+
+    if (containsAny(output, noProbeSignals)) {
+        ProbeScanResult r;
+        r.kind = ProbeKind::JLink;
+        r.ok = true;
+        r.noProbesReported = true;
+        r.rawOutput = clipped(output);
+        return r;
+    }
+
+    // SEGGER 的输出里序列号是唯一稳定的字段：S/N: 12345678 / Serial No: ...
+    // 型号出现在 Firmware: / "J-Link V8 compiled" 这类行里，取来当 board 显示。
+    ProbeScanResult r;
+    r.kind = ProbeKind::JLink;
+    r.ok = true;
+    r.rawOutput = clipped(output);
+
+    QString lastFirmware;
+    const QStringList lines = output.split(QLatin1Char('\n'));
+    for (const QString &lineRaw : lines) {
+        const QString line = lineRaw.trimmed();
+        if (line.isEmpty())
+            continue;
+
+        const int fw = indexOfNoCase(line, QStringLiteral("Firmware:"));
+        if (fw >= 0) {
+            lastFirmware = line.mid(fw + 9).trimmed();
+            continue;
+        }
+
+        const int sn = indexOfNoCase(line, QStringLiteral("S/N:"));
+        if (sn < 0)
+            continue;
+
+        QString id = line.mid(sn + 4).trimmed();
+        // 同一行后面可能还有别的字段，只取第一段
+        const int sp = id.indexOf(QLatin1Char(' '));
+        if (sp > 0)
+            id = id.left(sp);
+        if (id.isEmpty())
+            continue;
+
+        ProbeInfo p;
+        p.kind = ProbeKind::JLink;
+        p.board = lastFirmware.isEmpty() ? QStringLiteral("J-Link") : lastFirmware;
+        p.uniqueId = id;
+        p.rawLine = line;
+        r.probes.append(p);
+    }
+
+    if (r.probes.isEmpty())
+        r.noProbesReported = true;
+    return r;
+}
+
+QString runCapture(const QString &exe, const QStringList &args, int timeoutMs, int *exitCodeOut)
+{
+    if (exitCodeOut)
+        *exitCodeOut = -1;
+    if (!QFileInfo::exists(exe))
+        return {};
+
+    QProcess p;
+    p.setProgram(exe);
+    p.setArguments(args);
+    p.setProcessChannelMode(QProcess::MergedChannels);
+    p.start();
+    if (!p.waitForStarted(timeoutMs))
+        return {};
+    if (!p.waitForFinished(timeoutMs)) {
+        p.kill();
+        p.waitForFinished(2000);
+        return {};
+    }
+    if (exitCodeOut)
+        *exitCodeOut = (p.exitStatus() == QProcess::NormalExit) ? p.exitCode() : -1;
+    return QString::fromLocal8Bit(p.readAll());
+}
+
+} // namespace
+
+QString probeKindName(ProbeKind kind)
+{
+    switch (kind) {
+    case ProbeKind::PyOcd: return QStringLiteral("pyocd");
+    case ProbeKind::JLink: return QStringLiteral("jlink");
+    }
+    return QStringLiteral("unknown");
+}
+
+bool probeKindFromName(const QString &name, ProbeKind *out)
+{
+    const QString n = name.trimmed().toLower();
+    if (n == QLatin1String("pyocd") || n == QLatin1String("py-ocd")) {
+        if (out) *out = ProbeKind::PyOcd;
+        return true;
+    }
+    if (n == QLatin1String("jlink") || n == QLatin1String("j-link")
+        || n == QLatin1String("segger")) {
+        if (out) *out = ProbeKind::JLink;
+        return true;
+    }
+    return false;
+}
+
+QString ProbeInfo::describe() const
+{
+    QStringList parts;
+    parts << probeKindName(kind);
+    if (!board.isEmpty())
+        parts << board;
+    if (!uniqueId.isEmpty())
+        parts << QStringLiteral("(%1)").arg(uniqueId);
+    if (!target.isEmpty())
+        parts << QStringLiteral("target=%1").arg(target);
+    return parts.join(QLatin1Char(' '));
+}
+
+QString ProbeScanResult::summary() const
+{
+    const QString k = probeKindName(kind);
+    if (!ok)
+        return QStringLiteral("%1: 失败 —— %2").arg(k, error);
+    if (probes.isEmpty())
+        return QStringLiteral("%1: 没有可用探针%2").arg(k,
+            noProbesReported ? QStringLiteral("（工具明确报告 0 个）") : QString());
+    return QStringLiteral("%1: %2 个探针").arg(k).arg(probes.size());
+}
+
+ProbeScanResult parseProbeListing(ProbeKind kind, const QString &output, int exitCode,
+                                  const QString &stderrText)
+{
+    // stderr 并进 output 一起看：mergeted 通道时调用方传空即可
+    QString text = output;
+    if (!stderrText.isEmpty())
+        text = text + QLatin1Char('\n') + stderrText;
+
+    return (kind == ProbeKind::JLink) ? parseJLink(text, exitCode)
+                                      : parsePyOcd(text, exitCode);
+}
+
+QList<ProbeBackend> ProbeDetector::defaultBackends(const QString &toolRoot)
+{
+    QList<ProbeBackend> list;
+
+    // pyOCD 优先：它直接吃 .pack，与包同源（Q4）。
+    // 查找顺序：环境变量 → <toolRoot>/sdk/pyocd/pyocd.exe → PATH 上的裸名。
+    auto pickExe = [](const QString &envName, const QStringList &candidates,
+                      const QString &bareName) -> QString {
+        const QString fromEnv = qEnvironmentVariable(envName.toLatin1().constData());
+        if (!fromEnv.isEmpty())
+            return fromEnv;
+        for (const QString &c : candidates) {
+            if (!c.isEmpty() && QFileInfo::exists(c))
+                return c;
+        }
+        return bareName;   // 交给 PATH 解析；找不到会在 scan() 里变成 failedToStart
+    };
+
+    ProbeBackend pyocd;
+    pyocd.kind = ProbeKind::PyOcd;
+    pyocd.args = {QStringLiteral("list")};
+    pyocd.timeoutMs = 20000;
+    pyocd.exe = pickExe(
+        QStringLiteral("MCUPACK_PYOCD"),
+        {toolRoot.isEmpty() ? QString()
+                            : toolRoot + QStringLiteral("/sdk/pyocd/pyocd.exe")},
+        QStringLiteral("pyocd.exe"));
+    list.append(pyocd);
+
+    // J-Link：SEGGER 装在各版本子目录里（JLink_V812 / JLink_V794 ...），
+    // 环境变量优先，否则扫 Program Files 下最靠后的那个版本目录。
+    QStringList jlinkCandidates;
+    const QStringList roots{QStringLiteral("C:/Program Files/SEGGER"),
+                            QStringLiteral("C:/Program Files (x86)/SEGGER")};
+    for (const QString &root : roots) {
+        const QDir dir(root);
+        if (!dir.exists())
+            continue;
+        // 按目录名倒序取第一个，等价于"用最新装的版本"
+        const QStringList subs = dir.entryList({QStringLiteral("JLink*")}, QDir::Dirs | QDir::NoDotAndDotDot,
+                                               QDir::Name | QDir::Reversed);
+        for (const QString &sub : subs) {
+            const QString exe = dir.filePath(sub + QStringLiteral("/JLink.exe"));
+            if (QFileInfo::exists(exe)) {
+                jlinkCandidates.append(exe);
+                break;
+            }
+        }
+    }
+
+    ProbeBackend jlink;
+    jlink.kind = ProbeKind::JLink;
+    jlink.args = {};   // scan() 里补 -CommandScript
+    jlink.timeoutMs = 20000;
+    jlink.exe = pickExe(QStringLiteral("MCUPACK_JLINK"), jlinkCandidates,
+                        QStringLiteral("JLink.exe"));
+    list.append(jlink);
+
+    return list;
+}
+
+ProbeDetector::ProbeDetector(const QList<ProbeBackend> &backends)
+    : m_backends(backends)
+{
+}
+
+ProbeScanResult ProbeDetector::scan(const ProbeBackend &backend) const
+{
+    ProbeBackend b = backend;
+
+    // J-Link 的枚举没有一行式命令行，只能给它一个 commander script。
+    // 脚本放临时文件，进程退出即删（QTemporaryFile 析构）。
+    QTemporaryFile script;
+    if (b.kind == ProbeKind::JLink && b.args.isEmpty()) {
+        script.setFileTemplate(QStringLiteral("XXXXXX.jlink"));
+        if (script.open()) {
+            script.write("ShowEmuList\nExit\n");
+            script.flush();
+            b.args = {QStringLiteral("-CommandScript"), script.fileName()};
+        } else {
+            ProbeScanResult r;
+            r.kind = b.kind;
+            r.error = QStringLiteral("无法创建 J-Link 命令脚本（临时目录不可写）");
+            return r;
+        }
+    }
+
+    if (b.exe.isEmpty()) {
+        ProbeScanResult r;
+        r.kind = b.kind;
+        r.error = QStringLiteral("未配置可执行文件");
+        return r;
+    }
+
+    // 带路径的 exe 必须先确认存在；裸名（不含分隔符）交给 QProcess 走 PATH。
+    const bool hasDirPart = b.exe.contains(QLatin1Char('/'))
+                            || b.exe.contains(QLatin1Char('\\'));
+    if (hasDirPart && !QFileInfo::exists(b.exe)) {
+        ProbeScanResult r;
+        r.kind = b.kind;
+        r.error = QStringLiteral("未找到 %1").arg(b.exe);
+        return r;
+    }
+
+    int exitCode = -1;
+    const QString out = runCapture(b.exe, b.args, b.timeoutMs, &exitCode);
+    if (exitCode == -1 && out.isEmpty()) {
+        ProbeScanResult r;
+        r.kind = b.kind;
+        r.error = QStringLiteral("%1 没能跑起来（未安装 / 不在 PATH / 超时）").arg(b.exe);
+        return r;
+    }
+    return parseProbeListing(b.kind, out, exitCode, QString());
+}
+
+QList<ProbeScanResult> ProbeDetector::scanAll() const
+{
+    QList<ProbeScanResult> all;
+    for (const ProbeBackend &b : m_backends)
+        all.append(scan(b));
+    return all;
+}
+
+QString ProbeDetector::describeAll(const QList<ProbeScanResult> &results)
+{
+    QStringList lines;
+    int total = 0;
+    for (const ProbeScanResult &r : results) {
+        total += r.probes.size();
+        lines << r.summary();
+        for (const ProbeInfo &p : r.probes)
+            lines << QStringLiteral("    - ") + p.describe();
+    }
+    lines << QStringLiteral("合计: %1 个探针").arg(total);
+    return lines.join(QLatin1Char('\n'));
+}
+
+} // namespace McuPack::Infra

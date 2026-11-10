@@ -37,8 +37,18 @@ add_executable(test_debugserver
 target_link_libraries(test_debugserver PRIVATE mcupack_infra Qt6::Test Qt6::Core Qt6::Network)
 add_test(NAME debugserver COMMAND test_debugserver)
 
+# M35：探针枚举。前 8 例纯函数（喂文本），最后一例真跑本机 pyOCD —— 没插探针时
+# 它必须明确报 0 个，而不是崩掉或返回空列表。
+add_executable(test_probedetector
+  test_probedetector.cpp
+  test_probedetector.h
+)
+target_link_libraries(test_probedetector PRIVATE mcupack_app Qt6::Test Qt6::Core)
+add_test(NAME probedetector COMMAND test_probedetector)
+
 if (MSVC)
-  foreach (tgt test_domain test_generator test_settings test_pack_locator test_debugserver)
+  foreach (tgt test_domain test_generator test_settings test_pack_locator test_debugserver
+               test_probedetector)
     target_compile_options(${tgt} PRIVATE /utf-8 /W3 /permissive-)
   endforeach ()
 endif ()
