@@ -39,7 +39,7 @@ public:
 
     QWidget *widget(QWidget *parent = nullptr);
 
-    virtual void load(const App::SettingsStore &store) = 0;
+    virtual void load(App::SettingsStore &store) = 0;
     virtual void save(App::SettingsStore &store) const = 0;
 
 protected:
@@ -59,7 +59,7 @@ public:
     // 工具根一变，就把还空着的 gcc / CMSIS 头 / pack 根就地填上（不覆盖用户手填的）
     void refreshDerivedFields();
 
-    void load(const App::SettingsStore &store) override;
+    void load(App::SettingsStore &store) override;
     void save(App::SettingsStore &store) const override;
 
 protected:
@@ -84,7 +84,7 @@ private:
 class GenerateTab final : public SettingsTab
 {
 public:
-    void load(const App::SettingsStore &store) override;
+    void load(App::SettingsStore &store) override;
     void save(App::SettingsStore &store) const override;
 
 protected:
@@ -108,7 +108,7 @@ private:
 class DebugTab final : public SettingsTab
 {
 public:
-    void load(const App::SettingsStore &store) override;
+    void load(App::SettingsStore &store) override;
     void save(App::SettingsStore &store) const override;
 
 protected:
@@ -127,7 +127,7 @@ private:
 class NetworkTab final : public SettingsTab
 {
 public:
-    void load(const App::SettingsStore &store) override;
+    void load(App::SettingsStore &store) override;
     void save(App::SettingsStore &store) const override;
 
 protected:
@@ -145,7 +145,7 @@ private:
 class LogTab final : public SettingsTab
 {
 public:
-    void load(const App::SettingsStore &store) override;
+    void load(App::SettingsStore &store) override;
     void save(App::SettingsStore &store) const override;
 
 protected:

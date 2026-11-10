@@ -10,13 +10,20 @@
 //
 // 它断言的是"文件里没有那行字"，不是"编译能过"——两者互补：
 // 编译能过只证明没用到那些符号，而这个测试证明连引用都没有。
+//
+// v2.33 追加 noGodClasses()：§5.4 第 1 条"一类 > 12 个公有方法必须先拆"也是同一种病 ——
+// 它靠人记了三版，`SettingsStore` 从 40 个方法长到 76 个。现在也变成可执行断言。
 
 #include <QtTest>
 
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
+#include <QHash>
+#include <QRegularExpression>
+#include <QSet>
 #include <QStringList>
+#include <QVector>
 
 namespace {
 
@@ -55,6 +62,147 @@ QStringList scanLayer(const QString &repoRoot, const Rule &rule)
     return hits;
 }
 
+
+// ---------------------------------------------------------------- 上帝类体检（v2.33）
+
+// 去掉注释与字符串字面量：注释里的 `{` 会把类体配平算错，字符串里的 `(` 会被当成函数。
+QString stripCommentsAndStrings(const QString &in)
+{
+    QString out;
+    out.reserve(in.size());
+    int i = 0;
+    const int n = in.size();
+    while (i < n) {
+        const QChar c = in.at(i);
+        if (c == QLatin1Char('/') && i + 1 < n && in.at(i + 1) == QLatin1Char('/')) {
+            const int nl = in.indexOf(QLatin1Char('\n'), i);
+            if (nl < 0)
+                break;
+            i = nl;
+        } else if (c == QLatin1Char('/') && i + 1 < n && in.at(i + 1) == QLatin1Char('*')) {
+            const int end = in.indexOf(QStringLiteral("*/"), i + 2);
+            if (end < 0)
+                break;
+            i = end + 2;
+        } else if (c == QLatin1Char('"')) {
+            int j = i + 1;
+            while (j < n && in.at(j) != QLatin1Char('"')) {
+                if (in.at(j) == QLatin1Char('\\'))
+                    ++j;
+                ++j;
+            }
+            out += QStringLiteral("\"\"");
+            i = j + 1;
+        } else {
+            out += c;
+            ++i;
+        }
+    }
+    return out;
+}
+
+struct ClassBody
+{
+    QString name;
+    QString file;
+    int publicMethods = 0;
+};
+
+// 统计"公有方法"的规则（写死在这里，免得下一个人各按各的口径数）：
+//   * 只数 public: 段里的 `名字(`，signals: 段也算（信号同样是接口面）；
+//   * 构造与析构不算（`PackArchive()` / `~PackArchive()`），它们不是"方法"；
+//   * 参数默认值里的 `= Type()` 不算（前面是 `=`）；
+//   * 关键字（if/for/return/connect…）不算。
+QList<ClassBody> scanClassBodies(const QString &repoRoot)
+{
+    static const QRegularExpression classRe(
+        QStringLiteral(R"(\b(class|struct)\s+(\w+)[^;{}]*?\{)"));
+    static const QRegularExpression segRe(
+        QStringLiteral(R"(\b(public|protected|private)\s*:)"));
+    static const QRegularExpression callRe(QStringLiteral(R"((\w+)\s*\()"));
+
+    QSet<QString> keywords{QStringLiteral("if"), QStringLiteral("for"), QStringLiteral("while"),
+                           QStringLiteral("switch"), QStringLiteral("return"),
+                           QStringLiteral("connect"), QStringLiteral("emit"),
+                           QStringLiteral("sizeof"), QStringLiteral("decltype"),
+                           QStringLiteral("alignof"), QStringLiteral("catch"),
+                           QStringLiteral("static_assert"), QStringLiteral("Q_OBJECT")};
+
+    QList<ClassBody> out;
+    QDirIterator it(repoRoot + QStringLiteral("/src"),
+                    {QStringLiteral("*.h")}, QDir::Files, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        const QString path = it.next();
+        QFile f(path);
+        if (!f.open(QIODevice::ReadOnly | QIODevice::Text))
+            continue;
+        const QString code = stripCommentsAndStrings(QString::fromUtf8(f.readAll()));
+        const QString rel = QDir(repoRoot).relativeFilePath(path);
+
+        auto it2 = classRe.globalMatch(code);
+        while (it2.hasNext()) {
+            const auto m = it2.next();
+            const QString name = m.captured(2);
+            const int bodyStart = int(m.capturedEnd());
+            int depth = 1;
+            int i = bodyStart;
+            while (i < code.size() && depth > 0) {
+                if (code.at(i) == QLatin1Char('{'))
+                    ++depth;
+                else if (code.at(i) == QLatin1Char('}'))
+                    --depth;
+                ++i;
+            }
+            const QString body = code.mid(bodyStart, i - 1 - bodyStart);
+
+            // 切出 public 段的并集
+            QString pub;
+            QVector<QPair<int, int>> ranges;
+            auto it3 = segRe.globalMatch(body);
+            int lastEnd = 0;
+            QString current;
+            while (it3.hasNext()) {
+                const auto sm = it3.next();
+                if (!current.isEmpty() && current != QLatin1String("private")
+                    && current != QLatin1String("protected"))
+                    ranges.append({lastEnd, int(sm.capturedStart())});
+                current = sm.captured(1);
+                lastEnd = int(sm.capturedEnd());
+            }
+            if (current == QLatin1String("public"))
+                ranges.append({lastEnd, body.size()});
+            if (ranges.isEmpty()) {
+                // 没有访问说明符：struct 默认 public
+                if (m.captured(1) == QLatin1String("struct"))
+                    ranges.append({0, body.size()});
+            }
+            for (const auto &r : ranges)
+                pub += body.mid(r.first, r.second - r.first);
+
+            int count = 0;
+            auto it4 = callRe.globalMatch(pub);
+            while (it4.hasNext()) {
+                const auto cm = it4.next();
+                const QString fn = cm.captured(1);
+                if (keywords.contains(fn))
+                    continue;
+                if (fn == name)                       // 构造
+                    continue;
+                const int at = int(cm.capturedStart());
+                int k = at - 1;
+                while (k >= 0 && pub.at(k).isSpace())
+                    --k;
+                if (k >= 0 && (pub.at(k) == QLatin1Char('~') || pub.at(k) == QLatin1Char('=')))
+                    continue;                          // 析构 / 参数默认值里的 Type()
+                ++count;
+            }
+            if (count > 0)
+                out.append({name, rel, count});
+        }
+    }
+    return out;
+}
+
 } // namespace
 
 class TestLayering : public QObject
@@ -68,6 +216,7 @@ private slots:
     void uiStaysOffIde();
     void uiUsesNoRawSettingsApi();
     void sideLayersExist();
+    void noGodClasses();
 
 private:
     QString repoRoot() const;
@@ -145,6 +294,33 @@ void TestLayering::sideLayersExist()
     while (it.hasNext())
         found << it.next();
     QVERIFY2(found.size() >= 5, qPrintable(QStringLiteral("ui 只扫到 %1 个 cpp").arg(found.size())));
+}
+
+
+void TestLayering::noGodClasses()
+{
+    // §5.4 第 1 条：一个类 > 12 个公有方法必须先拆再合。
+    // 白名单故意留空。真需要例外时，加进这个 map 并写清"为什么它是聚合根"——
+    // 而不是像 SettingsStore 那样先长到 76 个、再回头讨论要不要算。
+    static const QHash<QString, QString> allowed;
+    constexpr int kMaxPublicMethods = 12;
+
+    QList<ClassBody> offenders;
+    for (const ClassBody &c : scanClassBodies(repoRoot())) {
+        if (c.publicMethods > kMaxPublicMethods && !allowed.contains(c.name))
+            offenders << c;
+    }
+    if (!offenders.isEmpty()) {
+        qWarning().noquote() << QStringLiteral("以下类的公有方法超过 %1 个：").arg(kMaxPublicMethods);
+        for (const ClassBody &c : offenders)
+            qWarning().noquote()
+                << QStringLiteral("  %1  %2  %3 个").arg(c.file, c.name).arg(c.publicMethods);
+        qWarning().noquote() << QStringLiteral(
+            "  拆法参考 v2.33 的 SettingsStore：一组字段一个值对象 + read/write 两个入口。");
+    }
+    QVERIFY2(offenders.isEmpty(),
+             qPrintable(QStringLiteral("有 %1 个类的公有方法超过 %2 个")
+                            .arg(offenders.size()).arg(kMaxPublicMethods)));
 }
 
 QTEST_GUILESS_MAIN(TestLayering)

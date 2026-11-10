@@ -29,7 +29,7 @@ class TemplatePage : public QWizardPage
     Q_OBJECT
 
 public:
-    explicit TemplatePage(const App::SettingsStore &settings, QWidget *parent = nullptr);
+    explicit TemplatePage(App::SettingsStore &settings, QWidget *parent = nullptr);
 
     // P2 选中器件后调用：用于 RAM 校验与提示
     void setDevice(const Domain::DeviceDescriptor *device);

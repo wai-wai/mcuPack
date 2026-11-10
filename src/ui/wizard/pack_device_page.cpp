@@ -21,7 +21,7 @@
 
 namespace McuPack::Ui {
 
-PackDevicePage::PackDevicePage(const App::SettingsStore &settings, QWidget *parent)
+PackDevicePage::PackDevicePage(App::SettingsStore &settings, QWidget *parent)
     : QWizardPage(parent)
 {
     setTitle(tr("P2 · Pack 与器件"));
@@ -64,7 +64,7 @@ PackDevicePage::PackDevicePage(const App::SettingsStore &settings, QWidget *pare
     connect(m_search, &QLineEdit::textChanged, this, [this] { fillDevices(); });
     connect(m_devices, &QListWidget::currentRowChanged, this, [this] { showFacts(); });
 
-    m_roots = settings.packRoots();
+    m_roots = settings.env().packRoots();
     m_locator.setRoots(m_roots);
 
     if (m_roots.isEmpty()) {

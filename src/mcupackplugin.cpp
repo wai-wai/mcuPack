@@ -54,6 +54,11 @@ public:
         if (m_settings)
             m_settings->setValue(Utils::keyFromString(key), v);
     }
+    void remove(const QString &key) override
+    {
+        if (m_settings)
+            m_settings->remove(Utils::keyFromString(key));
+    }
     bool contains(const QString &key) const override
     {
         return m_settings && m_settings->contains(Utils::keyFromString(key));
@@ -169,7 +174,11 @@ void McuPackPlugin::initialize()
             QApplication::restoreOverrideCursor();
             // 结论与落盘文本都来自用例（app/use_cases/run_selfcheck），入口只负责弹窗
             const App::SelfCheckOutcome outcome = task->outcome();
-            m_settings->setLastDiagCheck(outcome.plainText);
+            {
+                App::LogOptions log = m_settings->log().read();
+                log.lastDiagCheck = outcome.plainText;
+                m_settings->log().write(log);
+            }
             QMessageBox box(QMessageBox::Information,
                             Tr::tr("MCU Pack 环境诊断"),
                             outcome.plainText,

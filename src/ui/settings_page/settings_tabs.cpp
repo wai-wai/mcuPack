@@ -3,6 +3,7 @@
 
 #include "settings_page/settings_tabs.h"
 
+#include "settings_options.h"
 #include "settings_store.h"
 #include "template_catalog.h"
 
@@ -26,8 +27,14 @@
 
 namespace McuPack::Internal {
 
-using App::SettingsStore;
 using App::TemplateCatalog;
+using App::DebugOptions;
+using App::EnvironmentOptions;
+using App::EnvironmentSettings;
+using App::GenerateOptions;
+using App::LogOptions;
+using App::NetworkOptions;
+using App::SettingsStore;
 
 namespace {
 
@@ -145,7 +152,7 @@ QWidget *PathsTab::createWidget(QWidget *parent)
                 m_toolsRoot->setText(QDir::toNativeSeparators(picked));
         });
         QObject::connect(detect, &QToolButton::clicked, page, [this] {
-            const QString found = SettingsStore::guessToolsRoot();
+            const QString found = EnvironmentSettings::guessToolsRoot();
             if (found.isEmpty()) {
                 m_report->setHtml(QStringLiteral(
                     "<span style=\"color:#9a6700\">[警告]</span> 没探测到工具根："
@@ -217,40 +224,45 @@ QWidget *PathsTab::createWidget(QWidget *parent)
     return page;
 }
 
-void PathsTab::load(const SettingsStore &store)
+void PathsTab::load(SettingsStore &store)
 {
-    // 用 *Raw：页面显示"用户显式填的"，不显示推导值。混用会让 load→save 不幂等
-    // （推导值被写回成显式值，脏检查永远为真）。v2.32 由 test_settings_ui 抓出。
-    m_toolsRoot->setText(store.toolsRootRaw());
-    m_packRoots->setPlainText(store.packRootsRaw().join(QLatin1Char('\n')));
-    m_autoScan->setChecked(store.packAutoScan());
-    m_gccDir->setText(store.gccDirRaw());
-    m_gccPrefer->setText(store.gccPrefer());
-    m_cmsisDir->setText(store.cmsisIncludeDirRaw());
-    m_pyocdDir->setText(store.pyocdDir());
-    m_jlinkDir->setText(store.jlinkDir());
-    m_openocdDir->setText(store.openocdDir());
-    m_aria2->setText(store.aria2Path());
+    // 读的是"用户显式填的"（read() 不做任何推导）。混用推导值会让 load→save 不幂等
+    // （推导值被写回成显式值，脏检查永远为真）。v2.32 由 test_settings_ui 抓出，
+    // v2.33 起"显式值/有效值"是两套 API（settings_options.h 顶部的说明）。
+    const EnvironmentOptions opt = store.env().read();
+    m_toolsRoot->setText(opt.toolsRoot);
+    m_packRoots->setPlainText(opt.packRoots.join(QLatin1Char('\n')));
+    m_autoScan->setChecked(opt.packAutoScan);
+    m_gccDir->setText(opt.gccDir);
+    m_gccPrefer->setText(opt.gccPrefer);
+    m_cmsisDir->setText(opt.cmsisIncludeDir);
+    m_pyocdDir->setText(opt.pyocdDir);
+    m_jlinkDir->setText(opt.jlinkDir);
+    m_openocdDir->setText(opt.openocdDir);
+    m_aria2->setText(opt.aria2Path);
 }
 
 void PathsTab::save(SettingsStore &store) const
 {
-    store.setToolsRoot(m_toolsRoot->text());
+    // 整组读-改-写：本页不管的字段保持原值（以后加字段不必回来改这里）
+    EnvironmentOptions opt = store.env().read();
+    opt.toolsRoot = m_toolsRoot->text();
     QStringList roots;
     for (const QString &line : m_packRoots->toPlainText().split(QLatin1Char('\n'))) {
         const QString trimmed = line.trimmed();
         if (!trimmed.isEmpty())
             roots << trimmed;
     }
-    store.setPackRoots(roots);
-    store.setPackAutoScan(m_autoScan->isChecked());
-    store.setGccDir(m_gccDir->text());
-    store.setGccPrefer(m_gccPrefer->text());
-    store.setCmsisIncludeDir(m_cmsisDir->text());
-    store.setPyocdDir(m_pyocdDir->text());
-    store.setJlinkDir(m_jlinkDir->text());
-    store.setOpenocdDir(m_openocdDir->text());
-    store.setAria2Path(m_aria2->text());
+    opt.packRoots = roots;
+    opt.packAutoScan = m_autoScan->isChecked();
+    opt.gccDir = m_gccDir->text();
+    opt.gccPrefer = m_gccPrefer->text();
+    opt.cmsisIncludeDir = m_cmsisDir->text();
+    opt.pyocdDir = m_pyocdDir->text();
+    opt.jlinkDir = m_jlinkDir->text();
+    opt.openocdDir = m_openocdDir->text();
+    opt.aria2Path = m_aria2->text();
+    store.env().write(opt);
 }
 
 void PathsTab::refreshDerivedFields()
@@ -372,34 +384,37 @@ QWidget *GenerateTab::createWidget(QWidget *parent)
     return page;
 }
 
-void GenerateTab::load(const SettingsStore &store)
+void GenerateTab::load(SettingsStore &store)
 {
-    setComboData(m_template, store.defaultTemplate());
-    m_hseMhz->setValue(static_cast<int>(store.hseHz() / 1000000));
-    m_stackKb->setValue(static_cast<int>(store.stackSize() / 1024));
-    m_heapKb->setValue(static_cast<int>(store.heapSize() / 1024));
-    m_optDebug->setText(store.optLevelDebug());
-    m_optRelease->setText(store.optLevelRelease());
-    m_cStd->setCurrentText(store.cStd());
-    m_printfUart->setCurrentText(store.printfUart());
-    m_led->setText(store.ledPin());
-    m_autoBuild->setChecked(store.autoBuildAfterGenerate());
-    m_force->setChecked(store.forceOverwrite());
+    const GenerateOptions opt = store.generate().read();
+    setComboData(m_template, opt.defaultTemplate);
+    m_hseMhz->setValue(static_cast<int>(opt.hseHz / 1000000));
+    m_stackKb->setValue(static_cast<int>(opt.stackSize / 1024));
+    m_heapKb->setValue(static_cast<int>(opt.heapSize / 1024));
+    m_optDebug->setText(opt.optLevelDebug);
+    m_optRelease->setText(opt.optLevelRelease);
+    m_cStd->setCurrentText(opt.cStd);
+    m_printfUart->setCurrentText(opt.printfUart);
+    m_led->setText(opt.ledPin);
+    m_autoBuild->setChecked(opt.autoBuildAfterGenerate);
+    m_force->setChecked(opt.forceOverwrite);
 }
 
 void GenerateTab::save(SettingsStore &store) const
 {
-    store.setDefaultTemplate(comboData(m_template));
-    store.setHseHz(static_cast<quint32>(m_hseMhz->value()) * 1000000u);
-    store.setStackSize(static_cast<quint32>(m_stackKb->value()) * 1024u);
-    store.setHeapSize(static_cast<quint32>(m_heapKb->value()) * 1024u);
-    store.setOptLevelDebug(m_optDebug->text());
-    store.setOptLevelRelease(m_optRelease->text());
-    store.setCStd(m_cStd->currentText());
-    store.setPrintfUart(m_printfUart->currentText());
-    store.setLedPin(m_led->text());
-    store.setAutoBuildAfterGenerate(m_autoBuild->isChecked());
-    store.setForceOverwrite(m_force->isChecked());
+    GenerateOptions opt = store.generate().read();
+    opt.defaultTemplate = comboData(m_template);
+    opt.hseHz = static_cast<quint32>(m_hseMhz->value()) * 1000000u;
+    opt.stackSize = static_cast<quint32>(m_stackKb->value()) * 1024u;
+    opt.heapSize = static_cast<quint32>(m_heapKb->value()) * 1024u;
+    opt.optLevelDebug = m_optDebug->text();
+    opt.optLevelRelease = m_optRelease->text();
+    opt.cStd = m_cStd->currentText();
+    opt.printfUart = m_printfUart->currentText();
+    opt.ledPin = m_led->text();
+    opt.autoBuildAfterGenerate = m_autoBuild->isChecked();
+    opt.forceOverwrite = m_force->isChecked();
+    store.generate().write(opt);
 }
 
 // ---------------------------------------------------------------- 子页 3：调试与烧录
@@ -440,24 +455,27 @@ QWidget *DebugTab::createWidget(QWidget *parent)
     return page;
 }
 
-void DebugTab::load(const SettingsStore &store)
+void DebugTab::load(SettingsStore &store)
 {
-    m_backend->setCurrentText(store.debugBackend());
-    m_probePref->setCurrentText(store.probePreference());
-    m_portBase->setValue(store.portBase());
-    m_freezeWatchdog->setChecked(store.freezeWatchdog());
-    m_flashVerify->setChecked(store.flashVerify());
-    m_debugTimeout->setValue(store.debugTimeoutSec());
+    const DebugOptions opt = store.debug().read();
+    m_backend->setCurrentText(opt.backend);
+    m_probePref->setCurrentText(opt.probePreference);
+    m_portBase->setValue(opt.portBase);
+    m_freezeWatchdog->setChecked(opt.freezeWatchdog);
+    m_flashVerify->setChecked(opt.flashVerify);
+    m_debugTimeout->setValue(opt.timeoutSec);
 }
 
 void DebugTab::save(SettingsStore &store) const
 {
-    store.setDebugBackend(m_backend->currentText());
-    store.setProbePreference(m_probePref->currentText());
-    store.setPortBase(m_portBase->value());
-    store.setFreezeWatchdog(m_freezeWatchdog->isChecked());
-    store.setFlashVerify(m_flashVerify->isChecked());
-    store.setDebugTimeoutSec(m_debugTimeout->value());
+    DebugOptions opt = store.debug().read();
+    opt.backend = m_backend->currentText();
+    opt.probePreference = m_probePref->currentText();
+    opt.portBase = m_portBase->value();
+    opt.freezeWatchdog = m_freezeWatchdog->isChecked();
+    opt.flashVerify = m_flashVerify->isChecked();
+    opt.timeoutSec = m_debugTimeout->value();
+    store.debug().write(opt);
 }
 
 // ---------------------------------------------------------------- 子页 4：网络与下载
@@ -494,22 +512,25 @@ QWidget *NetworkTab::createWidget(QWidget *parent)
     return page;
 }
 
-void NetworkTab::load(const SettingsStore &store)
+void NetworkTab::load(SettingsStore &store)
 {
-    m_offline->setChecked(store.offlineMode());
-    m_proxyMode->setCurrentText(store.proxyMode());
-    m_mirror->setCurrentText(store.mirror());
-    m_concurrent->setValue(store.concurrent());
-    m_keepPacks->setValue(store.keepPacksDays());
+    const NetworkOptions opt = store.network().read();
+    m_offline->setChecked(opt.offline);
+    m_proxyMode->setCurrentText(opt.proxyMode);
+    m_mirror->setCurrentText(opt.mirror);
+    m_concurrent->setValue(opt.concurrent);
+    m_keepPacks->setValue(opt.keepPacksDays);
 }
 
 void NetworkTab::save(SettingsStore &store) const
 {
-    store.setOfflineMode(m_offline->isChecked());
-    store.setProxyMode(m_proxyMode->currentText());
-    store.setMirror(m_mirror->currentText());
-    store.setConcurrent(m_concurrent->value());
-    store.setKeepPacksDays(m_keepPacks->value());
+    NetworkOptions opt = store.network().read();
+    opt.offline = m_offline->isChecked();
+    opt.proxyMode = m_proxyMode->currentText();
+    opt.mirror = m_mirror->currentText();
+    opt.concurrent = m_concurrent->value();
+    opt.keepPacksDays = m_keepPacks->value();
+    store.network().write(opt);
 }
 
 // ---------------------------------------------------------------- 子页 5：诊断与日志
@@ -537,19 +558,22 @@ QWidget *LogTab::createWidget(QWidget *parent)
     return page;
 }
 
-void LogTab::load(const SettingsStore &store)
+void LogTab::load(SettingsStore &store)
 {
-    m_logLevel->setCurrentText(store.logLevel());
-    m_logKeepDays->setValue(store.logKeepDays());
-    const QString last = store.lastDiagCheck();
+    const LogOptions opt = store.log().read();
+    m_logLevel->setCurrentText(opt.level);
+    m_logKeepDays->setValue(opt.keepDays);
     m_lastCheck->setText(QStringLiteral("上次自检结论：\n%1")
-                             .arg(last.isEmpty() ? QStringLiteral("（无）") : last));
+                             .arg(opt.lastDiagCheck.isEmpty() ? QStringLiteral("（无）")
+                                                              : opt.lastDiagCheck));
 }
 
 void LogTab::save(SettingsStore &store) const
 {
-    store.setLogLevel(m_logLevel->currentText());
-    store.setLogKeepDays(m_logKeepDays->value());
+    LogOptions opt = store.log().read();
+    opt.level = m_logLevel->currentText();
+    opt.keepDays = m_logKeepDays->value();
+    store.log().write(opt);
 }
 
 } // namespace McuPack::Internal

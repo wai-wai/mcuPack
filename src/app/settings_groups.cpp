@@ -1,0 +1,376 @@
+// Copyright (C) 2026 mcuPlugin project
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// 五个分组的实现：键名、默认值、归一化、以及工具根相关的推导全在这里。
+
+#include "settings_groups.h"
+
+#include "settings_store.h"
+
+#include <QDir>
+#include <QFileInfo>
+#include <QStorageInfo>
+#include <QVariant>
+
+namespace McuPack::App {
+
+namespace {
+
+constexpr const char *kPackRoots        = "packs/roots";
+constexpr const char *kPackAutoScan     = "packs/autoScan";
+constexpr const char *kGccDir           = "toolchain/gccDir";
+constexpr const char *kGccPrefer        = "toolchain/gccPrefer";
+constexpr const char *kCmsisInclude     = "cmsis/includeDir";
+constexpr const char *kPyocdDir         = "tools/pyocdDir";
+constexpr const char *kJlinkDir         = "tools/jlinkDir";
+constexpr const char *kOpenocdDir       = "tools/openocdDir";
+constexpr const char *kAria2Path        = "tools/aria2Path";
+constexpr const char *kToolsRoot        = "paths/toolsRoot";
+
+constexpr const char *kDefaultTemplate  = "gen/defaultTemplate";
+constexpr const char *kHseHz            = "gen/hseHz";
+constexpr const char *kStackSize        = "gen/stackSize";
+constexpr const char *kHeapSize         = "gen/heapSize";
+constexpr const char *kOptDebug         = "gen/optLevelDebug";
+constexpr const char *kOptRelease       = "gen/optLevelRelease";
+constexpr const char *kCStd             = "gen/cStd";
+constexpr const char *kPrintfUart       = "gen/printfUart";
+constexpr const char *kLed              = "gen/led";
+constexpr const char *kAutoBuild        = "gen/autoBuildAfterGenerate";
+constexpr const char *kForce            = "gen/force";
+
+constexpr const char *kDebugBackend     = "debug/backend";
+constexpr const char *kProbePref        = "debug/probePreference";
+constexpr const char *kPortBase         = "debug/portBase";
+constexpr const char *kFreezeWatchdog   = "debug/freezeWatchdog";
+constexpr const char *kFlashVerify      = "debug/flashVerify";
+constexpr const char *kDebugTimeout     = "debug/timeoutSec";
+
+constexpr const char *kOffline          = "net/offlineMode";
+constexpr const char *kProxyMode        = "net/proxyMode";
+constexpr const char *kMirror           = "net/mirror";
+constexpr const char *kConcurrent       = "net/concurrent";
+constexpr const char *kKeepPacksDays    = "net/keepPacksDays";
+
+constexpr const char *kLogLevel         = "log/level";
+constexpr const char *kLogKeepDays      = "log/keepDays";
+constexpr const char *kLastDiag         = "diag/lastCheck";
+
+QString cleanOrEmpty(const QString &path)
+{
+    return path.isEmpty() ? QString() : QDir::cleanPath(path);
+}
+
+QString absoluteIfExists(const QString &path)
+{
+    if (path.isEmpty())
+        return QString();
+    const QFileInfo fi(path);
+    return fi.exists() ? fi.absoluteFilePath() : QString();
+}
+
+} // namespace
+
+// ---------------------------------------------------------------- 基类助手
+
+QVariant SettingsGroup::value(const char *suffix) const
+{
+    return m_store->rawValue(suffix);
+}
+
+QString SettingsGroup::str(const char *suffix, const QString &fallback) const
+{
+    const QVariant v = m_store->rawValue(suffix);
+    return v.isValid() ? v.toString() : fallback;
+}
+
+bool SettingsGroup::flag(const char *suffix, bool fallback) const
+{
+    const QVariant v = m_store->rawValue(suffix);
+    return v.isValid() ? v.toBool() : fallback;
+}
+
+int SettingsGroup::number(const char *suffix, int fallback) const
+{
+    const QVariant v = m_store->rawValue(suffix);
+    if (!v.isValid())
+        return fallback;
+    bool ok = false;
+    const int n = v.toInt(&ok);
+    return ok ? n : fallback;
+}
+
+void SettingsGroup::put(const char *suffix, const QVariant &value)
+{
+    m_store->rawPut(suffix, value);
+}
+
+// ---------------------------------------------------------------- 子页 1：环境与路径
+
+EnvironmentOptions EnvironmentSettings::read() const
+{
+    EnvironmentOptions opt;
+    opt.toolsRoot = cleanOrEmpty(str(kToolsRoot));
+    opt.packRoots = value(kPackRoots).toStringList();
+    opt.packAutoScan = flag(kPackAutoScan, true);
+    opt.gccDir = cleanOrEmpty(str(kGccDir));
+    opt.gccPrefer = str(kGccPrefer, QStringLiteral("12.3"));
+    opt.cmsisIncludeDir = cleanOrEmpty(str(kCmsisInclude));
+    opt.pyocdDir = cleanOrEmpty(str(kPyocdDir));
+    opt.jlinkDir = cleanOrEmpty(str(kJlinkDir));
+    opt.openocdDir = cleanOrEmpty(str(kOpenocdDir));
+    opt.aria2Path = cleanOrEmpty(str(kAria2Path));
+    return opt;
+}
+
+void SettingsGroup::putIfNotDefault(const char *suffix, const QVariant &value,
+                                        const QVariant &def)
+{
+    put(suffix, value == def ? QVariant() : value);
+}
+
+void EnvironmentSettings::write(const EnvironmentOptions &opt)
+{
+    SettingsBatch batch(m_store);   // 整组写完只发一次 changed()
+    const EnvironmentOptions def;   // 默认实例：判定「这个字段用户动过没有」
+    putIfNotDefault(kToolsRoot, cleanOrEmpty(opt.toolsRoot), def.toolsRoot);
+    QStringList roots;
+    for (const QString &r : opt.packRoots) {
+        const QString c = QDir::cleanPath(r);
+        if (!c.isEmpty() && !roots.contains(c))
+            roots << c;
+    }
+    putIfNotDefault(kPackRoots, roots, def.packRoots);
+    putIfNotDefault(kPackAutoScan, opt.packAutoScan, def.packAutoScan);
+    putIfNotDefault(kGccDir, cleanOrEmpty(opt.gccDir), def.gccDir);
+    putIfNotDefault(kGccPrefer, opt.gccPrefer.trimmed(), def.gccPrefer);
+    putIfNotDefault(kCmsisInclude, cleanOrEmpty(opt.cmsisIncludeDir), def.cmsisIncludeDir);
+    putIfNotDefault(kPyocdDir, cleanOrEmpty(opt.pyocdDir), def.pyocdDir);
+    putIfNotDefault(kJlinkDir, cleanOrEmpty(opt.jlinkDir), def.jlinkDir);
+    putIfNotDefault(kOpenocdDir, cleanOrEmpty(opt.openocdDir), def.openocdDir);
+    putIfNotDefault(kAria2Path, cleanOrEmpty(opt.aria2Path), def.aria2Path);
+}
+
+QString EnvironmentSettings::toolsRoot() const
+{
+    const QString v = cleanOrEmpty(str(kToolsRoot));
+    if (!v.isEmpty())
+        return v;
+    return guessToolsRoot();
+}
+
+QStringList EnvironmentSettings::packRoots() const
+{
+    const QStringList v = value(kPackRoots).toStringList();
+    if (!v.isEmpty())
+        return v;
+
+    // 默认：<toolsRoot>/packs 与 <toolsRoot> 本身（后者是"pack 直接放在 tools 下"的常见布局）
+    const QString root = toolsRoot();
+    if (root.isEmpty())
+        return {};
+    QStringList def;
+    const QString packsDir = QDir(root).filePath(QStringLiteral("packs"));
+    if (QFileInfo(packsDir).isDir())
+        def << QFileInfo(packsDir).absoluteFilePath();
+    if (QFileInfo(root).isDir())
+        def << QFileInfo(root).absoluteFilePath();
+    return def;
+}
+
+QString EnvironmentSettings::gccDir() const
+{
+    const QString v = cleanOrEmpty(str(kGccDir));
+    if (!v.isEmpty())
+        return v;
+
+    // 默认：sdk/gcc-<prefer>；找不到再扫 sdk/gcc-*（gccPrefer 只当目录名用，不做版本比较 —— D27）
+    const QString prefer = str(kGccPrefer, QStringLiteral("12.3"));
+    const QString preferred = deriveUnderToolsRoot(QStringLiteral("sdk/gcc-") + prefer);
+    if (!preferred.isEmpty())
+        return preferred;
+
+    const QString root = toolsRoot();
+    if (root.isEmpty())
+        return QString();
+    const QDir sdk(QDir(root).filePath(QStringLiteral("sdk")));
+    for (const QFileInfo &fi :
+         sdk.entryInfoList({QStringLiteral("gcc-*")}, QDir::Dirs, QDir::Name)) {
+        if (QFileInfo(QDir(fi.absoluteFilePath())
+                          .filePath(QStringLiteral("bin/arm-none-eabi-gcc.exe"))).exists())
+            return fi.absoluteFilePath();
+    }
+    return QString();
+}
+
+QString EnvironmentSettings::cmsisIncludeDir() const
+{
+    const QString v = cleanOrEmpty(str(kCmsisInclude));
+    return v.isEmpty() ? deriveUnderToolsRoot(QStringLiteral("sdk/cmsis/Include")) : v;
+}
+
+QString EnvironmentSettings::deriveUnderToolsRoot(const QString &relative) const
+{
+    const QString root = toolsRoot();
+    if (root.isEmpty())
+        return QString();
+    return absoluteIfExists(QDir(root).filePath(relative));
+}
+
+QString EnvironmentSettings::guessToolsRoot()
+{
+    // 1) 环境变量优先（安装器会写它，见 tools/setup）
+    const QString env = qEnvironmentVariable("MCUPACK_TOOLS_ROOT");
+    if (!env.isEmpty() && QFileInfo(env).isDir())
+        return QDir::cleanPath(env);
+
+    // 2) 按"有 sdk/gcc-*/bin/arm-none-eabi-gcc.exe"识别工具根，只在少数固定相对位置上试，
+    //    决不写死盘符（D27）。命中即返回，全部 stat 调用不超过十几个。
+    auto hasGcc = [](const QString &root) {
+        const QDir sdk(QDir(root).filePath(QStringLiteral("sdk")));
+        for (const QFileInfo &fi :
+             sdk.entryInfoList({QStringLiteral("gcc-*")}, QDir::Dirs, QDir::Name)) {
+            if (QFileInfo(QDir(fi.absoluteFilePath())
+                              .filePath(QStringLiteral("bin/arm-none-eabi-gcc.exe"))).isFile())
+                return true;
+        }
+        return false;
+    };
+
+    QStringList bases;
+    for (const QStorageInfo &si : QStorageInfo::mountedVolumes()) {
+        if (!si.isValid() || !si.isReady())
+            continue;
+        const QString root = si.rootPath();
+        bases << QDir(root).filePath(QStringLiteral("mcuPlugin/tools"))
+              << QDir(root).filePath(QStringLiteral("work/mcuPlugin/tools"))
+              << QDir(root).filePath(QStringLiteral("tools"))
+              << QDir(root).filePath(QStringLiteral("mcupack/tools"));
+    }
+    const QString home = QDir::homePath();
+    bases << QDir(home).filePath(QStringLiteral("mcuPlugin/tools"))
+          << QDir(home).filePath(QStringLiteral("Documents/mcuPlugin/tools"))
+          << QDir(home).filePath(QStringLiteral(".mcupack/tools"));
+
+    for (const QString &base : bases) {
+        if (hasGcc(base))
+            return QDir::cleanPath(base);
+    }
+    return QString();
+}
+
+// ---------------------------------------------------------------- 子页 2：生成默认
+
+GenerateOptions GenerateSettings::read() const
+{
+    GenerateOptions opt;
+    opt.defaultTemplate = str(kDefaultTemplate, QStringLiteral("reg"));
+    const quint32 hse = static_cast<quint32>(number(kHseHz, 8000000));
+    opt.hseHz = hse == 0 ? 8000000u : hse;
+    const quint32 stack = static_cast<quint32>(number(kStackSize, 0x400));
+    opt.stackSize = stack == 0 ? 0x400u : stack;
+    const quint32 heap = static_cast<quint32>(number(kHeapSize, 0xC00));
+    opt.heapSize = heap == 0 ? 0xC00u : heap;
+    opt.optLevelDebug = str(kOptDebug, QStringLiteral("-O0"));
+    opt.optLevelRelease = str(kOptRelease, QStringLiteral("-Os"));
+    opt.cStd = str(kCStd, QStringLiteral("gnu11"));
+    opt.printfUart = str(kPrintfUart, QStringLiteral("USART1"));
+    opt.ledPin = str(kLed, QStringLiteral("A5"));
+    opt.autoBuildAfterGenerate = flag(kAutoBuild, true);
+    opt.forceOverwrite = flag(kForce, false);
+    return opt;
+}
+
+void GenerateSettings::write(const GenerateOptions &opt)
+{
+    SettingsBatch batch(m_store);   // 整组写完只发一次 changed()
+    const GenerateOptions def;   // 默认实例：判定「这个字段用户动过没有」
+    putIfNotDefault(kDefaultTemplate, opt.defaultTemplate, def.defaultTemplate);
+    putIfNotDefault(kHseHz, static_cast<int>(opt.hseHz), static_cast<int>(def.hseHz));
+    putIfNotDefault(kStackSize, static_cast<int>(opt.stackSize), static_cast<int>(def.stackSize));
+    putIfNotDefault(kHeapSize, static_cast<int>(opt.heapSize), static_cast<int>(def.heapSize));
+    putIfNotDefault(kOptDebug, opt.optLevelDebug.trimmed(), def.optLevelDebug);
+    putIfNotDefault(kOptRelease, opt.optLevelRelease.trimmed(), def.optLevelRelease);
+    putIfNotDefault(kCStd, opt.cStd.trimmed(), def.cStd);
+    putIfNotDefault(kPrintfUart, opt.printfUart.trimmed(), def.printfUart);
+    putIfNotDefault(kLed, opt.ledPin.trimmed().toUpper(), def.ledPin);
+    putIfNotDefault(kAutoBuild, opt.autoBuildAfterGenerate, def.autoBuildAfterGenerate);
+    putIfNotDefault(kForce, opt.forceOverwrite, def.forceOverwrite);
+}
+
+// ---------------------------------------------------------------- 子页 3：调试与烧录
+
+DebugOptions DebugSettings::read() const
+{
+    DebugOptions opt;
+    opt.backend = str(kDebugBackend, QStringLiteral("pyocd"));
+    opt.probePreference = str(kProbePref, QStringLiteral("jlink-first"));
+    const int port = number(kPortBase, 3333);
+    opt.portBase = (port < 1024 || port > 65500) ? 3333 : port;
+    opt.freezeWatchdog = flag(kFreezeWatchdog, true);
+    opt.flashVerify = flag(kFlashVerify, true);
+    const int timeout = number(kDebugTimeout, 30);
+    opt.timeoutSec = timeout <= 0 ? 30 : timeout;
+    return opt;
+}
+
+void DebugSettings::write(const DebugOptions &opt)
+{
+    SettingsBatch batch(m_store);   // 整组写完只发一次 changed()
+    const DebugOptions def;   // 默认实例：判定「这个字段用户动过没有」
+    putIfNotDefault(kDebugBackend, opt.backend, def.backend);
+    putIfNotDefault(kProbePref, opt.probePreference, def.probePreference);
+    putIfNotDefault(kPortBase, opt.portBase, def.portBase);
+    putIfNotDefault(kFreezeWatchdog, opt.freezeWatchdog, def.freezeWatchdog);
+    putIfNotDefault(kFlashVerify, opt.flashVerify, def.flashVerify);
+    putIfNotDefault(kDebugTimeout, opt.timeoutSec, def.timeoutSec);
+}
+
+// ---------------------------------------------------------------- 子页 4：网络与下载
+
+NetworkOptions NetworkSettings::read() const
+{
+    NetworkOptions opt;
+    opt.offline = flag(kOffline, false);
+    opt.proxyMode = str(kProxyMode, QStringLiteral("system"));
+    opt.mirror = str(kMirror, QStringLiteral("auto"));
+    const int concurrent = number(kConcurrent, 4);
+    opt.concurrent = (concurrent < 1 || concurrent > 16) ? 4 : concurrent;
+    const int keep = number(kKeepPacksDays, 30);
+    opt.keepPacksDays = keep < 0 ? 30 : keep;
+    return opt;
+}
+
+void NetworkSettings::write(const NetworkOptions &opt)
+{
+    SettingsBatch batch(m_store);   // 整组写完只发一次 changed()
+    const NetworkOptions def;   // 默认实例：判定「这个字段用户动过没有」
+    putIfNotDefault(kOffline, opt.offline, def.offline);
+    putIfNotDefault(kProxyMode, opt.proxyMode, def.proxyMode);
+    putIfNotDefault(kMirror, opt.mirror, def.mirror);
+    putIfNotDefault(kConcurrent, opt.concurrent, def.concurrent);
+    putIfNotDefault(kKeepPacksDays, opt.keepPacksDays, def.keepPacksDays);
+}
+
+// ---------------------------------------------------------------- 子页 5：诊断与日志
+
+LogOptions LogSettings::read() const
+{
+    LogOptions opt;
+    opt.level = str(kLogLevel, QStringLiteral("info"));
+    const int keep = number(kLogKeepDays, 7);
+    opt.keepDays = keep < 0 ? 7 : keep;
+    opt.lastDiagCheck = str(kLastDiag);
+    return opt;
+}
+
+void LogSettings::write(const LogOptions &opt)
+{
+    SettingsBatch batch(m_store);   // 整组写完只发一次 changed()
+    const LogOptions def;   // 默认实例：判定「这个字段用户动过没有」
+    putIfNotDefault(kLogLevel, opt.level, def.level);
+    putIfNotDefault(kLogKeepDays, opt.keepDays, def.keepDays);
+    putIfNotDefault(kLastDiag, opt.lastDiagCheck, def.lastDiagCheck);
+}
+
+} // namespace McuPack::App

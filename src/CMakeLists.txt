@@ -59,6 +59,9 @@ add_library(mcupack_app STATIC
   app/settings_scratch.cpp
   app/settings_store.h
   app/settings_store.cpp
+  app/settings_groups.cpp
+  app/settings_options.h
+  app/settings_groups.h
   app/environment_check.h
   app/environment_check.cpp
   app/environment_check_task.h

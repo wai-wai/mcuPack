@@ -25,7 +25,7 @@ class DebugPage : public QWizardPage
     Q_OBJECT
 
 public:
-    explicit DebugPage(const App::SettingsStore &settings, QWidget *parent = nullptr);
+    explicit DebugPage(App::SettingsStore &settings, QWidget *parent = nullptr);
 
     QString backend() const;          // pyocd / jlink / openocd
     QString probeSerial() const;      // 空 = 自动选

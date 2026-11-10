@@ -27,15 +27,15 @@ QString ledPinFromSettings(const QString &s)
 
 } // namespace
 
-TemplatePage::TemplatePage(const App::SettingsStore &settings, QWidget *parent)
+TemplatePage::TemplatePage(App::SettingsStore &settings, QWidget *parent)
     : QWizardPage(parent)
 {
     setTitle(tr("P3 · 模板与时钟"));
     setSubTitle(tr("模板决定源码形态；HSE、栈/堆、printf 串口与 LED 引脚都会写进生成的工程。"));
 
-    m_defaultHse = settings.hseHz();
-    m_defaultStack = settings.stackSize();
-    m_defaultHeap = settings.heapSize();
+    m_defaultHse = settings.generate().read().hseHz;
+    m_defaultStack = settings.generate().read().stackSize;
+    m_defaultHeap = settings.generate().read().heapSize;
 
     // ---- 模板 ----
     QGroupBox *kindBox = new QGroupBox(tr("模板"), this);
@@ -101,7 +101,7 @@ TemplatePage::TemplatePage(const App::SettingsStore &settings, QWidget *parent)
     for (const char *u : {"USART1", "USART2", "USART3"})
         m_uart->addItem(QString::fromLatin1(u));
     m_uart->addItem(tr("关闭（不用 printf）"), QStringLiteral("-"));
-    const QString defaultUart = settings.printfUart();
+    const QString defaultUart = settings.generate().read().printfUart;
     for (int i = 0; i < m_uart->count(); ++i) {
         if (m_uart->itemData(i).toString() == defaultUart) {
             m_uart->setCurrentIndex(i);
@@ -118,7 +118,7 @@ TemplatePage::TemplatePage(const App::SettingsStore &settings, QWidget *parent)
     m_ledPin = new QSpinBox(this);
     m_ledPin->setRange(0, 15);
 
-    const QString led = ledPinFromSettings(settings.ledPin());
+    const QString led = ledPinFromSettings(settings.generate().read().ledPin);
     if (led == QLatin1String("-")) {
         m_ledPort->setCurrentIndex(0);
     } else {

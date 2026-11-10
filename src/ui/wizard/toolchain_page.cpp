@@ -20,14 +20,14 @@
 
 namespace McuPack::Ui {
 
-ToolchainPage::ToolchainPage(const App::SettingsStore &settings, QWidget *parent)
+ToolchainPage::ToolchainPage(App::SettingsStore &settings, QWidget *parent)
     : QWizardPage(parent)
 {
     setTitle(tr("P4 · 工具链与构建"));
     setSubTitle(tr("gcc 目录决定 preset 里的 MCU_GCC_DIR；探测只读（跑 --version，不改任何文件）。"));
 
     m_gccDir = new QLineEdit(this);
-    m_gccDir->setText(QDir::toNativeSeparators(settings.gccDir()));
+    m_gccDir->setText(QDir::toNativeSeparators(settings.env().gccDir()));
     m_gccDir->setPlaceholderText(tr("例如 E:\\work\\mcuPlugin\\tools\\sdk\\gcc-12.3"));
 
     QPushButton *browse = new QPushButton(tr("浏览…"), this);
@@ -43,18 +43,18 @@ ToolchainPage::ToolchainPage(const App::SettingsStore &settings, QWidget *parent
     m_optDebug->setEditable(true);
     m_optDebug->addItems({QStringLiteral("-O0"), QStringLiteral("-Og"), QStringLiteral("-O1"),
                           QStringLiteral("-O2"), QStringLiteral("-Os"), QStringLiteral("-O3")});
-    m_optDebug->setCurrentText(settings.optLevelDebug());
+    m_optDebug->setCurrentText(settings.generate().read().optLevelDebug);
 
     m_optRelease = new QComboBox(this);
     m_optRelease->setEditable(true);
     m_optRelease->addItems({QStringLiteral("-Os"), QStringLiteral("-O2"), QStringLiteral("-O3"),
                             QStringLiteral("-O1"), QStringLiteral("-O0")});
-    m_optRelease->setCurrentText(settings.optLevelRelease());
+    m_optRelease->setCurrentText(settings.generate().read().optLevelRelease);
 
     m_cStd = new QComboBox(this);
     m_cStd->addItems({QStringLiteral("gnu11"), QStringLiteral("c11"), QStringLiteral("gnu17"),
                       QStringLiteral("c17")});
-    m_cStd->setCurrentText(settings.cStd());
+    m_cStd->setCurrentText(settings.generate().read().cStd);
 
     m_probeState = new QLabel(this);
     m_probeState->setWordWrap(true);

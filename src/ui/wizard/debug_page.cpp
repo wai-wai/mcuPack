@@ -18,22 +18,22 @@
 
 namespace McuPack::Ui {
 
-DebugPage::DebugPage(const App::SettingsStore &settings, QWidget *parent)
+DebugPage::DebugPage(App::SettingsStore &settings, QWidget *parent)
     : QWizardPage(parent)
 {
     setTitle(tr("P5 · 调试与烧录"));
     setSubTitle(tr("这些值会写进 mcupack/mcu_project.json 的 debug 段；真正启动调试在 P0-3。"));
 
-    m_pyocdDir = settings.pyocdDir();
-    m_jlinkDir = settings.jlinkDir();
-    m_openocdDir = settings.openocdDir();
+    m_pyocdDir = settings.env().read().pyocdDir;
+    m_jlinkDir = settings.env().read().jlinkDir;
+    m_openocdDir = settings.env().read().openocdDir;
 
     m_backend = new QComboBox(this);
     m_backend->addItem(QStringLiteral("pyOCD（默认）"), QStringLiteral("pyocd"));
     m_backend->addItem(QStringLiteral("J-Link GDB Server"), QStringLiteral("jlink"));
     m_backend->addItem(QStringLiteral("OpenOCD（兜底）"), QStringLiteral("openocd"));
     for (int i = 0; i < m_backend->count(); ++i) {
-        if (m_backend->itemData(i).toString() == settings.debugBackend())
+        if (m_backend->itemData(i).toString() == settings.debug().read().backend)
             m_backend->setCurrentIndex(i);
     }
 
@@ -42,18 +42,18 @@ DebugPage::DebugPage(const App::SettingsStore &settings, QWidget *parent)
 
     m_port = new QSpinBox(this);
     m_port->setRange(1024, 65535);
-    m_port->setValue(settings.portBase());
+    m_port->setValue(settings.debug().read().portBase);
 
     m_timeout = new QSpinBox(this);
     m_timeout->setRange(5, 300);
     m_timeout->setSuffix(tr(" 秒"));
-    m_timeout->setValue(settings.debugTimeoutSec());
+    m_timeout->setValue(settings.debug().read().timeoutSec);
 
     m_freeze = new QCheckBox(tr("调试时冻结 IWDG（D31 建议③）"), this);
-    m_freeze->setChecked(settings.freezeWatchdog());
+    m_freeze->setChecked(settings.debug().read().freezeWatchdog);
 
     m_verify = new QCheckBox(tr("烧录后校验（读回比对）"), this);
-    m_verify->setChecked(settings.flashVerify());
+    m_verify->setChecked(settings.debug().read().flashVerify);
 
     m_hint = new QLabel(this);
     m_hint->setWordWrap(true);

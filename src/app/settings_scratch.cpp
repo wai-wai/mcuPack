@@ -11,6 +11,11 @@ QVariant InMemorySettingsBackend::value(const QString &key, const QVariant &fall
     return it == m_values.constEnd() ? fallback : it.value();
 }
 
+void InMemorySettingsBackend::remove(const QString &key)
+{
+    m_values.remove(key);
+}
+
 void InMemorySettingsBackend::setValue(const QString &key, const QVariant &value)
 {
     m_values.insert(key, value);

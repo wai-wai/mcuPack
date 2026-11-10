@@ -98,7 +98,7 @@ Utils::Result<Core::GeneratedFiles> WizardFactoryAdapter::generateFiles(const QW
 
     // P4 / P5 的数据一律从页面读：设置页只是它们的默认值来源。
     req.gccDir = toolPage->gccDir();
-    req.cmsisIncludeDir = m_settings->cmsisIncludeDir();
+    req.cmsisIncludeDir = m_settings->env().cmsisIncludeDir();
     req.toolchainFile = App::GenerationDefaults::toolchainFile();
     req.optLevelDebug = toolPage->optLevelDebug();
     req.optLevelRelease = toolPage->optLevelRelease();

@@ -32,6 +32,6 @@ struct SelfCheckOutcome
 SelfCheckOutcome runSelfCheck(const EnvironmentRequest &request);
 
 // 便捷入口：主线程取快照后走上面那条（保持单一实现）
-SelfCheckOutcome runSelfCheck(const SettingsStore &settings);
+SelfCheckOutcome runSelfCheck(SettingsStore &settings);
 
 } // namespace McuPack::App

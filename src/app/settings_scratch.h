@@ -26,6 +26,7 @@ class InMemorySettingsBackend final : public ISettingsBackend
 public:
     QVariant value(const QString &key, const QVariant &fallback) const override;
     void setValue(const QString &key, const QVariant &value) override;
+    void remove(const QString &key) override;
     bool contains(const QString &key) const override;
     QStringList allKeys() const override;
     void sync() override {}
@@ -45,6 +46,8 @@ public:
     ScratchSettingsStore &operator=(const ScratchSettingsStore &) = delete;
 
     SettingsStore &store() { return m_store; }
+    // 只读上下文拿不到分组访问器（分组不是 const 的），所以这里也不提供 const 版 ——
+    // 想要只读快照请用 store().snapshot()。
     const SettingsStore &store() const { return m_store; }
 
 private:

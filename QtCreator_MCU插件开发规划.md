@@ -1,9 +1,9 @@
 # Qt Creator 单片机（CMSIS-Pack）插件开发规划
 
-> 版本：v2.32（**UI/IDE 分层 + 设置页按子页拆分；测试第一次证明「拆分没改坏」**。① `ide/` 两个适配器落地：`WizardFactoryAdapter`（原 `ui/wizard/mcupack_wizard_factory` 整体搬走 —— `Core::BaseFileWizardFactory` 是 IDE 类型）与 `OptionsPageAdapter`（`McuPackOptionsPage : Core::IOptionsPage` 留在 `ide/`，内部 `OptionsPageWidgetAdapter` 只做 apply/cancel/isDirty 转发）。搬完 `ui/` 剩 5 个纯 Qt Widgets 页面，**一个 IDE 头都不 include**；`mcupack_ui` 的 `target_link_libraries` 去掉 `QtCreator::Core`，把 §5.1 第 6 条从「纪律」变成**链接期检查** —— 谁在 ui 里 include coreplugin 头就链接失败。② 设置页除了去 IDE 依赖，还拆掉了上帝类：`McuPackSettingsWidget` 一个类 585 行、35 个控件、`pushToStore()` 一口气写 30 行，现在按子页拆成 5 个 `SettingsTab` 子类（`PathsTab` / `GenerateTab` / `DebugTab` / `NetworkTab` / `LogTab`，各自 build + load + save），主类只剩组装、诊断、脏检查（172 行）。③ `QTemporaryDir + QSettings` 从 ui 层抽走：新增 `app/settings_scratch`（`InMemorySettingsBackend` + `ScratchSettingsStore` RAII），设置页的「待生效值」改走它，不再绕开 `SettingsStore` 另建一份临时 INI。④ **两条可执行防线**：`test_layering`（6 slot，扫源码断言 domain/infra/app 不许 include `QtWidgets/`，ui 不许 include `coreplugin/`、`projectexplorer/`、`extensionsystem/`，且 ui 页面里不出现 `QSettings`；另有 `sideLayersExist()` 防「目录被清空所以零违规」的假绿）—— 有效性实测：往 `ui/wizard/project_page.cpp` 注入一行 `#include <coreplugin/icore.h>`，`uiStaysOffIde` 立刻红（1 处违规），恢复后绿；`test_settings_ui`（5 slot，**offscreen 平台真建控件树**，真 setValue / 真 apply，再读 `SettingsStore` 断言五个子页的字段落地）。⑤ 后者当场抓出三个真 bug —— 这页以前只能「点开看看」，所以一直没人看见：**一打开设置页就报「有未保存改动」**（脏检查基线取的是 `SettingsStore::snapshot()`，而那是**存储里现有键**的指纹，load→save 会凭空多出 30 多个「值为默认」的键）；**load→save 会把推导值固化成显式值**（`toolsRoot()` / `packRoots()` / `gccDir()` / `cmsisIncludeDir()` 都是「空则推导」，页面显示推导值、点 OK 写回去，等于用户什么都没做就改了自己的配置）；**「探测」按钮对真实布局什么都不填**（它只在 `<toolsRoot>/gcc-*` 下找 gcc，而真实布局是 `<toolsRoot>/sdk/gcc-12.3`，`SettingsStore::gccDir()` 的推导规则才是对的）。三条都不是这版引入的，是**拆分之后才第一次被真跑**。单测 **98→115 例、10→11 组**（新增 `settings_ui` 7、`layering` 8），ctest **11/11**，`McuPack.dll` 1385.5 KB 已装机，真交叉编译 36 KB、host_sim 两模式 OK、构建期零 C 级警告。）→ v2.31（**生成器拆分：编排 / 渲染 / 写盘**。`project_generator.cpp` 1001 行里，真正属于编排的只有 ~280 行，其余 ~680 行是「某个文件长什么样」的纯渲染，另有 ~20 行写盘（还顺手往 `GenerationResult::files` 塞路径，把「写」和「记账」绑死）。这一版按**能独立断言的最小单位**切：渲染进 `app/project_renderer`（输入输出全是值）、写盘进 `infra/fs/file_writer`（§5.1 规定文件 IO 只能在 infra）、生成器只剩编排。直接收益是新增 `test_renderer` 6 条断言——preset 里 `MCU_USE_NANO` 到底 ON 还是 OFF、`CMakeLists.txt` 有没有 target 属性给 `.elf`、main.c 在 `ledPort` 为空时有没有凭空生成点灯代码，这些以前只能生成整个工程再 grep，现在 2 ms 断言完。同时收掉三条 C 级警告（`device_resolver.cpp:65` C4018 是我自己加的错 cast、`mcurunconfiguration{,factory}.cpp:36` C4996 的 `toString` 改 `toFSPathString`）。拆分是纯移动：`test_generator` 9 例端到端断言（含 JSON 字段级比对）全绿，证明行为没变。单测 **90→98 例、9 组**，ctest **9/9**。）→ v2.30（**§5.2 用例层落地：三个真用例 + 调用方改造**。判据是三条同时成立：编排确实重复或散在别处、抽出来有调用方真去调、抽出来能被单测直接断言——缺一条就不做，免得又变成「建了目录没人用」的打勾。② `app/use_cases/create_project`：把「哪个文件算工程」的判断从向导工厂的回调搬进用例（返回 `CreatedProject::projectFile`），CLI 将来打开工程不用再抄一遍；`app/use_cases/scan_devices`：`scanDevicePacks(roots)` + `loadDeviceIndex(packPath)`，把原先在 `PackLocator` 懒加载与 `PackParseTask::run()` 里各写一遍的「开 zip→找 pdsc→parse」收成一套，两个线程类退化成壳；`app/use_cases/run_selfcheck`：结论措辞和分级只在用例里定（`headline`/`plainText`），菜单入口与设置页不再各拼一句「可以生成工程/先修掉错误项」。③ `install_pack` 不做（功能本身未开工，建空用例比不做更坏）、`launch_debug` 暂不抽（已有唯一实现）。新增 `test_usecases` 9 slot，编排第一次能在单测里跑。单测 **79→90 例、8 组**，ctest **8/8**，真交叉编译 36 KB、`McuPack.dll` 1350.5 KB 已装机。）→ v2.29（**产物路径不再猜 + 两处 UI 同步阻塞下掉**。① `.elf` 后缀原来是**死代码**（工具链文件里设 `CMAKE_EXECUTABLE_SUFFIX`，`project()` 之后被 CMake 清掉），而 Run 配置硬拼 `buildDir/projectName` 之所以能用，纯粹因为后缀恰好没生效——两处"碰巧对"。这一版把后缀改到 `set_target_properties(... SUFFIX ".elf")`，并让 Run 配置改问 `BuildTargetInfo::targetFilePath`；退化时 `.elf`/无后缀都试。真证据不是看日志：ninja 的链接行变成 `build stm32f103ze.elf:`，CMake FileAPI 的 `target-stm32f103ze-Debug-*.json` 里 `artifacts: ["stm32f103ze.elf"]`（IDE 的 BuildTargetInfo 就是读它），QEMU 冒烟用这个 36892 B 的 elf 仍命中断点 `main.c:42`。② 设置页「诊断」和向导「器件解析」这两处同步跑 QProcess / 解 zip 的地方，改为 `EnvironmentCheckTask` / `PackParseTask` 在 worker 线程跑，主线程只取设置快照、只查表。产物定位抽成 `app/executable_locator`（9 例，脱机可验）。单测 **70→79 例、7 组**。）→ v2.28（**M35 探针枚举落地 + 清掉最后两处旧口径**。这一版做两件事：① **M35 `ProbeDetector`**——`pyocd list` / SEGGER `ShowEmuList` 的输出由**纯函数**解析（`parseProbeListing`），工具没装、明确报 0 个、输出认不出**三种状态分开报**，不再都塌成「空列表」（塌了就等于把「解析崩了」显示成「没插探针」）；真接进了环境诊断：新增 `probes` 项，本机实测「警告 pyocd: 没有可用探针（工具明确报告 0 个）上电并接好 SWD 后再试」；6 例纯函数 + 2 例真跑（本机 pyOCD、诊断报告），单测 **58→70 例**。② **附录 B 铁律 2 原来只是承诺**——`-gdwarf-4` 在仓库里根本不存在（`gccMajor >= 11` 分支也早被 D27 作废），这一版真的写进 `cmake/arm-none-eabi.cmake`，并用 `arm-none-eabi-readelf --debug-dump=info` 验到 `Version: 4`，真编 elf 36 KB。③ 顺手清掉 §13 Q3 的「复用 Keil 工具链解析」旧路线。）→ v2.27（**P0-3 第二片 b 返修：端口回写、合成 system 头、行缓冲、自定义就绪**。外部审计 10 条，我独立复现后确认 **7 条属实**，这一版修了其中最会咬人的 4 条：① 🔴 **端口顺延后没回写 gdb 命令**——`mcupack_debug` 拿用户填的 `3491` 拼 `target extended-remote`，而 supervisor 已经顺延到 `3492`，等于把 `monitor reset halt`/`load` **发给另一个进程**；现在 gdb 参数统一由 `buildGdbArguments()` 生成、端口一律取 `ready` 带出来的那个，并加两条用例盯住（`gdbArgumentsUseThePortServerActuallyListens` 断言 3492 在命令里、3491 不在）。② 🔴 **夹具生成的工程编不过**：`stm32f10x.h:487` 无条件 `#include "system_stm32f10x.h"`，而夹具 `Device/Include` 只有器件头，生成器只拷不补且零警告——真 pack 里恰好有这张头，所以本机「端到端已验」成立、**新 clone 用夹具就是假的**；现在生成器在拷完后检查并**按 `src/system_clock.c` 的实现合成一份只含声明**的头（不引 ST 原版，避免重复定义），缺则 warning；实测夹具工程从此能编过（35.9 KB elf）。③ 🟡 **自定义 server 的 warmup 假报就绪**：`QThread::msleep` 完无条件 `readyPort = plan.gdbPort`，server 中途崩掉的 `failed` 是排队信号、msleep 不处理；改成**真去连一次**（`QTcpSocket` 探测，窗口 ≥3 s），连不上走失败分支（实测 800 ms 窗口时 QEMU 还没起、诚实报「连不上」，3 s 后 `ready on 3333`）。④ 🟡 **readiness 缺行缓冲**：每块 `readAllStandardOutput()` 直接 `split('\n')`，`listening on port 3333` 被切成两段时两半都匹配不上（「明明在 listen 却等满超时」）；`splitCompleteLines(QString&)` 跨调用留尾巴并限长，端口解析抽成 `parseListeningPort()` 并校验 1..65535。**同时补了防线**：`build.ps1 -Test` 新增**真交叉编译**段（夹具生成→cmake→arm-none-eabi-gcc→必须有 elf），`-NoCompile` 可跳；单测 **54→58 例 0 skip**。**没修的**：`.elf` 后缀死代码（`arm-none-eabi.cmake:93` 被 CMake 清掉，产物实为无后缀，`mcurunconfiguration` 硬拼路径「碰巧对」——要改成问 `BuildTargetInfo`，留下一轮）、看门狗冻结接线、两处同步阻塞。**计数口径**从此定死用 `Totals`（含 init/cleanup），v2.26 里写的「52」是错的，真值 54。）→ v2.26（**P0-3 第二片 b：`runnable()` 接 debug CLI**。新增 `mcupack_debug`（起 server → gdb attach → `break main` → 回收，实跑 QEMU 两次得 `Breakpoint 1, main () at main.c:42`）；`McuRunConfiguration` 用 `setCommandLineGetter` + `setRunnableModifier` 把参数从 `mcu_project.json` 与构建目录推出来，`-Install` 顺带把 exe 拷进 IDE `bin`（零手工）；`McuProject::parse()` 把「缺 `projectName`」判为无效并在理由里写明是 v2.22 前的旧工程。**口径限定**：只接 `RunMode`（Ctrl+R），F5 需 `RunWorkerFactory`+`Debugger`，留 P3。）→ v2.25（**P0-3 第二片 a：DebugServerSupervisor**。新增 `infra/debugserver/debug_server_supervisor`：命令行按后端拼（pyOCD `gdbserver --target … --pack … -p`、J-Link `-device/-if SWD/-speed/-port`；**OpenOCD 缺 cfg 映射就先报 error，不拼一条只会失败的假命令**）；端口被占自动顺延（`pickFreeTcpPort`）；`start()` 只同步等进程起来 3 s、listen 由输出驱动 + 定时器兜超时（不卡 GUI）；`stop()` 在 Windows 走 `taskkill /F /T` 杀整棵树（M40b：GDB server 常是壳，杀壳子会留下真占探针的子进程）。**9 条新用例真起假 server 进程**（`cmd /c echo listening…& ping`）验 ready 与回收、再用静默进程验超时与失败回收；单测 43→**52 例**（4→5 个用例组，ctest 5/5）。）→ v2.24（**P0-3 第一片：Run 配置工厂**。新建 `src/ide/`：① `mcurunconfiguration` —— `McuRunConfiguration` 懒读 `mcupack/mcu_project.json`（经 `app/mcu_project_file`，不自己手抄字段名），`disabledReason` 只在“读不到工程文件 / 没有构建产物 elf”两条上拦，gcc 与探针缺失不拦（否则没装工具链的人会被锁死在 Run 页，却拿不到能动手的信息）；② `mcurunconfigurationfactory` —— `registerRunConfiguration` + `addSupportedProjectType`（取 CMake 的 `CMakeProjectManager.CMakeProject`），`availableCreators` 用**文件判据**：目录里有可读的 `mcupack/mcu_project.json` 才造配置，`buildKey = projectName` 对齐 CMake target。插件 `initialize()` 注册、`aboutToShutdown()` **先摘除工厂再停线程**。`McuPack.json` 依赖加 ProjectExplorer、`Url` 改 Gitee。编译链路已通（ctest 4/4、`SIM OK`），**但“IDE 里真的出现这条 Run 配置”尚未实机点过**——`RunConfigurationFactory::canHandle` 的过滤语义 IDE 只发布头文件、无源码可核，已按“设了 project type 就一定命中”的保守写法处理，实机待验（M62）。）→ v2.23（**P0-3 读取端预置**：新增 `app/mcu_project_file`，把 `mcu_project.json` 读回 `McuProject` 结构（device/template/toolchain/link/runtime/debug 六段全解，缺 `debug` 段的老工程用默认值不报错），并加一条**写→读闭环**用例：真生成一份工程再读回来逐字段比对（字段名改一边漏另一边会立刻红）。`mcu_project.json` 补 `projectName`（RunConfiguration 要显示工程名）。单测 42→**43 例**（generator 8→9）。这样 P0-3 的 `McuRunConfiguration` 有现成的取数入口，不用自己解析 JSON、也不用去猜 `QSettings`。v2.22（**P0-2 第 4 步落地：向导 P4~P6 + 调试参数预填**。① 新增 `ui/wizard/toolchain_page`（P4：gcc 目录 + 后台探测红黄绿 + debug/release 优化 + C 标准）、`debug_page`（P5：后端/探针/端口/超时/冻结看门狗/烧录校验）、`summary_page`（P6：进入页面时现读前五页，给冲突提示与落盘清单，**不给编造的 Flash/RAM 预测**）；② 新增 `app/toolchain_probe_task`（M61 同一条纪律：`ToolchainProbe` 内部是 `QProcess::waitForFinished`，一次探测十来个程序，不能在 GUI 线程跑）；③ **P5 的 6 个字段终于有落点**：`mcu_project.json` 新增 `debug{backend,probeSerial,portBase,freezeWatchdog,flashVerify,timeoutSec}` 与 `runtime{printfUart,led{port,pin,activeLow}}`，此前这些字段只在 `SettingsStore` 与 `GenerationRequest` 里空转；`GenerationRequest` 补 `debugTimeoutSec`；④ 工厂接 6 页，`generateFiles()` 的 gcc/优化/C 标准/调试参数一律从**页面**读（设置页退化为默认值来源）。端到端实测：生成 17 文件 → `cmake --preset debug` + `--build` 5/5 → FLASH 5636 B / RAM 436 B。v2.21（**M61 退出路径收尾**：外部审计指出"插件销毁时 delete 仍在 run() 的 QThread → Qt qFatal → IDE abort"，核对后**成立**（v2.20 的三任务析构 `wait(10s)` 只是缩小窗口：`ToolchainProbe` 单次默认 15 s，诊断要跑多次探测，10 s 等不到）。修法：① 新增 `app/thread_stop.{h,cpp}`：`stopThread(thread, waitMs=20000)` = `requestInterruption()` + `wait()`，超时再 `terminate()` + `wait(2000)`（最后手段，对象随即销毁）；② 重写 `McuPackPlugin::aboutToShutdown()` 先停线程再让插件池销毁插件，析构里再兜一道；③ `m_diagTask`/`m_parseTask` 改 `QPointer`，解析动作补“上一次还在进行”防重入（此前只诊断有守卫，可叠 N 个线程 + N 个外部 tar/unzip）；④ 补测：`PackParseTask`（夹具 95 器件）、`PackScanTask`（扫夹具目录）、`stopThread` 真跑一个不响应中断的线程再 delete（若机制失效，测试进程直接 abort）。单测 39→**42 例**（domain 11 / generator 8 / settings 13 / pack_locator 10）。v2.20（**P0-2 第 3 步落地：新建工程向导 P1~P3**。① 新增 `src/ui/wizard/` 四个单元：`project_page`（P1 工程名/目录/覆盖）、`pack_device_page`（P2 pack 下拉 + 器件搜索 + 事实卡，扫描走 `PackScanTask`）、`template_page`（P3 模板/HSE/栈堆/printf 串口/LED 引脚，未实现模板置灰并写原因）、`mcupack_wizard_factory`（`Core::BaseFileWizardFactory` 子类，`generateFiles()` 只拼 `GenerationRequest` 再调 `ProjectGenerator`）。② 新增 `app/GenerationDefaults`（`repositoryRoot()`/`toolchainFile()`），把"仓库根 → 工具链文件"从 UI 里抽到 app 层（D29 过渡实现：环境变量 → 可执行文件上溯 → 放弃）。③ 向导注册进 `IWizardFactory`（creator 用 `QPointer` 防卸载后悬空），工具菜单加「新建 MCU Pack 工程…」直达；`GeneratedFile` 标 `CustomGeneratorAttribute|ForceOverwrite`（写盘只由生成器做），`CMakeLists.txt` 带 `OpenProjectAttribute`。④ 三个 `QThread` 任务补析构等住（`requestInterruption()` + `wait(10s)`），避免向导关掉时 `QThread destroyed while running`。⑤ 单测 38→**39 例**：新增 `generationDefaultsFindToolchain`（找不到 `cmake/arm-none-eabi.cmake` 直接红）。⑥ 端到端：向导等价参数 → `cmake --preset debug` **4.9 s 一次通过** → `--build --preset debug` 5 步全绿 → `stm32f103ze.bin` 5732 B（FLASH 5636 B / RAM 436 B）。**未验**：桌面控制在本轮不可用，IDE 内手点一遍向导仍待人工确认；P2 事实卡的"SVD 中断数"留 P4；`cmake/arm-none-eabi.cmake` 随插件资源分发留 P4）。v2.19（**M40 + M61 落地**：① M40 三道上限全部落：`PackArchive::Limits{maxEntries=20000, maxEntryBytes=512 MB, maxTotalBytes=4 GB}`（打开即判条目数与中央目录声明的解压总量；`read()` 读前按声明 size 预检、读后按实际长度复核并累计）；`PdscReader::Limits{maxBytes=64 MB, maxDepth=32, maxElements=5 000 000}`（超限立即中止并报行号）。M40 拆 **M40a**（解析上限 ✅）/ **M40b**（残留进程与临时文件回收 🔴，随 P0-3）。② M61 线程化：新增 `EnvironmentCheckTask` / `PackScanTask` / `PackParseTask` 三个 `QThread`，诊断、单包解析、根目录扫描全部离开 GUI 线程；`EnvironmentCheck` 拆出纯数据 `EnvironmentRequest` 快照（QSettings 只在主线程读）。③ 单测 26→**38 例**（domain 11 / generator 7 / settings 10 / pack_locator 10）。v2.18（**审计收口**：① M56 第二处超时补 `SW=HSI` 回写（先写 SW=PLL 再超时只置标志，会让硬件稍后锁定时实际 72 MHz 而软件按 8 MHz 算）；`host_sim` 新增 `-Clock` 桩真跑两条失败分支，回滚旧实现立即判红。② M11 拆 **M11a**（本地 `build.ps1 -Test` ✅）/ **M11b**（Gitee Go CI 🔴 未做，仓库确无任何 CI 配置），M21/M22/§11 的 CI 措辞同步。③ 补 `LICENSE`（GPLv3 全文）、`THIRD-PARTY.md`、`LICENSES/Apache-2.0.txt`、`tests/data/ST-SLA0044.txt`；改正 `tests/data/README.md` 里“不随产品分发”的错误说法（公开 Gitee 推送即分发）。④ 新增 **M61**（诊断与 pack 扫描不得占 UI 线程），并在 M40 记下核查结论（两个解析器现在零上限）。v2.17（**批次 B 收尾**：⑩ `EnvironmentCheck` 改走 `Infra::ToolchainProbe`（不再自己跑 `--version`），生成器按 `ToolchainProfile` + 探测结果把 `MCU_CPU/MCU_FPU/MCU_FLOAT_ABI/MCU_THUMB/MCU_USE_NANO/MCU_USE_NOSYS` 写进 preset，并落进 `mcu_project.json` 的 toolchain 段；⑨ 模块归位：`PackArchive`/`PackLocator` 搬进 `src/infra/pack/`、命名空间 `App→Infra`，`PdscReader::readFile()` 删除（domain 层零 `QFile/QDir`）。v2.16（**批次 B 第一段落**：④ PLL 两处死等改成限时 + 回退 HSI 并置 `g_mcupack_clock_failed`（main 里打印降级提示）；⑤ 落 `tests/data/`（`mini-f1.pack` 105 KB + `core_cm3.h`），7 处 QSKIP 全部消除，`build.ps1` 新增 `-Test` 跑 ctest。v2.15（**施工前口径校准**：① 清除 48 处“复用 BareMetal”旧口径并重写 §1.3 非目标，§3.4 改为“不可复用”证据表；② 重算 MVP 工期 11 周→**12 周**，删除“复用省 1.5~2 周”作废脚注；③ §9 P0 正式拆 P0-1~P0-4，调试验收整体移入 P0-3 且只要求 ZET6 上板；④ 新增 M56（PLL 死等）/ M57（SimulatorProfile 实验）/ M58（ICoreProfile 抽取）/ M59（模块归位）/ M60（诊断复用 ToolchainProbe），M11 升红；⑤ §5.6.2 加“生成器当前 F1 专用”前置声明并改写成本表；⑥ VCT6 验收口径改为“只验生成与编译”。v2.14：P0-2 第 1~2 步落地（`SettingsStore` / `PackLocator` / `EnvironmentCheck` / 设置页五子页 / `mcupack_packs`；补 9 个生成字段；`QZipReader` extra-field 兜底，详见 §6.13.6.1）。v2.13：§6.12.8 官方文档对账 + 外部资料定级 + 自建 F103 机型成本评估。v2.12：§6.12.6 板级实测 + §6.13 字段级规格）
+> 版本：v2.33（**§5.4 规则 1 落地：`SettingsStore` 76→10 个公有方法，并把「≤12 个公有方法」做成可执行断言**。① 拆法不是「把 76 个方法平均分到 5 个类」（那样每类仍有 15 个，只是把上帝类切成 5 个小上帝类），而是**一组设置一个值对象**：`EnvironmentOptions` / `GenerateOptions` / `DebugOptions` / `NetworkOptions` / `LogOptions` （`app/settings_options.h`，纯头、无 QObject），五个分组类各只有 `read()` + `write(options)` 两个入口，`SettingsStore` 只剩后端 + 键前缀 + 快照 + 信号。② **显式值与有效值分成两套 API**：`read()` 只返回「用户显式填的」（键缺失 = 默认值，不推导），`EnvironmentSettings` 另留 `toolsRoot()`/`packRoots()`/`gccDir()`/`cmsisIncludeDir()` 四个**有效值**访问器供业务代码用 —— 这是 v2.32 抓出的「什么都没改、点 OK 就把推导值固化成显式值」的根治，而不是顺手重构。③ `ISettingsBackend` 增 `remove()` 纯虚、`SettingsStore::rawPut` 加「空值一律落成键不存在」：否则把界面 load 一遍再 save 一遍就凭空多出三十几个空键。④ **测试当场抓出一次语义回退**：整组 `write()` 后一次保存 emit 了 **11 次** `changed()`（`putSkipsUnchangedValue` / `putEmitsWhenValueChanges` 数到 11 vs 1，向导页会被刷新十几遍）—— 新增 `SettingsBatch` RAII（`m_batchDepth`/`m_batchDirty`，析构时合并发一次），五个 `write()` 各加一行。⑤ **新防线 `test_layering::noGodClasses()`**：扫 `src/**/*.h`、去注释与字符串、按 `public:` 段统计公有方法（构造/析构与参数默认值不算），>12 即红，白名单故意留空；反向验证是真的：给 `LogOptions` 注入 13 个假方法立刻红（`src/app/settings_options.h LogOptions 13 个`），恢复后绿。全库 >12 公有方法的类从「`SettingsStore` 76 + `PackArchive` 13」降到 **0**。单测 **115→117 例 / 11 组**（layering 8→9、settings 15→16），ctest **11/11**，`McuPack.dll` **1397.5 KB** 已装机，真交叉编译 36 KB，构建期零 C 级警告。）→ 版本：v2.32（**UI/IDE 分层 + 设置页按子页拆分；测试第一次证明「拆分没改坏」**。① `ide/` 两个适配器落地：`WizardFactoryAdapter`（原 `ui/wizard/mcupack_wizard_factory` 整体搬走 —— `Core::BaseFileWizardFactory` 是 IDE 类型）与 `OptionsPageAdapter`（`McuPackOptionsPage : Core::IOptionsPage` 留在 `ide/`，内部 `OptionsPageWidgetAdapter` 只做 apply/cancel/isDirty 转发）。搬完 `ui/` 剩 5 个纯 Qt Widgets 页面，**一个 IDE 头都不 include**；`mcupack_ui` 的 `target_link_libraries` 去掉 `QtCreator::Core`，把 §5.1 第 6 条从「纪律」变成**链接期检查** —— 谁在 ui 里 include coreplugin 头就链接失败。② 设置页除了去 IDE 依赖，还拆掉了上帝类：`McuPackSettingsWidget` 一个类 585 行、35 个控件、`pushToStore()` 一口气写 30 行，现在按子页拆成 5 个 `SettingsTab` 子类（`PathsTab` / `GenerateTab` / `DebugTab` / `NetworkTab` / `LogTab`，各自 build + load + save），主类只剩组装、诊断、脏检查（172 行）。③ `QTemporaryDir + QSettings` 从 ui 层抽走：新增 `app/settings_scratch`（`InMemorySettingsBackend` + `ScratchSettingsStore` RAII），设置页的「待生效值」改走它，不再绕开 `SettingsStore` 另建一份临时 INI。④ **两条可执行防线**：`test_layering`（6 slot，扫源码断言 domain/infra/app 不许 include `QtWidgets/`，ui 不许 include `coreplugin/`、`projectexplorer/`、`extensionsystem/`，且 ui 页面里不出现 `QSettings`；另有 `sideLayersExist()` 防「目录被清空所以零违规」的假绿）—— 有效性实测：往 `ui/wizard/project_page.cpp` 注入一行 `#include <coreplugin/icore.h>`，`uiStaysOffIde` 立刻红（1 处违规），恢复后绿；`test_settings_ui`（5 slot，**offscreen 平台真建控件树**，真 setValue / 真 apply，再读 `SettingsStore` 断言五个子页的字段落地）。⑤ 后者当场抓出三个真 bug —— 这页以前只能「点开看看」，所以一直没人看见：**一打开设置页就报「有未保存改动」**（脏检查基线取的是 `SettingsStore::snapshot()`，而那是**存储里现有键**的指纹，load→save 会凭空多出 30 多个「值为默认」的键）；**load→save 会把推导值固化成显式值**（`toolsRoot()` / `packRoots()` / `gccDir()` / `cmsisIncludeDir()` 都是「空则推导」，页面显示推导值、点 OK 写回去，等于用户什么都没做就改了自己的配置）；**「探测」按钮对真实布局什么都不填**（它只在 `<toolsRoot>/gcc-*` 下找 gcc，而真实布局是 `<toolsRoot>/sdk/gcc-12.3`，`SettingsStore::gccDir()` 的推导规则才是对的）。三条都不是这版引入的，是**拆分之后才第一次被真跑**。单测 **98→115 例、10→11 组**（新增 `settings_ui` 7、`layering` 8），ctest **11/11**，`McuPack.dll` 1385.5 KB 已装机，真交叉编译 36 KB、host_sim 两模式 OK、构建期零 C 级警告。）→ v2.31（**生成器拆分：编排 / 渲染 / 写盘**。`project_generator.cpp` 1001 行里，真正属于编排的只有 ~280 行，其余 ~680 行是「某个文件长什么样」的纯渲染，另有 ~20 行写盘（还顺手往 `GenerationResult::files` 塞路径，把「写」和「记账」绑死）。这一版按**能独立断言的最小单位**切：渲染进 `app/project_renderer`（输入输出全是值）、写盘进 `infra/fs/file_writer`（§5.1 规定文件 IO 只能在 infra）、生成器只剩编排。直接收益是新增 `test_renderer` 6 条断言——preset 里 `MCU_USE_NANO` 到底 ON 还是 OFF、`CMakeLists.txt` 有没有 target 属性给 `.elf`、main.c 在 `ledPort` 为空时有没有凭空生成点灯代码，这些以前只能生成整个工程再 grep，现在 2 ms 断言完。同时收掉三条 C 级警告（`device_resolver.cpp:65` C4018 是我自己加的错 cast、`mcurunconfiguration{,factory}.cpp:36` C4996 的 `toString` 改 `toFSPathString`）。拆分是纯移动：`test_generator` 9 例端到端断言（含 JSON 字段级比对）全绿，证明行为没变。单测 **90→98 例、9 组**，ctest **9/9**。）→ v2.30（**§5.2 用例层落地：三个真用例 + 调用方改造**。判据是三条同时成立：编排确实重复或散在别处、抽出来有调用方真去调、抽出来能被单测直接断言——缺一条就不做，免得又变成「建了目录没人用」的打勾。② `app/use_cases/create_project`：把「哪个文件算工程」的判断从向导工厂的回调搬进用例（返回 `CreatedProject::projectFile`），CLI 将来打开工程不用再抄一遍；`app/use_cases/scan_devices`：`scanDevicePacks(roots)` + `loadDeviceIndex(packPath)`，把原先在 `PackLocator` 懒加载与 `PackParseTask::run()` 里各写一遍的「开 zip→找 pdsc→parse」收成一套，两个线程类退化成壳；`app/use_cases/run_selfcheck`：结论措辞和分级只在用例里定（`headline`/`plainText`），菜单入口与设置页不再各拼一句「可以生成工程/先修掉错误项」。③ `install_pack` 不做（功能本身未开工，建空用例比不做更坏）、`launch_debug` 暂不抽（已有唯一实现）。新增 `test_usecases` 9 slot，编排第一次能在单测里跑。单测 **79→90 例、8 组**，ctest **8/8**，真交叉编译 36 KB、`McuPack.dll` 1350.5 KB 已装机。）→ v2.29（**产物路径不再猜 + 两处 UI 同步阻塞下掉**。① `.elf` 后缀原来是**死代码**（工具链文件里设 `CMAKE_EXECUTABLE_SUFFIX`，`project()` 之后被 CMake 清掉），而 Run 配置硬拼 `buildDir/projectName` 之所以能用，纯粹因为后缀恰好没生效——两处"碰巧对"。这一版把后缀改到 `set_target_properties(... SUFFIX ".elf")`，并让 Run 配置改问 `BuildTargetInfo::targetFilePath`；退化时 `.elf`/无后缀都试。真证据不是看日志：ninja 的链接行变成 `build stm32f103ze.elf:`，CMake FileAPI 的 `target-stm32f103ze-Debug-*.json` 里 `artifacts: ["stm32f103ze.elf"]`（IDE 的 BuildTargetInfo 就是读它），QEMU 冒烟用这个 36892 B 的 elf 仍命中断点 `main.c:42`。② 设置页「诊断」和向导「器件解析」这两处同步跑 QProcess / 解 zip 的地方，改为 `EnvironmentCheckTask` / `PackParseTask` 在 worker 线程跑，主线程只取设置快照、只查表。产物定位抽成 `app/executable_locator`（9 例，脱机可验）。单测 **70→79 例、7 组**。）→ v2.28（**M35 探针枚举落地 + 清掉最后两处旧口径**。这一版做两件事：① **M35 `ProbeDetector`**——`pyocd list` / SEGGER `ShowEmuList` 的输出由**纯函数**解析（`parseProbeListing`），工具没装、明确报 0 个、输出认不出**三种状态分开报**，不再都塌成「空列表」（塌了就等于把「解析崩了」显示成「没插探针」）；真接进了环境诊断：新增 `probes` 项，本机实测「警告 pyocd: 没有可用探针（工具明确报告 0 个）上电并接好 SWD 后再试」；6 例纯函数 + 2 例真跑（本机 pyOCD、诊断报告），单测 **58→70 例**。② **附录 B 铁律 2 原来只是承诺**——`-gdwarf-4` 在仓库里根本不存在（`gccMajor >= 11` 分支也早被 D27 作废），这一版真的写进 `cmake/arm-none-eabi.cmake`，并用 `arm-none-eabi-readelf --debug-dump=info` 验到 `Version: 4`，真编 elf 36 KB。③ 顺手清掉 §13 Q3 的「复用 Keil 工具链解析」旧路线。）→ v2.27（**P0-3 第二片 b 返修：端口回写、合成 system 头、行缓冲、自定义就绪**。外部审计 10 条，我独立复现后确认 **7 条属实**，这一版修了其中最会咬人的 4 条：① 🔴 **端口顺延后没回写 gdb 命令**——`mcupack_debug` 拿用户填的 `3491` 拼 `target extended-remote`，而 supervisor 已经顺延到 `3492`，等于把 `monitor reset halt`/`load` **发给另一个进程**；现在 gdb 参数统一由 `buildGdbArguments()` 生成、端口一律取 `ready` 带出来的那个，并加两条用例盯住（`gdbArgumentsUseThePortServerActuallyListens` 断言 3492 在命令里、3491 不在）。② 🔴 **夹具生成的工程编不过**：`stm32f10x.h:487` 无条件 `#include "system_stm32f10x.h"`，而夹具 `Device/Include` 只有器件头，生成器只拷不补且零警告——真 pack 里恰好有这张头，所以本机「端到端已验」成立、**新 clone 用夹具就是假的**；现在生成器在拷完后检查并**按 `src/system_clock.c` 的实现合成一份只含声明**的头（不引 ST 原版，避免重复定义），缺则 warning；实测夹具工程从此能编过（35.9 KB elf）。③ 🟡 **自定义 server 的 warmup 假报就绪**：`QThread::msleep` 完无条件 `readyPort = plan.gdbPort`，server 中途崩掉的 `failed` 是排队信号、msleep 不处理；改成**真去连一次**（`QTcpSocket` 探测，窗口 ≥3 s），连不上走失败分支（实测 800 ms 窗口时 QEMU 还没起、诚实报「连不上」，3 s 后 `ready on 3333`）。④ 🟡 **readiness 缺行缓冲**：每块 `readAllStandardOutput()` 直接 `split('\n')`，`listening on port 3333` 被切成两段时两半都匹配不上（「明明在 listen 却等满超时」）；`splitCompleteLines(QString&)` 跨调用留尾巴并限长，端口解析抽成 `parseListeningPort()` 并校验 1..65535。**同时补了防线**：`build.ps1 -Test` 新增**真交叉编译**段（夹具生成→cmake→arm-none-eabi-gcc→必须有 elf），`-NoCompile` 可跳；单测 **54→58 例 0 skip**。**没修的**：`.elf` 后缀死代码（`arm-none-eabi.cmake:93` 被 CMake 清掉，产物实为无后缀，`mcurunconfiguration` 硬拼路径「碰巧对」——要改成问 `BuildTargetInfo`，留下一轮）、看门狗冻结接线、两处同步阻塞。**计数口径**从此定死用 `Totals`（含 init/cleanup），v2.26 里写的「52」是错的，真值 54。）→ v2.26（**P0-3 第二片 b：`runnable()` 接 debug CLI**。新增 `mcupack_debug`（起 server → gdb attach → `break main` → 回收，实跑 QEMU 两次得 `Breakpoint 1, main () at main.c:42`）；`McuRunConfiguration` 用 `setCommandLineGetter` + `setRunnableModifier` 把参数从 `mcu_project.json` 与构建目录推出来，`-Install` 顺带把 exe 拷进 IDE `bin`（零手工）；`McuProject::parse()` 把「缺 `projectName`」判为无效并在理由里写明是 v2.22 前的旧工程。**口径限定**：只接 `RunMode`（Ctrl+R），F5 需 `RunWorkerFactory`+`Debugger`，留 P3。）→ v2.25（**P0-3 第二片 a：DebugServerSupervisor**。新增 `infra/debugserver/debug_server_supervisor`：命令行按后端拼（pyOCD `gdbserver --target … --pack … -p`、J-Link `-device/-if SWD/-speed/-port`；**OpenOCD 缺 cfg 映射就先报 error，不拼一条只会失败的假命令**）；端口被占自动顺延（`pickFreeTcpPort`）；`start()` 只同步等进程起来 3 s、listen 由输出驱动 + 定时器兜超时（不卡 GUI）；`stop()` 在 Windows 走 `taskkill /F /T` 杀整棵树（M40b：GDB server 常是壳，杀壳子会留下真占探针的子进程）。**9 条新用例真起假 server 进程**（`cmd /c echo listening…& ping`）验 ready 与回收、再用静默进程验超时与失败回收；单测 43→**52 例**（4→5 个用例组，ctest 5/5）。）→ v2.24（**P0-3 第一片：Run 配置工厂**。新建 `src/ide/`：① `mcurunconfiguration` —— `McuRunConfiguration` 懒读 `mcupack/mcu_project.json`（经 `app/mcu_project_file`，不自己手抄字段名），`disabledReason` 只在“读不到工程文件 / 没有构建产物 elf”两条上拦，gcc 与探针缺失不拦（否则没装工具链的人会被锁死在 Run 页，却拿不到能动手的信息）；② `mcurunconfigurationfactory` —— `registerRunConfiguration` + `addSupportedProjectType`（取 CMake 的 `CMakeProjectManager.CMakeProject`），`availableCreators` 用**文件判据**：目录里有可读的 `mcupack/mcu_project.json` 才造配置，`buildKey = projectName` 对齐 CMake target。插件 `initialize()` 注册、`aboutToShutdown()` **先摘除工厂再停线程**。`McuPack.json` 依赖加 ProjectExplorer、`Url` 改 Gitee。编译链路已通（ctest 4/4、`SIM OK`），**但“IDE 里真的出现这条 Run 配置”尚未实机点过**——`RunConfigurationFactory::canHandle` 的过滤语义 IDE 只发布头文件、无源码可核，已按“设了 project type 就一定命中”的保守写法处理，实机待验（M62）。）→ v2.23（**P0-3 读取端预置**：新增 `app/mcu_project_file`，把 `mcu_project.json` 读回 `McuProject` 结构（device/template/toolchain/link/runtime/debug 六段全解，缺 `debug` 段的老工程用默认值不报错），并加一条**写→读闭环**用例：真生成一份工程再读回来逐字段比对（字段名改一边漏另一边会立刻红）。`mcu_project.json` 补 `projectName`（RunConfiguration 要显示工程名）。单测 42→**43 例**（generator 8→9）。这样 P0-3 的 `McuRunConfiguration` 有现成的取数入口，不用自己解析 JSON、也不用去猜 `QSettings`。v2.22（**P0-2 第 4 步落地：向导 P4~P6 + 调试参数预填**。① 新增 `ui/wizard/toolchain_page`（P4：gcc 目录 + 后台探测红黄绿 + debug/release 优化 + C 标准）、`debug_page`（P5：后端/探针/端口/超时/冻结看门狗/烧录校验）、`summary_page`（P6：进入页面时现读前五页，给冲突提示与落盘清单，**不给编造的 Flash/RAM 预测**）；② 新增 `app/toolchain_probe_task`（M61 同一条纪律：`ToolchainProbe` 内部是 `QProcess::waitForFinished`，一次探测十来个程序，不能在 GUI 线程跑）；③ **P5 的 6 个字段终于有落点**：`mcu_project.json` 新增 `debug{backend,probeSerial,portBase,freezeWatchdog,flashVerify,timeoutSec}` 与 `runtime{printfUart,led{port,pin,activeLow}}`，此前这些字段只在 `SettingsStore` 与 `GenerationRequest` 里空转；`GenerationRequest` 补 `debugTimeoutSec`；④ 工厂接 6 页，`generateFiles()` 的 gcc/优化/C 标准/调试参数一律从**页面**读（设置页退化为默认值来源）。端到端实测：生成 17 文件 → `cmake --preset debug` + `--build` 5/5 → FLASH 5636 B / RAM 436 B。v2.21（**M61 退出路径收尾**：外部审计指出"插件销毁时 delete 仍在 run() 的 QThread → Qt qFatal → IDE abort"，核对后**成立**（v2.20 的三任务析构 `wait(10s)` 只是缩小窗口：`ToolchainProbe` 单次默认 15 s，诊断要跑多次探测，10 s 等不到）。修法：① 新增 `app/thread_stop.{h,cpp}`：`stopThread(thread, waitMs=20000)` = `requestInterruption()` + `wait()`，超时再 `terminate()` + `wait(2000)`（最后手段，对象随即销毁）；② 重写 `McuPackPlugin::aboutToShutdown()` 先停线程再让插件池销毁插件，析构里再兜一道；③ `m_diagTask`/`m_parseTask` 改 `QPointer`，解析动作补“上一次还在进行”防重入（此前只诊断有守卫，可叠 N 个线程 + N 个外部 tar/unzip）；④ 补测：`PackParseTask`（夹具 95 器件）、`PackScanTask`（扫夹具目录）、`stopThread` 真跑一个不响应中断的线程再 delete（若机制失效，测试进程直接 abort）。单测 39→**42 例**（domain 11 / generator 8 / settings 13 / pack_locator 10）。v2.20（**P0-2 第 3 步落地：新建工程向导 P1~P3**。① 新增 `src/ui/wizard/` 四个单元：`project_page`（P1 工程名/目录/覆盖）、`pack_device_page`（P2 pack 下拉 + 器件搜索 + 事实卡，扫描走 `PackScanTask`）、`template_page`（P3 模板/HSE/栈堆/printf 串口/LED 引脚，未实现模板置灰并写原因）、`mcupack_wizard_factory`（`Core::BaseFileWizardFactory` 子类，`generateFiles()` 只拼 `GenerationRequest` 再调 `ProjectGenerator`）。② 新增 `app/GenerationDefaults`（`repositoryRoot()`/`toolchainFile()`），把"仓库根 → 工具链文件"从 UI 里抽到 app 层（D29 过渡实现：环境变量 → 可执行文件上溯 → 放弃）。③ 向导注册进 `IWizardFactory`（creator 用 `QPointer` 防卸载后悬空），工具菜单加「新建 MCU Pack 工程…」直达；`GeneratedFile` 标 `CustomGeneratorAttribute|ForceOverwrite`（写盘只由生成器做），`CMakeLists.txt` 带 `OpenProjectAttribute`。④ 三个 `QThread` 任务补析构等住（`requestInterruption()` + `wait(10s)`），避免向导关掉时 `QThread destroyed while running`。⑤ 单测 38→**39 例**：新增 `generationDefaultsFindToolchain`（找不到 `cmake/arm-none-eabi.cmake` 直接红）。⑥ 端到端：向导等价参数 → `cmake --preset debug` **4.9 s 一次通过** → `--build --preset debug` 5 步全绿 → `stm32f103ze.bin` 5732 B（FLASH 5636 B / RAM 436 B）。**未验**：桌面控制在本轮不可用，IDE 内手点一遍向导仍待人工确认；P2 事实卡的"SVD 中断数"留 P4；`cmake/arm-none-eabi.cmake` 随插件资源分发留 P4）。v2.19（**M40 + M61 落地**：① M40 三道上限全部落：`PackArchive::Limits{maxEntries=20000, maxEntryBytes=512 MB, maxTotalBytes=4 GB}`（打开即判条目数与中央目录声明的解压总量；`read()` 读前按声明 size 预检、读后按实际长度复核并累计）；`PdscReader::Limits{maxBytes=64 MB, maxDepth=32, maxElements=5 000 000}`（超限立即中止并报行号）。M40 拆 **M40a**（解析上限 ✅）/ **M40b**（残留进程与临时文件回收 🔴，随 P0-3）。② M61 线程化：新增 `EnvironmentCheckTask` / `PackScanTask` / `PackParseTask` 三个 `QThread`，诊断、单包解析、根目录扫描全部离开 GUI 线程；`EnvironmentCheck` 拆出纯数据 `EnvironmentRequest` 快照（QSettings 只在主线程读）。③ 单测 26→**38 例**（domain 11 / generator 7 / settings 10 / pack_locator 10）。v2.18（**审计收口**：① M56 第二处超时补 `SW=HSI` 回写（先写 SW=PLL 再超时只置标志，会让硬件稍后锁定时实际 72 MHz 而软件按 8 MHz 算）；`host_sim` 新增 `-Clock` 桩真跑两条失败分支，回滚旧实现立即判红。② M11 拆 **M11a**（本地 `build.ps1 -Test` ✅）/ **M11b**（Gitee Go CI 🔴 未做，仓库确无任何 CI 配置），M21/M22/§11 的 CI 措辞同步。③ 补 `LICENSE`（GPLv3 全文）、`THIRD-PARTY.md`、`LICENSES/Apache-2.0.txt`、`tests/data/ST-SLA0044.txt`；改正 `tests/data/README.md` 里“不随产品分发”的错误说法（公开 Gitee 推送即分发）。④ 新增 **M61**（诊断与 pack 扫描不得占 UI 线程），并在 M40 记下核查结论（两个解析器现在零上限）。v2.17（**批次 B 收尾**：⑩ `EnvironmentCheck` 改走 `Infra::ToolchainProbe`（不再自己跑 `--version`），生成器按 `ToolchainProfile` + 探测结果把 `MCU_CPU/MCU_FPU/MCU_FLOAT_ABI/MCU_THUMB/MCU_USE_NANO/MCU_USE_NOSYS` 写进 preset，并落进 `mcu_project.json` 的 toolchain 段；⑨ 模块归位：`PackArchive`/`PackLocator` 搬进 `src/infra/pack/`、命名空间 `App→Infra`，`PdscReader::readFile()` 删除（domain 层零 `QFile/QDir`）。v2.16（**批次 B 第一段落**：④ PLL 两处死等改成限时 + 回退 HSI 并置 `g_mcupack_clock_failed`（main 里打印降级提示）；⑤ 落 `tests/data/`（`mini-f1.pack` 105 KB + `core_cm3.h`），7 处 QSKIP 全部消除，`build.ps1` 新增 `-Test` 跑 ctest。v2.15（**施工前口径校准**：① 清除 48 处“复用 BareMetal”旧口径并重写 §1.3 非目标，§3.4 改为“不可复用”证据表；② 重算 MVP 工期 11 周→**12 周**，删除“复用省 1.5~2 周”作废脚注；③ §9 P0 正式拆 P0-1~P0-4，调试验收整体移入 P0-3 且只要求 ZET6 上板；④ 新增 M56（PLL 死等）/ M57（SimulatorProfile 实验）/ M58（ICoreProfile 抽取）/ M59（模块归位）/ M60（诊断复用 ToolchainProbe），M11 升红；⑤ §5.6.2 加“生成器当前 F1 专用”前置声明并改写成本表；⑥ VCT6 验收口径改为“只验生成与编译”。v2.14：P0-2 第 1~2 步落地（`SettingsStore` / `PackLocator` / `EnvironmentCheck` / 设置页五子页 / `mcupack_packs`；补 9 个生成字段；`QZipReader` extra-field 兜底，详见 §6.13.6.1）。v2.13：§6.12.8 官方文档对账 + 外部资料定级 + 自建 F103 机型成本评估。v2.12：§6.12.6 板级实测 + §6.13 字段级规格）
 > 日期：2026-11-09
 > 基线：Qt Creator 20.0.2（实装于 `D:\Qt\qtcreator-20.0.2`）
-> 状态：**源码开发已启动**（P-1 环境 ✅、P0-1 解析 ✅、M1 REG 竖线 ✅、M24 presets ✅、P0-2 第 1~4 步 ✅、P0-3 读取端 ✅、P0-3 第一片（Run 配置工厂）✅、P0-3 第二片 a/b（DebugServerSupervisor + Ctrl+R 真停 main）✅、v2.27 返修 4 条 ✅、M35 `ProbeDetector` ✅、v2.29 产物路径与两处同步阻塞 ✅、**v2.30 §5.2 用例层 ✅、v2.31 生成器拆分（1001→编排 339 / 渲染 719 / 写盘 44）✅、v2.32 UI/IDE 分层 + 设置页五子页拆分（ui 越界 6→0 处、115 例 11 组 11/11）✅**；下一站 **真板 pyOCD 验证（需插探针）/ F5 的 `DEBUG_RUN_MODE`（P3）/ `SettingsStore` 76 方法的豁免裁定 / `mcupackplugin.cpp` 越界**）
+> 状态：**源码开发已启动**（P-1 环境 ✅、P0-1 解析 ✅、M1 REG 竖线 ✅、M24 presets ✅、P0-2 第 1~4 步 ✅、P0-3 读取端 ✅、P0-3 第一片（Run 配置工厂）✅、P0-3 第二片 a/b（DebugServerSupervisor + Ctrl+R 真停 main）✅、v2.27 返修 4 条 ✅、M35 `ProbeDetector` ✅、v2.29 产物路径与两处同步阻塞 ✅、**v2.30 §5.2 用例层 ✅、v2.31 生成器拆分（1001→编排 339 / 渲染 719 / 写盘 44）✅、v2.32 UI/IDE 分层 + 设置页五子页拆分（ui 越界 6→0 处、115 例 11 组 11/11）✅、v2.33 §5.4 规则 1 落地（`SettingsStore` 76→10、117 例 11 组 11/11、`noGodClasses` 断言上线）✅**；下一站 **真板 pyOCD 验证（需插探针）/ F5 的 `DEBUG_RUN_MODE`（P3）/ `mcupackplugin.cpp` 越界（规则 5）/ 设置页视觉验收**）
 
 ---
 
@@ -342,13 +342,14 @@ add_qtc_plugin(McuPack
 |---|---|---|---|---|
 | L4 | `ui/wizard` | 向导 5 页的呈现与输入校验 | `McuWizard` | 读文件、起进程、解析 pdsc |
 | L4 | `ui/store` | 商店列表、版本选择、下载进度 | `StorePage` | 直接发 HTTP / 自己校验文件 |
-| L4 | `ui/settings` | 工具链、Pack 路径、默认后端设置 | `SettingsPage` | 直接改领域状态 |
+| L4 | `ui/settings_page` | 设置页五子页（路径/生成/调试/网络/日志）+ 主控件（组装、脏检查、诊断） | `McuPackSettingsWidget` + 5 个 `SettingsTab` | 直连 IDE、直接写设置键名、把推导值当显式值写回 |
+| L3 | `app/settings` | 设置的后端适配、键前缀、快照、变更信号；五组值对象与分组读写 | `SettingsStore` / `EnvironmentSettings` 等 5 个分组 / 5 个 `*Options` | 认识具体键名之外的东西；`read()` 里做推导（推导是「有效值」访问器的事） |
 | L4 | `ui/actions` | 工具栏动作与诊断面板 | `ToolbarActions` | 承载业务逻辑 |
-| L3 | `app/create_project` | 编排"新建工程"全流程 | `CreateProjectUseCase::run(req)` | 操作 QWidget |
-| L3 | `app/scan_devices` | 后台扫描/刷新器件索引 | `ScanDevicesUseCase` | 解析 XML（交 infra） |
-| L3 | `app/install_pack` | 下载→校验→安装→缓存失效 | `InstallPackUseCase` | 决定 UI 文案 |
-| L3 | `app/launch_debug` | 取 `DebugPreset` → 起 server → 挂调试会话（D20 路线①） | `LaunchDebugUseCase` | 自己拼 server 命令行（交 domain `PresetDeriver`）/ 直接碰 Debugger 内部 |
-| L3 | `app/run_selfcheck` | 七步自检与错误分类 | `SelfCheckUseCase` | 直接弹窗 |
+| L3 | `app/use_cases/create_project` | 编排"新建工程"全流程 | `CreateProjectUseCase::run(req)` | 操作 QWidget |
+| L3 | `app/use_cases/scan_devices` | 后台扫描/刷新器件索引 | `ScanDevicesUseCase` | 解析 XML（交 infra） |
+| L3 | `app/install_pack`（**未开工，P1 商店**） | 下载→校验→安装→缓存失效 | `InstallPackUseCase` | 决定 UI 文案 |
+| L3 | `app/launch_debug`（**暂不抽：唯一实现是 `mcupack_debug` CLI**） | 取 `DebugPreset` → 起 server → 挂调试会话（D20 路线①） | `LaunchDebugUseCase` | 自己拼 server 命令行（交 domain `PresetDeriver`）/ 直接碰 Debugger 内部 |
+| L3 | `app/use_cases/run_selfcheck` | 七步自检与错误分类 | `SelfCheckUseCase` | 直接弹窗 |
 | L2 | `domain/device` | 器件描述符、索引、订购型号别名、pdsc 纯解析 | `DeviceIndex` / `DeviceDescriptor` / `PdscReader`（`parse(bytes)`，不碰文件） | 文件、网络、IDE |
 | L2 | `domain/core` | 内核档案（CM0/CM3/CM4…） | `ICoreProfile` | 具体型号判断 |
 | L2 | `domain/template` | 四套模板的生成规则与资产清单 | `ITemplateProvider` | 写盘、调外部工具 |
@@ -429,7 +430,7 @@ ToolbarAction ──► app::LaunchDebugUseCase
 
 ### 5.4 防"上帝类"硬规则（评审时逐条对照）
 
-1. **一类一职责**：类名能用一句话说清；> 400 行或 > 12 个公有方法必须先拆再合。
+1. **一类一职责**：类名能用一句话说清；> 400 行或 > 12 个公有方法必须先拆再合。**这条不是「评审时记得看」**：`tests/test_layering.cpp::noGodClasses()` 会扫 `src/**/*.h` 数公有方法（构造/析构不计），超过 12 直接让 ctest 变红；白名单为空。裁定与拆法见 §6.13.6.14（v2.33：76→10，一组值对象 + `read()`/`write()` 两个入口）。
 2. **禁泛名**：不允许 `Manager` / `Helper` / `Util` / `Common` 这类后缀；命名用"领域名词 + 动作"（`PackInstaller`、`LdBuilder`、`PresetDeriver`）。
 3. **每模块只一个聚合头**（`xxxmodule.h`）：跨模块只能 include 这个头，内部类不出模块。
 4. **值对象传参**：`DeviceDescriptor` / `CreateProjectRequest` / `DebugPreset` 都是不可变值对象，**禁止全局单例传状态**。
@@ -1821,7 +1822,7 @@ downstream 也没坏：拿这个新生成的 `stm32f103ze.elf`（36892 B）跑 Q
 | `McuPack.dll` | 1338.5 KB，已装进 IDE |
 | 未验 | IDE 里点 Run 时 `buildTargetInfo()` 的实际取值（无 GUI 自动化）；用 FileAPI 间接证了同一份数据 |
 
-**还没动的**：§5.2 五个用例文件（架构老账的核心，也是这两处"各写一套编排"的根因）、`McuPackOptionsWidget` 508 行、`SettingsStore` 76 方法无豁免裁定、`ui` 直接依赖 IDE 6 处、`mcupackplugin.cpp` 越界。看门狗冻结（D31）仍只写 notes，`probeSerial` 仍未传给 pyOCD。
+**还没动的**：§5.2 五个用例文件（架构老账的核心，也是这两处"各写一套编排"的根因）、~~`McuPackOptionsWidget` 508 行、`SettingsStore` 76 方法无豁免裁定、`ui` 直接依赖 IDE 6 处~~（v2.32/v2.33 依次收，仅剩下面最后一项未动）、`mcupackplugin.cpp` 越界。看门狗冻结（D31）仍只写 notes，`probeSerial` 仍未传给 pyOCD。
 
 ##### 6.13.6.11 §5.2 用例层：三个真用例 + 调用方改造（v2.30）
 
@@ -1882,8 +1883,8 @@ v2.29 修向导同步阻塞时给 `PackLocator` 加了 `primeIndex()`，当时�
 `selfCheckHeadlineAgreesWithCounts`、`selfCheckPlainTextCarriesHeadline`。
 
 **还没动**：`app/install_pack`（功能未开工）、`app/launch_debug`（已有唯一实现，暂不抽）；
-`WizardFactoryAdapter` / `OptionsPageAdapter` 两个 `ide/` 适配器仍未建；`ui` 直接依赖 IDE 6 处；
-`McuPackOptionsWidget` 508 行；`SettingsStore` 76 方法仍无豁免裁定；`ProjectGenerator` 950 行
+~~`WizardFactoryAdapter` / `OptionsPageAdapter` 两个 `ide/` 适配器仍未建；`ui` 直接依赖 IDE 6 处~~（v2.32 已全部收：两适配器落地、ui 链接期不再依赖 `QtCreator::Core`）；
+~~`McuPackOptionsWidget` 508 行；`SettingsStore` 76 方法仍无豁免裁定~~（v2.32 拆成 5 个 `SettingsTab`、v2.33 拆成 5 个分组值对象）；`ProjectGenerator` 950 行
 （生成器内部"编排 vs 渲染"尚未切开，是本项目最后一块大的上帝类）。
 
 ##### 6.13.6.12 生成器拆分：编排 vs 渲染 vs 写盘（v2.31）
@@ -2035,11 +2036,158 @@ v2.29 修向导同步阻塞时给 `PackLocator` 加了 `primeIndex()`，当时�
 
 ##### 6.13.6.13.7 还没动的
 
-- `SettingsStore` 76 个方法 vs §5.4 规则 1（没有豁免裁定）—— 这版只加了 4 个 `*Raw()`，债更长了，得单独定口径。
+- ~~`SettingsStore` 76 个方法 vs §5.4 规则 1（没有豁免裁定）~~ —— **v2.33 已裁定并拆完**：不做豁免，按「一组设置一个值对象」拆成 5 个分组 + 5 个值对象，`SettingsStore` 76→10，并新增 `noGodClasses()` 断言（见 §6.13.6.14）。这版留下的 4 个 `*Raw()` 也一并消失 —— 显式值/有效值改为两套 API 后不再需要它们。
 - `mcupackplugin.cpp` 越界（结果文案拼接、`QMessageBox` 图标分支、`QFileDialog` 仍在入口）。
 - §5.2 剩两个用例：`install_pack`（下载/安装整链路未开工，属 P1）、`launch_debug`（已有唯一实现 `mcupack_debug`，暂不抽）。
 - `ide/options_page` 这个目录名与 §5.2 表里写的 `OptionsPageAdapter` 是否统一成一种叫法，本节先按「目录 = `ide/options_page`，类 = `McuPackOptionsPage` + 内部 `OptionsPageWidgetAdapter`」处理，表未改。
 - 设置页的**视觉**未验（offscreen 只证明控件树与字段映射成立，不证明布局好看、不证明焦点顺序对）。真 GUI 验收仍缺，本机 computer-use 三次初始化失败。
+
+
+##### 6.13.6.14 §5.4 规则 1 落地：`SettingsStore` 76→10，并把「≤12 个公有方法」变成断言（v2.33）
+
+**一、先裁定，再动手：这不是「把 76 个方法平均分到 5 个类」**
+
+规则 1 写的是「> 12 个公有方法必须先拆再合」。最省事的拆法是按子页平均分，但那样每个类仍有 15 个上下，
+只是把上帝类切成 5 个小上帝类 —— 数着合规，读者照样得在一堆 `setXxx/xxx` 里找自己要的那一个。
+
+真正的病根是**「一个字段一个访问器」这个形状本身**：`SettingsStore` 的 76 个方法里，每一个都是
+`xxx() const` + `setXxx(v)` 成对出现，没有一处逻辑是「一个字段专属」的。所以按**数据所属的那一组**拆：
+
+- 五组值对象（`app/settings_options.h`，纯头、只 include `<QString>`/`<QStringList>`）：
+  `EnvironmentOptions` / `GenerateOptions` / `DebugOptions` / `NetworkOptions` / `LogOptions`。
+- 五个分组访问器（`app/settings_groups.h`）：`EnvironmentSettings` / `GenerateSettings` / `DebugSettings` /
+  `NetworkSettings` / `LogSettings`，每个只有 `read()` 与 `write(const XxxOptions &)` 两个入口。
+- `SettingsStore` 只剩**后端 + 键前缀 + 快照 + 信号**：`env()` / `generate()` / `debug()` / `network()` / `log()`、
+  `snapshot()`、`sync()`，两个构造与析构，**公有方法 76 → 10**。
+
+一个字段一次读写的写法变成「一组一次读写」：
+
+```cpp
+auto opt = store.generate().read();     // 一次把 11 个字段全取出来
+opt.hseHz = 8000000;                    // 改你要改的那一个
+store.generate().write(opt);            // 一次写回这一组
+```
+
+代价是「改一个字段要写三行」。这个代价是**故意的**：以前那种 `store.setHseHz(x)` 的写法，让调用方
+从来不需要想「我这一改，同一组里别的字段是什么值」—— 而这正是 v2.32 那个 bug 的成因（见第三节）。
+
+**二、显式值与有效值必须分成两套 API（这是 v2.32 那个 bug 的根治，不是顺手重构）**
+
+v2.32 的 `test_settings_ui` 抓出：用户什么都没改，点 OK 就把**推导值**固化成**显式值**。
+根因是两者共用一个 getter —— 页面显示 `toolsRoot()` 得到推导出来的路径，写回时同一份值就成了「用户填的」。
+
+现在：
+
+- `read()` **只返回用户显式填的**。键缺失 = 默认值，**不做任何推导**。
+- `EnvironmentSettings` 额外保留四个**有效值**访问器 `toolsRoot()` / `packRoots()` / `gccDir()` /
+  `cmsisIncludeDir()`，供业务代码（环境诊断、生成器、探测按钮）用「最终生效的路径」。
+  这四个名字与旧的 76 个方法里的同名方法语义一致，所以调用点换过去之后行为不变。
+- 推论：`read()` 之后 `write()` 同一个对象必须是**幂等**的。这条现在是断言
+  `test_settings::roundTripIsIdempotent`（干净存储上整组 `read→write` 零键、写一个非默认值只产生一个键、
+  再 `read→write` 快照不变、改回默认键消失），而不是注释里的承诺。
+
+**三、`remove()` 与「空值 = 键不存在」**
+
+`ISettingsBackend` 从 5 个纯虚加到 6 个，新增 `remove(key)`：
+
+- `QSettings` 上 `setValue(key, QVariant())` **等价于删除**；
+- 但内存后端（`InMemorySettingsBackend`，设置页的「待生效」暂存）会留下一个「存在但值为空」的键，
+  `snapshot()` 看得见它 —— 于是「页面开一次、什么都不改、点取消」也能让指纹变掉。
+
+配套的语义修在 `SettingsStore::rawPut`：**空值一律落成「键不存在」**（先 `remove()`，若本来就没有则不写不发信号）。
+没有这条，把界面 load 一遍再 save 一遍就凭空多出三十几个空键 —— v2.32 抓到的「一开页就 dirty」正是这么来的。
+
+再往上一层，`write()` 也**不落「与默认相同」的字段**（`SettingsGroup::putIfNotDefault`）：
+一个值对象里 11 个字段，用户只改了 `hseHz`，落盘的就只有 `gen/hseHz` 一个键。
+理由不是省字节：默认值一旦改版（`portBase` 默认从 3333 换掉之类），老用户会被自己历史里那串
+「值为老默认」的键锁住，永远看不到新默认 —— 这正是"load 一遍就写 30 个键"的长尾代价。
+`test_settings::roundTripIsIdempotent` 盯这条：干净存储上五组各 `read()` 再 `write()`，快照必须仍是空的；
+写一个非默认值只产生 1 个键；改回默认键要消失。
+
+键名常量、默认值、钳制规则全部搬进 `settings_groups.cpp`（匿名 namespace），`SettingsStore` 不再认识任何一个键名。
+钳制保持不变：`portBase` 1..65500 之外回 3333、`concurrent` 1..16 之外回 4、`keepPacksDays` <0 回 30、
+`logKeepDays` <0 回 7、`timeoutSec` <=0 回 30、`hseHz`/`stackSize`/`heapSize` 为 0 回默认。
+
+**四、测试当场抓出的语义回退：一次保存发了 11 次 `changed()`**
+
+改完之后 ctest 红了两条，都是同一个原因：
+
+```
+FAIL!  : TestSettings::putSkipsUnchangedValue()  Actual (spy.count()): 11   Expected: 1
+FAIL!  : TestSettings::putEmitsWhenValueChanges() Actual (spy.count()): 11   Expected: 1
+```
+
+setter 时代「一次保存 = 写 1 个键 = 发 1 次信号」；改成整组 `write()` 后，一次保存写十几个键、逐个 emit。
+这不是测试太严 —— 向导页、设置页都 `connect(store, &SettingsStore::changed, ...)`，11 次信号就是 11 次刷新。
+
+修法是新增 `SettingsBatch`（RAII，定义在 `settings_store.h`，不占 `SettingsStore` 的方法数）：
+构造时 `++m_batchDepth`，析构时若深度归零且 `m_batchDirty` 则**只发一次** `changed()`。
+五个 `write()` 各加一行 `SettingsBatch batch(m_store);`。修完 16 例全绿。
+
+**五、把规则本身变成断言：`test_layering::noGodClasses()`**
+
+规则 1 靠人记了三版：`SettingsStore` 从 40 个方法长到 76 个，中间每一版都写着「得单独定口径」。
+这次连断言一起加。做法（`tests/test_layering.cpp`，与既有的 include 扫描同一文件）：
+
+1. 扫 `src/**/*.h`，先**去掉注释与字符串字面量**（注释里的 `{` 会把类体配平算错，字符串里的 `(` 会被当成函数）；
+2. 用 `class|struct 名字 … {` 定位类体，花括号配平取整段；
+3. 只取 `public:` 段（`signals:` 也算接口面），按 `名字(` 计数；
+4. **构造 / 析构不算**（`PackArchive()` / `~PackArchive()` 不是「方法」），参数默认值里的 `= Type()` 不算，
+   关键字（`if`/`for`/`return`/`connect`…）不算；
+5. 超过 12 个即红，白名单**故意留空**。
+
+反向验证（不是看它绿）：临时给 `LogOptions` 注入 13 个假方法，立刻红 ——
+
+```
+QWARN  : TestLayering::noGodClasses()   src/app/settings_options.h  LogOptions  13 个
+FAIL!  : TestLayering::noGodClasses() 'offenders.isEmpty()' returned FALSE. (有 1 个类的公有方法超过 12 个)
+```
+
+恢复后绿。这样下一个人再想「先长到 76 个再说」，ctest 会先拦住他。
+
+**六、门禁证据**
+
+| 项 | 结果 |
+|---|---|
+| 单测 | **11 组 / 117 例**（domain 11 / generator 9 / settings 16 / pack_locator 10 / debugserver 15 / probedetector 12 / locator 9 / renderer 8 / usecases 11 / **layering 9**（7 slot，新增 `noGodClasses`）/ settings_ui 7），0 skip |
+| ctest | **11/11 passed**，7.59 s |
+| 真交叉编译门 | `stm32f103ze.elf` 36 KB |
+| `McuPack.dll` | **1397.5 KB**（1385.5 → +12 KB：多了一个值对象头 + 分组实现 + `putIfNotDefault`），已 `-Install` 装机 |
+| 构建期警告 | 零 C 级 |
+| 全库公有方法数 | > 12 的类 **0 个**（`SettingsStore` 76→10、`PackArchive` 13→11 按「不计构造析构」口径、`DebugServerSupervisor` 12、`TemplatePage` 11 在界内） |
+
+**七、这版踩的坑（都记着，免得再踩）**
+
+- **Python `re.subn` 的回调把接收者吞掉了**：回调里写成
+  `m.group(1).replace(...).join(["",""]) + "" if False else (...)` 这种怪表达式，结果 `group(1)`
+  （也就是变量名 `store` / `settings`）丢了，产出 `QCOMPARE(.generate().read().defaultTemplate, …)` 这种坏代码。
+  发现时已写坏 8 个文件，只能 `git checkout --` 全部回滚重跑。正确写法是直白拼接：
+  `return m.group(1) + m.group(2) + mapping[m.group(3)]`。
+- **`const SettingsStore &` 形参必须全部去掉 const**：分组访问器 `env()` 等返回非 const 引用（`read()` 要能改缓存语义、
+  `write()` 要能写），波及 `environment_check`、`run_selfcheck`、`settings_scratch`、6 个向导页与设置页。
+- **`ScratchSettingsStore::store() const` 的返回类型**要写成 `const SettingsStore &`（写成 `SettingsStore &` 会 C2440）。
+- **`SettingsGroup::m_store` 必须 `protected`**，且要给派生类一个受保护的 `value(suffix)` 助手 ——
+  派生类不能直接调 `m_store->rawValue()`（那是 `SettingsStore` 的 private，只有 `SettingsGroup` 是 friend）。
+- **`SettingsTab::load(const App::SettingsStore &)` 必须改成非 const**，否则 C2511「没有找到重载的成员函数」，
+  随后连带一串 C2065。
+- **debug 组的字段名是 `backend` / `timeoutSec`，不是 `debugBackend` / `debugTimeoutSec`** ——
+  机械替换脚本会按旧访问器名去猜字段名，猜错就 C2039。这类「按名字猜字段」的脚本一律要先 `Read` 头文件。
+- **`QtcSettingsBackend`（`mcupackplugin.cpp` 里的匿名适配类）要补 `remove()` override**，否则 C2259 无法实例化抽象类。
+  这个类在入口文件里、不在 `app/`，加接口时最容易漏。
+- **换了「写默认 = 删键」的语义，两条信号测试必须改用非默认值**：`putSkipsUnchangedValue` 原来首次写的是
+  `hseHz = 8000000u`（正好是默认），新语义下不落盘、`spy.count()` 直接是 0；`putEmitsWhenValueChanges` 写的
+  `defaultTemplate = "reg"` 同理。这不是测试太严 —— 是测试一直在测「写默认值会不会落盘」这件事，而答案变了。
+- **`test_settings.cpp` 里不要 `store.store().toolsRoot()` 这种双 store 写法**：`ScratchSettingsStore::store()`
+  返回的是 `SettingsStore &`，再取字段要走分组（`store.store().env().read().toolsRoot`）。
+
+**八、还没动的（本版收窄后的事实）**
+
+- `mcupackplugin.cpp` 越界仍在（结果文案拼接、`QMessageBox` 图标分支、`QFileDialog` 在入口）；§5.4 规则 5。
+- `PackArchive` 14 个公有声明（13 个函数 + `Limits()` 默认参数被误计）—— 按「不计构造析构」口径 11 个，合规；
+  但它的职责确实偏多（打开 / 列条目 / 读 / 安全解压 / 外部工具兜底）。真要拆，切口是「zip 读取」与「安全落盘」两部分，
+  留给下一轮，不在这版为了数字好看硬拆。
+- §5.2 剩两个用例：`install_pack`（下载/安装整链路未开工，属 P1）、`launch_debug`（已有唯一实现 `mcupack_debug`，暂不抽）。
+- 设置页**视觉**仍未验（offscreen 只证明控件树与字段映射成立，不证明布局与焦点顺序）。
 
 
 ## 7. 工具链版本兼容策略

@@ -60,14 +60,14 @@ struct EnvironmentRequest
     QString openocdDir;
 
     // 只在主线程调用（触 QSettings）
-    static EnvironmentRequest from(const SettingsStore &settings);
+    static EnvironmentRequest from(SettingsStore &settings);
 };
 
 class EnvironmentCheck
 {
 public:
     // 兼容入口：内部先取快照再走 run(request)
-    static EnvironmentReport run(const SettingsStore &settings);
+    static EnvironmentReport run(SettingsStore &settings);
     // 纯数据入口：可在线程里跑（不碰 QSettings）
     static EnvironmentReport run(const EnvironmentRequest &request);
 };

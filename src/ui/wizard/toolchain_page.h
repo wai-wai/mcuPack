@@ -25,7 +25,7 @@ class ToolchainPage : public QWizardPage
     Q_OBJECT
 
 public:
-    explicit ToolchainPage(const App::SettingsStore &settings, QWidget *parent = nullptr);
+    explicit ToolchainPage(App::SettingsStore &settings, QWidget *parent = nullptr);
     ~ToolchainPage() override;
 
     QString gccDir() const;

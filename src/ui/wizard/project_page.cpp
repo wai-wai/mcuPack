@@ -19,13 +19,13 @@
 
 namespace McuPack::Ui {
 
-ProjectPage::ProjectPage(const App::SettingsStore &settings, QWidget *parent)
+ProjectPage::ProjectPage(App::SettingsStore &settings, QWidget *parent)
     : QWizardPage(parent)
 {
     setTitle(tr("P1 · 工程"));
     setSubTitle(tr("工程名与目录。留空则用器件名小写；目标目录已有文件时需要显式勾选覆盖。"));
 
-    m_defaultOverwrite = settings.forceOverwrite();
+    m_defaultOverwrite = settings.generate().read().forceOverwrite;
 
     m_name = new QLineEdit(this);
     m_name->setPlaceholderText(tr("例如 stm32f103ze-blink"));

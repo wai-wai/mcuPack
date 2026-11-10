@@ -49,6 +49,7 @@ private slots:
     void threadStopWaitsInsteadOfAborting();
     void scratchStoreIsIsolated();
     void scratchStoreSnapshotTracksEdits();
+    void roundTripIsIdempotent();
 
 private:
     QTemporaryDir m_dir;
@@ -61,27 +62,27 @@ void TestSettings::defaultsWithoutToolsRoot()
 
     // toolsRoot 现在是三级来源：设置项 → 环境变量 MCUPACK_TOOLS_ROOT → 自动探测（D27：不写死盘符）。
     // 本机可能真的探测到 tools 目录，所以这里只断言"设置项为空、结果要么空、要么是带 sdk/gcc-* 的真实工具根"。
-    const QString root = store.toolsRoot();
+    const QString root = store.env().toolsRoot();
     const bool detected = !QDir(root + QStringLiteral("/sdk"))
                                .entryList({QStringLiteral("gcc-*")}, QDir::Dirs | QDir::NoDotAndDotDot)
                                .isEmpty();
     QVERIFY(root.isEmpty() || detected);
     // 派生字段只能来自工具根：工具根为空时它们必须也为空
-    QVERIFY(!root.isEmpty() || store.packRoots().isEmpty());
-    QVERIFY(!root.isEmpty() || store.gccDir().isEmpty());
-    QVERIFY(!root.isEmpty() || store.cmsisIncludeDir().isEmpty());
+    QVERIFY(!root.isEmpty() || store.env().packRoots().isEmpty());
+    QVERIFY(!root.isEmpty() || store.env().gccDir().isEmpty());
+    QVERIFY(!root.isEmpty() || store.env().cmsisIncludeDir().isEmpty());
 
     // 与路径无关的默认值必须与规划 §6.13.2 一致
-    QCOMPARE(store.hseHz(), 8000000u);
-    QCOMPARE(store.stackSize(), 0x400u);
-    QCOMPARE(store.heapSize(), 0xC00u);
-    QCOMPARE(store.cStd(), QStringLiteral("gnu11"));
-    QCOMPARE(store.optLevelDebug(), QStringLiteral("-O0"));
-    QCOMPARE(store.optLevelRelease(), QStringLiteral("-Os"));
-    QCOMPARE(store.debugBackend(), QStringLiteral("pyocd"));
-    QCOMPARE(store.printfUart(), QStringLiteral("USART1"));
-    QVERIFY(store.freezeWatchdog());
-    QVERIFY(store.flashVerify());
+    QCOMPARE(store.generate().read().hseHz, 8000000u);
+    QCOMPARE(store.generate().read().stackSize, 0x400u);
+    QCOMPARE(store.generate().read().heapSize, 0xC00u);
+    QCOMPARE(store.generate().read().cStd, QStringLiteral("gnu11"));
+    QCOMPARE(store.generate().read().optLevelDebug, QStringLiteral("-O0"));
+    QCOMPARE(store.generate().read().optLevelRelease, QStringLiteral("-Os"));
+    QCOMPARE(store.debug().read().backend, QStringLiteral("pyocd"));
+    QCOMPARE(store.generate().read().printfUart, QStringLiteral("USART1"));
+    QVERIFY(store.debug().read().freezeWatchdog);
+    QVERIFY(store.debug().read().flashVerify);
 }
 
 void TestSettings::derivedDefaultsFromToolsRoot()
@@ -100,39 +101,42 @@ void TestSettings::derivedDefaultsFromToolsRoot()
 
     QSettings ini(QDir(m_dir.path()).filePath(QStringLiteral("b.ini")), QSettings::IniFormat);
     SettingsStore store(&ini);
-    store.setToolsRoot(root);
+    { auto _o = store.env().read(); _o.toolsRoot = root; store.env().write(_o); }
 
-    QCOMPARE(store.packRoots().size(), 2);   // <root>/packs 与 <root>
-    QVERIFY(store.packRoots().first().endsWith(QStringLiteral("packs")));
-    QCOMPARE(QDir::cleanPath(store.gccDir()),
+    QCOMPARE(store.env().packRoots().size(), 2);   // <root>/packs 与 <root>
+    QVERIFY(store.env().packRoots().first().endsWith(QStringLiteral("packs")));
+    QCOMPARE(QDir::cleanPath(store.env().gccDir()),
              QDir::cleanPath(root + QStringLiteral("/sdk/gcc-12.3")));
-    QCOMPARE(QDir::cleanPath(store.cmsisIncludeDir()),
+    QCOMPARE(QDir::cleanPath(store.env().cmsisIncludeDir()),
              QDir::cleanPath(root + QStringLiteral("/sdk/cmsis/Include")));
 
     // gccPrefer 只是目录名的另一半（D27：不做版本比较）
-    store.setGccPrefer(QStringLiteral("10.3"));
+    { auto _o = store.env().read(); _o.gccPrefer = QStringLiteral("10.3"); store.env().write(_o); }
     // 没有 gcc-10.3 → 回退扫 sdk/gcc-*，本机只造了 12.3，所以仍然解析到 12.3
-    QCOMPARE(QDir::cleanPath(store.gccDir()),
+    QCOMPARE(QDir::cleanPath(store.env().gccDir()),
              QDir::cleanPath(root + QStringLiteral("/sdk/gcc-12.3")));
-    store.setGccPrefer(QStringLiteral("12.3"));
-    QCOMPARE(QDir::cleanPath(store.gccDir()),
+    { auto _o = store.env().read(); _o.gccPrefer = QStringLiteral("12.3"); store.env().write(_o); }
+    QCOMPARE(QDir::cleanPath(store.env().gccDir()),
              QDir::cleanPath(root + QStringLiteral("/sdk/gcc-12.3")));
 }
 
 void TestSettings::putSkipsUnchangedValue()
 {
+    // v2.33 语义：写「与默认相同」的值 == 删键（见 rawPut / putIfNotDefault），
+    // 所以这里一律用**非默认**值来测「写一次发一次、重复写不再发」。
+    // 干净存储上直接写默认值是 0 次信号，那条由 roundTripIsIdempotent 盯。
     QSettings ini(QDir(m_dir.path()).filePath(QStringLiteral("c.ini")), QSettings::IniFormat);
     SettingsStore store(&ini);
     QSignalSpy spy(&store, &SettingsStore::changed);
 
-    store.setHseHz(8000000u);          // 首次写入：键从"不存在"变"存在"
+    { auto _o = store.generate().read(); _o.hseHz = 12000000u; store.generate().write(_o); }   // 键从"不存在"变"存在"
     QCOMPARE(spy.count(), 1);
-    store.setHseHz(8000000u);          // 重复写同值 → 不再发信号
+    { auto _o = store.generate().read(); _o.hseHz = 12000000u; store.generate().write(_o); }   // 重复写同值 → 不再发信号
     QCOMPARE(spy.count(), 1);
 
-    store.setHseHz(12000000u);
+    { auto _o = store.generate().read(); _o.hseHz = 8000000u; store.generate().write(_o); }    // 改回默认 → 删键，也是一次变化
     QCOMPARE(spy.count(), 2);
-    store.setHseHz(12000000u);
+    { auto _o = store.generate().read(); _o.hseHz = 8000000u; store.generate().write(_o); }    // 再写默认 → 键本来就没有，不发
     QCOMPARE(spy.count(), 2);
 }
 
@@ -142,17 +146,17 @@ void TestSettings::putEmitsWhenValueChanges()
     SettingsStore store(&ini);
     QSignalSpy spy(&store, &SettingsStore::changed);
 
-    store.setDefaultTemplate(QStringLiteral("reg"));
+    { auto _o = store.generate().read(); _o.defaultTemplate = QStringLiteral("spl"); store.generate().write(_o); }
     QCOMPARE(spy.count(), 1);
-    store.setDefaultTemplate(QStringLiteral("spl"));
+    { auto _o = store.generate().read(); _o.defaultTemplate = QStringLiteral("custom"); store.generate().write(_o); }
     QCOMPARE(spy.count(), 2);
-    QCOMPARE(store.defaultTemplate(), QStringLiteral("spl"));
+    QCOMPARE(store.generate().read().defaultTemplate, QStringLiteral("custom"));
     store.sync();
 
     // 落盘后可被新实例读到（向导与设置页共用一份 QSettings）
     QSettings again(QDir(m_dir.path()).filePath(QStringLiteral("d.ini")), QSettings::IniFormat);
     SettingsStore other(&again);
-    QCOMPARE(other.defaultTemplate(), QStringLiteral("spl"));
+    QCOMPARE(other.generate().read().defaultTemplate, QStringLiteral("custom"));
 }
 
 void TestSettings::snapshotTracksKeys()
@@ -161,14 +165,14 @@ void TestSettings::snapshotTracksKeys()
     SettingsStore store(&ini);
 
     const QByteArray before = store.snapshot();
-    store.setCStd(QStringLiteral("c11"));
+    { auto _o = store.generate().read(); _o.cStd = QStringLiteral("c11"); store.generate().write(_o); }
     const QByteArray after = store.snapshot();
     QVERIFY(before != after);
     QVERIFY(after.contains("McuPack/"));          // 键前缀稳定
     QVERIFY(after.contains("\x1f"));              // key<US>value<RS>
     QVERIFY(after.contains("\x1e"));
 
-    store.setCStd(QStringLiteral("c11"));
+    { auto _o = store.generate().read(); _o.cStd = QStringLiteral("c11"); store.generate().write(_o); }
     QCOMPARE(store.snapshot(), after);            // 同值不变
 }
 
@@ -177,20 +181,20 @@ void TestSettings::clamping()
     QSettings ini(QDir(m_dir.path()).filePath(QStringLiteral("f.ini")), QSettings::IniFormat);
     SettingsStore store(&ini);
 
-    store.setPortBase(80);                       // 特权端口，必须钳回 3333
-    QCOMPARE(store.portBase(), 3333);
-    store.setPortBase(50000);
-    QCOMPARE(store.portBase(), 50000);
+    { auto _o = store.debug().read(); _o.portBase = 80; store.debug().write(_o); }                       // 特权端口，必须钳回 3333
+    QCOMPARE(store.debug().read().portBase, 3333);
+    { auto _o = store.debug().read(); _o.portBase = 50000; store.debug().write(_o); }
+    QCOMPARE(store.debug().read().portBase, 50000);
 
-    store.setConcurrent(99);
-    QCOMPARE(store.concurrent(), 4);
-    store.setConcurrent(8);
-    QCOMPARE(store.concurrent(), 8);
+    { auto _o = store.network().read(); _o.concurrent = 99; store.network().write(_o); }
+    QCOMPARE(store.network().read().concurrent, 4);
+    { auto _o = store.network().read(); _o.concurrent = 8; store.network().write(_o); }
+    QCOMPARE(store.network().read().concurrent, 8);
 
-    store.setHseHz(0);
-    QCOMPARE(store.hseHz(), 8000000u);
-    store.setStackSize(0);
-    QCOMPARE(store.stackSize(), 0x400u);
+    { auto _o = store.generate().read(); _o.hseHz = 0; store.generate().write(_o); }
+    QCOMPARE(store.generate().read().hseHz, 8000000u);
+    { auto _o = store.generate().read(); _o.stackSize = 0; store.generate().write(_o); }
+    QCOMPARE(store.generate().read().stackSize, 0x400u);
 }
 
 void TestSettings::diagnosticSnapshotMatchesStore()
@@ -290,9 +294,9 @@ void TestSettings::scratchStoreIsIsolated()
     // 这条断言验证的就是"漏不出去"——两个草稿互不影响，也不碰磁盘上的那份。
     McuPack::App::ScratchSettingsStore a;
     McuPack::App::ScratchSettingsStore b;
-    a.store().setCStd(QStringLiteral("c99"));
-    QCOMPARE(b.store().cStd(), QStringLiteral("gnu11"));   // b 仍是默认值
-    QCOMPARE(a.store().cStd(), QStringLiteral("c99"));
+    { auto _o = a.store().generate().read(); _o.cStd = QStringLiteral("c99"); a.store().generate().write(_o); }
+    QCOMPARE(b.store().generate().read().cStd, QStringLiteral("gnu11"));   // b 仍是默认值
+    QCOMPARE(a.store().generate().read().cStd, QStringLiteral("c99"));
 }
 
 void TestSettings::scratchStoreSnapshotTracksEdits()
@@ -300,10 +304,10 @@ void TestSettings::scratchStoreSnapshotTracksEdits()
     // 脏检查的实现是"比 snapshot"，所以草稿的 snapshot 必须随写入变化
     McuPack::App::ScratchSettingsStore s;
     const QByteArray before = s.store().snapshot();
-    s.store().setPortBase(4123);
+    { auto _o = s.store().debug().read(); _o.portBase = 4123; s.store().debug().write(_o); }
     const QByteArray after = s.store().snapshot();
     QVERIFY(before != after);
-    QCOMPARE(s.store().portBase(), 4123);
+    QCOMPARE(s.store().debug().read().portBase, 4123);
 }
 
 void TestSettings::threadStopWaitsInsteadOfAborting()
@@ -317,6 +321,45 @@ void TestSettings::threadStopWaitsInsteadOfAborting()
     QVERIFY(t->isFinished());
     delete t;
     QVERIFY(true);   // 走到这里 = 没有 qFatal
+}
+
+
+void TestSettings::roundTripIsIdempotent()
+{
+    // 这版的核心语义：read() 只返回「用户显式填的」，write() 只落「与默认不同」的字段。
+    // 所以干净存储上整组 read→write 必须一个键都不产生 —— 挡的是 v2.32 那个 bug 的复发
+    // （用户什么都没改，一 load 一 save 就把默认值/推导值写成显式键，默认值以后再也改不动）。
+    McuPack::App::InMemorySettingsBackend backend;
+    SettingsStore store(&backend);
+
+    const QByteArray empty = store.snapshot();
+    QVERIFY2(empty.isEmpty(), "新建的存储不该有任何键");
+
+    store.env().write(store.env().read());
+    store.generate().write(store.generate().read());
+    store.debug().write(store.debug().read());
+    store.network().write(store.network().read());
+    store.log().write(store.log().read());
+    QCOMPARE(store.snapshot(), empty);          // 五个组都写了一遍，仍然零键
+
+    // 写一个非默认值：只该产生这一个键
+    auto g = store.generate().read();
+    g.hseHz = 12000000u;
+    store.generate().write(g);
+    const QByteArray touched = store.snapshot();
+    QVERIFY(touched != empty);
+    QCOMPARE(backend.allKeys().size(), 1);      // 只落了 hseHz，其余十项仍是默认、没有落盘
+
+    // 再整组 read→write 一次：快照必须一模一样（幂等）
+    store.generate().write(store.generate().read());
+    QCOMPARE(store.snapshot(), touched);
+
+    // 改回默认：键应该被删掉（写默认 == 删键）
+    auto back = store.generate().read();
+    back.hseHz = 8000000u;
+    store.generate().write(back);
+    QCOMPARE(store.snapshot(), empty);
+    QCOMPARE(backend.allKeys().size(), 0);
 }
 
 QTEST_MAIN(TestSettings)

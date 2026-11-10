@@ -30,7 +30,7 @@ class PackDevicePage : public QWizardPage
     Q_OBJECT
 
 public:
-    explicit PackDevicePage(const App::SettingsStore &settings, QWidget *parent = nullptr);
+    explicit PackDevicePage(App::SettingsStore &settings, QWidget *parent = nullptr);
     ~PackDevicePage() override;
 
     QString packPath() const;

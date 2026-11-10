@@ -23,7 +23,7 @@ class ProjectPage : public QWizardPage
     Q_OBJECT
 
 public:
-    explicit ProjectPage(const App::SettingsStore &settings, QWidget *parent = nullptr);
+    explicit ProjectPage(App::SettingsStore &settings, QWidget *parent = nullptr);
 
     QString projectName() const;
     QString baseDirectory() const;

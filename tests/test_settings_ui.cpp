@@ -119,11 +119,11 @@ void TestSettingsUi::applyWritesAllFiveTabs()
 
     widget.applyToStore();
 
-    QCOMPARE(store.store().toolsRoot(), QStringLiteral("C:/mcupack-test-tools"));   // 子页 1
-    QCOMPARE(store.store().hseHz(), 12000000u);                                    // 子页 2
-    QCOMPARE(store.store().portBase(), 4567);                                      // 子页 3
-    QCOMPARE(store.store().concurrent(), 7);                                       // 子页 4
-    QCOMPARE(store.store().logLevel(), QStringLiteral("debug"));                   // 子页 5
+    QCOMPARE(store.store().env().read().toolsRoot, QStringLiteral("C:/mcupack-test-tools"));   // 子页 1
+    QCOMPARE(store.store().generate().read().hseHz, 12000000u);                                    // 子页 2
+    QCOMPARE(store.store().debug().read().portBase, 4567);                                      // 子页 3
+    QCOMPARE(store.store().network().read().concurrent, 7);                                       // 子页 4
+    QCOMPARE(store.store().log().read().level, QStringLiteral("debug"));                   // 子页 5
     QVERIFY(!widget.isDirtyNow());   // apply 之后快照已刷新
 }
 
@@ -140,7 +140,7 @@ void TestSettingsUi::revertDropsEdits()
     widget.revert();
     QVERIFY(!widget.isDirtyNow());
     QCOMPARE(portBase->value(), original);
-    QCOMPARE(store.store().portBase(), original);   // revert 不许碰存储
+    QCOMPARE(store.store().debug().read().portBase, original);   // revert 不许碰存储
 }
 
 void TestSettingsUi::derivedFieldsFillOnlyEmptyOnes()

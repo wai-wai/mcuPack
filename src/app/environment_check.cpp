@@ -95,20 +95,20 @@ const CheckItem *EnvironmentReport::find(const QString &id) const
     return nullptr;
 }
 
-EnvironmentRequest EnvironmentRequest::from(const SettingsStore &settings)
+EnvironmentRequest EnvironmentRequest::from(SettingsStore &settings)
 {
     EnvironmentRequest r;
-    r.toolsRoot = settings.toolsRoot();
-    r.gccDir = settings.gccDir();
-    r.cmsisIncludeDir = settings.cmsisIncludeDir();
-    r.packRoots = settings.packRoots();
-    r.pyocdDir = settings.pyocdDir();
-    r.jlinkDir = settings.jlinkDir();
-    r.openocdDir = settings.openocdDir();
+    r.toolsRoot = settings.env().toolsRoot();
+    r.gccDir = settings.env().gccDir();
+    r.cmsisIncludeDir = settings.env().cmsisIncludeDir();
+    r.packRoots = settings.env().packRoots();
+    r.pyocdDir = settings.env().read().pyocdDir;
+    r.jlinkDir = settings.env().read().jlinkDir;
+    r.openocdDir = settings.env().read().openocdDir;
     return r;
 }
 
-EnvironmentReport EnvironmentCheck::run(const SettingsStore &settings)
+EnvironmentReport EnvironmentCheck::run(SettingsStore &settings)
 {
     return run(EnvironmentRequest::from(settings));
 }

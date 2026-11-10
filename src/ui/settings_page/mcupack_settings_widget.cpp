@@ -133,8 +133,12 @@ void McuPackSettingsWidget::renderReport(const SelfCheckOutcome &outcome)
     // 结论句由用例给出，页面不再自己拼"可以生成工程/先修掉错误项"
     html += QStringLiteral("<br><b>%1</b>").arg(outcome.headline.toHtmlEscaped());
     m_pathsTab->reportView()->setHtml(html);
-    if (m_store)
-        m_store->setLastDiagCheck(outcome.plainText);
+    if (m_store) {
+        // lastDiagCheck 归"诊断与日志"组；整组读-改-写，别的字段不动
+        App::LogOptions log = m_store->log().read();
+        log.lastDiagCheck = outcome.plainText;
+        m_store->log().write(log);
+    }
 }
 
 void McuPackSettingsWidget::runDiagnostics()

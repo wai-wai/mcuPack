@@ -32,7 +32,7 @@ SelfCheckOutcome runSelfCheck(const EnvironmentRequest &request)
     return out;
 }
 
-SelfCheckOutcome runSelfCheck(const SettingsStore &settings)
+SelfCheckOutcome runSelfCheck(SettingsStore &settings)
 {
     // 快照必须在这个线程取（QSettings 无跨线程保证）；之后纯数据跑，可以搬到 worker
     return runSelfCheck(EnvironmentRequest::from(settings));
