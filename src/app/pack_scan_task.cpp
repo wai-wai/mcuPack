@@ -4,6 +4,8 @@
 #include "thread_stop.h"
 #include "pack_scan_task.h"
 
+#include "use_cases/scan_devices.h"
+
 namespace McuPack::App {
 
 PackScanTask::PackScanTask(QStringList roots, QObject *parent)
@@ -14,8 +16,10 @@ PackScanTask::PackScanTask(QStringList roots, QObject *parent)
 
 void PackScanTask::run()
 {
-    Infra::PackLocator locator(m_roots);
-    m_packs = locator.packs(/*refresh=*/true);
+    // 编排在用例层（app/use_cases/scan_devices），本类只是线程壳
+    const PackScanOutcome outcome = scanDevicePacks(m_roots);
+    m_packs = outcome.packs;
+    m_rootErrors = outcome.rootErrors;
 }
 
 PackScanTask::~PackScanTask()

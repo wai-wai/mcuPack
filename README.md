@@ -21,8 +21,9 @@ Qt Creator 20.0.2 的 CMSIS-Pack 单片机插件（工程名 `McuPack`）。
 | **Pack 目录扫描 `PackLocator` + `mcupack_packs` CLI** | ✅ 递归扫根目录、器件索引按 (size,mtime) 缓存、跨 pack 查器件（模块在 `infra/pack/`） |
 | **环境诊断 `EnvironmentCheck`** | ✅ 13 项分级（Error 阻断 / Warn 只提示），工具链三项来自 `ToolchainProbe`，工具菜单与设置页共用；**M61 起在 worker 线程跑**（GUI 只取设置快照，弹窗在 `finished` 之后） |
 | **工具根自动探测** | ✅ 设置项 → 环境变量 `MCUPACK_TOOLS_ROOT` → 扫常见位置（含 `sdk/gcc-*` 即命中） |
-| 单测基线（Qt Test + ctest） | ✅ **7 个用例组、79 例全部通过、0 skip**（domain 11 / generator 9 / settings 13 / pack_locator 10 / debugserver 15 / probedetector 12 / locator 9；计数取 Qt Test 的 `Totals` 行，含 init/cleanup）；`debugserver` 13 例里**只有 2 例真起 `cmd` 假 server**（ready+回收 / 静默超时+回收），其余是纯函数与幂等断言；夹具已入库 `tests/data/`；`PackArchive`/`PdscReader` 三道上限各有判红用例；`tests/host_sim -Clock` 真跑时钟失败分支 |
+| 单测基线（Qt Test + ctest） | ✅ **8 个用例组、90 例全部通过、0 skip**（domain 11 / generator 9 / settings 13 / pack_locator 10 / debugserver 15 / probedetector 12 / locator 9 / usecases 11；计数取 Qt Test 的 `Totals` 行，含 init/cleanup）；`debugserver` 13 例里**只有 2 例真起 `cmd` 假 server**（ready+回收 / 静默超时+回收），其余是纯函数与幂等断言；夹具已入库 `tests/data/`；`PackArchive`/`PdscReader` 三道上限各有判红用例；`tests/host_sim -Clock` 真跑时钟失败分支 |
 | 产物路径 | ✅ `.elf` 后缀由 `set_target_properties` 给定（工具链文件里设 `CMAKE_EXECUTABLE_SUFFIX` 会被 CMake 清掉）；Run 配置先问 `BuildTargetInfo::targetFilePath`，拿不到再退化试 `.elf`/无后缀。证据：`build stm32f103ze.elf:`（ninja）+ FileAPI `artifacts:["stm32f103ze.elf"]` |
+| 用例层（§5.2） | ✅ `app/use_cases/`：`createProject`（含"哪个文件算工程"的规则）、`scanDevicePacks` / `loadDeviceIndex`、`runSelfCheck`（结论措辞与分级只在一处）。向导工厂、两个 pack 线程壳、菜单诊断、设置页诊断全部改成调它们，不是"建了没人用" |
 | 探针枚举（M35） | ✅ `infra/probe/probe_detector`：`pyocd list` / SEGGER `ShowEmuList` 的输出由纯函数解析，**工具没装 / 明确报 0 个 / 输出认不出** 三种状态分开报；已接进环境诊断的 `probes` 项。本机实测：`pyocd: 没有可用探针（工具明确报告 0 个）` → 警告，提示上电接 SWD。J-Link 真跑路径未验（本机未装 SEGGER） |
 | 真交叉编译门 | ✅ `build.ps1 -Test` 末尾会用夹具生成一份工程，真跑 `cmake` + `arm-none-eabi-gcc`，**必须有 elf 产出**（实测 35.9 KB）。ctest 全是生成文本断言，「少一张 `system_stm32f10x.h` 就编不过」这类问题它照不出来；`-NoCompile` 可跳 |
 | Ctrl+R 调试链路（无硬件） | ✅ `mcupack_debug` + QEMU：`Breakpoint 1, main () at main.c:42`、`pc 0x80001b0`、`taskkill /F /T` 回收 server 与子进程，退出码 0。**只接 `RunMode`（Ctrl+R）**，F5 的 `DEBUG_RUN_MODE` 待 P3；真板 pyOCD 路径未验（本机 `pyocd list` 无探针） |
@@ -31,7 +32,7 @@ Qt Creator 20.0.2 的 CMSIS-Pack 单片机插件（工程名 `McuPack`）。
 | 新建工程向导 6 页（工程 / Pack 与器件 / 模板与时钟 / 工具链 / 调试 / 汇总） | ✅ P0-2 第 3~4 步（v2.20 + v2.22） |
 | 调试接入（自研 RunConfiguration + GDB Server） | ⬜ P0-3（内置 `BareMetal` 插件零导出、不可复用，D20） |
 
-完整设计与决策见仓库根目录的 **`QtCreator_MCU插件开发规划.md`**（v2.29，含缺口表 M1~M63、决策表 D1~D32、P0-1~P0-4 拆分、编译链接全链路、pack 盘点）。
+完整设计与决策见仓库根目录的 **`QtCreator_MCU插件开发规划.md`**（v2.30，含缺口表 M1~M63、决策表 D1~D32、P0-1~P0-4 拆分、编译链接全链路、pack 盘点）。
 
 ## 目录
 
@@ -53,7 +54,7 @@ src/
   tools/toolchain_probe        工具链三版本自检
   tools/gen_probe              生成器 CLI（mcupack_gen）
   tools/packs_probe            pack 扫描与器件列举 CLI（mcupack_packs）
-tests/                         Qt Test 用例（domain / generator / settings / pack_locator / debugserver / probedetector / locator）
+tests/                         Qt Test 用例（domain / generator / settings / pack_locator / debugserver / probedetector / locator / usecases）
 tools/setup/mcupack-setup.ps1  部署与探测（Check/Install/Rollback/Uninstall/Extract）
 docs 数据（_pack_survey.txt / _pack_detail.txt）  tools 下 21 个 pack 的实测盘点原始数据
 ```

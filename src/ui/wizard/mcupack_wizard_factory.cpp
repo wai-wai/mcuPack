@@ -6,6 +6,7 @@
 #include "generation_defaults.h"
 #include "project_generator.h"
 #include "settings_store.h"
+#include "use_cases/create_project.h"
 #include "wizard/debug_page.h"
 #include "wizard/pack_device_page.h"
 #include "wizard/project_page.h"
@@ -106,23 +107,25 @@ Utils::Result<Core::GeneratedFiles> McuPackWizardFactory::generateFiles(const QW
     if (req.packPath.isEmpty() || req.deviceName.isEmpty())
         return Utils::make_unexpected(tr("还没选 pack / 器件。"));
 
-    const App::GenerationResult result = App::ProjectGenerator::generate(req);
-    if (!result.ok)
-        return Utils::make_unexpected(result.message);
+    // 编排交给用例（app/use_cases/create_project）：包括"哪个文件算工程"这条规则，
+    // 以前写在这里的回调里，CLI 想打开工程时只能抄一遍。
+    const App::CreatedProject created = App::createProject(req);
+    if (!created.ok)
+        return Utils::make_unexpected(created.error);
 
     Core::GeneratedFiles files;
-    for (const QString &path : result.files) {
+    for (const QString &path : std::as_const(created.files)) {
         Core::GeneratedFile file{Utils::FilePath::fromString(path)};
         file.setAttributes(Core::GeneratedFile::CustomGeneratorAttribute
                            | Core::GeneratedFile::ForceOverwrite);
-        if (QFileInfo(path).fileName() == QLatin1String("CMakeLists.txt"))
+        if (path == created.projectFile)
             file.setAttributes(file.attributes() | Core::GeneratedFile::OpenProjectAttribute);
         files.append(file);
     }
 
     // 生成器的 warning 不能吞：Qt Creator 会把它当“生成成功但有话要说”
-    if (!result.warnings.isEmpty())
-        qWarning().noquote() << "[McuPack] wizard:" << result.warnings.join(QStringLiteral("; "));
+    if (!created.warnings.isEmpty())
+        qWarning().noquote() << "[McuPack] wizard:" << created.warnings.join(QStringLiteral("; "));
 
     return files;
 }

@@ -1,0 +1,83 @@
+// Copyright (C) 2026 mcuPlugin project
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "scan_devices.h"
+
+#include "pack/pack_archive.h"
+#include "pdsc_reader.h"
+
+#include <QDir>
+#include <QDirIterator>
+#include <QFileInfo>
+
+namespace McuPack::App {
+
+PackScanOutcome scanDevicePacks(const QStringList &roots)
+{
+    PackScanOutcome out;
+
+    // 根目录本身的问题要单独报：用户看到的应该是"这个目录不存在"，
+    // 而不是"一个 pack 都没扫到"（后者会让人去查 pack 是不是坏了）。
+    QStringList existing;
+    for (const QString &root : roots) {
+        if (QFileInfo(root).isDir())
+            existing << root;
+        else
+            out.rootErrors << QStringLiteral("%1 不是目录").arg(root);
+    }
+    if (existing.isEmpty())
+        return out;
+
+    Infra::PackLocator locator(existing);
+    out.packs = locator.packs(/*refresh=*/true);
+    const QString locatorError = locator.lastError().trimmed();
+    if (!locatorError.isEmpty())
+        out.rootErrors << locatorError;
+    return out;
+}
+
+DeviceIndexOutcome loadDeviceIndex(const QString &packPath)
+{
+    DeviceIndexOutcome out;
+
+    if (packPath.isEmpty()) {
+        out.error = QStringLiteral("pack 路径为空");
+        return out;
+    }
+
+    Infra::PackArchive archive(packPath);
+    if (!archive.isOpen()) {
+        out.error = archive.errorString().isEmpty() ? QStringLiteral("无法打开 pack")
+                                                    : archive.errorString();
+        return out;
+    }
+
+    const QString pdsc = archive.findPdsc();
+    if (pdsc.isEmpty()) {
+        out.error = QStringLiteral("包内找不到 .pdsc：%1").arg(QFileInfo(packPath).fileName());
+        return out;
+    }
+
+    const QByteArray xml = archive.read(pdsc);
+    if (xml.isEmpty() && !archive.lastError().isEmpty()) {
+        out.error = archive.lastError();
+        return out;
+    }
+
+    out.pdsc = pdsc;
+    out.pdscBytes = int(xml.size());
+    out.entryCount = int(archive.filePaths().size());
+
+    QString parseError;
+    out.index = Domain::PdscReader::parse(xml, &parseError);
+    if (!parseError.isEmpty()) {
+        out.error = parseError;
+        return out;
+    }
+
+    out.deviceCount = out.index.count();
+    out.ok = true;
+    return out;
+}
+
+} // namespace McuPack::App

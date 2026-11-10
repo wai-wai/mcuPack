@@ -36,8 +36,7 @@
 namespace McuPack::Internal {
 
 using App::CheckLevel;
-using App::EnvironmentCheck;
-using App::EnvironmentReport;
+using App::SelfCheckOutcome;
 using App::SettingsStore;
 using App::TemplateCatalog;
 
@@ -146,7 +145,7 @@ private:
     void pushToStore(SettingsStore &target) const;
     void refreshDerivedFields();   // 工具根一改，把还空着的 gcc/头文件/pack 根就地填上
     void runDiagnostics();
-    void renderReport(const EnvironmentReport &report);
+    void renderReport(const SelfCheckOutcome &outcome);
 
     SettingsStore *m_store;
     QByteArray m_snapshot;
@@ -611,19 +610,18 @@ void McuPackOptionsWidget::refreshDerivedFields()
     }
 }
 
-void McuPackOptionsWidget::renderReport(const EnvironmentReport &report)
+void McuPackOptionsWidget::renderReport(const SelfCheckOutcome &outcome)
 {
     QString html;
-    for (const App::CheckItem &item : report.items) {
+    for (const App::CheckItem &item : outcome.report.items) {
         html += QStringLiteral("<span style=\"color:%1\">[%2]</span> %3：%4<br>")
                     .arg(levelColor(item.level), item.levelText(), item.label.toHtmlEscaped(),
                          item.detail.toHtmlEscaped());
     }
-    html += QStringLiteral("<br><b>%1</b>").arg(report.ok()
-                                                    ? QStringLiteral("可以生成工程")
-                                                    : QStringLiteral("先修掉错误项再生成"));
+    // 结论句由用例给出，页面不再自己拼"可以生成工程/先修掉错误项"
+    html += QStringLiteral("<br><b>%1</b>").arg(outcome.headline.toHtmlEscaped());
     m_diagReport->setHtml(html);
-    m_store->setLastDiagCheck(report.toPlainText());
+    m_store->setLastDiagCheck(outcome.plainText);
 }
 
 void McuPackOptionsWidget::runDiagnostics()
@@ -653,7 +651,7 @@ void McuPackOptionsWidget::runDiagnostics()
     m_diagTask = task;
     m_diagReport->setPlainText(QStringLiteral("诊断中…"));
     connect(task, &QThread::finished, this, [this, task] {
-        renderReport(task->report());
+        renderReport(task->outcome());
         if (m_diagTask == task)
             m_diagTask = nullptr;
         task->deleteLater();

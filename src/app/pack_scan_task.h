@@ -24,6 +24,8 @@ public:
 
     // 只在 finished 之后由主线程调用
     QVector<Infra::PackEntry> packs() const { return m_packs; }
+    // 根目录层面的问题（不存在/不可读），与单个 pack 的 error 分开报
+    QStringList rootErrors() const { return m_rootErrors; }
 
 protected:
     void run() override;
@@ -31,6 +33,7 @@ protected:
 private:
     QStringList m_roots;
     QVector<Infra::PackEntry> m_packs;
+    QStringList m_rootErrors;
 };
 
 } // namespace McuPack::App

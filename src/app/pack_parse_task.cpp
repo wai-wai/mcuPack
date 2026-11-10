@@ -4,8 +4,7 @@
 #include "thread_stop.h"
 #include "pack_parse_task.h"
 
-#include "pack/pack_archive.h"
-#include "pdsc_reader.h"
+#include "use_cases/scan_devices.h"
 
 namespace McuPack::App {
 
@@ -17,36 +16,21 @@ PackParseTask::PackParseTask(QString packPath, QObject *parent)
 
 void PackParseTask::run()
 {
-    Infra::PackArchive pack(m_packPath);
-    if (!pack.isOpen()) {
-        m_result.error = pack.errorString();
+    // 编排在用例层（app/use_cases/scan_devices）；本类只管把结果带回来给主线程
+    const DeviceIndexOutcome outcome = loadDeviceIndex(m_packPath);
+    if (!outcome.ok) {
+        m_result.error = outcome.error;
         return;
     }
-    const QString pdsc = pack.findPdsc();
-    if (pdsc.isEmpty()) {
-        m_result.error = QStringLiteral("包内找不到 .pdsc 文件。");
-        return;
-    }
-    const QByteArray xml = pack.read(pdsc);
-    if (xml.isEmpty() && !pack.lastError().isEmpty()) {
-        m_result.error = pack.lastError();
-        return;
-    }
-
-    QString error;
-    m_index = Domain::PdscReader::parse(xml, &error);
-    if (!error.isEmpty()) {
-        m_result.error = error;
-        return;
-    }
+    m_index = outcome.index;
     const Domain::DeviceIndex &index = m_index;
 
     m_result.packName = index.packName;
     m_result.packVersion = index.packVersion;
     m_result.vendor = index.vendor;
-    m_result.pdsc = pdsc;
-    m_result.pdscBytes = int(xml.size());
-    m_result.entryCount = int(pack.filePaths().size());
+    m_result.pdsc = outcome.pdsc;
+    m_result.pdscBytes = outcome.pdscBytes;
+    m_result.entryCount = outcome.entryCount;
     m_result.deviceCount = index.count();
     for (const Domain::DeviceDescriptor &d : index.devices) {
         m_result.deviceSummaries << d.summary();

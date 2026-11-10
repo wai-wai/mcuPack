@@ -52,9 +52,15 @@ add_executable(test_locator test_locator.cpp)
 target_link_libraries(test_locator PRIVATE mcupack_app Qt6::Test Qt6::Core)
 add_test(NAME locator COMMAND test_locator)
 
+# 用例层（v2.30）：脱机跑 create_project / scan_devices / run_selfcheck。
+# 这一组是"把编排从 UI 里拉出来"的直接回报：以前只能靠点向导验，现在能断言。
+add_executable(test_usecases test_usecases.cpp)
+target_link_libraries(test_usecases PRIVATE mcupack_app Qt6::Test Qt6::Core)
+add_test(NAME usecases COMMAND test_usecases)
+
 if (MSVC)
   foreach (tgt test_domain test_generator test_settings test_pack_locator test_debugserver
-               test_probedetector test_locator)
+               test_probedetector test_locator test_usecases)
     target_compile_options(${tgt} PRIVATE /utf-8 /W3 /permissive-)
   endforeach ()
 endif ()

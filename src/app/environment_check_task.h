@@ -8,6 +8,7 @@
 #pragma once
 
 #include "environment_check.h"
+#include "use_cases/run_selfcheck.h"
 
 #include <QThread>
 
@@ -23,14 +24,15 @@ public:
     ~EnvironmentCheckTask() override;
 
     // 只在 finished 之后由主线程调用
-    EnvironmentReport report() const { return m_report; }
+    SelfCheckOutcome outcome() const { return m_outcome; }
+    EnvironmentReport report() const { return m_outcome.report; }   // 兼容旧调用
 
 protected:
     void run() override;
 
 private:
     EnvironmentRequest m_request;
-    EnvironmentReport m_report;
+    SelfCheckOutcome m_outcome;
 };
 
 } // namespace McuPack::App

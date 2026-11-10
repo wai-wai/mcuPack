@@ -70,6 +70,13 @@ add_library(mcupack_app STATIC
   # 产物路径的唯一来源（v2.29：不再硬拼 buildDir/projectName）
   app/executable_locator.h
   app/executable_locator.cpp
+  # §5.2 用例层（v2.30）：一个用例一个文件，UI/线程类只做壳
+  app/use_cases/create_project.h
+  app/use_cases/create_project.cpp
+  app/use_cases/scan_devices.h
+  app/use_cases/scan_devices.cpp
+  app/use_cases/run_selfcheck.h
+  app/use_cases/run_selfcheck.cpp
 )
 target_include_directories(mcupack_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/app)
 target_link_libraries(mcupack_app PUBLIC mcupack_infra)

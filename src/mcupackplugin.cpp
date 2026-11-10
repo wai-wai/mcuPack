@@ -167,15 +167,16 @@ void McuPackPlugin::initialize()
         QApplication::setOverrideCursor(Qt::BusyCursor);
         connect(task, &QThread::finished, this, [this, task] {
             QApplication::restoreOverrideCursor();
-            const App::EnvironmentReport report = task->report();
-            m_settings->setLastDiagCheck(report.toPlainText());
+            // 结论与落盘文本都来自用例（app/use_cases/run_selfcheck），入口只负责弹窗
+            const App::SelfCheckOutcome outcome = task->outcome();
+            m_settings->setLastDiagCheck(outcome.plainText);
             QMessageBox box(QMessageBox::Information,
                             Tr::tr("MCU Pack 环境诊断"),
-                            report.toPlainText(),
+                            outcome.plainText,
                             QMessageBox::Ok);
-            if (!report.ok())
+            if (!outcome.ok())
                 box.setIcon(QMessageBox::Warning);
-            else if (report.warnings() > 0)
+            else if (outcome.warnings > 0)
                 box.setIcon(QMessageBox::Information);
             box.exec();
             if (m_diagTask == task)

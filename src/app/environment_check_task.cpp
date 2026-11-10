@@ -14,7 +14,8 @@ EnvironmentCheckTask::EnvironmentCheckTask(EnvironmentRequest request, QObject *
 
 void EnvironmentCheckTask::run()
 {
-    m_report = EnvironmentCheck::run(m_request);
+    // 编排在用例层（app/use_cases/run_selfcheck）：结论措辞与分级规则只在那里定
+    m_outcome = runSelfCheck(m_request);
 }
 
 
