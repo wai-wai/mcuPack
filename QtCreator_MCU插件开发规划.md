@@ -1844,7 +1844,7 @@ E:\work\mcuPlugin\
 | infra | pack 目录与索引 | `pack/pack_locator` | `mcupack_packs tools` 实测 **17/21** 可解析；F4 3.1.0 走 bsdtar 兜底（M59 后从 app 迁入 infra/pack） |
 | app | 环境诊断 | `environment_check` | 13 项分级检查（M60 后工具链 3 项全部来自 `ToolchainProbe`），IDE 内实跑（3 错 8 警 → 配好路径后转绿） |
 | ui | 设置页五子页 | `ui/settings_page/mcupack_options_page` | 已注册「工具 → MCU Pack → 设置…」，实机截图确认 5 个子页与持久化 |
-| tests | 单测基线 | `test_domain` / `test_generator` / `test_settings` / `test_pack_locator` | ctest **5/5 通过**（11 + 10 + 13 + 10 + 9 = 53 例，0 skip；generator 新增「旧工程缺 projectName 判红」一例；`debugserver` 的 9 例真起 `cmd` 假 server 验 ready / 超时 / `taskkill /T` 回收；`PackArchive` 的条目数/单条/总量三例与 `PdscReader` 的深嵌套/元素数/体积三例判红路径均已覆盖）；夹具 `tests/data/` 入库，`build.ps1 -Test` 一键跑；`tests/host_sim` 另有两类真跑：默认跑生成工程 `main.c`（点灯/波特率），`-Clock` 跑 `system_clock.c` 的两条超时分支（PLL 不锁 / SWS 切不过）；`build.ps1 -Test` 会自动生成临时工程把两种模式都跑一遍（`-NoSim` 可跳过） |
+| tests | 单测基线 | `test_domain` / `test_generator` / `test_settings` / `test_pack_locator` | ctest **5/5 通过**（11 + 9 + 13 + 10 + 9 = 52 例，0 skip；generator 的 `generatedProjectJsonReadsBack` 里补了「旧工程缺 projectName 判红」一条断言（未新增 slot，故计数不变）；`debugserver` 的 9 例真起 `cmd` 假 server 验 ready / 超时 / `taskkill /T` 回收；`PackArchive` 的条目数/单条/总量三例与 `PdscReader` 的深嵌套/元素数/体积三例判红路径均已覆盖）；夹具 `tests/data/` 入库，`build.ps1 -Test` 一键跑；`tests/host_sim` 另有两类真跑：默认跑生成工程 `main.c`（点灯/波特率），`-Clock` 跑 `system_clock.c` 的两条超时分支（PLL 不锁 / SWS 切不过）；`build.ps1 -Test` 会自动生成临时工程把两种模式都跑一遍（`-NoSim` 可跳过） |
 
 **未落地：目录都还没建**（这是下一阶段的实打实工作量，不是"再补点代码"）
 
@@ -2109,7 +2109,7 @@ E:\work\mcuPlugin\
 | M8 | **日志与诊断包**（日志目录、级别、一键导出 log+cfg+版本+探针信息） | 没它就只能靠用户截图，远程排障成本极高 | 加“MCU: 导出诊断包”动作 | 🟡 建议 |
 | M9 | **国际化**（`Tr::tr` 基础 + 中/英 `.ts`） | 后期补 i18n 要通改所有字符串 | 从 P0 起就用 `Tr::tr`，翻译文件后补 | 🟡 建议 |
 | M10 | **安装/升级/卸载与 IDE 版本校验**（dll 放哪、升级 IDE 后怎么办、CompatVersion 不匹配时给什么提示） | 20.0.x 非 LTS，升级冲突几乎必然发生 | 写“版本检测 + 明确提示 + 一键禁用”路径 | 🔴 必须 |
-| M11a | **本地测试入口**（构建完即跑单测；夹具缺失直接红） | 没有入口时“能编/能跑”只能靠人肉验证 | 已接：`build.ps1 -Test` → `ctest --output-on-failure`，实测 5/5、53 例、0 skip | ✅ 已实现 |
+| M11a | **本地测试入口**（构建完即跑单测；夹具缺失直接红） | 没有入口时“能编/能跑”只能靠人肉验证 | 已接：`build.ps1 -Test` → `ctest --output-on-failure`，实测 5/5、52 例、0 skip | ✅ 已实现 |
 | M11b | **远端 CI**（push 自动编译 + 跑单测 + 冒烟） | 本地入口不等于 CI：**没人在 push 时自动跑**，回归要靠人记得敲命令 | Gitee Go 流水线：`build.ps1 -Clean -Test` + `mcupack_packs tools` 冒烟 | 🔴 必须（**未做**：仓库 `.github/`、`.gitee/`、`.gitlab-ci.yml` 均不存在） |
 | M12 | **测试数据资产**（真实 pdsc 样本：ST/GD/Nordic 各 1~2 包；脏数据样本：缺字段/错命名空间/多 variant） | 解析器质量全靠样本覆盖，临时找包会拖慢 P1 | 建 `tests/data/packs/` 清单与来源说明；**已落地**：`mini-f1.pack`（pdsc + F103 SVD + 器件头，105 KB）与 `core_cm3.h`，路径自带说明与再生成脚本，**7 处 QSKIP 已全部删除**（缺夹具就是红灯） | ✅ 已完成 |
 | M13 | **竞品对照**（PlatformIO / EIDE(VSCode) / STM32CubeIDE / Keil / IAR）与定位口径 | 决定宣传话术与“为什么还要做这个”的说服力 | 一页五列对比表（配置成本、工具链、Pack、调试、授权） | 🟡 建议 |
