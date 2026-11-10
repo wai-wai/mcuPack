@@ -50,6 +50,11 @@ public:
 
     // 器件索引（懒加载 + 缓存）；失败返回 nullptr，原因见 lastError()
     const Domain::DeviceIndex *deviceIndex(const QString &packPath);
+
+    // v2.29：页面在工作线程用独立实例解析 zip，再回到主线程 prime —— 之后
+    // deviceIndex() 就是纯缓存命中，UI 线程不再解包。指针仍指向本对象的缓存，稳定。
+    bool hasCachedIndex(const QString &packPath) const;
+    void primeIndex(const QString &packPath, const Domain::DeviceIndex &index);
     QStringList deviceNames(const QString &packPath);
 
     // 在所有已扫到的 pack 里按器件名/订购型号找（返回命中的 pack 路径）

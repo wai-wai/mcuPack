@@ -1,0 +1,58 @@
+// Copyright (C) 2026 mcuPlugin project
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "executable_locator.h"
+
+#include <QDir>
+#include <QFileInfo>
+
+namespace McuPack::App {
+
+namespace {
+
+QString joined(const QString &dir, const QString &name)
+{
+    if (dir.isEmpty())
+        return name;
+    return QDir(dir).filePath(name);
+}
+
+} // namespace
+
+QString ExecutableLocation::describe() const
+{
+    if (exists) {
+        if (source == QLatin1String("buildTargetInfo"))
+            return QStringLiteral("构建目标产物：%1").arg(path);
+        return QStringLiteral("构建产物：%1").arg(path);
+    }
+    return QStringLiteral("还没构建产物（%1）；先 Build 一次").arg(path);
+}
+
+ExecutableLocation locateExecutable(const QString &buildDir, const QString &projectName,
+                                    const QString &targetFilePath)
+{
+    // ① CMake 插件是唯一知道真实后缀的人。它给的路径也不一定存在（没构建过），
+    //    所以"给了但不存在"要继续往下退化，不能直接返回。
+    if (!targetFilePath.isEmpty() && QFileInfo(targetFilePath).isFile())
+        return {targetFilePath, QStringLiteral("buildTargetInfo"), true};
+
+    if (projectName.isEmpty())
+        return {};
+
+    const QString base = joined(buildDir, projectName);
+
+    // ② `.elf` 优先：生成器 v2.29 起给 target 设了 SUFFIX，新工程都带后缀；
+    //    旧工程（SUFFIX 没生效时生成的）是无后缀，所以两种都试。
+    const QString withElf = base + QStringLiteral(".elf");
+    if (QFileInfo(withElf).isFile())
+        return {withElf, QStringLiteral("elfSuffix"), true};
+
+    if (QFileInfo(base).isFile())
+        return {base, QStringLiteral("noSuffix"), true};
+
+    // ③ 都没构建：报"期望路径"（按新规则就是 .elf），让用户知道 Build 之后会出现什么
+    return {withElf, QStringLiteral("expected"), false};
+}
+
+} // namespace McuPack::App

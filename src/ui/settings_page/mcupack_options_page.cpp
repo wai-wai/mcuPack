@@ -4,6 +4,7 @@
 #include "mcupack_options_page.h"
 
 #include "environment_check.h"
+#include "environment_check_task.h"
 #include "settings_store.h"
 #include "template_catalog.h"
 
@@ -22,6 +23,7 @@
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QPointer>
 #include <QSettings>
 #include <QSpinBox>
 #include <QStandardItemModel>
@@ -144,6 +146,7 @@ private:
     void pushToStore(SettingsStore &target) const;
     void refreshDerivedFields();   // 工具根一改，把还空着的 gcc/头文件/pack 根就地填上
     void runDiagnostics();
+    void renderReport(const EnvironmentReport &report);
 
     SettingsStore *m_store;
     QByteArray m_snapshot;
@@ -159,6 +162,7 @@ private:
     QLineEdit *m_openocdDir = nullptr;
     QLineEdit *m_aria2 = nullptr;
     QTextEdit *m_diagReport = nullptr;
+    QPointer<App::EnvironmentCheckTask> m_diagTask;   // M61：诊断在 worker 线程，防重入
 
     // 子页 2
     QComboBox *m_template = nullptr;
@@ -607,19 +611,8 @@ void McuPackOptionsWidget::refreshDerivedFields()
     }
 }
 
-void McuPackOptionsWidget::runDiagnostics()
+void McuPackOptionsWidget::renderReport(const EnvironmentReport &report)
 {
-    if (!m_store)
-        return;
-    // 用界面上的"待生效值"诊断，不污染真实设置
-    QTemporaryDir dir;
-    if (!dir.isValid())
-        return;
-    QSettings scratch(QDir(dir.path()).filePath(QStringLiteral("diagnose.ini")), QSettings::IniFormat);
-    SettingsStore pending(&scratch);
-    pushToStore(pending);
-
-    const EnvironmentReport report = EnvironmentCheck::run(pending);
     QString html;
     for (const App::CheckItem &item : report.items) {
         html += QStringLiteral("<span style=\"color:%1\">[%2]</span> %3：%4<br>")
@@ -631,6 +624,41 @@ void McuPackOptionsWidget::runDiagnostics()
                                                     : QStringLiteral("先修掉错误项再生成"));
     m_diagReport->setHtml(html);
     m_store->setLastDiagCheck(report.toPlainText());
+}
+
+void McuPackOptionsWidget::runDiagnostics()
+{
+    if (!m_store)
+        return;
+    // 诊断会跑一堆 QProcess（gcc --version、pyocd list、探针枚举、aria2 -v），
+    // 网络盘或杀毒拦截时单条就能卡几秒。所以这里和菜单入口一样走 worker 线程，
+    // 不在 UI 线程里同步跑 —— 这是 v2.27 审计第 8 条点名的那处。
+    if (m_diagTask) {
+        m_diagReport->setPlainText(QStringLiteral("上一次诊断还在进行，请稍等…"));
+        return;
+    }
+
+    // 用界面上的"待生效值"诊断，不污染真实设置
+    QTemporaryDir dir;
+    if (!dir.isValid())
+        return;
+    QSettings scratch(QDir(dir.path()).filePath(QStringLiteral("diagnose.ini")), QSettings::IniFormat);
+    SettingsStore pending(&scratch);
+    pushToStore(pending);
+
+    // 快照必须在主线程取：SettingsStore 背后是 QSettings，跨线程没有保证。
+    // 之后线程里只碰文件系统与 QProcess（EnvironmentRequest 是纯数据）。
+    const App::EnvironmentRequest request = App::EnvironmentRequest::from(pending);
+    auto *task = new App::EnvironmentCheckTask(request, this);
+    m_diagTask = task;
+    m_diagReport->setPlainText(QStringLiteral("诊断中…"));
+    connect(task, &QThread::finished, this, [this, task] {
+        renderReport(task->report());
+        if (m_diagTask == task)
+            m_diagTask = nullptr;
+        task->deleteLater();
+    });
+    task->start();
 }
 
 // =============================================================================

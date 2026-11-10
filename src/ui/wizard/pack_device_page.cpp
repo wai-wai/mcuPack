@@ -3,6 +3,7 @@
 
 #include "wizard/pack_device_page.h"
 
+#include "pack_parse_task.h"
 #include "pack_scan_task.h"
 #include "settings_store.h"
 
@@ -83,6 +84,11 @@ PackDevicePage::~PackDevicePage()
         delete m_task;   // PackScanTask 析构里会 wait
         m_task = nullptr;
     }
+    if (m_parseTask) {
+        m_parseTask->disconnect(this);
+        delete m_parseTask;   // PackParseTask 析构里同样会 wait
+        m_parseTask = nullptr;
+    }
 }
 
 void PackDevicePage::startScan()
@@ -136,6 +142,7 @@ void PackDevicePage::fillDevices()
     const QString packPath = m_packCombo->currentData().toString();
     m_devices->clear();
     m_device = nullptr;
+    m_index = nullptr;
     emit deviceChanged(nullptr);
 
     if (packPath.isEmpty()) {
@@ -143,15 +150,71 @@ void PackDevicePage::fillDevices()
         return;
     }
 
-    const Domain::DeviceIndex *index = m_locator.deviceIndex(packPath);
-    if (!index) {
-        m_status->setText(tr("解析失败：%1").arg(m_locator.lastError()));
+    // 缓存命中：UI 线程里只是查表，不碰 zip
+    if (m_locator.hasCachedIndex(packPath)) {
+        m_index = m_locator.deviceIndex(packPath);
+        populateDevices();
+        return;
+    }
+
+    // 未缓存：读 zip + 解析 pdsc 可能一秒以上（M61 实测走外部解压的包更久），
+    // 这一步不能再压在 UI 线程上 —— v2.27 审计第 8 条的第二处
+    startIndexLoad(packPath);
+}
+
+void PackDevicePage::startIndexLoad(const QString &packPath)
+{
+    // 用户快速切 pack：旧的先收掉（析构里 wait，不会留下野线程）
+    if (m_parseTask) {
+        m_parseTask->disconnect(this);
+        delete m_parseTask;
+        m_parseTask = nullptr;
+    }
+
+    m_status->setText(tr("正在解析 %1…").arg(QFileInfo(packPath).fileName()));
+    m_devices->setEnabled(false);
+
+    auto *task = new App::PackParseTask(packPath, this);
+    m_parseTask = task;
+    connect(task, &QThread::finished, this, [this, task, packPath] {
+        if (m_parseTask == task)
+            m_parseTask = nullptr;
+        const App::PackParseResult r = task->result();
+        if (!r.error.isEmpty()) {
+            task->deleteLater();
+            m_devices->setEnabled(true);
+            m_status->setText(tr("解析失败：%1").arg(r.error));
+            refreshState();
+            return;
+        }
+        // 索引在主线程 prime 进 locator：之后 deviceIndex() 是纯缓存命中，
+        // 指针指向本对象缓存，模板页/汇总页持有也安全。
+        m_locator.primeIndex(packPath, task->deviceIndex());
+        task->deleteLater();
+        m_devices->setEnabled(true);
+
+        if (m_packCombo->currentData().toString() != packPath) {
+            fillDevices();   // 期间用户换过 pack：这次结果作废，重来
+            return;
+        }
+        m_index = m_locator.deviceIndex(packPath);
+        populateDevices();
+    });
+    task->start();
+}
+
+void PackDevicePage::populateDevices()
+{
+    m_devices->clear();
+    m_device = nullptr;
+    emit deviceChanged(nullptr);
+    if (!m_index) {
         refreshState();
         return;
     }
 
     const QString filter = m_search->text().trimmed();
-    for (const Domain::DeviceDescriptor &d : index->devices) {
+    for (const Domain::DeviceDescriptor &d : m_index->devices) {
         if (!filter.isEmpty()) {
             bool hit = d.name.contains(filter, Qt::CaseInsensitive);
             if (!hit) {
@@ -182,13 +245,11 @@ void PackDevicePage::fillDevices()
 void PackDevicePage::showFacts()
 {
     QListWidgetItem *item = m_devices->currentItem();
-    const QString packPath = m_packCombo->currentData().toString();
     m_device = nullptr;
 
-    if (item && !packPath.isEmpty()) {
-        if (const Domain::DeviceIndex *index = m_locator.deviceIndex(packPath))
-            m_device = index->find(item->data(Qt::UserRole).toString());
-    }
+    // 索引已在 fillDevices 里 prime 好，这里只查表（不再调 m_locator.deviceIndex）
+    if (item && m_index)
+        m_device = m_index->find(item->data(Qt::UserRole).toString());
 
     if (!m_device) {
         m_facts->clear();

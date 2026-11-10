@@ -90,7 +90,10 @@ set(CMAKE_OBJCOPY       "${_mcu_tool_prefix}objcopy.exe")
 set(CMAKE_OBJDUMP       "${_mcu_tool_prefix}objdump.exe")
 set(CMAKE_SIZE          "${_mcu_tool_prefix}size.exe")
 set(CMAKE_STRIP         "${_mcu_tool_prefix}strip.exe")
-set(CMAKE_EXECUTABLE_SUFFIX ".elf")
+# 产物后缀不在这里设。工具链文件在 project() 之前被 include，那时设
+# CMAKE_EXECUTABLE_SUFFIX 会被 CMake 在 project() 之后重新推导覆盖掉
+# （实测：配置完 VAR SUFFIX = []、TARGET SUFFIX = S-NOTFOUND，"看着生效、其实没有"）。
+# 正确位置是生成工程的 CMakeLists 里 `set_target_properties(<target> PROPERTIES SUFFIX ".elf")`。
 
 # ---- 主机上不要在工具链根里找头/库，但要用它的 include/lib ----
 set(CMAKE_FIND_ROOT_PATH "${MCU_GCC_DIR}")

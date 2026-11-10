@@ -146,8 +146,8 @@ if ($Test) {
                 if ($LASTEXITCODE -ne 0) { throw "真编译失败（见 build\xc-build.log）" }
             } finally { Pop-Location }
 
-            $XcElf = Join-Path $XcOut 'build\debug\stm32f103ze'
-            if (-not (Test-Path -LiteralPath $XcElf)) { throw "真编译没有产出 elf：$XcElf" }
+            $XcElf = Join-Path $XcOut 'build\debug\stm32f103ze.elf'
+            if (-not (Test-Path -LiteralPath $XcElf)) { throw "真编译没有产出 .elf：$XcElf（后缀由 target 属性给定，见生成器 cmakeListsSource）" }
             $XcSize = (Get-Item -LiteralPath $XcElf).Length
             Write-Host ('[test] 真编译 OK  ' + [math]::Round($XcSize / 1KB, 1) + ' KB  ' + $XcElf) -ForegroundColor Green
         }

@@ -3,7 +3,10 @@
 
 #include "mcurunconfiguration.h"
 
+#include "executable_locator.h"
+
 #include <projectexplorer/buildconfiguration.h>
+#include <projectexplorer/buildtargetinfo.h>
 #include <projectexplorer/project.h>
 #include <projectexplorer/target.h>
 #include <utils/filepath.h>
@@ -104,9 +107,12 @@ Utils::CommandLine McuRunConfiguration::debugCommandLine() const
     if (tool.isEmpty())
         return {};
 
-    const QString elf = bc->buildDirectory()
-                            .pathAppended(m_data.projectName)
-                            .toString();
+    // 产物路径不猜：先问 CMake 插件的 BuildTargetInfo（它知道真实后缀），
+    // 拿不到再退化成 buildDir/projectName，.elf 与无后缀都试（v2.29）
+    const App::ExecutableLocation loc = App::locateExecutable(
+        bc->buildDirectory().toFSPathString(), m_data.projectName,
+        buildTargetInfo().targetFilePath.toFSPathString());
+    const QString elf = loc.path;
     const QString gdb = m_data.gccDir.isEmpty()
                             ? QString()
                             : m_data.gccDir + QStringLiteral("/bin/arm-none-eabi-gdb.exe");
@@ -138,9 +144,11 @@ QString McuRunConfiguration::disabledReason(Utils::Id runMode) const
     if (!bc)
         return tr("没有构建配置");
 
-    const Utils::FilePath elf = bc->buildDirectory().pathAppended(m_data.projectName);
-    if (m_data.projectName.isEmpty() || !elf.exists())
-        return tr("还没构建产物（%1）；先 Build 一次").arg(elf.toUserOutput());
+    const App::ExecutableLocation loc = App::locateExecutable(
+        bc->buildDirectory().toFSPathString(), m_data.projectName,
+        buildTargetInfo().targetFilePath.toFSPathString());
+    if (!loc.found())
+        return loc.describe();
 
     // 这一条也是"拦了才有用"：没有调试工具时按 F5 只会起一个空进程。
     if (debugToolPath().isEmpty()) {

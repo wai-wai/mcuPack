@@ -582,6 +582,12 @@ QString cmakeListsSource(const QString &projectName, const QStringList &defines)
     out << QStringLiteral("    src/syscalls.c");
     out << QStringLiteral(")");
     out << QString();
+    // 产物后缀钉成 .elf（ARM 生态惯例，objcopy / gdb / Qt Creator 的
+    // BuildTargetInfo 都按它走）。注意：工具链文件里写 CMAKE_EXECUTABLE_SUFFIX
+    // 会被 CMake 在 project() 之后清掉（实测），只有 target 属性才作数 ——
+    // 这条是 v2.27 审计抓出来的死代码，改成属性后才有真后缀。
+    out << QStringLiteral("set_target_properties(${PROJECT_NAME} PROPERTIES SUFFIX \".elf\")");
+    out << QString();
     out << QStringLiteral("target_include_directories(${PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)");
     // 器件头靠宏分派（stm32f10x.h 的 STM32F10X_HD）：宏必须来自 pdsc 的 compile@define，
     // 漏了就会报 "Please select first the target STM32F10x device"（实测）

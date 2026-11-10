@@ -180,6 +180,29 @@ const Domain::DeviceIndex *PackLocator::deviceIndex(const QString &packPath)
     return &m_cache[path].index;
 }
 
+bool PackLocator::hasCachedIndex(const QString &packPath) const
+{
+    const QString path = QFileInfo(packPath).absoluteFilePath();
+    const QFileInfo fi(path);
+    if (!fi.exists())
+        return false;
+    const auto it = m_cache.constFind(path);
+    return it != m_cache.constEnd() && it->valid
+        && it->size == fi.size() && it->mtimeMs == fi.lastModified().toMSecsSinceEpoch();
+}
+
+void PackLocator::primeIndex(const QString &packPath, const Domain::DeviceIndex &index)
+{
+    const QString path = QFileInfo(packPath).absoluteFilePath();
+    const QFileInfo fi(path);
+    CachedIndex ci;
+    ci.size = fi.size();
+    ci.mtimeMs = fi.lastModified().toMSecsSinceEpoch();
+    ci.index = index;
+    ci.valid = true;
+    m_cache.insert(path, ci);
+}
+
 QStringList PackLocator::deviceNames(const QString &packPath)
 {
     QStringList names;

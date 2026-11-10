@@ -46,9 +46,15 @@ add_executable(test_probedetector
 target_link_libraries(test_probedetector PRIVATE mcupack_app Qt6::Test Qt6::Core)
 add_test(NAME probedetector COMMAND test_probedetector)
 
+# 产物路径解析（v2.29）：BuildTargetInfo 优先，退化时 .elf / 无后缀都试。
+# 纯文件系统判断，不链 IDE，所以能脱机跑。
+add_executable(test_locator test_locator.cpp)
+target_link_libraries(test_locator PRIVATE mcupack_app Qt6::Test Qt6::Core)
+add_test(NAME locator COMMAND test_locator)
+
 if (MSVC)
   foreach (tgt test_domain test_generator test_settings test_pack_locator test_debugserver
-               test_probedetector)
+               test_probedetector test_locator)
     target_compile_options(${tgt} PRIVATE /utf-8 /W3 /permissive-)
   endforeach ()
 endif ()

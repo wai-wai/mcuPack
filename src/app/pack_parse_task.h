@@ -6,6 +6,8 @@
 
 #pragma once
 
+#include "devicedescriptor.h"
+
 #include <QString>
 #include <QStringList>
 #include <QThread>
@@ -36,6 +38,8 @@ public:
 
     // 只在 finished 之后由主线程调用
     PackParseResult result() const { return m_result; }
+    // v2.29：完整索引（不只是摘要）。向导拿它 prime 进 PackLocator，之后 UI 线程只是查表。
+    const Domain::DeviceIndex &deviceIndex() const { return m_index; }
 
 protected:
     void run() override;
@@ -43,6 +47,7 @@ protected:
 private:
     QString m_packPath;
     PackParseResult m_result;
+    Domain::DeviceIndex m_index;
 };
 
 } // namespace McuPack::App

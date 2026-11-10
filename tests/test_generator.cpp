@@ -171,6 +171,14 @@ void GeneratorTests::generateF103Ze()
     QVERIFY(ld.contains(QStringLiteral("__ROM_SIZE = 0x00080000")));
     QVERIFY(ld.contains(QStringLiteral("__RAM_SIZE = 0x00010000")));
 
+    // v2.29：产物后缀只能走 target 属性。工具链文件里设 CMAKE_EXECUTABLE_SUFFIX 会被
+    // CMake 在 project() 之后清掉（配置完 target 的 SUFFIX 仍是 S-NOTFOUND），
+    // 所以生成器必须在 add_executable 之后用 set_target_properties 钉一次。
+    const QString cmakeLists = readFile(out + QStringLiteral("/CMakeLists.txt"));
+    QVERIFY2(cmakeLists.contains(
+                 QStringLiteral("set_target_properties(${PROJECT_NAME} PROPERTIES SUFFIX \".elf\")")),
+             qPrintable(cmakeLists.left(400)));
+
     // M60：内核参数与 newlib 开关必须由 ToolchainProfile + ToolchainProbe 的结果落盘，
     // 不能靠生成时手写。这里的 gccDir 是本机 12.3，nano/nosys 两套 specs 都在 → 应为 ON。
     const QString presets = readFile(out + QStringLiteral("/CMakePresets.json"));

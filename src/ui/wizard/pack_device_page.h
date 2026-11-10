@@ -20,6 +20,7 @@ class QTextBrowser;
 namespace McuPack::App {
 class SettingsStore;
 class PackScanTask;
+class PackParseTask;
 }
 
 namespace McuPack::Ui {
@@ -45,6 +46,9 @@ private:
     void startScan();
     void fillPacks();
     void fillDevices();
+    // v2.29：解析 zip 挪到 worker 线程；UI 线程只做 populateDevices() 的填表
+    void startIndexLoad(const QString &packPath);
+    void populateDevices();
     void showFacts();
     void refreshState();
 
@@ -58,6 +62,8 @@ private:
     QTextBrowser *m_facts = nullptr;
     QLabel *m_status = nullptr;
     App::PackScanTask *m_task = nullptr;
+    App::PackParseTask *m_parseTask = nullptr;        // v2.29：单 pack 解析（worker 线程）
+    const Domain::DeviceIndex *m_index = nullptr;     // 指向 m_locator 的缓存，prime 之后稳定
     const Domain::DeviceDescriptor *m_device = nullptr;
 };
 

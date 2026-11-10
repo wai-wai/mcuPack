@@ -34,11 +34,12 @@ void PackParseTask::run()
     }
 
     QString error;
-    const Domain::DeviceIndex index = Domain::PdscReader::parse(xml, &error);
+    m_index = Domain::PdscReader::parse(xml, &error);
     if (!error.isEmpty()) {
         m_result.error = error;
         return;
     }
+    const Domain::DeviceIndex &index = m_index;
 
     m_result.packName = index.packName;
     m_result.packVersion = index.packVersion;
