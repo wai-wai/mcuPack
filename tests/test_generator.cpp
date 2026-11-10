@@ -175,6 +175,19 @@ void GeneratorTests::generateF103Ze()
     QCOMPARE(dev.value(QStringLiteral("name")).toString(), QStringLiteral("STM32F103ZE"));
     QCOMPARE(doc.object().value(QStringLiteral("template")).toString(), QStringLiteral("reg"));
 
+    // §6.13.3 P5 的 6 个字段必须有落点，否则"向导收集了但没人用"就是同一类缺陷。
+    const QJsonObject dbg = doc.object().value(QStringLiteral("debug")).toObject();
+    QCOMPARE(dbg.value(QStringLiteral("backend")).toString(), QStringLiteral("pyocd"));
+    QCOMPARE(dbg.value(QStringLiteral("portBase")).toInt(), 3333);
+    QVERIFY(dbg.value(QStringLiteral("freezeWatchdog")).toBool());
+    QVERIFY(dbg.value(QStringLiteral("flashVerify")).toBool());
+    QCOMPARE(dbg.value(QStringLiteral("timeoutSec")).toInt(), 30);
+    QVERIFY(dbg.contains(QStringLiteral("probeSerial")));
+
+    const QJsonObject rt = doc.object().value(QStringLiteral("runtime")).toObject();
+    QCOMPARE(rt.value(QStringLiteral("printfUart")).toString(), QStringLiteral("USART1"));
+    QCOMPARE(rt.value(QStringLiteral("led")).toObject().value(QStringLiteral("pin")).toInt(), 5);
+
     const QJsonObject tool = doc.object().value(QStringLiteral("toolchain")).toObject();
     QCOMPARE(tool.value(QStringLiteral("profile")).toString(), QStringLiteral("gcc-arm"));
     QVERIFY(!tool.value(QStringLiteral("version")).toString().isEmpty());

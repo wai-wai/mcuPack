@@ -914,7 +914,24 @@ GenerationResult ProjectGenerator::generate(const GenerationRequest &req)
     QJsonObject rt;
     rt[QStringLiteral("hseHz")] = static_cast<double>(req.hseHz);
     rt[QStringLiteral("interrupts")] = peripheralCount;
+    rt[QStringLiteral("printfUart")] = req.printfUart;
+    QJsonObject led;
+    led[QStringLiteral("port")] = req.ledPort;
+    led[QStringLiteral("pin")] = req.ledPin;
+    led[QStringLiteral("activeLow")] = req.ledActiveLow;
+    rt[QStringLiteral("led")] = led;
     root[QStringLiteral("runtime")] = rt;
+
+    // §6.13.3 P5 的 6 个字段在这里落地。P0-3 的 RunConfiguration 读这一段，
+    // 不再从 QSettings 里猜（工程跟着人走，设置跟着机器走，别混）。
+    QJsonObject dbg;
+    dbg[QStringLiteral("backend")] = req.debugBackend;
+    dbg[QStringLiteral("probeSerial")] = req.probeSerial;
+    dbg[QStringLiteral("portBase")] = req.portBase;
+    dbg[QStringLiteral("freezeWatchdog")] = req.freezeWatchdog;
+    dbg[QStringLiteral("flashVerify")] = req.flashVerify;
+    dbg[QStringLiteral("timeoutSec")] = req.debugTimeoutSec;
+    root[QStringLiteral("debug")] = dbg;
 
     const QString json = QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Indented))
                              .replace(QLatin1String("\n"), kCrLf);

@@ -1,0 +1,120 @@
+// Copyright (C) 2026 mcuPlugin project
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "wizard/summary_page.h"
+
+#include "template_catalog.h"
+#include "wizard/debug_page.h"
+#include "wizard/pack_device_page.h"
+#include "wizard/project_page.h"
+#include "wizard/template_page.h"
+#include "wizard/toolchain_page.h"
+
+#include <QDir>
+#include <QFileInfo>
+#include <QTextBrowser>
+#include <QVBoxLayout>
+
+namespace McuPack::Ui {
+
+SummaryPage::SummaryPage(ProjectPage *project, PackDevicePage *device, TemplatePage *tpl,
+                         ToolchainPage *tool, DebugPage *debug, QWidget *parent)
+    : QWizardPage(parent)
+    , m_project(project)
+    , m_device(device)
+    , m_template(tpl)
+    , m_toolchain(tool)
+    , m_debug(debug)
+{
+    setTitle(tr("P6 · 汇总"));
+    setSubTitle(tr("点「完成」后才会写盘；写盘只由 ProjectGenerator 做。"));
+
+    m_view = new QTextBrowser(this);
+    m_view->setOpenExternalLinks(false);
+
+    QVBoxLayout *root = new QVBoxLayout(this);
+    root->addWidget(m_view);
+}
+
+void SummaryPage::initializePage()
+{
+    QStringList lines;
+    lines << QStringLiteral("<h3>%1</h3>").arg(tr("将要生成"));
+
+    // ---- 工程 ----
+    const QString out = m_project->outputDir();
+    lines << QStringLiteral("<b>%1</b> %2").arg(tr("目录："),
+                                                QDir::toNativeSeparators(out).toHtmlEscaped());
+    if (m_project->projectName().isEmpty())
+        lines << tr("工程名：留空 → 用器件名小写");
+    else
+        lines << tr("工程名：%1").arg(m_project->projectName().toHtmlEscaped());
+
+    const QFileInfo outInfo(out);
+    if (outInfo.exists() && !QDir(out).isEmpty() && !m_project->overwrite()) {
+        lines << QStringLiteral("<span style='color:#c0392b'>%1</span>")
+                     .arg(tr("冲突：目标目录已有文件，且没有勾选覆盖 → 生成会被拒绝"));
+    }
+
+    // ---- 器件 ----
+    if (const Domain::DeviceDescriptor *dev = m_device->device()) {
+        lines << tr("器件：%1（%2）").arg(dev->name, dev->packName + QLatin1Char('@')
+                                                          + dev->packVersion);
+        lines << tr("Flash / RAM：%1 KB / %2 KB").arg(dev->codeSizeBytes() / 1024)
+                     .arg(dev->dataSizeBytes() / 1024);
+    } else {
+        lines << QStringLiteral("<span style='color:#c0392b'>%1</span>").arg(tr("还没选器件"));
+    }
+
+    // ---- 模板与时钟 ----
+    App::TemplateSpec spec;
+    const QString tpl = App::TemplateCatalog::find(m_template->kind(), &spec)
+                            ? spec.displayName
+                            : QStringLiteral("?");
+    lines << tr("模板：%1；HSE %2 MHz").arg(tpl).arg(m_template->hseHz() / 1000000);
+    lines << tr("栈 %1 KB / 堆 %2 KB").arg(m_template->stackSize() / 1024)
+                 .arg(m_template->heapSize() / 1024);
+    lines << tr("printf：%1").arg(m_template->printfUart() == QLatin1String("-")
+                                     ? tr("关闭")
+                                     : m_template->printfUart());
+    lines << tr("LED：%1").arg(m_template->ledPort() == QLatin1String("-")
+                                   ? tr("不点灯")
+                                   : QStringLiteral("P%1%2%3")
+                                         .arg(m_template->ledPort())
+                                         .arg(m_template->ledPin())
+                                         .arg(m_template->ledActiveLow() ? tr("（低电平点亮）")
+                                                                         : QString()));
+
+    // ---- 工具链 ----
+    lines << tr("gcc：%1（%2）")
+                 .arg(QDir::toNativeSeparators(m_toolchain->gccDir()),
+                      m_toolchain->probeOk() ? tr("已探测可用")
+                                             : (m_toolchain->probed() ? tr("探测不可用")
+                                                                      : tr("未探测，生成器会再探一次")));
+    lines << tr("优化：debug %1 / release %2；C 标准 %3")
+                 .arg(m_toolchain->optLevelDebug(), m_toolchain->optLevelRelease(),
+                      m_toolchain->cStd());
+
+    // ---- 调试 ----
+    lines << tr("调试：%1；端口 %2；超时 %3 s；%4%5")
+                 .arg(m_debug->backend())
+                 .arg(m_debug->portBase())
+                 .arg(m_debug->debugTimeoutSec())
+                 .arg(m_debug->freezeWatchdog() ? tr("冻结看门狗；") : QString())
+                 .arg(m_debug->flashVerify() ? tr("烧录校验") : tr("不校验"));
+
+    // ---- 文件 ----
+    lines << QStringLiteral("<hr><b>%1</b>").arg(tr("生成器会落盘这些（实际清单以生成结果为准）："));
+    lines << QStringLiteral("CMakeLists.txt · CMakePresets.json · README.md · "
+                            "cmake/arm-none-eabi.cmake · ld/&lt;器件&gt;.ld · "
+                            "src/{startup,system_clock,syscalls,main}.c · "
+                            "include/{器件头, system_stm32f10x.h, core_*.h, cmsis_*.h} · "
+                            "mcupack/mcu_project.json");
+    lines << QStringLiteral("<i>%1</i>")
+                 .arg(tr("实际 Flash/RAM 占用要等编译后才知道（生成阶段没有 size 结果），"
+                         "所以这里不给预测数字。"));
+
+    m_view->setHtml(lines.join(QStringLiteral("<br>")));
+}
+
+} // namespace McuPack::Ui

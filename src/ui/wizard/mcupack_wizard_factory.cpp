@@ -6,9 +6,12 @@
 #include "generation_defaults.h"
 #include "project_generator.h"
 #include "settings_store.h"
+#include "wizard/debug_page.h"
 #include "wizard/pack_device_page.h"
 #include "wizard/project_page.h"
+#include "wizard/summary_page.h"
 #include "wizard/template_page.h"
+#include "wizard/toolchain_page.h"
 
 #include <coreplugin/basefilewizard.h>
 #include <utils/filepath.h>
@@ -40,6 +43,10 @@ Core::BaseFileWizard *McuPackWizardFactory::create(const Core::WizardDialogParam
     auto *projectPage = new ProjectPage(*m_settings, wizard);
     auto *devicePage = new PackDevicePage(*m_settings, wizard);
     auto *templatePage = new TemplatePage(*m_settings, wizard);
+    auto *toolPage = new ToolchainPage(*m_settings, wizard);
+    auto *debugPage = new DebugPage(*m_settings, wizard);
+    auto *summaryPage = new SummaryPage(projectPage, devicePage, templatePage,
+                                        toolPage, debugPage, wizard);
 
     // P2 选中器件 → P3 立刻拿到 RAM 做“栈+堆 ≤ RAM/4”校验
     connect(devicePage, &PackDevicePage::deviceChanged,
@@ -48,6 +55,9 @@ Core::BaseFileWizard *McuPackWizardFactory::create(const Core::WizardDialogParam
     wizard->addPage(projectPage);
     wizard->addPage(devicePage);
     wizard->addPage(templatePage);
+    wizard->addPage(toolPage);
+    wizard->addPage(debugPage);
+    wizard->addPage(summaryPage);
     return wizard;
 }
 
@@ -56,7 +66,9 @@ Utils::Result<Core::GeneratedFiles> McuPackWizardFactory::generateFiles(const QW
     const auto *projectPage = wizard->findChild<const ProjectPage *>();
     const auto *devicePage = wizard->findChild<const PackDevicePage *>();
     const auto *templatePage = wizard->findChild<const TemplatePage *>();
-    if (!projectPage || !devicePage || !templatePage)
+    const auto *toolPage = wizard->findChild<const ToolchainPage *>();
+    const auto *debugPage = wizard->findChild<const DebugPage *>();
+    if (!projectPage || !devicePage || !templatePage || !toolPage || !debugPage)
         return Utils::make_unexpected(tr("向导页面不完整，无法生成。"));
 
     App::GenerationRequest req;
@@ -75,16 +87,19 @@ Utils::Result<Core::GeneratedFiles> McuPackWizardFactory::generateFiles(const QW
     req.ledPin = templatePage->ledPin();
     req.ledActiveLow = templatePage->ledActiveLow();
 
-    req.gccDir = m_settings->gccDir();
+    // P4 / P5 的数据一律从页面读：设置页只是它们的默认值来源。
+    req.gccDir = toolPage->gccDir();
     req.cmsisIncludeDir = m_settings->cmsisIncludeDir();
     req.toolchainFile = App::GenerationDefaults::toolchainFile();
-    req.optLevelDebug = m_settings->optLevelDebug();
-    req.optLevelRelease = m_settings->optLevelRelease();
-    req.cStd = m_settings->cStd();
-    req.debugBackend = m_settings->debugBackend();
-    req.portBase = m_settings->portBase();
-    req.freezeWatchdog = m_settings->freezeWatchdog();
-    req.flashVerify = m_settings->flashVerify();
+    req.optLevelDebug = toolPage->optLevelDebug();
+    req.optLevelRelease = toolPage->optLevelRelease();
+    req.cStd = toolPage->cStd();
+    req.debugBackend = debugPage->backend();
+    req.probeSerial = debugPage->probeSerial();
+    req.portBase = debugPage->portBase();
+    req.freezeWatchdog = debugPage->freezeWatchdog();
+    req.flashVerify = debugPage->flashVerify();
+    req.debugTimeoutSec = debugPage->debugTimeoutSec();
 
     if (req.outputDir.isEmpty())
         return Utils::make_unexpected(tr("目录为空。"));

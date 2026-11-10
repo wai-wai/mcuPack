@@ -49,6 +49,7 @@ struct GenerationRequest
     int portBase = 3333;                              // GDB Server 起始端口（§6.6.4）
     bool freezeWatchdog = true;                       // 调试时冻结 IWDG（D31 建议③）
     bool flashVerify = true;                          // 烧录后校验
+    int debugTimeoutSec = 30;                         // 调试会话超时（§6.6.4）
 
     // 空 = 不写进 preset（让 CMake 从 PATH 找 ninja）；非空才会覆盖。
     // 早先这里写死了 D:/Qt/Tools/Ninja/ninja.exe，换台机器就崩，违反 D27。

@@ -58,6 +58,8 @@ add_library(mcupack_app STATIC
   app/generation_defaults.cpp
   app/thread_stop.h
   app/thread_stop.cpp
+  app/toolchain_probe_task.h
+  app/toolchain_probe_task.cpp
 )
 target_include_directories(mcupack_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/app)
 target_link_libraries(mcupack_app PUBLIC mcupack_infra)
@@ -72,6 +74,12 @@ add_library(mcupack_ui STATIC
   ui/wizard/pack_device_page.cpp
   ui/wizard/template_page.h
   ui/wizard/template_page.cpp
+  ui/wizard/toolchain_page.h
+  ui/wizard/toolchain_page.cpp
+  ui/wizard/debug_page.h
+  ui/wizard/debug_page.cpp
+  ui/wizard/summary_page.h
+  ui/wizard/summary_page.cpp
   ui/wizard/mcupack_wizard_factory.h
   ui/wizard/mcupack_wizard_factory.cpp
 )
