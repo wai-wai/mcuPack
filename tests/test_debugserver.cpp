@@ -17,7 +17,11 @@ using McuPack::Infra::DebugServerSupervisor;
 using McuPack::Infra::buildDebugServerPlan;
 using McuPack::Infra::debugBackendFromName;
 using McuPack::Infra::debugBackendName;
+using McuPack::Infra::buildGdbArguments;
+using McuPack::Infra::GdbSessionOptions;
+using McuPack::Infra::parseListeningPort;
 using McuPack::Infra::pickFreeTcpPort;
+using McuPack::Infra::splitCompleteLines;
 
 namespace {
 
@@ -174,6 +178,65 @@ void TestDebugServer::supervisorFailsWhenServerStaysSilent()
     QCOMPARE(readySpy.count(), 0);
     QVERIFY(sup.lastError().contains(QStringLiteral("listening")));
     QVERIFY(!sup.isRunning());         // 失败路径也得把进程收干净
+}
+
+void TestDebugServer::gdbArgumentsUseThePortServerActuallyListens()
+{
+    // 这条是 v2.27 的回归锚：端口被占到 3491、顺延到 3492 之后，
+    // gdb 的命令行里必须出现 3492。旧代码拿的是用户填的 3491，gdb 会连到别人的进程上去。
+    GdbSessionOptions options;
+    options.elfPath = QStringLiteral("C:/build/stm32f103ze");
+    options.gdbPort = 3492;
+
+    const QStringList args = buildGdbArguments(options);
+    const QString joined = args.join(QLatin1Char(' '));
+    QVERIFY2(joined.contains(QStringLiteral("target extended-remote localhost:3492")),
+             qPrintable(joined));
+    QVERIFY2(!joined.contains(QStringLiteral("localhost:3491")), qPrintable(joined));
+    QVERIFY(args.contains(QStringLiteral("break main")));
+    QVERIFY(args.contains(QStringLiteral("bt")));
+    QCOMPARE(args.last(), options.elfPath);   // 可执行文件在最后，gdb 才认
+}
+
+void TestDebugServer::gdbArgumentsHonourNoLoadAndNoMonitor()
+{
+    GdbSessionOptions options;
+    options.elfPath = QStringLiteral("C:/build/stm32f103ze");
+    options.gdbPort = 3333;
+    options.monitorResetHalt = false;
+    options.loadImage = false;
+
+    const QString joined = buildGdbArguments(options).join(QLatin1Char(' '));
+    QVERIFY2(!joined.contains(QStringLiteral("monitor reset halt")), qPrintable(joined));
+    QVERIFY2(!joined.contains(QStringLiteral("load")), qPrintable(joined));
+    QVERIFY(joined.contains(QStringLiteral("break main")));
+}
+
+void TestDebugServer::halfLineIsNotTreatedAsALine()
+{
+    // QProcess 按管道块投递："listening on port 3333" 完全可能被切成两次到达。
+    // 缺行缓冲时两半都匹配不上，表现是"明明在 listen 却等满 15 s 超时"。
+    QString buffer = QStringLiteral("GDB server listening on po");
+    QCOMPARE(splitCompleteLines(buffer).size(), 0);          // 半行不算一行
+    QCOMPARE(buffer, QStringLiteral("GDB server listening on po"));   // 尾巴要留着
+
+    buffer += QStringLiteral("rt 3333\r\n");
+    const QStringList lines = splitCompleteLines(buffer);
+    QCOMPARE(lines.size(), 1);
+    QCOMPARE(lines.first(), QStringLiteral("GDB server listening on port 3333"));
+    QVERIFY(buffer.isEmpty());
+    QCOMPARE(parseListeningPort(lines.first()), 3333);
+}
+
+void TestDebugServer::listeningPortIgnoresUnrelatedNumbers()
+{
+    // 日志里别的数字不能当端口：器件 UID、PID、波特率都出现过。
+    QCOMPARE(parseListeningPort(QStringLiteral("Connecting to probe UID 1234567890")), 0);
+    QCOMPARE(parseListeningPort(QStringLiteral("[mcupack] boot at 12000000 Hz")), 0);
+    QCOMPARE(parseListeningPort(QStringLiteral("GDB server listening on port 3333")), 3333);
+    QCOMPARE(parseListeningPort(QStringLiteral("Listening on TCP/IP port 3492")), 3492);
+    // 超范围的数字不当端口
+    QCOMPARE(parseListeningPort(QStringLiteral("listening on port 99999")), 0);
 }
 
 void TestDebugServer::stopIsIdempotent()

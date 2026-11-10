@@ -199,6 +199,37 @@ QString startupSources(const QVector<QString> &vectors, const QString &device)
     return out.join(kCrLf) + kCrLf;
 }
 
+// 合成 system_stm32f10x.h：器件头 include 它，但部分 pack 里没有这个文件（M63）。
+// 只声明、不定义 —— 实现仍在 src/system_clock.c，避免和 ST 原版头重复。
+static QString systemHeaderSource(const QString &deviceHeader)
+{
+    QString out;
+    QTextStream stream(&out);
+    stream << "/* 由 mcuPack 生成器合成：" << deviceHeader << " 会无条件 #include 本头，\n"
+           << "   但这个 pack 的 Device/Include 里没有它。声明与 src/system_clock.c 一一对应。\n"
+           << "   不要换成 ST 原版 system_stm32f10x.h —— 原版自带 SystemInit 与 HSE_VALUE\n"
+           << "   配置，会和 src/system_clock.c 重复定义。 */\n"
+           << "#ifndef SYSTEM_STM32F10X_H\n"
+           << "#define SYSTEM_STM32F10X_H\n"
+           << "\n"
+           << "#include <stdint.h>\n"
+           << "\n"
+           << "#ifdef __cplusplus\n"
+           << "extern \"C\" {\n"
+           << "#endif\n"
+           << "\n"
+           << "extern uint32_t SystemCoreClock;\n"
+           << "extern void SystemInit(void);\n"
+           << "extern void SystemCoreClockUpdate(void);\n"
+           << "\n"
+           << "#ifdef __cplusplus\n"
+           << "}\n"
+           << "#endif\n"
+           << "\n"
+           << "#endif /* SYSTEM_STM32F10X_H */\n";
+    return out;
+}
+
 QString systemClockSource(const QString &deviceHeader, quint32 hseHz)
 {
     QStringList out;
@@ -841,6 +872,19 @@ GenerationResult ProjectGenerator::generate(const GenerationRequest &req)
         const QString name = QFileInfo(entry).fileName();
         if (!writeText(outDir + QStringLiteral("/include/") + name, QString::fromUtf8(pack.read(entry)), res))
             return res;
+    }
+
+    // ---- 6.1 器件头会无条件 #include "system_stm32f10x.h"，但不少 pack（以及本项目
+    // 的测试夹具）的 Device/Include 里只有器件头。缺它的话，生成成功、configure 成功，
+    // 第一次编译就 fatal error，而生成日志里一条警告都没有（M63）。
+    // SystemInit / SystemCoreClockUpdate 本来就是我们在 src/system_clock.c 里自己写的，
+    // 所以这张头的声明顺势由生成器给出，不去引 ST 原版文件（会和自写实现重复定义）。
+    const QString systemHeaderPath = outDir + QStringLiteral("/include/system_stm32f10x.h");
+    if (!QFileInfo::exists(systemHeaderPath)) {
+        if (!writeText(systemHeaderPath, systemHeaderSource(headerName), res))
+            return res;
+        res.warnings << QStringLiteral("pack 的 Device/Include 里没有 system_stm32f10x.h，"
+                                       "已按 src/system_clock.c 的实现合成一份声明头");
     }
 
     const QString cmsisDir = req.cmsisIncludeDir;

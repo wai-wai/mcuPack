@@ -127,6 +127,64 @@ int pickFreeTcpPort(int preferredPort, int maxTries)
     return preferredPort;   // 全被占：让 server 自己去报错，别在这里假装成功
 }
 
+QStringList buildGdbArguments(const GdbSessionOptions &options)
+{
+    QStringList args{QStringLiteral("-batch"), QStringLiteral("-nx")};
+
+    QStringList commands;
+    commands << QStringLiteral("set confirm off") << QStringLiteral("set pagination off");
+    commands << (options.useExtendedRemote
+                      ? QStringLiteral("target extended-remote localhost:%1")
+                            .arg(options.gdbPort)
+                      : QStringLiteral("target remote localhost:%1").arg(options.gdbPort));
+    if (options.monitorResetHalt)
+        commands << QStringLiteral("monitor reset halt");
+    if (options.loadImage)
+        commands << QStringLiteral("load");
+    commands << QStringLiteral("break main") << QStringLiteral("continue")
+             << QStringLiteral("info registers pc") << QStringLiteral("bt");
+
+    for (const QString &command : commands)
+        args << QStringLiteral("-ex") << command;
+    args << options.elfPath;
+    return args;
+}
+
+int parseListeningPort(const QString &line)
+{
+    // pyOCD: "GDB server listening on port 3333" / JLink: "Listening on TCP/IP port 3333"
+    static const QRegularExpression re(QStringLiteral("listening[^0-9]{0,40}(\\d{2,5})"),
+                                       QRegularExpression::CaseInsensitiveOption);
+    const QRegularExpressionMatch match = re.match(line);
+    if (!match.hasMatch())
+        return 0;
+    const int reported = match.captured(1).toInt();
+    // 端口必须落在合法区间：日志里别的数字（PID、速率、器件编号）被正则蹭到时要当没看见，
+    // 否则会把一个假端口当成"已就绪"，gdb 就去连那个号。
+    if (reported < 1 || reported > 65535)
+        return 0;
+    return reported;
+}
+
+QStringList splitCompleteLines(QString &buffer)
+{
+    QStringList lines;
+    int newline = -1;
+    while ((newline = buffer.indexOf(QLatin1Char('\n'))) >= 0) {
+        QString line = buffer.left(newline);
+        if (line.endsWith(QLatin1Char('\r')))
+            line.chop(1);
+        buffer.remove(0, newline + 1);
+        if (!line.trimmed().isEmpty())
+            lines << line.trimmed();
+    }
+    // 一直不换行的输出（进度条之类）：只保留尾巴，别让它把内存吃穿，
+    // 也别把半行当整行去匹配端口。
+    if (buffer.size() > 8192)
+        buffer = buffer.right(1024);
+    return lines;
+}
+
 DebugServerSupervisor::DebugServerSupervisor(QObject *parent)
     : QObject(parent)
 {
@@ -278,13 +336,11 @@ void DebugServerSupervisor::pumpOutput()
 {
     if (!m_process)
         return;
-    const QString chunk = QString::fromLocal8Bit(m_process->readAllStandardOutput());
-    for (const QString &line : chunk.split(QLatin1Char('\n'))) {
-        const QString trimmed = line.trimmed();
-        if (trimmed.isEmpty())
-            continue;
-        appendLog(trimmed);
-        handleReadyLine(trimmed);
+    m_outBuffer += QString::fromLocal8Bit(m_process->readAllStandardOutput());
+    const QStringList lines = splitCompleteLines(m_outBuffer);
+    for (const QString &line : lines) {
+        appendLog(line);
+        handleReadyLine(line);
     }
 }
 
@@ -299,18 +355,13 @@ void DebugServerSupervisor::handleReadyLine(const QString &line)
 {
     if (m_readyEmitted)
         return;
-    // pyOCD: "GDB server listening on port 3333" / JLink: "Listening on TCP/IP port 3333"
-    static const QRegularExpression re(QStringLiteral("listening[^0-9]{0,40}(\\d{2,5})"),
-                                       QRegularExpression::CaseInsensitiveOption);
-    const QRegularExpressionMatch m = re.match(line);
-    if (!m.hasMatch())
+    const int reported = parseListeningPort(line);
+    if (reported <= 0)
         return;
     m_readyEmitted = true;
     if (m_readyTimer)
         m_readyTimer->stop();
-    const int reported = m.captured(1).toInt();
-    if (reported > 0)
-        m_gdbPort = reported;
+    m_gdbPort = reported;
     emit ready(m_gdbPort);
 }
 

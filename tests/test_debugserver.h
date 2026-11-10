@@ -20,6 +20,12 @@ private slots:
     void portBumpsWhenPreferredIsTaken();
     void backendNamesRoundTrip();
 
+    // v2.27：这一组盯的是"顺延之后，gdb 连的还是不是那个端口"
+    void gdbArgumentsUseThePortServerActuallyListens();
+    void gdbArgumentsHonourNoLoadAndNoMonitor();
+    void halfLineIsNotTreatedAsALine();
+    void listeningPortIgnoresUnrelatedNumbers();
+
     void supervisorReportsReadyThenReaps();
     void supervisorFailsWhenServerStaysSilent();
     void stopIsIdempotent();

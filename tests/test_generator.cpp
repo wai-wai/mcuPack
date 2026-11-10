@@ -137,11 +137,21 @@ void GeneratorTests::generateF103Ze()
                                   QStringLiteral("/src/system_clock.c"),
                                   QStringLiteral("/ld/stm32f103ze.ld"),
                                   QStringLiteral("/include/stm32f10x.h"),
+                                  // M63：夹具的 Device/Include 里没有 system_stm32f10x.h，
+                                  // 而 stm32f10x.h 无条件 include 它 —— 生成器必须自己合成，
+                                  // 否则全新 clone 生成出来的工程第一次编译就 fatal error。
+                                  QStringLiteral("/include/system_stm32f10x.h"),
                                   QStringLiteral("/include/core_cm3.h"),
                                   QStringLiteral("/cmake/arm-none-eabi.cmake"),
                                   QStringLiteral("/mcupack/mcu_project.json")};
     for (const QString &rel : expected)
         QVERIFY2(QFileInfo::exists(out + rel), qPrintable(rel));
+
+    // 合成的头只给声明，实现仍在 system_clock.c（不能和 ST 原版头重复定义）
+    const QString systemHeader = readFile(out + QStringLiteral("/include/system_stm32f10x.h"));
+    QVERIFY(systemHeader.contains(QStringLiteral("extern void SystemInit(void);")));
+    QVERIFY(systemHeader.contains(QStringLiteral("extern uint32_t SystemCoreClock;")));
+    QVERIFY(!systemHeader.contains(QStringLiteral("void SystemInit(void)\n{")));
 
     const QString startup = readFile(out + QStringLiteral("/src/startup.c"));
     QVERIFY(startup.contains(QStringLiteral("g_pfnVectors")));

@@ -22,6 +22,7 @@
 #include <QFileInfo>
 #include <QProcess>
 #include <QStandardPaths>
+#include <QTcpSocket>
 #include <QTextStream>
 #include <QThread>
 #include <QTimer>
@@ -42,6 +43,24 @@ QStringList splitBySemicolon(const QString &s)
     for (const QString &p : s.split(QLatin1Char(';'), Qt::SkipEmptyParts))
         parts << p.trimmed();
     return parts;
+}
+
+// 连上就立刻断开：QEMU 的 gdbstub 一次只服务一个连接，我们只是"探一下门在不在"。
+bool portAcceptsConnections(int port, int waitMs)
+{
+    QElapsedTimer timer;
+    timer.start();
+    while (timer.elapsed() < waitMs) {
+        QTcpSocket probe;
+        probe.connectToHost(QStringLiteral("127.0.0.1"), static_cast<quint16>(port));
+        if (probe.waitForConnected(200)) {
+            probe.abort();
+            QThread::msleep(120);   // 让 server 把上一个连接放掉，gdb 随后才好连
+            return true;
+        }
+        QThread::msleep(150);
+    }
+    return false;
 }
 
 void usage()
@@ -161,25 +180,18 @@ int main(int argc, char **argv)
         return 5;
     }
 
-    QStringList gdbCommands;
-    gdbCommands << QStringLiteral("set confirm off")
-                << QStringLiteral("set pagination off")
-                << QStringLiteral("target extended-remote localhost:%1").arg(port);
-    if (!noMonitor)
-        gdbCommands << QStringLiteral("monitor reset halt");
-    if (!noLoad)
-        gdbCommands << QStringLiteral("load");
-    gdbCommands << QStringLiteral("break main")
-                << QStringLiteral("continue")
-                << QStringLiteral("info registers pc")
-                << QStringLiteral("bt");
+    // 注意：这里只能用"希望端口"做 dry-run；真正跑的时候必须换成 server 实际 listen 的端口，
+    // 见下面 readyPort（v2.27 修的就是这条：原来 port 从头到尾没被 ready 覆盖过）。
+    GdbSessionOptions gdbOptions;
+    gdbOptions.elfPath = elfPath;
+    gdbOptions.gdbPort = port;
+    gdbOptions.useExtendedRemote = true;
+    gdbOptions.monitorResetHalt = !noMonitor;
+    gdbOptions.loadImage = !noLoad;
 
     if (dryRun) {
         out() << "[server] " << plan.executable << ' ' << plan.arguments.join(QLatin1Char(' ')) << Qt::endl;
-        out() << "[gdb] " << gdbPath;
-        for (const QString &c : gdbCommands)
-            out() << " -ex \"" << c << '"';
-        out() << ' ' << elfPath << Qt::endl;
+        out() << "[gdb] " << gdbPath << ' ' << buildGdbArguments(gdbOptions).join(QLatin1Char(' ')) << Qt::endl;
         return 0;
     }
 
@@ -203,12 +215,21 @@ int main(int argc, char **argv)
         return 2;
     }
     if (plan.customCommandLine) {
-        // QEMU 之类不会打印 "listening on port"：不做文本匹配，按 warmup 视为就绪。
-        // 这里不猜"它已经好了"——先明确写出假设，端口对不上时 gdb 会当场报错。
-        QThread::msleep(static_cast<unsigned long>(qMax(200, warmupMs)));
-        readyPort = plan.gdbPort;
-        out() << "[server] 自定义命令行：按 warmup " << qMax(200, warmupMs)
-              << " ms 视为就绪（不做 listening 文本匹配）" << Qt::endl;
+        // QEMU 之类不打印 "listening on port"，所以改成真的去连一次：
+        // 连上才算 ready。进程中途死了就连不上，会走下面的失败分支 ——
+        // 原来这里是无条件 sleep 完就报 ready，进程崩了照样"就绪"（v2.27 修掉）。
+        // 窗口不能只有 warmup：QEMU 这类进程从 exec 到 listen 常要 1~2 s。
+        // 探测是"真去连一次"，所以给足 3 s 也不会假装就绪 —— 连不上就诚实报失败。
+        const int probeMs = qMax(3000, warmupMs);
+        out() << "[server] 自定义命令行：端口探测（最多 " << probeMs << " ms）" << Qt::endl;
+        if (!portAcceptsConnections(plan.gdbPort, probeMs)) {
+            serverError = QStringLiteral("自定义 server 的端口 %1 在 %2 ms 内连不上")
+                              .arg(plan.gdbPort)
+                              .arg(probeMs);
+            readyPort = 0;
+        } else {
+            readyPort = plan.gdbPort;
+        }
     } else {
         loop.exec();
     }
@@ -225,11 +246,8 @@ int main(int argc, char **argv)
     QProcess gdb;
     gdb.setProcessChannelMode(QProcess::MergedChannels);
     gdb.setProgram(gdbPath);
-    QStringList gdbArgs{QStringLiteral("-batch"), QStringLiteral("-nx")};
-    for (const QString &c : gdbCommands)
-        gdbArgs << QStringLiteral("-ex") << c;
-    gdbArgs << elfPath;
-    gdb.setArguments(gdbArgs);
+    gdbOptions.gdbPort = readyPort;   // ← 顺延后的真实端口，别再拿用户填的那个
+    gdb.setArguments(buildGdbArguments(gdbOptions));
 
     const int timeoutMs = qMax(5, timeoutSec) * 1000;
     gdb.start();

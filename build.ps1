@@ -18,6 +18,9 @@
     并用临时工程跑一遍 host_sim（main.c 的点灯/波特率 + system_clock.c 的两条超时分支）
 .PARAMETER NoSim
     配合 -Test：跳过 host_sim（只跑 ctest），用于本机没有 MSVC cl 的场合
+.PARAMETER NoCompile
+    配合 -Test：跳过"真交叉编译"那一步（用夹具生成工程再 arm-none-eabi 编译）。
+    默认不跳：ctest 只断言生成文本，`system_stm32f10x.h` 缺头这类问题它照不出来（M63）。
 .EXAMPLE
     .\build.ps1 -Install -Test
 #>
@@ -25,7 +28,8 @@ param(
     [switch]$Install,
     [switch]$Clean,
     [switch]$Test,
-    [switch]$NoSim
+    [switch]$NoSim,
+    [switch]$NoCompile
 )
 
 $ErrorActionPreference = 'Stop'
@@ -109,15 +113,51 @@ if ($Test) {
     & $ctest --test-dir $BuildDir --output-on-failure
     if ($LASTEXITCODE -ne 0) { throw "ctest 失败（退出码 $LASTEXITCODE）" }
 
+    $GenExe = Join-Path $BuildDir 'src\mcupack_gen.exe'
+    if (-not (Test-Path -LiteralPath $GenExe)) { throw "缺少生成器: $GenExe" }
+    $SimPack = Join-Path $SrcDir 'tests\data\packs\mini-f1.pack'
+    if (-not (Test-Path -LiteralPath $SimPack)) { throw "缺少夹具: $SimPack" }
+
+    # 真交叉编译：ctest 全是文本断言，"夹具缺了 system_stm32f10x.h 导致编不过"这类问题
+    # 只要不进真编译器就永远看不见（M63）。这一步真的生成 + 真的 arm-none-eabi 编译。
+    if (-not $NoCompile) {
+        $GccDir = Join-Path $SrcDir 'tools\sdk\gcc-12.3'
+        if (-not (Test-Path -LiteralPath $GccDir)) {
+            Write-Host '[test] 跳过真交叉编译：没有 tools\sdk\gcc-12.3' -ForegroundColor Yellow
+        } else {
+            $XcOut = Join-Path $env:TEMP 'mcupack-build-xc'
+            if (Test-Path -LiteralPath $XcOut) { Remove-Item -LiteralPath $XcOut -Recurse -Force }
+            $XcLog = Join-Path $BuildDir 'xc-gen.log'
+            Write-Host '[test] 真交叉编译：夹具生成 → cmake → arm-none-eabi-gcc ...' -ForegroundColor Cyan
+            & $GenExe $SimPack --device STM32F103ZE --out $XcOut --hse 8000000 --led E5 --led-active-low `
+                --template reg --gcc $GccDir --toolchain (Join-Path $SrcDir 'cmake\arm-none-eabi.cmake') --force *> $XcLog
+            if ($LASTEXITCODE -ne 0) { throw "真编译前生成失败（退出码 $LASTEXITCODE，见 build\xc-gen.log）" }
+
+            # 生成器必须自己合成这张头：器件头无条件 include 它（M63）
+            $SysHeader = Join-Path $XcOut 'include\system_stm32f10x.h'
+            if (-not (Test-Path -LiteralPath $SysHeader)) { throw "生成工程缺 system_stm32f10x.h：夹具生成的工程编不过" }
+
+            $env:Path = (Join-Path (Split-Path $Ninja -Parent) '') + ';' + $GccDir + '\bin;' + (Join-Path $QtRoot 'bin') + ';' + $env:Path
+            Push-Location $XcOut
+            try {
+                & $CMake --preset debug *> (Join-Path $BuildDir 'xc-cfg.log')
+                if ($LASTEXITCODE -ne 0) { throw "真编译 configure 失败（见 build\xc-cfg.log）" }
+                & $CMake --build --preset debug *> (Join-Path $BuildDir 'xc-build.log')
+                if ($LASTEXITCODE -ne 0) { throw "真编译失败（见 build\xc-build.log）" }
+            } finally { Pop-Location }
+
+            $XcElf = Join-Path $XcOut 'build\debug\stm32f103ze'
+            if (-not (Test-Path -LiteralPath $XcElf)) { throw "真编译没有产出 elf：$XcElf" }
+            $XcSize = (Get-Item -LiteralPath $XcElf).Length
+            Write-Host ('[test] 真编译 OK  ' + [math]::Round($XcSize / 1KB, 1) + ' KB  ' + $XcElf) -ForegroundColor Green
+        }
+    }
+
     # 主机桩仿真：临时生成一份工程，跑 main.c（点灯/波特率）与 system_clock.c（两条超时分支）
     # 这一步是真执行生成出来的 C 代码，ctest 只断言生成文本，代替不了它。
     if (-not $NoSim) {
-        $GenExe = Join-Path $BuildDir 'src\mcupack_gen.exe'
-        if (-not (Test-Path -LiteralPath $GenExe)) { throw "缺少生成器: $GenExe" }
         $SimOut = Join-Path $env:TEMP 'mcupack-build-sim'
         if (Test-Path -LiteralPath $SimOut) { Remove-Item -LiteralPath $SimOut -Recurse -Force }
-        $SimPack = Join-Path $SrcDir 'tests\data\packs\mini-f1.pack'
-        if (-not (Test-Path -LiteralPath $SimPack)) { throw "缺少夹具: $SimPack" }
 
         Write-Host '[test] host_sim 生成临时工程 ...' -ForegroundColor Cyan
         & $GenExe $SimPack --device STM32F103ZET6 --out $SimOut --hse 8000000 --led E5 --led-active-low --force *> (Join-Path $BuildDir 'sim-gen.log')
