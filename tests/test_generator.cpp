@@ -8,6 +8,7 @@
 #include "test_generator.h"
 
 #include "device_resolver.h"
+#include "mcu_project_file.h"
 #include "project_generator.h"
 #include "template_catalog.h"
 
@@ -250,6 +251,80 @@ void GeneratorTests::generationDefaultsFindToolchain()
     // 环境变量优先：指到哪里就用哪里
     const QString root = App::GenerationDefaults::repositoryRoot();
     QVERIFY(QFileInfo::exists(root + QStringLiteral("/cmake/arm-none-eabi.cmake")));
+}
+
+
+// 写端（ProjectGenerator）与读端（McuProject::parse）成对：字段名改一边漏另一边，这里立刻红。
+// P0-3 的 RunConfiguration 就读这份数据，不许它靠猜。
+void GeneratorTests::generatedProjectJsonReadsBack()
+{
+    const QString pack = f1Pack();
+    QVERIFY2(QFileInfo::exists(pack), qPrintable(QStringLiteral("夹具缺失：") + pack));
+
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+
+    App::GenerationRequest req;
+    req.packPath = pack;
+    req.deviceName = QStringLiteral("STM32F103ZET6");
+    req.outputDir = tmp.path();
+    req.projectName = QStringLiteral("readback");
+    req.gccDir = repoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+    req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+    req.cmsisIncludeDir = cmsisInclude();
+    req.hseHz = 8000000;
+    req.ledPort = QStringLiteral("E");
+    req.ledPin = 5;
+    req.ledActiveLow = true;
+    req.debugBackend = QStringLiteral("jlink");
+    req.probeSerial = QStringLiteral("000123456789");
+    req.portBase = 3344;
+    req.freezeWatchdog = false;
+    req.flashVerify = false;
+    req.debugTimeoutSec = 45;
+
+    const App::GenerationResult res = App::ProjectGenerator::generate(req);
+    QVERIFY2(res.ok, qPrintable(res.message));
+
+    const App::McuProject p =
+        App::McuProject::read(tmp.path() + QStringLiteral("/mcupack/mcu_project.json"));
+    QVERIFY2(p.valid, qPrintable(p.error));
+
+    QCOMPARE(p.projectName, QStringLiteral("readback"));
+    QCOMPARE(p.deviceName, QStringLiteral("STM32F103ZE"));
+    QCOMPARE(p.devicePack, QStringLiteral("Keil.STM32F1xx_DFP@2.4.0"));
+    QCOMPARE(p.templateId, QStringLiteral("reg"));
+    QCOMPARE(p.hseHz, 8000000u);
+    QCOMPARE(p.stackSize, 0x400u);
+    QCOMPARE(p.heapSize, 0xC00u);
+    QVERIFY(p.ldScript.endsWith(QStringLiteral(".ld")));
+    QVERIFY(!p.gccDir.contains(QLatin1Char('\\')));   // 读回来统一成正斜杠
+    QCOMPARE(p.printfUart, QStringLiteral("USART1"));
+    QCOMPARE(p.ledPort, QStringLiteral("E"));
+    QCOMPARE(p.ledPin, 5);
+    QVERIFY(p.ledActiveLow);
+    QVERIFY(p.interruptCount > 0);
+
+    QCOMPARE(p.debug.backend, QStringLiteral("jlink"));
+    QCOMPARE(p.debug.probeSerial, QStringLiteral("000123456789"));
+    QCOMPARE(p.debug.portBase, 3344);
+    QVERIFY(!p.debug.freezeWatchdog);
+    QVERIFY(!p.debug.flashVerify);
+    QCOMPARE(p.debug.timeoutSec, 45);
+
+    // 坏输入：不是 mcupack/1、不是 JSON、device.name 空 —— 一律 valid=false 且有原因
+    const auto badSchema = App::McuProject::parse(QStringLiteral("{\"schema\":\"other/1\"}").toUtf8());
+    QVERIFY(!badSchema.valid);
+    QVERIFY(!badSchema.error.isEmpty());
+
+    const auto badJson = App::McuProject::parse(QByteArrayLiteral("{ not json"));
+    QVERIFY(!badJson.valid);
+    QVERIFY(!badJson.error.isEmpty());
+
+    const auto noDevice = App::McuProject::parse(
+        QStringLiteral("{\"schema\":\"mcupack/1\",\"device\":{}}").toUtf8());
+    QVERIFY(!noDevice.valid);
+    QVERIFY(noDevice.error.contains(QStringLiteral("device.name")));
 }
 
 QTEST_MAIN(GeneratorTests)

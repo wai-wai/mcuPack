@@ -60,6 +60,8 @@ add_library(mcupack_app STATIC
   app/thread_stop.cpp
   app/toolchain_probe_task.h
   app/toolchain_probe_task.cpp
+  app/mcu_project_file.h
+  app/mcu_project_file.cpp
 )
 target_include_directories(mcupack_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/app)
 target_link_libraries(mcupack_app PUBLIC mcupack_infra)

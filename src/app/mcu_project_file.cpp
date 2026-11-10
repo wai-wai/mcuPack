@@ -1,0 +1,111 @@
+// Copyright (C) 2026 mcuPlugin project
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "mcu_project_file.h"
+
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
+
+namespace McuPack::App {
+
+namespace {
+
+quint32 toU32(const QJsonValue &v)
+{
+    const double d = v.toDouble();
+    return d <= 0.0 ? 0u : static_cast<quint32>(d);
+}
+
+QString toSlash(QString s)
+{
+    return s.replace(QLatin1Char('\\'), QLatin1Char('/'));
+}
+
+} // namespace
+
+McuProject McuProject::read(const QString &path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        McuProject p;
+        p.error = QStringLiteral("打不开 %1").arg(path);
+        return p;
+    }
+    return parse(file.readAll());
+}
+
+McuProject McuProject::parse(const QByteArray &json)
+{
+    McuProject p;
+    QJsonParseError err{};
+    const QJsonDocument doc = QJsonDocument::fromJson(json, &err);
+    if (err.error != QJsonParseError::NoError) {
+        p.error = QStringLiteral("JSON 解析失败（偏移 %1）：%2")
+                      .arg(err.offset)
+                      .arg(err.errorString());
+        return p;
+    }
+    if (!doc.isObject()) {
+        p.error = QStringLiteral("顶层不是对象");
+        return p;
+    }
+
+    const QJsonObject root = doc.object();
+    const QString schema = root.value(QStringLiteral("schema")).toString();
+    if (schema != QLatin1String("mcupack/1")) {
+        p.error = QStringLiteral("不是 mcupack/1（读到 \"%1\"）").arg(schema);
+        return p;
+    }
+
+    p.projectName = root.value(QStringLiteral("projectName")).toString();
+
+    const QJsonObject dev = root.value(QStringLiteral("device")).toObject();
+    p.deviceName = dev.value(QStringLiteral("name")).toString();
+    p.devicePack = dev.value(QStringLiteral("pack")).toString();
+    p.cpu = dev.value(QStringLiteral("cpu")).toString();
+    p.coreHeader = dev.value(QStringLiteral("coreHeader")).toString();
+    p.svdPath = dev.value(QStringLiteral("svd")).toString();
+    if (p.deviceName.isEmpty()) {
+        p.error = QStringLiteral("device.name 为空（生成的 json 不完整）");
+        return p;
+    }
+
+    p.templateId = root.value(QStringLiteral("template")).toString();
+
+    const QJsonObject tool = root.value(QStringLiteral("toolchain")).toObject();
+    p.gccDir = toSlash(tool.value(QStringLiteral("gccDir")).toString());
+    p.cStd = tool.value(QStringLiteral("std")).toString();
+    p.optLevelDebug = tool.value(QStringLiteral("optLevelDebug")).toString();
+    p.optLevelRelease = tool.value(QStringLiteral("optLevelRelease")).toString();
+
+    const QJsonObject link = root.value(QStringLiteral("link")).toObject();
+    p.ldScript = toSlash(link.value(QStringLiteral("script")).toString());
+    p.stackSize = toU32(link.value(QStringLiteral("stackSize")));
+    p.heapSize = toU32(link.value(QStringLiteral("heapSize")));
+
+    const QJsonObject rt = root.value(QStringLiteral("runtime")).toObject();
+    p.hseHz = toU32(rt.value(QStringLiteral("hseHz")));
+    p.interruptCount = rt.value(QStringLiteral("interrupts")).toInt();
+    p.printfUart = rt.value(QStringLiteral("printfUart")).toString();
+    const QJsonObject led = rt.value(QStringLiteral("led")).toObject();
+    p.ledPort = led.value(QStringLiteral("port")).toString();
+    p.ledPin = led.contains(QStringLiteral("pin")) ? led.value(QStringLiteral("pin")).toInt() : -1;
+    p.ledActiveLow = led.value(QStringLiteral("activeLow")).toBool();
+
+    // v2.22 之前生成的工程没有 debug 段：保留结构体默认值，不报错
+    const QJsonObject dbg = root.value(QStringLiteral("debug")).toObject();
+    if (!dbg.isEmpty()) {
+        p.debug.backend = dbg.value(QStringLiteral("backend")).toString(p.debug.backend);
+        p.debug.probeSerial = dbg.value(QStringLiteral("probeSerial")).toString();
+        p.debug.portBase = dbg.value(QStringLiteral("portBase")).toInt(p.debug.portBase);
+        p.debug.freezeWatchdog = dbg.value(QStringLiteral("freezeWatchdog")).toBool(true);
+        p.debug.flashVerify = dbg.value(QStringLiteral("flashVerify")).toBool(true);
+        p.debug.timeoutSec = dbg.value(QStringLiteral("timeoutSec")).toInt(p.debug.timeoutSec);
+    }
+
+    p.valid = true;
+    return p;
+}
+
+} // namespace McuPack::App

@@ -880,6 +880,7 @@ GenerationResult ProjectGenerator::generate(const GenerationRequest &req)
     root[QStringLiteral("schema")] = QStringLiteral("mcupack/1");
     root[QStringLiteral("generatedBy")] = QStringLiteral("McuPack 0.1.0");
     root[QStringLiteral("generatedAt")] = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
+    root[QStringLiteral("projectName")] = projectName;
     QJsonObject deviceObj;
     deviceObj[QStringLiteral("name")] = dev->name;
     deviceObj[QStringLiteral("variants")] = QJsonArray::fromStringList(dev->variants);

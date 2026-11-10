@@ -18,4 +18,5 @@ private slots:
     void generateVct6UsesSmallerMemory();
     void unimplementedTemplateRejected();
     void generationDefaultsFindToolchain();
+    void generatedProjectJsonReadsBack();
 };
