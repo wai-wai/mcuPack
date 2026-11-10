@@ -72,18 +72,24 @@ public:
     // ---------------------------------------------------------------- 子页 1 环境与路径
     QStringList packRoots() const;          // 空 → 由 toolsRoot 推导（<root>/packs、<root>）
     void setPackRoots(const QStringList &roots);
+    // v2.32：设置页要显示"用户显式填的"，不是"推导出来的"。
+    // 混用两者是踩过的真坑：页面 load 显示推导值 → 用户什么都没改 → 点 OK
+    // 就把推导值固化成显式值，脏检查还会一直报"有未保存改动"。
+    QStringList packRootsRaw() const;
 
     bool packAutoScan() const;              // 默认 true
     void setPackAutoScan(bool on);
 
     QString gccDir() const;                 // 空 → 由 toolsRoot 推导（sdk/gcc-<prefer> 优先）
     void setGccDir(const QString &dir);
+    QString gccDirRaw() const;
 
     QString gccPrefer() const;              // 默认 "12.3"（D27：只当目录名用，不做版本比较）
     void setGccPrefer(const QString &value);
 
     QString cmsisIncludeDir() const;        // 空 → <toolsRoot>/sdk/cmsis/Include
     void setCmsisIncludeDir(const QString &dir);
+    QString cmsisIncludeDirRaw() const;
 
     QString pyocdDir() const;
     void setPyocdDir(const QString &dir);
@@ -162,6 +168,7 @@ public:
     // 路径类默认值需要一个参照物，否则 "空 = tools/packs" 无从推导。
     // 顺序：设置项 → 环境变量 MCUPACK_TOOLS_ROOT → 自动探测（见 guessToolsRoot）
     QString toolsRoot() const;
+    QString toolsRootRaw() const;   // 只读显式值，不猜、不读环境变量
     void setToolsRoot(const QString &root);
 
     // 探测工具根：要求目录下有 sdk/gcc-*/bin/arm-none-eabi-gcc.exe。

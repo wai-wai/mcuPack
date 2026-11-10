@@ -10,14 +10,11 @@ class EnvironmentCheckTask;
 class PackParseTask;
 }
 
-namespace McuPack::Ui {
-class McuPackWizardFactory;
-}
-
 namespace McuPack::Internal {
 
 class McuRunConfigurationFactory;
 
+class WizardFactoryAdapter;
 class McuPackOptionsPage;
 class QtcSettingsBackend;
 
@@ -44,7 +41,7 @@ private:
     McuPackOptionsPage *m_optionsPage = nullptr; // IOptionsPage 不是 QObject，手工持有
     QPointer<App::EnvironmentCheckTask> m_diagTask;    // M61：诊断在 worker 线程跑，防重复点
     QPointer<App::PackParseTask> m_parseTask;          // M61：解析同一份守卫，别叠线程
-    Ui::McuPackWizardFactory *m_wizardFactory = nullptr;  // §6.13.3 新建工程向导
+    WizardFactoryAdapter *m_wizardFactory = nullptr;      // §6.13.3 新建工程向导（ide 适配器）
     QPointer<QObject> m_runConfigFactory;                 // P0-3：Run 配置工厂（RunConfigurationFactory 非 QObject）
 };
 

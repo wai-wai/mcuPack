@@ -55,6 +55,8 @@ add_library(mcupack_app STATIC
   # v2.31：生成器拆分 —— 渲染（纯文本，可断言）与编排分开
   app/project_renderer.h
   app/project_renderer.cpp
+  app/settings_scratch.h
+  app/settings_scratch.cpp
   app/settings_store.h
   app/settings_store.cpp
   app/environment_check.h
@@ -89,8 +91,11 @@ target_link_libraries(mcupack_app PUBLIC mcupack_infra)
 
 # ui 层：只摆控件 + 校验 + 写回 SettingsStore；不认识 cmake、不写工程文件
 add_library(mcupack_ui STATIC
-  ui/settings_page/mcupack_options_page.h
-  ui/settings_page/mcupack_options_page.cpp
+  # v2.32：设置页拆成「纯 Qt 控件」+「ide 适配器」，ui 层不再 include coreplugin
+  ui/settings_page/mcupack_settings_widget.h
+  ui/settings_page/mcupack_settings_widget.cpp
+  ui/settings_page/settings_tabs.h
+  ui/settings_page/settings_tabs.cpp
   ui/wizard/project_page.h
   ui/wizard/project_page.cpp
   ui/wizard/pack_device_page.h
@@ -103,8 +108,6 @@ add_library(mcupack_ui STATIC
   ui/wizard/debug_page.cpp
   ui/wizard/summary_page.h
   ui/wizard/summary_page.cpp
-  ui/wizard/mcupack_wizard_factory.h
-  ui/wizard/mcupack_wizard_factory.cpp
 )
 # ide 层：ProjectExplorer 集成（Run 配置）。它必须认识 IDE 的类型，所以不能放 app。
 add_library(mcupack_ide STATIC
@@ -112,12 +115,23 @@ add_library(mcupack_ide STATIC
   ide/mcurunconfiguration.cpp
   ide/mcurunconfigurationfactory.h
   ide/mcurunconfigurationfactory.cpp
+  # v2.32：向导工厂搬进 ide（BaseFileWizardFactory 是 IDE 类型）
+  ide/wizard_factory/wizard_factory_adapter.h
+  ide/wizard_factory/wizard_factory_adapter.cpp
+  # v2.32：IOptionsPage 的包装（ui 那边只剩纯 QWidget）
+  ide/options_page/options_page_adapter.h
+  ide/options_page/options_page_adapter.cpp
 )
 target_include_directories(mcupack_ide PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/ide)
+# 适配器要组装 ui 的页面类（装配方向：ide → ui，ui 不认识 ide）
+target_include_directories(mcupack_ide PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/ui)
 target_link_libraries(mcupack_ide PUBLIC mcupack_app QtCreator::ProjectExplorer QtCreator::Core)
 
 target_include_directories(mcupack_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/ui)
-target_link_libraries(mcupack_ui PUBLIC mcupack_app QtCreator::Core Qt6::Widgets)
+# ui 只链 app + Widgets：不链 QtCreator::Core 是对上一条纪律的强制检查——
+# 如果哪天有人在 ui/ 里 include 了 coreplugin 头，这里会直接链接失败，
+# 而不是靠人记得"别写"。
+target_link_libraries(mcupack_ui PUBLIC mcupack_app Qt6::Widgets)
 
 # QZipReader 在 Qt6 的私有头里（QtCore模块内），且该类是 Q_CORE_EXPORT，可直接用。
 # 当前 Qt 安装没有导出 Qt6::CorePrivate 目标，这里从头目录推算私有头路径：

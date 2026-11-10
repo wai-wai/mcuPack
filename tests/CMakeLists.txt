@@ -20,7 +20,7 @@ add_test(NAME generator COMMAND test_generator)
 
 # §6.13.6 第 1 步：设置存储（默认值推导 / 脏检查快照 / 越界钳制），完全脱机
 add_executable(test_settings test_settings.cpp)
-target_link_libraries(test_settings PRIVATE mcupack_app Qt6::Test Qt6::Core)
+target_link_libraries(test_settings PRIVATE mcupack_app Qt6::Test Qt6::Core Qt6::Widgets)
 add_test(NAME settings COMMAND test_settings)
 
 # §6.13.6 第 2 步：Pack 索引（只给根目录也能列出 pack 与器件；夹具缺失即失败）
@@ -63,9 +63,22 @@ add_executable(test_usecases test_usecases.cpp)
 target_link_libraries(test_usecases PRIVATE mcupack_app Qt6::Test Qt6::Core)
 add_test(NAME usecases COMMAND test_usecases)
 
+# 分层纪律的可执行版本（v2.32）：扫源码断言 ui/ 不 include IDE、页面不碰 QSettings。
+# 只链 Qt Core —— 它读文件，不需要任何业务库，所以永远不会因为业务代码编译失败而误红。
+add_executable(test_layering test_layering.cpp)
+target_link_libraries(test_layering PRIVATE Qt6::Test Qt6::Core)
+add_test(NAME layering COMMAND test_layering)
+
+# 设置页的真控件测试（v2.32）：用 offscreen 平台真建控件树，真 setValue / 真 apply，
+# 再读 SettingsStore 断言五个子页的字段映射。它验的是"拆完还对不对"，不是"好不好看"。
+add_executable(test_settings_ui test_settings_ui.cpp)
+target_link_libraries(test_settings_ui PRIVATE mcupack_ui Qt6::Test Qt6::Core Qt6::Widgets)
+add_test(NAME settings_ui COMMAND test_settings_ui)
+
 if (MSVC)
   foreach (tgt test_domain test_generator test_settings test_pack_locator test_debugserver
-               test_probedetector test_locator test_usecases test_renderer)
+               test_probedetector test_locator test_usecases test_renderer test_layering
+               test_settings_ui)
     target_compile_options(${tgt} PRIVATE /utf-8 /W3 /permissive-)
   endforeach ()
 endif ()

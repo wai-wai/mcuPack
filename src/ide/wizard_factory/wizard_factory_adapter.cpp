@@ -1,7 +1,7 @@
 // Copyright (C) 2026 mcuPlugin project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "wizard/mcupack_wizard_factory.h"
+#include "wizard_factory/wizard_factory_adapter.h"
 
 #include "generation_defaults.h"
 #include "project_generator.h"
@@ -20,9 +20,17 @@
 #include <QDir>
 #include <QFileInfo>
 
-namespace McuPack::Ui {
+namespace McuPack::Internal {
 
-McuPackWizardFactory::McuPackWizardFactory(App::SettingsStore *settings, QObject *parent)
+// 装配方向：ide 认识 ui 的页面类，反过来不成立（ui 里一个 IDE 头都没有）
+using Ui::DebugPage;
+using Ui::PackDevicePage;
+using Ui::ProjectPage;
+using Ui::SummaryPage;
+using Ui::TemplatePage;
+using Ui::ToolchainPage;
+
+WizardFactoryAdapter::WizardFactoryAdapter(App::SettingsStore *settings, QObject *parent)
     : m_settings(settings)
 {
     if (parent)
@@ -36,7 +44,7 @@ McuPackWizardFactory::McuPackWizardFactory(App::SettingsStore *settings, QObject
     setSupportedProjectTypes({Utils::Id::fromString(QStringLiteral("McuPack.Project"))});
 }
 
-Core::BaseFileWizard *McuPackWizardFactory::create(const Core::WizardDialogParameters &parameters) const
+Core::BaseFileWizard *WizardFactoryAdapter::create(const Core::WizardDialogParameters &parameters) const
 {
     auto *wizard = new Core::BaseFileWizard(this, parameters.extraValues());
     wizard->setWindowTitle(tr("新建 MCU Pack 工程"));
@@ -62,7 +70,7 @@ Core::BaseFileWizard *McuPackWizardFactory::create(const Core::WizardDialogParam
     return wizard;
 }
 
-Utils::Result<Core::GeneratedFiles> McuPackWizardFactory::generateFiles(const QWizard *wizard) const
+Utils::Result<Core::GeneratedFiles> WizardFactoryAdapter::generateFiles(const QWizard *wizard) const
 {
     const auto *projectPage = wizard->findChild<const ProjectPage *>();
     const auto *devicePage = wizard->findChild<const PackDevicePage *>();
@@ -130,11 +138,11 @@ Utils::Result<Core::GeneratedFiles> McuPackWizardFactory::generateFiles(const QW
     return files;
 }
 
-Utils::Result<> McuPackWizardFactory::postGenerateFiles(const QWizard *wizard,
+Utils::Result<> WizardFactoryAdapter::postGenerateFiles(const QWizard *wizard,
                                                         const Core::GeneratedFiles &files) const
 {
     Q_UNUSED(wizard)
     return postGenerateOpenEditors(files);
 }
 
-} // namespace McuPack::Ui
+} // namespace McuPack::Internal

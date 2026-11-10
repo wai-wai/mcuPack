@@ -228,6 +228,12 @@ QString SettingsStore::toolsRoot() const
     return guessToolsRoot();
 }
 
+QString SettingsStore::toolsRootRaw() const
+{
+    const QString v = str(kToolsRoot);
+    return v.isEmpty() ? QString() : QDir::cleanPath(v);
+}
+
 void SettingsStore::setToolsRoot(const QString &root)
 {
     put(kToolsRoot, QDir::cleanPath(root));
@@ -253,6 +259,11 @@ QStringList SettingsStore::packRoots() const
     if (QFileInfo(root).isDir())
         def << QFileInfo(root).absoluteFilePath();
     return def;
+}
+
+QStringList SettingsStore::packRootsRaw() const
+{
+    return m_backend ? m_backend->value(keyOf(kPackRoots)).toStringList() : QStringList();
 }
 
 void SettingsStore::setPackRoots(const QStringList &roots)
@@ -293,6 +304,12 @@ QString SettingsStore::gccDir() const
     return QString();
 }
 
+QString SettingsStore::gccDirRaw() const
+{
+    const QString v = str(kGccDir);
+    return v.isEmpty() ? QString() : QDir::cleanPath(v);
+}
+
 void SettingsStore::setGccDir(const QString &dir) { put(kGccDir, QDir::cleanPath(dir)); }
 
 QString SettingsStore::gccPrefer() const { return str(kGccPrefer, QStringLiteral("12.3")); }
@@ -303,6 +320,12 @@ QString SettingsStore::cmsisIncludeDir() const
     const QString v = str(kCmsisInclude);
     return v.isEmpty() ? deriveUnderToolsRoot(QStringLiteral("sdk/cmsis/Include"))
                        : QDir::cleanPath(v);
+}
+
+QString SettingsStore::cmsisIncludeDirRaw() const
+{
+    const QString v = str(kCmsisInclude);
+    return v.isEmpty() ? QString() : QDir::cleanPath(v);
 }
 
 void SettingsStore::setCmsisIncludeDir(const QString &dir)

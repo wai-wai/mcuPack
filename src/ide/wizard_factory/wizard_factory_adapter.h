@@ -1,6 +1,11 @@
 // Copyright (C) 2026 mcuPlugin project
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
+// §5.2 `ide/wizard_factory` → `WizardFactoryAdapter`（v2.32：从 ui/ 搬到这里）。
+//
+// 为什么搬：`Core::BaseFileWizardFactory` 是 IDE 类型，而 §5.1 规定 IDE 类型只许出现在 ide/。
+// 搬过来之后 ui/wizard 只剩 5 个纯 Qt Widgets 页面，一个 IDE 头都不 include。
+//
 // §6.13.3：新建工程向导的工厂。注册后出现在「文件 → 新建项目」，也由工具菜单直接打开。
 // 生成动作只走 ProjectGenerator：本类不写文件内容，只把页面字段拼成 GenerationRequest。
 //
@@ -15,14 +20,14 @@ namespace McuPack::App {
 class SettingsStore;
 }
 
-namespace McuPack::Ui {
+namespace McuPack::Internal {
 
-class McuPackWizardFactory : public Core::BaseFileWizardFactory
+class WizardFactoryAdapter : public Core::BaseFileWizardFactory
 {
     Q_OBJECT
 
 public:
-    explicit McuPackWizardFactory(App::SettingsStore *settings, QObject *parent = nullptr);
+    explicit WizardFactoryAdapter(App::SettingsStore *settings, QObject *parent = nullptr);
 
 protected:
     Core::BaseFileWizard *create(const Core::WizardDialogParameters &parameters) const override;
@@ -34,4 +39,4 @@ private:
     App::SettingsStore *m_settings = nullptr;
 };
 
-} // namespace McuPack::Ui
+} // namespace McuPack::Internal

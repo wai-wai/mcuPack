@@ -4,6 +4,7 @@
 // §6.13.6 第 1 步的单测：SettingsStore 是设置页与向导的唯一入口，
 // 它的默认值推导、脏检查快照、越界钳制都必须脱机可验证（不依赖 Qt Creator）。
 
+#include "settings_scratch.h"
 #include "settings_store.h"
 
 #include "environment_check.h"
@@ -46,6 +47,8 @@ private slots:
     void packParseTaskReadsFixture();
     void packScanTaskFindsFixturePacks();
     void threadStopWaitsInsteadOfAborting();
+    void scratchStoreIsIsolated();
+    void scratchStoreSnapshotTracksEdits();
 
 private:
     QTemporaryDir m_dir;
@@ -281,6 +284,28 @@ protected:
 
 // 退出路径的核心保证：插件销毁时线程还在 run()，若直接 delete 会 qFatal 整个进程 abort。
 // 这里跑真线程再 delete —— 一旦 stopThread 失效，这个测试进程会直接 abort（红得很明显）。
+void TestSettings::scratchStoreIsIsolated()
+{
+    // 设置页的脏检查 / 诊断都靠"临时存储"：界面上的值灌进去，但不许漏到真实设置。
+    // 这条断言验证的就是"漏不出去"——两个草稿互不影响，也不碰磁盘上的那份。
+    McuPack::App::ScratchSettingsStore a;
+    McuPack::App::ScratchSettingsStore b;
+    a.store().setCStd(QStringLiteral("c99"));
+    QCOMPARE(b.store().cStd(), QStringLiteral("gnu11"));   // b 仍是默认值
+    QCOMPARE(a.store().cStd(), QStringLiteral("c99"));
+}
+
+void TestSettings::scratchStoreSnapshotTracksEdits()
+{
+    // 脏检查的实现是"比 snapshot"，所以草稿的 snapshot 必须随写入变化
+    McuPack::App::ScratchSettingsStore s;
+    const QByteArray before = s.store().snapshot();
+    s.store().setPortBase(4123);
+    const QByteArray after = s.store().snapshot();
+    QVERIFY(before != after);
+    QCOMPARE(s.store().portBase(), 4123);
+}
+
 void TestSettings::threadStopWaitsInsteadOfAborting()
 {
     auto *t = new SlowThread;

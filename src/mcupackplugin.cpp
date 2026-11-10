@@ -6,11 +6,11 @@
 #include "environment_check_task.h"
 #include "pack_parse_task.h"
 #include "pack_scan_task.h"
-#include "settings_page/mcupack_options_page.h"
+#include "options_page/options_page_adapter.h"
 #include "settings_store.h"
 #include "thread_stop.h"
 #include "ide/mcurunconfigurationfactory.h"
-#include "wizard/mcupack_wizard_factory.h"
+#include "wizard_factory/wizard_factory_adapter.h"
 
 #include <coreplugin/actionmanager/actioncontainer.h>
 #include <coreplugin/actionmanager/actionmanager.h>
@@ -120,9 +120,9 @@ void McuPackPlugin::initialize()
 
     // §6.13.3：新建工程向导。注册进「文件 → 新建项目」，同时给一个菜单直达入口。
     // creator 里用 QPointer，插件被卸载后不会再返回悬空指针。
-    m_wizardFactory = new Ui::McuPackWizardFactory(m_settings, this);
+    m_wizardFactory = new WizardFactoryAdapter(m_settings, this);
     {
-        QPointer<Ui::McuPackWizardFactory> factory(m_wizardFactory);
+        QPointer<WizardFactoryAdapter> factory(m_wizardFactory);
         Core::IWizardFactory::registerFactoryCreator(
             [factory]() -> QList<Core::IWizardFactory *> {
                 return factory ? QList<Core::IWizardFactory *>{factory}
