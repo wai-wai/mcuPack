@@ -1,0 +1,102 @@
+// Copyright (C) 2026 mcuPlugin project
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// P0-3 第二片：GDB server 进程的拉起与回收（M40b 的责任田）。
+//
+// 为什么单独一层：Run 配置只该关心"给我一条能连的 gdb 通道"，进程怎么起、端口被谁占了、
+// 退出时子进程有没有剩，都是这一层的事。放在 infra 而不是 ide，是因为它一个 IDE 类型
+// 都不认识 —— 能直接拿假进程做单测。
+
+#pragma once
+
+#include <QObject>
+#include <QProcess>
+#include <QString>
+#include <QStringList>
+
+class QTimer;
+
+namespace McuPack::Infra {
+
+enum class DebugBackend {
+    PyOcd,   // D12 默认：直接吃 .pack，不用我们维护 target 配置
+    JLink,   // 自家 JLinkGDBServerCL
+    OpenOcd, // 兜底
+};
+
+QString debugBackendName(DebugBackend backend);          // "pyocd" / "jlink" / "openocd"
+DebugBackend debugBackendFromName(const QString &name);  // 认不出 → PyOcd（默认后端）
+
+// 后端可执行文件名（探测与"是否装了"共用这一套，别在 UI 与探测里各写一份）
+QStringList debugServerExecutableNames(DebugBackend backend);
+
+struct DebugServerPlan
+{
+    DebugBackend backend = DebugBackend::PyOcd;
+    QString executable;      // 绝对路径；空 = 没找到
+    QStringList arguments;
+    int gdbPort = 3333;
+    QString targetName;      // pyocd --target / jlink -device
+    QString packPath;        // pyocd --pack（可空：pack 已装进用户缓存时）
+    bool freezeWatchdog = true;
+    int readyTimeoutMs = 15000;
+
+    QStringList notes;       // 人话：缺实现、看门狗未接线、端口被顺延
+    QString error;           // 非空 = 不能起
+
+    bool isValid() const { return error.isEmpty() && !executable.isEmpty(); }
+};
+
+// 纯函数：命令行怎么拼。三个后端的参数形态完全不同，别让 Run 配置各写一遍。
+// error 非空时调用方应把理由原样显示，而不是起一个必失败的进程。
+DebugServerPlan buildDebugServerPlan(DebugBackend backend,
+                                     const QString &executable,
+                                     const QString &targetName,
+                                     const QString &packPath,
+                                     int preferredGdbPort,
+                                     bool freezeWatchdog);
+
+// 端口占用：bind 试探成功即空闲；冲突顺延（§6.6.1 的 3333 → 3334/3335）
+int pickFreeTcpPort(int preferredPort, int maxTries = 10);
+
+class DebugServerSupervisor : public QObject
+{
+    Q_OBJECT
+
+public:
+    explicit DebugServerSupervisor(QObject *parent = nullptr);
+    ~DebugServerSupervisor() override;   // 不留进程：析构里一定走 stop()
+
+    // 返回 true = "已经开始等它 listen"，不代表已经 ready；ready/failed 走信号。
+    // 只同步等进程起来（3 s），不阻塞等 listen，避免把 GUI 卡住（M4/M61 的同一条纪律）。
+    bool start(const DebugServerPlan &plan);
+    void stop();
+
+    bool isRunning() const;
+    int gdbPort() const { return m_gdbPort; }
+    qint64 processId() const;
+    QString lastError() const { return m_lastError; }
+    QStringList recentLog() const { return m_log; }
+
+signals:
+    void ready(int gdbPort);          // server 已经在 listen，可以连
+    void failed(const QString &reason);
+    void stopped();
+
+private:
+    void pumpOutput();
+    void appendLog(const QString &line);
+    void handleReadyLine(const QString &line);
+    void finishFailure(const QString &reason);
+
+    QProcess *m_process = nullptr;
+    QTimer *m_readyTimer = nullptr;
+    int m_gdbPort = 0;
+    int m_readyTimeoutMs = 15000;
+    QString m_lastError;
+    QStringList m_log;
+    bool m_readyEmitted = false;
+    bool m_stopping = false;
+};
+
+} // namespace McuPack::Infra

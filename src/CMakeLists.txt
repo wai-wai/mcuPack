@@ -32,9 +32,11 @@ add_library(mcupack_infra STATIC
   infra/pack/pack_locator.cpp
   infra/toolchain_probe.h
   infra/toolchain_probe.cpp
+  infra/debugserver/debug_server_supervisor.h
+  infra/debugserver/debug_server_supervisor.cpp
 )
 target_include_directories(mcupack_infra PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/infra)
-target_link_libraries(mcupack_infra PUBLIC mcupack_domain Qt6::Core)
+target_link_libraries(mcupack_infra PUBLIC mcupack_domain Qt6::Core Qt6::Network)
 
 # app 层：编排（生成器 / 模板目录 / 订购别名 / 设置与包索引），不认识具体型号，也不碰 UI
 add_library(mcupack_app STATIC

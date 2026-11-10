@@ -29,8 +29,16 @@ add_executable(test_pack_locator test_pack_locator.cpp)
 target_link_libraries(test_pack_locator PRIVATE mcupack_infra Qt6::Test Qt6::Core)
 add_test(NAME pack_locator COMMAND test_pack_locator)
 
+# P0-3 第二片：GDB server 命令行 + 端口顺延 + 进程回收（M40b）
+add_executable(test_debugserver
+  test_debugserver.cpp
+  test_debugserver.h
+)
+target_link_libraries(test_debugserver PRIVATE mcupack_infra Qt6::Test Qt6::Core Qt6::Network)
+add_test(NAME debugserver COMMAND test_debugserver)
+
 if (MSVC)
-  foreach (tgt test_domain test_generator test_settings test_pack_locator)
+  foreach (tgt test_domain test_generator test_settings test_pack_locator test_debugserver)
     target_compile_options(${tgt} PRIVATE /utf-8 /W3 /permissive-)
   endforeach ()
 endif ()

@@ -1,0 +1,339 @@
+// Copyright (C) 2026 mcuPlugin project
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "debugserver/debug_server_supervisor.h"
+
+#include <QDir>
+#include <QFileInfo>
+#include <QHostAddress>
+#include <QRegularExpression>
+#include <QTcpServer>
+#include <QTimer>
+
+namespace McuPack::Infra {
+
+QString debugBackendName(DebugBackend backend)
+{
+    switch (backend) {
+    case DebugBackend::JLink:
+        return QStringLiteral("jlink");
+    case DebugBackend::OpenOcd:
+        return QStringLiteral("openocd");
+    case DebugBackend::PyOcd:
+        break;
+    }
+    return QStringLiteral("pyocd");
+}
+
+DebugBackend debugBackendFromName(const QString &name)
+{
+    const QString s = name.trimmed().toLower();
+    if (s == QLatin1String("jlink") || s == QLatin1String("j-link")
+        || s == QLatin1String("jlinkgdbserver")) {
+        return DebugBackend::JLink;
+    }
+    if (s == QLatin1String("openocd"))
+        return DebugBackend::OpenOcd;
+    // 认不出就用默认后端：D12 已定 pyOCD 是默认，别因为一个拼错的字符串把调试彻底关掉
+    return DebugBackend::PyOcd;
+}
+
+QStringList debugServerExecutableNames(DebugBackend backend)
+{
+    switch (backend) {
+    case DebugBackend::JLink:
+        return {QStringLiteral("JLinkGDBServerCL.exe"), QStringLiteral("JLinkGDBServerCL")};
+    case DebugBackend::OpenOcd:
+        return {QStringLiteral("openocd.exe"), QStringLiteral("openocd")};
+    case DebugBackend::PyOcd:
+        break;
+    }
+    return {QStringLiteral("pyocd.exe"), QStringLiteral("pyocd")};
+}
+
+DebugServerPlan buildDebugServerPlan(DebugBackend backend,
+                                     const QString &executable,
+                                     const QString &targetName,
+                                     const QString &packPath,
+                                     int preferredGdbPort,
+                                     bool freezeWatchdog)
+{
+    DebugServerPlan plan;
+    plan.backend = backend;
+    plan.executable = executable;
+    plan.targetName = targetName;
+    plan.packPath = packPath;
+    plan.gdbPort = preferredGdbPort;
+    plan.freezeWatchdog = freezeWatchdog;
+
+    if (executable.isEmpty()) {
+        plan.error = QStringLiteral("没找到调试服务器可执行文件（%1）")
+                         .arg(debugServerExecutableNames(backend).join(QStringLiteral(" / ")));
+        return plan;
+    }
+    if (targetName.isEmpty() && backend != DebugBackend::OpenOcd) {
+        plan.error = QStringLiteral("器件名为空，无法推导调试目标（mcu_project.json 的 device.name）");
+        return plan;
+    }
+
+    const QString port = QString::number(preferredGdbPort > 0 ? preferredGdbPort : 3333);
+
+    switch (backend) {
+    case DebugBackend::PyOcd:
+        // pyocd gdbserver --target <dev> [--pack <path>] -p <port>（§6.6.5 表里实测的那条）
+        plan.arguments << QStringLiteral("gdbserver") << QStringLiteral("--target") << targetName
+                       << QStringLiteral("-p") << port;
+        if (!packPath.isEmpty())
+            plan.arguments << QStringLiteral("--pack") << packPath;
+        if (freezeWatchdog)
+            plan.notes << QStringLiteral("看门狗冻结：pyOCD 侧要靠 target 的 SVD/device 描述，本版未接线");
+        break;
+
+    case DebugBackend::JLink:
+        // JLinkGDBServerCL -device <dev> -if SWD -speed 4000 -port <port>
+        plan.arguments << QStringLiteral("-device") << targetName
+                       << QStringLiteral("-if") << QStringLiteral("SWD")
+                       << QStringLiteral("-speed") << QStringLiteral("4000")
+                       << QStringLiteral("-port") << port;
+        plan.notes << QStringLiteral("J-Link 不认 .pack：flash 算法走 SEGGER 自家库");
+        break;
+
+    case DebugBackend::OpenOcd:
+        // 还差 interface/target cfg 映射（§6.6.1 的映射表没落），先别拼一条只会报错的命令
+        plan.error = QStringLiteral("OpenOCD 后端命令行未接线：缺 interface/target cfg 映射；"
+                                    "P0-3 只跑 pyOCD（D12 的兜底后端留到 P3）");
+        break;
+    }
+
+    return plan;
+}
+
+int pickFreeTcpPort(int preferredPort, int maxTries)
+{
+    if (preferredPort <= 0 || preferredPort > 65535)
+        return preferredPort;
+    const int limit = qBound(1, maxTries, 100);
+    for (int i = 0; i < limit; ++i) {
+        const int port = preferredPort + i;
+        if (port > 65535)
+            break;
+        QTcpServer probe;
+        // 只试 IPv4 本机：GDB server 也是绑本机，别让 IPv6 栈的差异造成误判
+        if (probe.listen(QHostAddress(QHostAddress::LocalHost), static_cast<quint16>(port))) {
+            probe.close();
+            return port;
+        }
+    }
+    return preferredPort;   // 全被占：让 server 自己去报错，别在这里假装成功
+}
+
+DebugServerSupervisor::DebugServerSupervisor(QObject *parent)
+    : QObject(parent)
+{
+}
+
+DebugServerSupervisor::~DebugServerSupervisor()
+{
+    stop();
+}
+
+bool DebugServerSupervisor::start(const DebugServerPlan &plan)
+{
+    if (!plan.isValid()) {
+        m_lastError = plan.error.isEmpty() ? QStringLiteral("调试服务器参数不完整") : plan.error;
+        emit failed(m_lastError);
+        return false;
+    }
+
+    stop();   // 单设备独占（§6.6.5）：同一探针不能同时挂两个 server
+
+    m_log.clear();
+    m_readyEmitted = false;
+    m_lastError.clear();
+
+    // 端口先探测再启动：plan.gdbPort 是"希望"，实际端口要重拼一次命令行
+    const int actualPort = pickFreeTcpPort(plan.gdbPort);
+    DebugServerPlan effective = plan;
+    if (actualPort != plan.gdbPort) {
+        effective = buildDebugServerPlan(plan.backend, plan.executable, plan.targetName,
+                                         plan.packPath, actualPort, plan.freezeWatchdog);
+        effective.notes << QStringLiteral("GDB 端口 %1 被占用，顺延到 %2")
+                               .arg(plan.gdbPort)
+                               .arg(actualPort);
+        if (!effective.isValid()) {
+            m_lastError = effective.error;
+            emit failed(m_lastError);
+            return false;
+        }
+    }
+    m_gdbPort = effective.gdbPort;
+
+    m_process = new QProcess(this);
+    m_process->setProcessChannelMode(QProcess::MergedChannels);
+    m_process->setProgram(effective.executable);
+    m_process->setArguments(effective.arguments);
+    m_process->setWorkingDirectory(QFileInfo(effective.executable).absolutePath());
+
+    connect(m_process, &QProcess::readyReadStandardOutput, this, [this] { pumpOutput(); });
+    connect(m_process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+        if (m_stopping)
+            return;
+        if (error == QProcess::FailedToStart) {
+            finishFailure(QStringLiteral("调试服务器启动失败：%1")
+                              .arg(m_process ? m_process->errorString() : QString()));
+        }
+    });
+    connect(m_process, &QProcess::finished, this,
+            [this](int exitCode, QProcess::ExitStatus status) {
+                if (m_stopping)
+                    return;
+                const QString why = status == QProcess::CrashExit
+                    ? QStringLiteral("调试服务器异常退出")
+                    : QStringLiteral("调试服务器退出（code %1）").arg(exitCode);
+                finishFailure(why);
+            });
+
+    m_process->start();
+    // 只等"进程起来了"，不等它 listen：listen 由输出驱动，超时由定时器兜
+    if (!m_process->waitForStarted(3000)) {
+        finishFailure(QStringLiteral("调试服务器没能启动"));
+        return false;
+    }
+
+    if (!m_readyTimer) {
+        m_readyTimer = new QTimer(this);
+        m_readyTimer->setSingleShot(true);
+        connect(m_readyTimer, &QTimer::timeout, this, [this] {
+            if (!m_process || m_readyEmitted)
+                return;
+            finishFailure(QStringLiteral("调试服务器 %1 ms 内没有报 listening 端口")
+                              .arg(m_readyTimeoutMs));
+        });
+    }
+    m_readyTimeoutMs = effective.readyTimeoutMs > 0 ? effective.readyTimeoutMs : 15000;
+    m_readyTimer->start(m_readyTimeoutMs);
+    return true;
+}
+
+void DebugServerSupervisor::stop()
+{
+    if (m_readyTimer)
+        m_readyTimer->stop();
+
+    if (!m_process) {
+        m_gdbPort = 0;
+        return;
+    }
+    QProcess *proc = m_process;
+    m_process = nullptr;   // 先摘：后面的 finished 信号不要再走失败路径
+    m_stopping = true;
+
+    if (proc->state() != QProcess::NotRunning) {
+        const qint64 pid = proc->processId();
+#ifdef Q_OS_WIN
+        // M40b：GDB server 常是个壳（cmd / python launcher 之类），杀壳子会留下真占探针的子进程。
+        // 用 taskkill /T 杀整棵树，再落到 QProcess 自己的 terminate/kill 兜底。
+        if (pid > 0) {
+            const QString taskkill = QDir::fromNativeSeparators(
+                qEnvironmentVariable("SystemRoot", QStringLiteral("C:\\Windows"))
+                + QStringLiteral("/System32/taskkill.exe"));
+            QProcess::execute(taskkill,
+                              {QStringLiteral("/F"), QStringLiteral("/T"),
+                               QStringLiteral("/PID"), QString::number(pid)});
+        }
+#endif
+        if (!proc->waitForFinished(3000)) {
+            proc->terminate();
+            if (!proc->waitForFinished(2000)) {
+                proc->kill();
+                proc->waitForFinished(1000);
+            }
+        }
+    }
+    proc->deleteLater();
+    m_stopping = false;
+    m_gdbPort = 0;
+    m_readyEmitted = false;
+    emit stopped();
+}
+
+bool DebugServerSupervisor::isRunning() const
+{
+    return m_process && m_process->state() != QProcess::NotRunning;
+}
+
+qint64 DebugServerSupervisor::processId() const
+{
+    return m_process ? m_process->processId() : -1;
+}
+
+void DebugServerSupervisor::pumpOutput()
+{
+    if (!m_process)
+        return;
+    const QString chunk = QString::fromLocal8Bit(m_process->readAllStandardOutput());
+    for (const QString &line : chunk.split(QLatin1Char('\n'))) {
+        const QString trimmed = line.trimmed();
+        if (trimmed.isEmpty())
+            continue;
+        appendLog(trimmed);
+        handleReadyLine(trimmed);
+    }
+}
+
+void DebugServerSupervisor::appendLog(const QString &line)
+{
+    m_log.append(line);
+    while (m_log.size() > 200)
+        m_log.removeFirst();
+}
+
+void DebugServerSupervisor::handleReadyLine(const QString &line)
+{
+    if (m_readyEmitted)
+        return;
+    // pyOCD: "GDB server listening on port 3333" / JLink: "Listening on TCP/IP port 3333"
+    static const QRegularExpression re(QStringLiteral("listening[^0-9]{0,40}(\\d{2,5})"),
+                                       QRegularExpression::CaseInsensitiveOption);
+    const QRegularExpressionMatch m = re.match(line);
+    if (!m.hasMatch())
+        return;
+    m_readyEmitted = true;
+    if (m_readyTimer)
+        m_readyTimer->stop();
+    const int reported = m.captured(1).toInt();
+    if (reported > 0)
+        m_gdbPort = reported;
+    emit ready(m_gdbPort);
+}
+
+void DebugServerSupervisor::finishFailure(const QString &reason)
+{
+    if (m_readyTimer)
+        m_readyTimer->stop();
+    m_lastError = reason;
+    appendLog(reason);
+    if (m_process) {
+        QProcess *proc = m_process;
+        m_process = nullptr;
+        m_stopping = true;
+        const qint64 pid = proc->processId();
+#ifdef Q_OS_WIN
+        if (pid > 0 && proc->state() != QProcess::NotRunning) {
+            const QString taskkill = QDir::fromNativeSeparators(
+                qEnvironmentVariable("SystemRoot", QStringLiteral("C:\\Windows"))
+                + QStringLiteral("/System32/taskkill.exe"));
+            QProcess::execute(taskkill, {QStringLiteral("/F"), QStringLiteral("/T"),
+                                         QStringLiteral("/PID"), QString::number(pid)});
+        }
+#endif
+        proc->waitForFinished(1000);
+        proc->deleteLater();
+        m_stopping = false;
+    }
+    m_gdbPort = 0;
+    m_readyEmitted = false;
+    emit failed(reason);
+}
+
+} // namespace McuPack::Infra

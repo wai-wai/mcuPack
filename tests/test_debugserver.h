@@ -1,0 +1,26 @@
+// Copyright (C) 2026 mcuPlugin project
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// P0-3 第二片的可脱机部分：GDB server 命令行拼装 + 端口顺延 + 进程回收（M40b）。
+// 假 server 用 cmd.exe 扮：真进程、真输出、真需要被杀 —— 不用装 pyOCD 也能验回收路径。
+
+#pragma once
+
+#include <QObject>
+
+class TestDebugServer : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void pyOcdPlanCarriesTargetPortAndPack();
+    void jlinkPlanUsesItsOwnFlagShape();
+    void openOcdIsNotSilentlyFake();
+    void missingExecutableExplainsWhy();
+    void portBumpsWhenPreferredIsTaken();
+    void backendNamesRoundTrip();
+
+    void supervisorReportsReadyThenReaps();
+    void supervisorFailsWhenServerStaysSilent();
+    void stopIsIdempotent();
+};

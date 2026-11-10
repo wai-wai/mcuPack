@@ -21,13 +21,13 @@ Qt Creator 20.0.2 的 CMSIS-Pack 单片机插件（工程名 `McuPack`）。
 | **Pack 目录扫描 `PackLocator` + `mcupack_packs` CLI** | ✅ 递归扫根目录、器件索引按 (size,mtime) 缓存、跨 pack 查器件（模块在 `infra/pack/`） |
 | **环境诊断 `EnvironmentCheck`** | ✅ 13 项分级（Error 阻断 / Warn 只提示），工具链三项来自 `ToolchainProbe`，工具菜单与设置页共用；**M61 起在 worker 线程跑**（GUI 只取设置快照，弹窗在 `finished` 之后） |
 | **工具根自动探测** | ✅ 设置项 → 环境变量 `MCUPACK_TOOLS_ROOT` → 扫常见位置（含 `sdk/gcc-*` 即命中） |
-| 单测基线（Qt Test + ctest） | ✅ **4 个用例、43 例断言全部通过、0 skip**（domain 11 / generator 9 / settings 13 / pack_locator 10）；夹具已入库 `tests/data/`；`PackArchive`/`PdscReader` 三道上限各有判红用例；`tests/host_sim -Clock` 真跑时钟失败分支 |
+| 单测基线（Qt Test + ctest） | ✅ **5 个用例、52 例断言全部通过、0 skip**（domain 11 / generator 9 / settings 13 / pack_locator 10 / debugserver 9；debugserver 真起 `cmd` 假 server 验 ready 与 `taskkill /T` 回收）；夹具已入库 `tests/data/`；`PackArchive`/`PdscReader` 三道上限各有判红用例；`tests/host_sim -Clock` 真跑时钟失败分支 |
 | 板级实测（德飞莱 LY-M3S / STM32F103ZET6，PE5 点灯 + USART1 打印） | ✅ `.hex` 15483 B / `.bin` 5480 B，基址 0x08000000 |
 | 仿真冒烟（QEMU + 主机桩，无需硬件） | ✅ `scripts\qemu-run.ps1`：F100RB 在 `-M stm32vldiscovery` 3 秒跑出 437 行 tick；`tests/host_sim/run-sim.ps1` 在 PC 上跑生成工程的 `main.c` 与 `system_clock.c` 失败分支 |
 | 新建工程向导 6 页（工程 / Pack 与器件 / 模板与时钟 / 工具链 / 调试 / 汇总） | ✅ P0-2 第 3~4 步（v2.20 + v2.22） |
 | 调试接入（自研 RunConfiguration + GDB Server） | ⬜ P0-3（内置 `BareMetal` 插件零导出、不可复用，D20） |
 
-完整设计与决策见仓库根目录的 **`QtCreator_MCU插件开发规划.md`**（v2.24，含缺口表 M1~M62、决策表 D1~D32、P0-1~P0-4 拆分、编译链接全链路、pack 盘点）。
+完整设计与决策见仓库根目录的 **`QtCreator_MCU插件开发规划.md`**（v2.25，含缺口表 M1~M62、决策表 D1~D32、P0-1~P0-4 拆分、编译链接全链路、pack 盘点）。
 
 ## 目录
 
@@ -40,7 +40,7 @@ src/
   McuPack.json                 插件元数据（Id=mcupack）
   mcupackplugin.{h,cpp}        插件入口（只做 new + register）
   domain/                      器件模型、pdsc 解析、SVD 中断、链接脚本生成、工具链数据
-  infra/                       pack 只读访问与定位（infra/pack/）、工具链探测（进程/文件 IO）
+  infra/                       pack 只读访问与定位（infra/pack/）、工具链探测、GDB server 起停与回收（infra/debugserver/）
   app/                         生成器、模板目录、订购别名、设置、环境诊断、后台任务（pack 索引已归 infra/pack）
   ide/                         ProjectExplorer 集成：Run 配置与工厂（v2.24）
   ui/settings_page/            设置页（5 个子页）
