@@ -184,7 +184,7 @@ Utils::Result<> WizardFactoryAdapter::postGenerateFiles(const QWizard *wizard,
             projectFile = file.filePath().toString();
     if (toolPage && !projectFile.isEmpty()) {
         const QString gccRoot = toolPage->gccDir();
-        const QString gdbExe = gccRoot + QStringLiteral("/bin/arm-none-eabi-gdb.exe");
+        const QString gdbExe = McuKitSetup::resolveArmGdb(gccRoot);
         const QString ninjaExe = App::GenerationDefaults::resolveNinja(m_settings->env().toolsRoot());
         SetupLog::write(QStringLiteral("[postGenerate] projectFile=%1").arg(projectFile));
         // kit 注册与接管全部挪出同步路径：Finish 立刻返回、工程立即显示，

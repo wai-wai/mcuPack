@@ -27,6 +27,12 @@ enum class DebugBackend {
 QString debugBackendName(DebugBackend backend);          // "pyocd" / "jlink" / "openocd"
 DebugBackend debugBackendFromName(const QString &name);  // 认不出 → PyOcd（默认后端）
 
+// gdb 连上后的复位停住命令，**各后端方言不同**：
+// pyOCD/OpenOCD 是 OpenOCD 方言 "monitor reset halt"；J-Link 的 monitor reset
+// 后面只认数字延时，"halt" 会被拒（"Expected an decimal digit"）——复位被静默
+// 丢弃后目标保持原状态，main 断点等不到，F5 表现为"停在任意旧位置、单步挂死"。
+QString debugMonitorResetCommand(DebugBackend backend);
+
 // 后端可执行文件名（探测与"是否装了"共用这一套，别在 UI 与探测里各写一份）
 QStringList debugServerExecutableNames(DebugBackend backend);
 
@@ -84,6 +90,11 @@ DebugServerPlan buildDebugServerPlan(const DebugServerRequest &request);
 // 端口占用：bind 试探成功即空闲；冲突顺延（§6.6.1 的 3333 → 3334/3335）
 int pickFreeTcpPort(int preferredPort, int maxTries = 10);
 
+// gdbserver 子进程的统一环境：pyOCD 0.46 在 GBK 控制台打印 '❌' 会直接崩
+//（'gbk' codec can't encode，P5 修探针扫描时踩过同一个坑），这里把
+// PYTHONIOENCODING 钉成 utf-8，CLI 与 IDE 两侧共用这一份。
+QProcessEnvironment debugServerProcessEnvironment();
+
 // gdb 侧的命令行：必须用 server **实际** listen 的端口（ready 带出来的那个），
 // 不是用户填的"希望值" —— 顺延之后两者就不是一个数了。
 // 这一条单独抽出来，就是为了能有一个用例盯住它（v2.27）。
@@ -92,7 +103,8 @@ struct GdbSessionOptions
     QString elfPath;
     int gdbPort = 3333;
     bool useExtendedRemote = true;
-    bool monitorResetHalt = true;
+    // 复位停住命令按 server 后端方言给（debugMonitorResetCommand）；空 = 不发
+    QString monitorCommand = QStringLiteral("monitor reset halt");
     bool loadImage = true;
 };
 

@@ -303,13 +303,30 @@ void TestDebugServer::gdbArgumentsHonourNoLoadAndNoMonitor()
     GdbSessionOptions options;
     options.elfPath = QStringLiteral("C:/build/stm32f103ze");
     options.gdbPort = 3333;
-    options.monitorResetHalt = false;
+    options.monitorCommand.clear();
     options.loadImage = false;
 
     const QString joined = buildGdbArguments(options).join(QLatin1Char(' '));
     QVERIFY2(!joined.contains(QStringLiteral("monitor reset halt")), qPrintable(joined));
     QVERIFY2(!joined.contains(QStringLiteral("load")), qPrintable(joined));
     QVERIFY(joined.contains(QStringLiteral("break main")));
+}
+
+void TestDebugServer::monitorResetCommandMatchesServerDialect()
+{
+    // J-Link 的 monitor reset 只认数字延时，"halt" 会被拒（复位静默丢失，
+    // main 断点等不到）；OpenOCD 方言只属于 pyOCD/OpenOCD。
+    QCOMPARE(debugMonitorResetCommand(DebugBackend::JLink),
+             QStringLiteral("monitor reset 0"));
+    QCOMPARE(debugMonitorResetCommand(DebugBackend::PyOcd),
+             QStringLiteral("monitor reset halt"));
+
+    // CLI 会话选项按后端带命令：J-Link 不能再拼出 "monitor reset halt"
+    GdbSessionOptions jl;
+    jl.monitorCommand = debugMonitorResetCommand(DebugBackend::JLink);
+    const QString jargs = buildGdbArguments(jl).join(QLatin1Char(' '));
+    QVERIFY2(jargs.contains(QStringLiteral("monitor reset 0")), qPrintable(jargs));
+    QVERIFY2(!jargs.contains(QStringLiteral("reset halt")), qPrintable(jargs));
 }
 
 void TestDebugServer::halfLineIsNotTreatedAsALine()

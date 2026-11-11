@@ -292,19 +292,44 @@ void adoptPresetBuildConfigurations(Target *target, const Utils::FilePath &proje
 
 } // namespace
 
+QString McuKitSetup::resolveArmGdb(const QString &gccDir)
+{
+    const QString py3 = gccDir + QStringLiteral("/bin/arm-none-eabi-gdb-py3.exe");
+    if (QFileInfo::exists(py3))
+        return py3;
+    return gccDir + QStringLiteral("/bin/arm-none-eabi-gdb.exe");
+}
+
+void McuKitSetup::healDebuggerAspect(Kit *kit, const QString &gdbExe)
+{
+    if (!kit)
+        return;
+    const Utils::FilePath gdbPath = Utils::FilePath::fromString(gdbExe);
+    if (!gdbPath.exists() || Debugger::DebuggerKitAspect::debugger(kit).command() == gdbPath)
+        return;
+    const QVariant dbgId = findOrCreateDebugger(gdbPath);
+    if (dbgId.isValid()) {
+        Debugger::DebuggerKitAspect::setDebugger(kit, dbgId);
+        KitManager::saveKits();
+        SetupLog::write(QStringLiteral("[kit] Debugger aspect 修到 %1").arg(gdbExe));
+    }
+}
+
 Kit *McuKitSetup::ensureArmKit(const QString &gccRoot, const QString &gdbExe, const QString &ninjaExe)
 {
     SetupLog::write(QStringLiteral("[kit] ensureArmKit: gccRoot=%1 gdb=%2 ninja=%3")
                         .arg(gccRoot, gdbExe, ninjaExe));
     const Utils::Id kitId = idFrom("McuPack.ArmNoneEabiKit");
-    if (Kit *existing = KitManager::kit(kitId)) {
-        // 老版本建的 kit 没有 GeneratorInfo：generatorCMakeConfig 对空生成器什么都不
+    if (Kit *existing = KitManager::kit(kitId)) {        // 老版本建的 kit 没有 GeneratorInfo：generatorCMakeConfig 对空生成器什么都不
         // 发，工程配置就会落到平台默认生成器。只补空，不覆盖已选值（M63 将开放改选）。
         if (CMakeProjectManager::CMakeGeneratorKitAspect::generator(existing).isEmpty()) {
             CMakeProjectManager::CMakeGeneratorKitAspect::setGenerator(existing,
                                                                        QStringLiteral("Ninja"));
         }
-        applyBuildEnvFixes(existing, ninjaExe);
+    // 老版本建的 kit 也没有 Debugger aspect：F5 会落到桌面调试器上
+    // （elf "not executable"）。缺就补，已指向同一个 gdb 就不动。
+    healDebuggerAspect(existing, gdbExe);
+    applyBuildEnvFixes(existing, ninjaExe);
         KitManager::saveKits();
         SetupLog::write(QStringLiteral("[kit] 复用已有 kit：%1").arg(existing->displayName()));
         return existing;

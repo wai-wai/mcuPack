@@ -26,6 +26,13 @@ QString debugBackendName(DebugBackend backend)
     return QStringLiteral("pyocd");
 }
 
+QString debugMonitorResetCommand(DebugBackend backend)
+{
+    if (backend == DebugBackend::JLink)
+        return QStringLiteral("monitor reset 0");   // 0 = 复位延时 0 ms，复位后核心停住
+    return QStringLiteral("monitor reset halt");
+}
+
 DebugBackend debugBackendFromName(const QString &name)
 {
     const QString s = name.trimmed().toLower();
@@ -176,6 +183,13 @@ DebugServerPlan buildDebugServerPlan(const DebugServerRequest &request)
     return plan;
 }
 
+QProcessEnvironment debugServerProcessEnvironment()
+{
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.insert(QStringLiteral("PYTHONIOENCODING"), QStringLiteral("utf-8"));
+    return env;
+}
+
 int pickFreeTcpPort(int preferredPort, int maxTries)
 {
     if (preferredPort <= 0 || preferredPort > 65535)
@@ -205,8 +219,8 @@ QStringList buildGdbArguments(const GdbSessionOptions &options)
                       ? QStringLiteral("target extended-remote localhost:%1")
                             .arg(options.gdbPort)
                       : QStringLiteral("target remote localhost:%1").arg(options.gdbPort));
-    if (options.monitorResetHalt)
-        commands << QStringLiteral("monitor reset halt");
+    if (!options.monitorCommand.isEmpty())
+        commands << options.monitorCommand;
     if (options.loadImage)
         commands << QStringLiteral("load");
     commands << QStringLiteral("break main") << QStringLiteral("continue")
@@ -314,6 +328,7 @@ bool DebugServerSupervisor::start(const DebugServerPlan &plan)
     m_process->setProgram(effective.executable);
     m_process->setArguments(effective.arguments);
     m_process->setWorkingDirectory(QFileInfo(effective.executable).absolutePath());
+    m_process->setProcessEnvironment(debugServerProcessEnvironment());
 
     connect(m_process, &QProcess::readyReadStandardOutput, this, [this] { pumpOutput(); });
     connect(m_process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {

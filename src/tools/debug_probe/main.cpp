@@ -184,7 +184,7 @@ int main(int argc, char **argv)
     gdbOptions.elfPath = elfPath;
     gdbOptions.gdbPort = port;
     gdbOptions.useExtendedRemote = true;
-    gdbOptions.monitorResetHalt = !noMonitor;
+    gdbOptions.monitorCommand = noMonitor ? QString() : debugMonitorResetCommand(backend);
     gdbOptions.loadImage = !noLoad;
 
     if (dryRun) {

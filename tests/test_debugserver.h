@@ -25,6 +25,7 @@ private slots:
     // v2.27：这一组盯的是"顺延之后，gdb 连的还是不是那个端口"
     void gdbArgumentsUseThePortServerActuallyListens();
     void gdbArgumentsHonourNoLoadAndNoMonitor();
+    void monitorResetCommandMatchesServerDialect();
     void halfLineIsNotTreatedAsALine();
     void listeningPortIgnoresUnrelatedNumbers();
 

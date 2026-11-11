@@ -19,12 +19,21 @@ namespace McuPack::Internal {
 class McuKitSetup
 {
 public:
+    // gdb 选择：优先带 Python 的 arm-none-eabi-gdb-py3.exe（QtC 的 GDB 引擎硬性要求
+    // Python 脚本支持；xPack 的 arm-none-eabi-gdb.exe 是不带 Python 的构建）。
+    // 没有现成 py3 版本时退回普通 gdb——CLI 链路不挑，IDE 链路会报"不支持 Python"。
+    static QString resolveArmGdb(const QString &gccDir);
+
     // 建/复用一个 arm-none-eabi MCU Kit（C/C++ 工具链 + CMake + Ninja 生成器 + arm gdb）。
     // 生成器显式写进 kit（GeneratorInfo）；adoptPresetBuildConfigurations 建构建配置时
     // 会把它合入初始参数，ninja.exe 经 preset 的 CMAKE_MAKE_PROGRAM（绝对路径）到达 cmake。
     // 解析不到 gcc / cmake 时返回 nullptr（不建半截 Kit）。
     static ProjectExplorer::Kit *ensureArmKit(const QString &gccRoot, const QString &gdbExe,
                                               const QString &ninjaExe = {});
+
+    // F5 起飞前的自愈：kit 的 Debugger aspect 若没指向 gdbExe（老 kit 挂着不带
+    // Python 的 gdb.exe → QtC 拒绝启动），就地重注册并保存。
+    static void healDebuggerAspect(ProjectExplorer::Kit *kit, const QString &gdbExe);
 
     // 工程成为 current 后给它加一个 kit 的 target（触发自动配置）；只加一次。
     static void attachWhenOpened(const Utils::FilePath &projectFile, ProjectExplorer::Kit *kit);

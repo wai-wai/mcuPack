@@ -4,6 +4,7 @@
 #include "mcurunconfiguration.h"
 
 #include "executable_locator.h"
+#include "kit_setup/mcu_kit_setup.h"
 
 #include <projectexplorer/buildconfiguration.h>
 #include <projectexplorer/buildtargetinfo.h>
@@ -116,7 +117,7 @@ Utils::CommandLine McuRunConfiguration::debugCommandLine() const
     const QString elf = loc.path;
     const QString gdb = m_data.gccDir.isEmpty()
                             ? QString()
-                            : m_data.gccDir + QStringLiteral("/bin/arm-none-eabi-gdb.exe");
+                            : McuKitSetup::resolveArmGdb(m_data.gccDir);
 
     QStringList args{
         QStringLiteral("--elf"), elf,
