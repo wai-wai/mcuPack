@@ -217,8 +217,10 @@ int main(int argc, char **argv)
         // 连上才算 ready。进程中途死了就连不上，会走下面的失败分支 ——
         // 原来这里是无条件 sleep 完就报 ready，进程崩了照样"就绪"（v2.27 修掉）。
         // 窗口不能只有 warmup：QEMU 这类进程从 exec 到 listen 常要 1~2 s。
-        // 探测是"真去连一次"，所以给足 3 s 也不会假装就绪 —— 连不上就诚实报失败。
-        const int probeMs = qMax(3000, warmupMs);
+        // 探测是"真去连一次"，所以给足窗口也不会假装就绪 —— 连不上就诚实报失败。
+        // 下限 10 s：JLinkGDBServerCL 从启动到开端口实测要 5~8 s（USB 初始化慢），
+        // 3 s 下限会让 jlink 后端一律误报"端口连不上"。
+        const int probeMs = qMax(10000, warmupMs);
         out() << "[server] 自定义命令行：端口探测（最多 " << probeMs << " ms）" << Qt::endl;
         if (!portAcceptsConnections(plan.gdbPort, probeMs)) {
             serverError = QStringLiteral("自定义 server 的端口 %1 在 %2 ms 内连不上")

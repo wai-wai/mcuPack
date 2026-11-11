@@ -6,7 +6,8 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QProcess>
-#include <QTemporaryFile>
+#include <QFile>
+#include <QUuid>
 
 namespace McuPack::Infra {
 
@@ -167,7 +168,9 @@ ProbeScanResult parseJLink(const QString &output, int exitCode)
 
     if (exitCode != 0)
         return failFast(ProbeKind::JLink, output,
-                        QStringLiteral("J-Link Commander 退出码 %1").arg(exitCode));
+                        QStringLiteral("J-Link Commander 退出码 %1：%2")
+                            .arg(exitCode)
+                            .arg(clipped(output).simplified().left(200)));
 
     if (containsAny(output, noProbeSignals)) {
         ProbeScanResult r;
@@ -198,11 +201,28 @@ ProbeScanResult parseJLink(const QString &output, int exitCode)
             continue;
         }
 
-        const int sn = indexOfNoCase(line, QStringLiteral("S/N:"));
+        const int pn = indexOfNoCase(line, QStringLiteral("ProductName:"));
+        if (pn >= 0) {
+            // "ProductName: J-Link PLUS" 行尾（或逗号前）是型号，拿来做显示名
+            QString product = line.mid(pn + 12).trimmed();
+            const int comma = product.indexOf(QLatin1Char(','));
+            if (comma > 0)
+                product = product.left(comma).trimmed();
+            if (!product.isEmpty())
+                lastFirmware = product;
+        }
+
+        // V8.x 的 ShowEmuList 行写 "Serial number: 602717758"，老固件/文档写 S/N:，两个都认
+        int sn = indexOfNoCase(line, QStringLiteral("S/N:"));
+        int snLen = 4;
+        if (sn < 0) {
+            sn = indexOfNoCase(line, QStringLiteral("Serial number:"));
+            snLen = 14;
+        }
         if (sn < 0)
             continue;
 
-        QString id = line.mid(sn + 4).trimmed();
+        QString id = line.mid(sn + snLen).trimmed();
         // 同一行后面可能还有别的字段，只取第一段
         const int sp = id.indexOf(QLatin1Char(' '));
         if (sp > 0)
@@ -393,14 +413,22 @@ ProbeScanResult ProbeDetector::scan(const ProbeBackend &backend) const
     ProbeBackend b = backend;
 
     // J-Link 的枚举没有一行式命令行，只能给它一个 commander script。
-    // 脚本放临时文件，进程退出即删（QTemporaryFile 析构）。
-    QTemporaryFile script;
+    // 坑（实测踩出来的）：
+    //   1. 参数是 -CommandFile，V8.12 不认 -CommandScript；
+    //   2. 不能用 QTemporaryFile：它的引擎为了 autoRemove 在父进程里保留
+    //      重复句柄，J-Link Commander 打开脚本会撞共享冲突（"Could not open
+    //      J-Link Command File"，退出码 1）。改用普通 QFile + 唯一文件名，
+    //      close 后句柄确定释放，扫完手动删。
+    QString scriptPath;
     if (b.kind == ProbeKind::JLink && b.args.isEmpty()) {
-        script.setFileTemplate(QStringLiteral("XXXXXX.jlink"));
-        if (script.open()) {
+        scriptPath = QDir::tempPath() + QLatin1Char('/') + QStringLiteral("mcupack-probe-")
+                     + QUuid::createUuid().toString(QUuid::WithoutBraces).left(8)
+                     + QStringLiteral(".jlink");
+        QFile script(scriptPath);
+        if (script.open(QIODevice::WriteOnly | QIODevice::Text)) {
             script.write("ShowEmuList\nExit\n");
-            script.flush();
-            b.args = {QStringLiteral("-CommandScript"), script.fileName()};
+            script.close();
+            b.args = {QStringLiteral("-CommandFile"), scriptPath};
         } else {
             ProbeScanResult r;
             r.kind = b.kind;
@@ -429,6 +457,8 @@ ProbeScanResult ProbeDetector::scan(const ProbeBackend &backend) const
     int exitCode = -1;
     const QString out = runCapture(b.exe, b.args, b.timeoutMs, &exitCode,
                                    b.kind == ProbeKind::PyOcd);
+    if (!scriptPath.isEmpty())
+        QFile::remove(scriptPath);
     if (exitCode == -1 && out.isEmpty()) {
         ProbeScanResult r;
         r.kind = b.kind;

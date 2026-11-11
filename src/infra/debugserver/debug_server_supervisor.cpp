@@ -71,6 +71,23 @@ QString resolveDebugServerExecutable(DebugBackend backend, const QString &explic
                 return path;
         }
     }
+    // SEGGER 安装包不往 PATH 里加（默认 C:\Program Files\SEGGER\JLink_Vxxx），
+    // 显式扫标准安装根目录，目录名倒序取最新版本。
+    const QStringList seggerRoots{
+        QStringLiteral("C:/Program Files/SEGGER"),
+        QStringLiteral("C:/Program Files (x86)/SEGGER"),
+    };
+    for (const QString &root : seggerRoots) {
+        const QFileInfoList versions = QDir(root).entryInfoList(
+            QStringList{QStringLiteral("JLink*")}, QDir::Dirs, QDir::Name | QDir::Reversed);
+        for (const QFileInfo &dir : versions) {
+            for (const QString &name : names) {
+                const QString path = QDir(dir.absoluteFilePath()).filePath(name);
+                if (QFileInfo::exists(path))
+                    return path;
+            }
+        }
+    }
     for (const QString &name : names) {
         const QString inPath = QStandardPaths::findExecutable(name);
         if (!inPath.isEmpty())
