@@ -63,6 +63,7 @@ McuProject McuProject::parse(const QByteArray &json)
     const QJsonObject dev = root.value(QStringLiteral("device")).toObject();
     p.deviceName = dev.value(QStringLiteral("name")).toString();
     p.devicePack = dev.value(QStringLiteral("pack")).toString();
+    p.devicePackPath = toSlash(dev.value(QStringLiteral("packPath")).toString());
     p.cpu = dev.value(QStringLiteral("cpu")).toString();
     p.coreHeader = dev.value(QStringLiteral("coreHeader")).toString();
     p.svdPath = dev.value(QStringLiteral("svd")).toString();

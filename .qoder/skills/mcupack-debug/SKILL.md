@@ -112,9 +112,21 @@ Launch `D:/Qt/qtcreator-20.0.2/bin/qtcreator.exe`. Screenshot-verification point
 
 ## Gotchas (non-obvious, cost time to rediscover)
 
+- **Identify which DLL is running** (v2.39+): plugin version + compile stamp prints to
+  General Messages at startup (`[McuPack] v2.39.0 (built ...)`) and goes into every
+  generated project's `<project>/mcupack/setup_log.txt`. The wizard/KitSetup chain logs
+  every step there (kit reuse/create, env fixes, preset BC adoption, failures) — read
+  that file BEFORE asking the user for screenshots.
+- **IDE process env may lack TEMP/TMP** (M62 configure failure): arm gcc inside CMake
+  try-compile dies with `Cannot create temporary file in C:\WINDOWS\: Permission denied`
+  (exit 0xc0000409) when the IDE launch chain drops TEMP/TMP/USERPROFILE. The kit pins
+  TEMP/TMP/TMPDIR to a probed writable dir (`applyBuildEnvFixes` in mcu_kit_setup.cpp);
+  visible in Projects → Build → Environment. Registry TEMP/TMP being correct proves
+  nothing — the IDE process env is what matters.
 - **pyOCD 0.46 GBK console**: set `PYTHONUTF8=1` + `PYTHONIOENCODING=utf-8` or it crashes
   with `UnicodeEncodeError` on non-GBK chars. board-gdb.sh sets these; do likewise for
-  any manual pyocd run.
+  any manual pyocd run. The plugin probe scan also pins `PYTHONIOENCODING=utf-8` for the
+  pyocd child (probe_detector.cpp).
 - **Git Bash taskkill**: use `//F //T //PID` (double slash avoids MSYS path mangling).
   `$!` is the MSYS PID, NOT the Windows PID — read `/proc/$!/winpid` for the real one.
   Prefer killing that PID's tree over `//IM pyocd.exe` (which kills unrelated sessions).
@@ -130,13 +142,14 @@ Launch `D:/Qt/qtcreator-20.0.2/bin/qtcreator.exe`. Screenshot-verification point
 ## Board & probe facts
 
 - Board: 德飞莱 LY-M3S / **STM32F103ZET6** (LQFP144, 512K flash, 64K RAM).
-- LED **PE5 active-low**; HSE **8 MHz** → PLL **72 MHz**; printf **USART1 115200 8N1**
+- LED **PE5 active-low**; HSE **12 MHz** (实际焊接；原理图误标 8M) → PLL ×6 = **72 MHz**;
+  printf **USART1 115200 8N1**
   (PA9=TX, PA10=RX). Expected serial: `[mcupack] STM32F103ZE ready, core 72000000 Hz`
   then repeated `[mcupack] tick`. LED toggles fast (~tens of Hz) — may look steady.
 - Probe: Arm Air32 CMSIS-DAP, UID `070000011a5a5cc60000000000068900a5a5a5a597969908`.
   Only one probe connected → pyocd auto-selects (no `--uid` needed).
 - Generate the board project:
-  `mcupack_gen.exe <pack> --device STM32F103ZET6 --out <dir> --hse 8000000 --led E5 --led-active-low`.
+  `mcupack_gen.exe <pack> --device STM32F103ZET6 --out <dir> --hse 12000000 --led E5 --led-active-low`.
 - Hardware acceptance only ever does STM32F103ZET6; STM32F103VCT6 is generate+compile only.
 
 ## Resources

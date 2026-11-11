@@ -8,6 +8,7 @@
 // 可以脱机断言 —— 这是"把编排从 UI 里拉出来"的可验证回报，不是目录搬家。
 
 #include "use_cases/create_project.h"
+#include "use_cases/chip_catalog.h"
 #include "use_cases/render_project.h"
 #include "use_cases/run_selfcheck.h"
 #include "pack_report.h"
@@ -73,6 +74,7 @@ private slots:
     void selfCheckPlainTextCarriesHeadline();
     void packSummaryListsCounts();
     void packSummaryReportsErrorAlone();
+    void chipCatalogGroupsFiltersAndDedupes();
 };
 
 void TestUseCases::createProjectReportsEntryFile()
@@ -314,6 +316,81 @@ void TestUseCases::packSummaryReportsErrorAlone()
     QCOMPARE(lines.first(), r.error);
     // 失败时不许留着"器件数：0"这种空壳，否则弹窗会让人以为解析成功但没器件
     QVERIFY(!lines.join(QLatin1Char('\n')).contains(QStringLiteral("器件数")));
+}
+
+void TestUseCases::chipCatalogGroupsFiltersAndDedupes()
+{
+    using Domain::DeviceDescriptor;
+    using Domain::DeviceIndex;
+
+    // 包 1：CMSIS 模板核（family "ARM Cortex ..."）→ 整包过滤
+    DeviceDescriptor core;
+    core.name = QStringLiteral("ARMCM3");
+    core.vendor = QStringLiteral("ARM:82");
+    core.family = QStringLiteral("ARM Cortex M3");
+    DeviceIndex cmsis;
+    cmsis.packName = QStringLiteral("ARM.CMSIS");
+    cmsis.packVersion = QStringLiteral("5.9.0");
+    cmsis.devices = {core};
+
+    // 包 2/3：同一颗 STM32F103ZE 分别出现在 F1 2.3.0 与 2.4.0 → 去重留高版本
+    DeviceDescriptor f103v23;
+    f103v23.name = QStringLiteral("STM32F103ZE");
+    f103v23.vendor = QStringLiteral("STMicroelectronics:13");
+    f103v23.family = QStringLiteral("STM32F1 Series");
+    DeviceIndex f1v23;
+    f1v23.packName = QStringLiteral("Keil.STM32F1xx_DFP");
+    f1v23.packVersion = QStringLiteral("2.3.0");
+    f1v23.devices = {f103v23};
+
+    DeviceDescriptor f103v24 = f103v23;
+    f103v24.compileHeader = QStringLiteral("stm32f1xx.h");   // 用可观察字段区分版本
+    DeviceDescriptor f101v24;
+    f101v24.name = QStringLiteral("STM32F101RG");
+    f101v24.vendor = QStringLiteral("STMicroelectronics:13");
+    f101v24.family = QStringLiteral("STM32F1 Series");
+    DeviceIndex f1v24;
+    f1v24.packName = QStringLiteral("Keil.STM32F1xx_DFP");
+    f1v24.packVersion = QStringLiteral("2.4.0");
+    f1v24.devices = {f103v24, f101v24};
+
+    // 包 4：空 family 的芯片（异常包但确有器件）→ 单独一组 "(无系列)"
+    DeviceDescriptor orphan;
+    orphan.name = QStringLiteral("ORPHAN1");
+    orphan.vendor = QStringLiteral("SomeVendor:1");
+    DeviceIndex orphanPack;
+    orphanPack.packName = QStringLiteral("Some.OrphanPack");
+    orphanPack.packVersion = QStringLiteral("1.0.0");
+    orphanPack.devices = {orphan};
+
+    const QVector<QPair<QString, DeviceIndex>> parsed = {
+        {QStringLiteral("cmsis.pack"), cmsis},
+        {QStringLiteral("f1v23.pack"), f1v23},
+        {QStringLiteral("f1v24.pack"), f1v24},
+        {QStringLiteral("orphan.pack"), orphanPack},
+    };
+
+    const App::ChipCatalog catalog = App::buildChipCatalog(parsed);
+
+    // CMSIS 被过滤；两个 F1 pack 都算芯片包
+    QCOMPARE(catalog.chipPackCount, 3);
+    QCOMPARE(catalog.filteredPacks, QStringList{QStringLiteral("ARM.CMSIS")});
+
+    // 系列按 label 排序（QString 逐码元）：'T'(0x54) < 'o'(0x6F)
+    QCOMPARE(catalog.series.size(), 2);
+    QCOMPARE(catalog.series.at(0).label, QStringLiteral("STMicroelectronics · STM32F1 Series"));
+    QCOMPARE(catalog.series.at(1).label, QStringLiteral("SomeVendor · (无系列)"));
+
+    // F1 系列内按名字排序，且 STM32F103ZE 只留 2.4.0 的描述
+    const QVector<App::ChipEntry> &f1 = catalog.series.at(0).entries;
+    QCOMPARE(f1.size(), 2);
+    QCOMPARE(f1.at(0).device.name, QStringLiteral("STM32F101RG"));
+    QCOMPARE(f1.at(1).device.name, QStringLiteral("STM32F103ZE"));
+    QCOMPARE(f1.at(1).device.compileHeader, QStringLiteral("stm32f1xx.h"));
+    QCOMPARE(f1.at(1).packVersion, QStringLiteral("2.4.0"));
+    QCOMPARE(f1.at(1).packPath, QStringLiteral("f1v24.pack"));
+
+    QCOMPARE(catalog.deviceCount(), 3);
 }
 
 QTEST_GUILESS_MAIN(TestUseCases)

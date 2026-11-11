@@ -22,6 +22,10 @@ public:
     // 仓库根（能找到 cmake/arm-none-eabi.cmake 的目录）；找不到返回空
     static QString repositoryRoot();
     static QString toolchainFile();     // installedResourceRoot() 或 repositoryRoot() 下的 cmake 文件
+    // ninja 解析：PATH → <toolsRoot>/ninja.exe → <toolsRoot>/ninja-win/ninja.exe →
+    // 安装态 <plugins>/McuPack/bin/ninja.exe（-Install 随插件分发；Qt/IDE 不自带 ninja）。
+    // 空 = 都找不到（preset 不写 CMAKE_MAKE_PROGRAM，靠 PATH 撞运气）
+    static QString resolveNinja(const QString &toolsRoot);
 };
 
 } // namespace McuPack::App

@@ -412,6 +412,9 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
     deviceObj[QStringLiteral("coreHeader")] = res.coreHeader;
     deviceObj[QStringLiteral("coreProfile")] = coreProfile->id();
     deviceObj[QStringLiteral("pack")] = dev->packName + QLatin1Char('@') + dev->packVersion;
+    // pyOCD 不认没有 pack 支撑的目标名（F1 实测 "Target type not recognized"），
+    // 把绝对路径落盘，Run 配置据此传 --pack，消灭第二份事实来源。
+    deviceObj[QStringLiteral("packPath")] = req.packPath;
     deviceObj[QStringLiteral("svd")] = dev->svdPath;
     deviceObj[QStringLiteral("clockHz")] = static_cast<double>(dev->clockHz);
     root[QStringLiteral("device")] = deviceObj;

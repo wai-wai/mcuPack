@@ -76,7 +76,22 @@ extern GPIO_TypeDef sim_gpioa, sim_gpiob, sim_gpioc, sim_gpiod, sim_gpioe, sim_g
 #define RCC_CFGR_PPRE2_DIV1 (0u << 11)
 #define RCC_CFGR_ADCPRE_DIV6 (2u << 14)
 #define RCC_CFGR_PLLSRC     (1u << 16)
+/* PLLMULL_N = (N-2)<<18，与真实 stm32f10x.h 一致；生成器按晶振选 2~16 倍 */
+#define RCC_CFGR_PLLMULL2   (0u << 18)
+#define RCC_CFGR_PLLMULL3   (1u << 18)
+#define RCC_CFGR_PLLMULL4   (2u << 18)
+#define RCC_CFGR_PLLMULL5   (3u << 18)
+#define RCC_CFGR_PLLMULL6   (4u << 18)
+#define RCC_CFGR_PLLMULL7   (5u << 18)
+#define RCC_CFGR_PLLMULL8   (6u << 18)
 #define RCC_CFGR_PLLMULL9   (7u << 18)
+#define RCC_CFGR_PLLMULL10  (8u << 18)
+#define RCC_CFGR_PLLMULL11  (9u << 18)
+#define RCC_CFGR_PLLMULL12  (10u << 18)
+#define RCC_CFGR_PLLMULL13  (11u << 18)
+#define RCC_CFGR_PLLMULL14  (12u << 18)
+#define RCC_CFGR_PLLMULL15  (13u << 18)
+#define RCC_CFGR_PLLMULL16  (14u << 18)
 
 /* ---- USART（sim_uart 用：syscalls.c 的波特率与发送路径）---- */
 typedef struct {

@@ -1,9 +1,11 @@
 #include "mcupackplugin.h"
 
+#include "mcupack_version.h"
 #include "menu_actions.h"
 #include "options_page/options_page_adapter.h"
 #include "settings_store.h"
 #include "thread_stop.h"
+#include "ide/kit_setup/mcu_kit_setup.h"
 #include "ide/mcurunconfigurationfactory.h"
 #include "wizard_factory/wizard_factory_adapter.h"
 
@@ -123,11 +125,20 @@ void McuPackPlugin::initialize()
     m_actions = new MenuActions(m_settings, m_wizardFactory, this);
     m_actions->registerActions();
 
+    // 打开 mcupack 工程时的主动修复（旧版自建 BC 缺构建步骤 → 构建零反应）
+    McuKitSetup::installOpenAdoptHook();
+
     // P0-3：Run 配置工厂。ProjectExplorer 已在 Dependencies 里，initialize() 时它已经启动；
     // 工厂只对目录里有 mcupack/mcu_project.json 的工程造配置（判据在 availableCreators）。
     m_runConfigFactory = new McuRunConfigurationFactory;
     ExtensionSystem::PluginManager::addObject(m_runConfigFactory);
+    // 只有 RC 工厂时 Ctrl+R 静默无动作：还需要一个能"跑"这个 RC 的 RunWorkerFactory
+    registerRunWorkerFactories();
 
+    // 版本 + 编译时间戳进 General Messages：IDE 里跑的是哪次构建的 DLL，一眼可辨。
+    qInfo().noquote() << QStringLiteral("[McuPack] v%1 (built %2)")
+                             .arg(QLatin1String(McuPack::kPluginVersion),
+                                  QLatin1String(McuPack::kBuildStamp));
     qDebug() << "[McuPack] plugin initialized (wizard + menu + runconfig)";
 }
 

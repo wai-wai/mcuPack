@@ -3,6 +3,7 @@
 
 #include "environment_check.h"
 
+#include "generation_defaults.h"
 #include "settings_store.h"
 
 #include "toolchain_profile.h"
@@ -227,15 +228,13 @@ EnvironmentReport EnvironmentCheck::run(const EnvironmentRequest &request)
     }
 
     // ---- 构建工具（presets 要 Ninja；configure 要 cmake）----
-    const QString ninja = QStandardPaths::findExecutable(QStringLiteral("ninja"));
-    const QString ninjaFallback = QDir(toolsRoot).filePath(QStringLiteral("ninja-win/ninja.exe"));
+    // ninja 口径与 GenerationDefaults::resolveNinja 一致（此处只是把结果画进诊断）
+    const QString ninja = GenerationDefaults::resolveNinja(toolsRoot);
     if (!ninja.isEmpty()) {
         report.items << make("ninja", QStringLiteral("Ninja"), CheckLevel::Ok, ninja);
-    } else if (QFileInfo(ninjaFallback).isFile()) {
-        report.items << make("ninja", QStringLiteral("Ninja"), CheckLevel::Ok, ninjaFallback);
     } else {
         report.items << make("ninja", QStringLiteral("Ninja"), CheckLevel::Warn,
-                             QStringLiteral("PATH 与工具目录里都没有 ninja.exe；generator 为 Ninja 时会失败"));
+                             QStringLiteral("PATH、工具目录与插件资源里都没有 ninja.exe；generator 为 Ninja 时会失败"));
     }
 
     const QString cmake = QStandardPaths::findExecutable(QStringLiteral("cmake"));

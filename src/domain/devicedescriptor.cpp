@@ -65,6 +65,23 @@ QString DeviceDescriptor::summary() const
         .arg(compileDefines.isEmpty() ? QStringLiteral("-") : compileDefines.join(QLatin1Char(' ')));
 }
 
+// CMSIS 包（非芯片包）的"器件"是模板核：vendor 一律 ARM:82，family 是
+// "ARM Cortex Mx ..." / "ARM SC000/SC300" / "ARMv8-M ..."（实测 5.9.0 全集）。
+// 真实芯片包不会以 ARM 作 Dvendor。P2 聚合时按这个判掉。
+bool DeviceDescriptor::isGenericCore() const
+{
+    return family.startsWith(QStringLiteral("ARM Cortex"))
+        || family.startsWith(QStringLiteral("ARMv8"))
+        || vendorDisplay() == QStringLiteral("ARM");
+}
+
+// 厂商显示名："STMicroelectronics:13" → "STMicroelectronics"
+QString DeviceDescriptor::vendorDisplay() const
+{
+    const int colon = vendor.indexOf(QLatin1Char(':'));
+    return colon < 0 ? vendor : vendor.left(colon);
+}
+
 const DeviceDescriptor *DeviceIndex::find(const QString &name) const
 {
     const QString key = name.trimmed();

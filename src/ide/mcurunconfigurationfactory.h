@@ -25,4 +25,8 @@ protected:
     availableCreators(ProjectExplorer::BuildConfiguration *bc) const override;
 };
 
+// 注册"怎么跑"：QtC 的 RunControl 靠 RunWorkerFactory（按 runConfigId 匹配）找执行者，
+// 没有它 Ctrl+R/运行按钮静默无动作——RC 出现在列表里≠能被运行。
+void registerRunWorkerFactories();
+
 } // namespace McuPack::Internal

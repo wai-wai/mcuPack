@@ -24,6 +24,7 @@ private slots:
     void missingCmsisRequiredHeaderFails();
     void missingDeviceHeaderFails();
     void generationDefaultsFindToolchain();
+    void generationDefaultsResolveNinja();
     void generatedProjectJsonReadsBack();
     void rejectsUnsafeProjectNames_data();
     void rejectsUnsafeProjectNames();

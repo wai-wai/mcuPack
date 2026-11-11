@@ -4,8 +4,10 @@
 #include "wizard_factory/wizard_factory_adapter.h"
 
 #include "generation_defaults.h"
+#include "kit_setup/mcu_kit_setup.h"
 #include "project_generator.h"
 #include "settings_store.h"
+#include "setup_log.h"
 #include "use_cases/render_project.h"
 #include "wizard/debug_page.h"
 #include "wizard/pack_device_page.h"
@@ -18,6 +20,11 @@
 #include <coreplugin/basefilewizard.h>
 #include <projectexplorer/customwizard/customwizard.h>
 #include <utils/filepath.h>
+
+#include <QDir>
+#include <QFileInfo>
+#include <QScreen>
+#include <QTimer>
 
 namespace McuPack::Internal {
 
@@ -72,6 +79,12 @@ Core::BaseFileWizard *WizardFactoryAdapter::create(const Core::WizardDialogParam
     wizard->addPage(toolPage);
     wizard->addPage(debugPage);
     wizard->addPage(summaryPage);
+
+    // 用户反馈：向导默认尺寸偏小，P2 的系列/搜索/器件/事实放不下。给一个初始尺寸与
+    // 硬下限（QWizard 开页按当前页 hint 缩，全部页面统一口径就不会来回跳）。
+    const QRect avail = wizard->screen()->availableGeometry();
+    wizard->resize(qMin(980, avail.width() * 9 / 10), qMin(700, avail.height() * 9 / 10));
+    wizard->setMinimumSize(qMin(780, avail.width() * 3 / 4), qMin(560, avail.height() * 3 / 4));
     return wizard;
 }
 
@@ -106,6 +119,7 @@ Utils::Result<Core::GeneratedFiles> WizardFactoryAdapter::generateFiles(const QW
 
     // P4 / P5 的数据一律从页面读：设置页只是它们的默认值来源。
     req.gccDir = toolPage->gccDir();
+    req.ninjaPath = App::GenerationDefaults::resolveNinja(m_settings->env().toolsRoot());
     req.cmsisIncludeDir = m_settings->env().cmsisIncludeDir();
     req.toolchainFile = App::GenerationDefaults::toolchainFile();
     req.optLevelDebug = toolPage->optLevelDebug();
@@ -127,9 +141,19 @@ Utils::Result<Core::GeneratedFiles> WizardFactoryAdapter::generateFiles(const QW
     // 渲染（v2.36）：这里绝不能写盘。Qt Creator 的 promptOverwrite 只看"盘上有没有
     // 这个文件"，谁在它检查前写盘，谁就造出"每次生成必弹覆盖框"——连写进全新空目录
     // 都弹。清单连内容一起交出去，写盘是基类 writeFiles 的事，覆盖与否它逐文件问。
+    // 日志落点先定在工程目录：渲染失败也有迹可循。outputDir 已是完整工程目录
+    // （ProjectPage::outputDir = base + projectName），不能重复拼接。
+    SetupLog::begin(QDir(req.outputDir).absolutePath());
+    SetupLog::write(QStringLiteral("[generate] device=%1 hse=%2Hz gccDir=%3 ninja=%4")
+                        .arg(req.deviceName)
+                        .arg(req.hseHz)
+                        .arg(req.gccDir, req.ninjaPath));
     const App::RenderedProjectOutcome rendered = App::renderProject(req);
-    if (!rendered.ok)
+    if (!rendered.ok) {
+        SetupLog::write(QStringLiteral("[generate] 渲染失败：%1").arg(rendered.error));
         return Utils::make_unexpected(rendered.error);
+    }
+    SetupLog::write(QStringLiteral("[generate] 渲染成功：%1 个文件").arg(rendered.files.size()));
 
     Core::GeneratedFiles files;
     for (const App::RenderedFile &file : std::as_const(rendered.files)) {
@@ -152,7 +176,27 @@ Utils::Result<Core::GeneratedFiles> WizardFactoryAdapter::generateFiles(const QW
 Utils::Result<> WizardFactoryAdapter::postGenerateFiles(const QWizard *wizard,
                                                         const Core::GeneratedFiles &files) const
 {
-    Q_UNUSED(wizard)
+    // M62：自动建/选 MCU Kit 并在工程打开后附加 target，免掉"没有合适套件"的手动配置。
+    const auto *toolPage = wizard->findChild<const ToolchainPage *>();
+    QString projectFile;
+    for (const Core::GeneratedFile &file : files)
+        if (file.attributes().testFlag(Core::GeneratedFile::OpenProjectAttribute))
+            projectFile = file.filePath().toString();
+    if (toolPage && !projectFile.isEmpty()) {
+        const QString gccRoot = toolPage->gccDir();
+        const QString gdbExe = gccRoot + QStringLiteral("/bin/arm-none-eabi-gdb.exe");
+        const QString ninjaExe = App::GenerationDefaults::resolveNinja(m_settings->env().toolsRoot());
+        SetupLog::write(QStringLiteral("[postGenerate] projectFile=%1").arg(projectFile));
+        // kit 注册与接管全部挪出同步路径：Finish 立刻返回、工程立即显示，
+        // 这些工作在事件循环空闲时做（接管自身还有"等解析结束"保护）。
+        QTimer::singleShot(0, this, [gccRoot, gdbExe, ninjaExe, projectFile]() {
+            ProjectExplorer::Kit *kit = McuKitSetup::ensureArmKit(gccRoot, gdbExe, ninjaExe);
+            if (!kit)
+                SetupLog::write(QStringLiteral("[postGenerate] ensureArmKit 返回空 kit"));
+            McuKitSetup::attachWhenOpened(Utils::FilePath::fromString(projectFile), kit);
+            SetupLog::write(QStringLiteral("[postGenerate] 已挂接工程打开后的 target 接管回调"));
+        });
+    }
     // 基类默认的 postGenerateOpenEditors 只开文本编辑器，不消费 OpenProjectAttribute ——
     // Qt Creator 20 里整个工程"自动打开"逻辑在 ProjectExplorer 的 postGenerateOpen
     // （CustomProjectWizard 的静态函数，内置工程向导都走它）。

@@ -27,6 +27,7 @@ struct McuProject
     QString projectName;
     QString deviceName;
     QString devicePack;      // "Keil.STM32F1xx_DFP@2.4.0"
+    QString devicePackPath;  // pack 绝对路径（pyOCD 需要 --pack 才认 F1 目标）
     QString cpu;
     QString coreHeader;
     QString svdPath;

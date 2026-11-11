@@ -126,8 +126,11 @@ Utils::CommandLine McuRunConfiguration::debugCommandLine() const
         QStringLiteral("--port"), QString::number(m_data.debug.portBase),
         QStringLiteral("--timeout"), QString::number(m_data.debug.timeoutSec),
     };
-    // 不传 --pack：McuProject 只记了 pack 的 id（Keil.STM32F1xx_DFP@2.4.0），没有落盘路径；
-    // 拿 id 去拼一个"大概在那儿"的路径就是第二份事实来源。pyOCD 用已安装的 pack 也能起。
+    // --pack 用落盘的绝对路径：pyOCD 不认没有 pack 支撑的目标名（F1 实测
+    // "Target type stm32f103ze not recognized"），生成器把 packPath 写进 json，
+    // 这里照搬即可；旧工程没有这个字段时留给 mcupack_debug 自行报错。
+    if (!m_data.devicePackPath.isEmpty())
+        args << QStringLiteral("--pack") << m_data.devicePackPath;
     return Utils::CommandLine(Utils::FilePath::fromString(tool), args);
 }
 

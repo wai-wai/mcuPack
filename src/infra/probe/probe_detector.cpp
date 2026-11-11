@@ -223,7 +223,8 @@ ProbeScanResult parseJLink(const QString &output, int exitCode)
     return r;
 }
 
-QString runCapture(const QString &exe, const QStringList &args, int timeoutMs, int *exitCodeOut)
+QString runCapture(const QString &exe, const QStringList &args, int timeoutMs, int *exitCodeOut,
+                   bool utf8Output = false)
 {
     if (exitCodeOut)
         *exitCodeOut = -1;
@@ -231,6 +232,12 @@ QString runCapture(const QString &exe, const QStringList &args, int timeoutMs, i
         return {};
 
     QProcess p;
+    // pip 版 pyocd.exe 是 Python 脚本：管道输出默认走系统 locale（中文 Windows = GBK），
+    // 遇到 ✔/✖ 符号直接 UnicodeEncodeError（退出码 1 + traceback 混进输出）。
+    // 固定 UTF-8，native 工具（J-Link）不认识这个变量，无副作用。
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.insert(QStringLiteral("PYTHONIOENCODING"), QStringLiteral("utf-8"));
+    p.setProcessEnvironment(env);
     p.setProgram(exe);
     p.setArguments(args);
     p.setProcessChannelMode(QProcess::MergedChannels);
@@ -244,7 +251,8 @@ QString runCapture(const QString &exe, const QStringList &args, int timeoutMs, i
     }
     if (exitCodeOut)
         *exitCodeOut = (p.exitStatus() == QProcess::NormalExit) ? p.exitCode() : -1;
-    return QString::fromLocal8Bit(p.readAll());
+    const QByteArray raw = p.readAll();
+    return utf8Output ? QString::fromUtf8(raw) : QString::fromLocal8Bit(raw);
 }
 
 } // namespace
@@ -419,7 +427,8 @@ ProbeScanResult ProbeDetector::scan(const ProbeBackend &backend) const
     }
 
     int exitCode = -1;
-    const QString out = runCapture(b.exe, b.args, b.timeoutMs, &exitCode);
+    const QString out = runCapture(b.exe, b.args, b.timeoutMs, &exitCode,
+                                   b.kind == ProbeKind::PyOcd);
     if (exitCode == -1 && out.isEmpty()) {
         ProbeScanResult r;
         r.kind = b.kind;

@@ -3,13 +3,11 @@
 
 #include "wizard/pack_device_page.h"
 
-#include "pack_parse_task.h"
+#include "chip_catalog_task.h"
 #include "pack_scan_task.h"
 #include "settings_store.h"
 
 #include <QComboBox>
-#include <QDir>
-#include <QFileInfo>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -24,14 +22,14 @@ namespace McuPack::Ui {
 PackDevicePage::PackDevicePage(App::SettingsStore &settings, QWidget *parent)
     : QWizardPage(parent)
 {
-    setTitle(tr("P2 · Pack 与器件"));
-    setSubTitle(tr("选择 pack 与器件；订购型号（如 ZET6）也能搜到对应的 Dname。"));
+    setTitle(tr("P2 · 芯片与器件"));
+    setSubTitle(tr("按厂家·系列选芯片，或直接搜索器件名/订购型号；非芯片包自动过滤。"));
 
-    m_packCombo = new QComboBox(this);
-    m_packCombo->setMinimumWidth(320);
+    m_seriesCombo = new QComboBox(this);
+    m_seriesCombo->setMinimumWidth(320);
 
     m_search = new QLineEdit(this);
-    m_search->setPlaceholderText(tr("搜索器件或订购型号（如 F103 / ZET6）"));
+    m_search->setPlaceholderText(tr("搜索器件或订购型号（跨所有系列，如 F103 / ZET6）"));
     m_search->setClearButtonEnabled(true);
 
     m_devices = new QListWidget(this);
@@ -50,22 +48,21 @@ PackDevicePage::PackDevicePage(App::SettingsStore &settings, QWidget *parent)
     m_status = new QLabel(this);
     m_status->setWordWrap(true);
 
-    QHBoxLayout *packRow = new QHBoxLayout;
-    packRow->addWidget(new QLabel(tr("Pack："), this));
-    packRow->addWidget(m_packCombo, 1);
+    QHBoxLayout *seriesRow = new QHBoxLayout;
+    seriesRow->addWidget(new QLabel(tr("芯片系列："), this));
+    seriesRow->addWidget(m_seriesCombo, 1);
 
     QVBoxLayout *root = new QVBoxLayout(this);
-    root->addLayout(packRow);
+    root->addLayout(seriesRow);
     root->addWidget(m_search);
     root->addWidget(split, 1);
     root->addWidget(m_status);
 
-    connect(m_packCombo, &QComboBox::currentIndexChanged, this, [this] { fillDevices(); });
+    connect(m_seriesCombo, &QComboBox::currentIndexChanged, this, [this] { fillDevices(); });
     connect(m_search, &QLineEdit::textChanged, this, [this] { fillDevices(); });
     connect(m_devices, &QListWidget::currentRowChanged, this, [this] { showFacts(); });
 
     m_roots = settings.env().packRoots();
-    m_locator.setRoots(m_roots);
 
     if (m_roots.isEmpty()) {
         m_status->setText(tr("没有 pack 根目录：先到「工具 → 选项 → MCU Pack → 环境与路径」设一个，"
@@ -84,17 +81,17 @@ PackDevicePage::~PackDevicePage()
         delete m_task;   // PackScanTask 析构里会 wait
         m_task = nullptr;
     }
-    if (m_parseTask) {
-        m_parseTask->disconnect(this);
-        delete m_parseTask;   // PackParseTask 析构里同样会 wait
-        m_parseTask = nullptr;
+    if (m_catalogTask) {
+        m_catalogTask->disconnect(this);
+        delete m_catalogTask;   // ChipCatalogTask 析构里同样会 wait
+        m_catalogTask = nullptr;
     }
 }
 
 void PackDevicePage::startScan()
 {
     m_status->setText(tr("正在扫描 %1 个目录…").arg(m_roots.size()));
-    m_packCombo->setEnabled(false);
+    m_seriesCombo->setEnabled(false);
 
     m_task = new App::PackScanTask(m_roots, this);
     connect(m_task, &QThread::finished, this, [this] {
@@ -103,140 +100,114 @@ void PackDevicePage::startScan()
         m_packs = m_task->packs();
         m_task->deleteLater();
         m_task = nullptr;
-        fillPacks();
+
+        QStringList chipPackPaths;
+        for (const Infra::PackEntry &p : m_packs) {
+            if (p.isUsable())
+                chipPackPaths << p.path;
+        }
+        if (chipPackPaths.isEmpty()) {
+            m_status->setText(tr("扫到 %1 个 .pack，但没有一个能解析出器件。").arg(m_packs.size()));
+            refreshState();
+            return;
+        }
+        startCatalog(chipPackPaths);
     });
     m_task->start();
 }
 
-void PackDevicePage::fillPacks()
+void PackDevicePage::startCatalog(const QStringList &packPaths)
 {
-    m_packCombo->clear();
-    int usable = 0;
-    for (const Infra::PackEntry &p : m_packs) {
-        const QString label = p.isUsable()
-            ? QStringLiteral("%1（%2 款）").arg(p.displayName()).arg(p.deviceCount)
-            : QStringLiteral("%1 —— 不可用：%2").arg(p.fileName, p.error);
-        m_packCombo->addItem(label, p.path);
-        if (p.isUsable())
-            ++usable;
-    }
+    m_status->setText(tr("正在解析 %1 个芯片包…").arg(packPaths.size()));
 
-    m_packCombo->setEnabled(usable > 0);
-    if (usable == 0) {
-        m_status->setText(tr("扫到 %1 个 .pack，但没有一个能解析出器件。原因见下拉框。").arg(m_packs.size()));
-    } else {
-        m_status->setText(tr("扫到 %1 个 .pack，其中 %2 个可用。").arg(m_packs.size()).arg(usable));
-        // 默认选第一个可用项
-        for (int i = 0; i < m_packs.size(); ++i) {
-            if (m_packs.at(i).isUsable()) {
-                m_packCombo->setCurrentIndex(i);
-                break;
-            }
-        }
+    m_catalogTask = new App::ChipCatalogTask(packPaths, this);
+    connect(m_catalogTask, &QThread::finished, this, [this] {
+        if (!m_catalogTask)
+            return;
+        m_catalog = m_catalogTask->catalog();
+        const QVector<QPair<QString, QString>> errors = m_catalogTask->parseErrors();
+        m_catalogTask->deleteLater();
+        m_catalogTask = nullptr;
+        fillSeries();
+
+        QStringList notes;
+        if (!m_catalog.filteredPacks.isEmpty())
+            notes << tr("已过滤非芯片包：%1").arg(m_catalog.filteredPacks.join(tr("、")));
+        if (!errors.isEmpty())
+            notes << tr("%1 个包解析失败").arg(errors.size());
+        m_status->setText(tr("扫到 %1 个芯片包，聚合为 %2 系列 / %3 款器件。%4")
+                              .arg(m_catalog.chipPackCount)
+                              .arg(m_catalog.series.size())
+                              .arg(m_catalog.deviceCount())
+                              .arg(notes.isEmpty() ? QString() : notes.join(tr("；"))));
+    });
+    m_catalogTask->start();
+}
+
+void PackDevicePage::fillSeries()
+{
+    m_seriesCombo->blockSignals(true);
+    m_seriesCombo->clear();
+    for (const App::ChipSeries &s : m_catalog.series)
+        m_seriesCombo->addItem(QStringLiteral("%1（%2 款）").arg(s.label).arg(s.entries.size()));
+    m_seriesCombo->blockSignals(false);
+    m_seriesCombo->setEnabled(!m_catalog.series.isEmpty());
+
+    if (m_catalog.series.isEmpty()) {
+        m_status->setText(tr("没有可用的芯片包：见上方过滤/失败说明。"));
+        refreshState();
+        return;
     }
     fillDevices();
 }
 
 void PackDevicePage::fillDevices()
 {
-    const QString packPath = m_packCombo->currentData().toString();
     m_devices->clear();
     m_device = nullptr;
-    m_index = nullptr;
+    m_entry = nullptr;
     emit deviceChanged(nullptr);
 
-    if (packPath.isEmpty()) {
+    if (m_catalog.series.isEmpty()) {
         refreshState();
         return;
     }
 
-    // 缓存命中：UI 线程里只是查表，不碰 zip
-    if (m_locator.hasCachedIndex(packPath)) {
-        m_index = m_locator.deviceIndex(packPath);
-        populateDevices();
-        return;
-    }
-
-    // 未缓存：读 zip + 解析 pdsc 可能一秒以上（M61 实测走外部解压的包更久），
-    // 这一步不能再压在 UI 线程上 —— v2.27 审计第 8 条的第二处
-    startIndexLoad(packPath);
-}
-
-void PackDevicePage::startIndexLoad(const QString &packPath)
-{
-    // 用户快速切 pack：旧的先收掉（析构里 wait，不会留下野线程）
-    if (m_parseTask) {
-        m_parseTask->disconnect(this);
-        delete m_parseTask;
-        m_parseTask = nullptr;
-    }
-
-    m_status->setText(tr("正在解析 %1…").arg(QFileInfo(packPath).fileName()));
-    m_devices->setEnabled(false);
-
-    auto *task = new App::PackParseTask(packPath, this);
-    m_parseTask = task;
-    connect(task, &QThread::finished, this, [this, task, packPath] {
-        if (m_parseTask == task)
-            m_parseTask = nullptr;
-        const App::PackParseResult r = task->result();
-        if (!r.error.isEmpty()) {
-            task->deleteLater();
-            m_devices->setEnabled(true);
-            m_status->setText(tr("解析失败：%1").arg(r.error));
-            refreshState();
-            return;
-        }
-        // 索引在主线程 prime 进 locator：之后 deviceIndex() 是纯缓存命中，
-        // 指针指向本对象缓存，模板页/汇总页持有也安全。
-        m_locator.primeIndex(packPath, task->deviceIndex());
-        task->deleteLater();
-        m_devices->setEnabled(true);
-
-        if (m_packCombo->currentData().toString() != packPath) {
-            fillDevices();   // 期间用户换过 pack：这次结果作废，重来
-            return;
-        }
-        m_index = m_locator.deviceIndex(packPath);
-        populateDevices();
-    });
-    task->start();
-}
-
-void PackDevicePage::populateDevices()
-{
-    m_devices->clear();
-    m_device = nullptr;
-    emit deviceChanged(nullptr);
-    if (!m_index) {
-        refreshState();
-        return;
-    }
-
+    // 搜索框非空时跨全部系列找；否则只列当前系列
     const QString filter = m_search->text().trimmed();
-    for (const Domain::DeviceDescriptor &d : m_index->devices) {
-        if (!filter.isEmpty()) {
-            bool hit = d.name.contains(filter, Qt::CaseInsensitive);
-            if (!hit) {
-                for (const QString &v : d.variants) {
-                    if (v.contains(filter, Qt::CaseInsensitive)) {
-                        hit = true;
-                        break;
+    const int seriesIdx = m_seriesCombo->currentIndex();
+
+    for (int si = 0; si < m_catalog.series.size(); ++si) {
+        if (filter.isEmpty() && si != seriesIdx)
+            continue;
+        const QVector<App::ChipEntry> &entries = m_catalog.series.at(si).entries;
+        for (int ei = 0; ei < entries.size(); ++ei) {
+            const Domain::DeviceDescriptor &d = entries.at(ei).device;
+            if (!filter.isEmpty()) {
+                bool hit = d.name.contains(filter, Qt::CaseInsensitive);
+                if (!hit) {
+                    for (const QString &v : d.variants) {
+                        if (v.contains(filter, Qt::CaseInsensitive)) {
+                            hit = true;
+                            break;
+                        }
                     }
                 }
+                if (!hit)
+                    continue;
             }
-            if (!hit)
-                continue;
+            QListWidgetItem *item = new QListWidgetItem(d.name, m_devices);
+            item->setToolTip(d.variants.isEmpty()
+                                 ? d.name
+                                 : tr("订购型号：%1").arg(d.variants.join(QStringLiteral(", "))));
+            item->setData(Qt::UserRole, si);
+            item->setData(Qt::UserRole + 1, ei);
         }
-        QListWidgetItem *item = new QListWidgetItem(d.name, m_devices);
-        item->setToolTip(d.variants.isEmpty() ? d.name
-                                             : tr("订购型号：%1").arg(d.variants.join(QStringLiteral(", "))));
-        item->setData(Qt::UserRole, d.name);
     }
 
     if (m_devices->count() > 0)
         m_devices->setCurrentRow(0);
-    else
+    else if (!filter.isEmpty())
         m_status->setText(tr("没有匹配的器件：%1").arg(filter));
 
     refreshState();
@@ -246,10 +217,17 @@ void PackDevicePage::showFacts()
 {
     QListWidgetItem *item = m_devices->currentItem();
     m_device = nullptr;
+    m_entry = nullptr;
 
-    // 索引已在 fillDevices 里 prime 好，这里只查表（不再调 m_locator.deviceIndex）
-    if (item && m_index)
-        m_device = m_index->find(item->data(Qt::UserRole).toString());
+    if (item) {
+        const int si = item->data(Qt::UserRole).toInt();
+        const int ei = item->data(Qt::UserRole + 1).toInt();
+        if (si >= 0 && si < m_catalog.series.size()
+            && ei >= 0 && ei < m_catalog.series.at(si).entries.size()) {
+            m_entry = &m_catalog.series[si].entries[ei];
+            m_device = &m_entry->device;
+        }
+    }
 
     if (!m_device) {
         m_facts->clear();
@@ -262,6 +240,7 @@ void PackDevicePage::showFacts()
     lines << QStringLiteral("<b>%1</b>").arg(m_device->name.toHtmlEscaped());
     if (!m_device->variants.isEmpty())
         lines << tr("订购型号：%1").arg(m_device->variants.join(QStringLiteral(", ")));
+    lines << tr("来源：%1 %2").arg(m_entry->packName, m_entry->packVersion);
     lines << tr("内核：%1").arg(m_device->processorName.isEmpty() ? QStringLiteral("(pack 未写，按 cortex-m3)")
                                                                  : m_device->processorName);
     lines << tr("Flash：%1 KB @ 0x%2").arg(m_device->codeSizeBytes() / 1024)
@@ -271,8 +250,6 @@ void PackDevicePage::showFacts()
     lines << tr("core 头：%1").arg(m_device->compileHeader);
     lines << tr("SVD：%1").arg(m_device->svdPath.isEmpty() ? tr("(无)") : m_device->svdPath);
     lines << tr("Flash 算法：%1 个").arg(m_device->algorithms.size());
-    if (!m_device->svdPath.isEmpty())
-        lines << tr("中断数：解析 SVD 后补（P4）");
 
     m_facts->setHtml(lines.join(QStringLiteral("<br>")));
     emit deviceChanged(m_device);
@@ -281,7 +258,7 @@ void PackDevicePage::showFacts()
 
 QString PackDevicePage::packPath() const
 {
-    return m_packCombo->currentData().toString();
+    return m_entry ? m_entry->packPath : QString();
 }
 
 void PackDevicePage::refreshState()

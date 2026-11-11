@@ -1,12 +1,15 @@
 // Copyright (C) 2026 mcuPlugin project
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// §6.13.3 P2：pack 下拉 + 器件搜索 + 器件列表 + 事实卡。
-// 扫描用 PackScanTask（M61：不在 UI 线程递归扫目录/解包）。
+// §6.13.3 P2（v2.39 重构）：不再按 pack 展示 —— 用户认识的是芯片不是包。
+// 界面 = 厂家·系列下拉 + 器件搜索 + 器件列表 + 事实卡；非芯片包（CMSIS 模板核、
+// LVGL/FreeRTOS 等中间件包）在 app 层聚合时过滤，不出现在本页。
+// 扫描/聚合都用 worker 线程（PackScanTask + ChipCatalogTask，M61 纪律）。
 
 #pragma once
 
 #include "pack/pack_locator.h"
+#include "use_cases/chip_catalog.h"
 
 #include <QWizardPage>
 #include <QVector>
@@ -20,7 +23,7 @@ class QTextBrowser;
 namespace McuPack::App {
 class SettingsStore;
 class PackScanTask;
-class PackParseTask;
+class ChipCatalogTask;
 }
 
 namespace McuPack::Ui {
@@ -44,26 +47,25 @@ signals:
 
 private:
     void startScan();
-    void fillPacks();
+    void startCatalog(const QStringList &packPaths);
+    void fillSeries();
     void fillDevices();
-    // v2.29：解析 zip 挪到 worker 线程；UI 线程只做 populateDevices() 的填表
-    void startIndexLoad(const QString &packPath);
-    void populateDevices();
     void showFacts();
     void refreshState();
 
     QStringList m_roots;
-    Infra::PackLocator m_locator;
     QVector<Infra::PackEntry> m_packs;
+    App::ChipCatalog m_catalog;
 
-    QComboBox *m_packCombo = nullptr;
+    QComboBox *m_seriesCombo = nullptr;
     QLineEdit *m_search = nullptr;
     QListWidget *m_devices = nullptr;
     QTextBrowser *m_facts = nullptr;
     QLabel *m_status = nullptr;
     App::PackScanTask *m_task = nullptr;
-    App::PackParseTask *m_parseTask = nullptr;        // v2.29：单 pack 解析（worker 线程）
-    const Domain::DeviceIndex *m_index = nullptr;     // 指向 m_locator 的缓存，prime 之后稳定
+    App::ChipCatalogTask *m_catalogTask = nullptr;
+    // 指向 m_catalog 内的条目：m_catalog 在 fillSeries 后不再变，指针稳定
+    const App::ChipEntry *m_entry = nullptr;
     const Domain::DeviceDescriptor *m_device = nullptr;
 };
 

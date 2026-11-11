@@ -24,6 +24,7 @@ private slots:
     void pdscPatchesLateMetadata();
     void pdscInheritsLateParentDeclarations();
     void deviceIndexMatchesExplicitNamesOnly();
+    void descriptorClassifiesGenericCore();
     void pdscRejectsMalformedXml();
     void ldScriptUsesDeviceMemory();
     void ldScriptWithoutMemoryFails();

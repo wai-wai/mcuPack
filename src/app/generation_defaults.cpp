@@ -6,6 +6,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
+#include <QStandardPaths>
 
 #ifdef Q_OS_WIN
 #define WIN32_LEAN_AND_MEAN
@@ -112,6 +113,27 @@ QString GenerationDefaults::toolchainFile()
     if (root.isEmpty())
         return {};
     return QDir(root).filePath(QStringLiteral("cmake/arm-none-eabi.cmake"));
+}
+
+QString GenerationDefaults::resolveNinja(const QString &toolsRoot)
+{
+    const QString onPath = QStandardPaths::findExecutable(QStringLiteral("ninja"));
+    if (!onPath.isEmpty())
+        return onPath;
+    // ninja 不随 Qt/IDE 分发：开发机是我们自己放进工具根的；安装态由 -Install 拷进
+    // 插件资源 <plugins>/McuPack/bin/（Qt 自带的那份在 IDE 安装树里，不能依赖）。
+    QStringList candidates;
+    if (!toolsRoot.isEmpty())
+        candidates << QDir(toolsRoot).filePath(QStringLiteral("ninja.exe"))
+                   << QDir(toolsRoot).filePath(QStringLiteral("ninja-win/ninja.exe"));
+    const QString bundledDir = installedResourceRoot();
+    if (!bundledDir.isEmpty())
+        candidates << QDir(bundledDir).filePath(QStringLiteral("bin/ninja.exe"));
+    for (const QString &candidate : candidates) {
+        if (QFileInfo(candidate).isFile())
+            return candidate;
+    }
+    return {};
 }
 
 } // namespace McuPack::App

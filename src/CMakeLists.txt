@@ -86,6 +86,9 @@ add_library(mcupack_app STATIC
   app/probe_scan_task.cpp
   app/pack_parse_task.h
   app/pack_parse_task.cpp
+  # v2.39 P2：按芯片系列聚合（worker 壳 + 用例）
+  app/chip_catalog_task.h
+  app/chip_catalog_task.cpp
   app/generation_defaults.h
   app/generation_defaults.cpp
   app/thread_stop.h
@@ -105,6 +108,9 @@ add_library(mcupack_app STATIC
   app/use_cases/render_project.cpp
   app/use_cases/scan_devices.h
   app/use_cases/scan_devices.cpp
+  # v2.39 P2：包 → 芯片系列 的聚合与过滤（纯函数，可单测）
+  app/use_cases/chip_catalog.h
+  app/use_cases/chip_catalog.cpp
   app/use_cases/run_selfcheck.h
   app/use_cases/run_selfcheck.cpp
   # v2.34：解析结果的「给人看的几行」从插件入口搬出来（纯函数，可逐字断言）
@@ -154,13 +160,21 @@ add_library(mcupack_ide STATIC
   # v2.34：菜单与四个动作（含 worker 线程与弹窗）—— 插件入口只组装（§5.4 规则 5）
   ide/menu_actions.h
   ide/menu_actions.cpp
+  # M62：生成后自动注册 arm-none-eabi 工具链 + MCU Kit 并附加到工程（免手动选 Kit）
+  ide/kit_setup/mcu_kit_setup.h
+  ide/kit_setup/mcu_kit_setup.cpp
+  # v2.39：向导/KitSetup 链路日志落盘到工程目录（mcupack/setup_log.txt），事后可独立取证
+  ide/setup_log.h
+  ide/setup_log.cpp
 )
 target_include_directories(mcupack_ide PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/ide)
 # 适配器要组装 ui 的页面类（装配方向：ide → ui，ui 不认识 ide）
 target_include_directories(mcupack_ide PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/ui)
 # src/ 根只给 PRIVATE：ide/menu_actions 要用统一的 Tr（mcupacktr.h 只依赖 QCoreApplication）
 target_include_directories(mcupack_ide PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(mcupack_ide PUBLIC mcupack_app QtCreator::ProjectExplorer QtCreator::Core)
+target_link_libraries(mcupack_ide PUBLIC mcupack_app QtCreator::ProjectExplorer QtCreator::Core
+                                       QtCreator::CMakeProjectManager QtCreator::Debugger
+                                       QtCreator::QtSupport)
 
 target_include_directories(mcupack_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/ui)
 # ui 只链 app + Widgets：不链 QtCreator::Core 是对上一条纪律的强制检查——
@@ -209,7 +223,8 @@ target_link_libraries(mcupack_debug PRIVATE mcupack_infra)
 # 再剥前缀，所以外部构建写 `Core` 会报 “could not find TARGET Core”。
 add_qtc_plugin(McuPack
   SKIP_TRANSLATION
-  PLUGIN_DEPENDS QtCreator::Core QtCreator::ProjectExplorer
+  PLUGIN_DEPENDS QtCreator::Core QtCreator::ProjectExplorer QtCreator::CMakeProjectManager
+                 QtCreator::Debugger QtCreator::QtSupport
   SOURCES
     mcupackplugin.cpp
     mcupackplugin.h
@@ -218,6 +233,8 @@ add_qtc_plugin(McuPack
 
 # 插件本体链接内部静态库（§5.5：单 dll + 内部静态库，运行期只有 McuPack.dll）
 target_link_libraries(McuPack PRIVATE mcupack_ui mcupack_ide)
+# 插件入口打版本日志要用 mcupack_version.h（src 根）
+target_include_directories(McuPack PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 
 # 源码含中文注释：MSVC 必须显式 /utf-8，否则按本地代码页解析会乱码甚至报错
 if (MSVC)

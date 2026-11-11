@@ -109,6 +109,7 @@ private slots:
     void cm3f1GpioInitLines();
     void cm3f1UartPlansAndCode();
     void cm3f1ClockTreePreservesM56();
+    void cm3f1ClockPllMultiplierFromHse();
     void cm3f1SystemHeaderIsDeclarationsOnly();
     void catalogSelectsByDevice();
     void rendererConsumesProfileFragments();
@@ -202,6 +203,39 @@ void TestCoreProfile::cm3f1ClockTreePreservesM56()
     QCOMPARE(clock.count(QStringLiteral("0x20000u")), 2);   // PLLRDY + SWS 两处限时
     QVERIFY(clock.contains(QStringLiteral("(RCC->CFGR & ~RCC_CFGR_SW) | RCC_CFGR_SW_HSI")));
     QVERIFY(clock.contains(QStringLiteral("RCC_CFGR_SWS_HSI")));
+}
+
+void TestCoreProfile::cm3f1ClockPllMultiplierFromHse()
+{
+    const Domain::CM3F1Profile p;
+    const auto src = [&](quint32 hse) {
+        return p.systemClockSource(QStringLiteral("stm32f10x.h"), hse);
+    };
+
+    // 8 MHz ×9 = 72 MHz（旧模板唯一支持的值，必须保持）
+    const QString c8 = src(8000000u);
+    QVERIFY(c8.contains(QStringLiteral("#define MCU_HSE_HZ 8000000u")));
+    QVERIFY(c8.contains(QStringLiteral("RCC_CFGR_PLLMULL9")));
+    QVERIFY(c8.contains(QStringLiteral("RCC->CR |= RCC_CR_PLLON;")));
+
+    // 12 MHz ×6 = 72 MHz（实际板子晶振；旧模板会退 HSI，这里必须真配 PLL）
+    const QString c12 = src(12000000u);
+    QVERIFY(c12.contains(QStringLiteral("#define MCU_HSE_HZ 12000000u")));
+    QVERIFY(c12.contains(QStringLiteral("RCC_CFGR_PLLMULL6")));
+    QVERIFY(!c12.contains(QStringLiteral("RCC_CFGR_PLLMULL9")));
+    QVERIFY(c12.contains(QStringLiteral("RCC->CR |= RCC_CR_PLLON;")));
+    QVERIFY(c12.contains(QStringLiteral("g_mcupack_clock_failed = 0u")));
+    QCOMPARE(c12.count(QStringLiteral("0x20000u")), 2);   // M56 限时结构对 12M 同样保留
+
+    // 24 MHz ×3 = 72 MHz（泛化：不止 8/12 两个硬编码）
+    QVERIFY(src(24000000u).contains(QStringLiteral("RCC_CFGR_PLLMULL3")));
+
+    // 16 MHz：72/16=4.5 非整数 → 拉不到 72 MHz，停 HSI，不碰 PLL
+    const QString c16 = src(16000000u);
+    QVERIFY(c16.contains(QStringLiteral("#define MCU_HSE_HZ 16000000u")));
+    QVERIFY(!c16.contains(QStringLiteral("RCC->CR |= RCC_CR_PLLON;")));
+    QVERIFY(!c16.contains(QStringLiteral("RCC_CFGR_PLLMULL")));
+    QVERIFY(c16.contains(QStringLiteral("SystemCoreClock = 8000000u;")));
 }
 
 void TestCoreProfile::cm3f1SystemHeaderIsDeclarationsOnly()

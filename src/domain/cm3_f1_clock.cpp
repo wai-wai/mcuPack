@@ -16,11 +16,22 @@ const QString kCrLf = QStringLiteral("\r\n");
 
 QString CM3F1Profile::systemClockSource(const QString &deviceHeader, quint32 hseHz) const
 {
+    const quint32 kTargetHz = 72000000u;
+    // F1：HSE 直接进 PLL（PLLSRC=1、PLLXTPRE=0），倍数 2~16。倍数在生成期按晶振算好，
+    // 不在运行期猜频率——旧模板硬编码 ×9，遇 12 MHz 晶振要么退 HSI、要么超频到 108 MHz。
+    const quint32 mul = hseHz ? kTargetHz / hseHz : 0u;
+    const bool reachable = hseHz && (kTargetHz % hseHz == 0u) && mul >= 2u && mul <= 16u;
+
     QStringList out;
     out << QStringLiteral("/*");
     out << QStringLiteral(" * system_clock.c —— 由 McuPack 生成，请勿手改");
-    out << QStringLiteral(" * 默认参数：HSE = %1 Hz，PLL 拉到 72 MHz（F1 上限）；HSE 起振失败自动退回 HSI 8 MHz。")
-               .arg(hseHz);
+    if (reachable) {
+        out << QStringLiteral(" * HSE = %1 Hz，PLL ×%2 → 72 MHz（F1 上限）；HSE 起振失败自动退回 HSI 8 MHz。")
+                   .arg(hseHz).arg(mul);
+    } else {
+        out << QStringLiteral(" * HSE = %1 Hz 无法用 2~16 整倍数拉到 72 MHz，本模板停在 HSI 8 MHz。")
+                   .arg(hseHz);
+    }
     out << QStringLiteral(" * 改主频请改这里，或重新生成时指定 -DHSE 参数。");
     out << QStringLiteral(" */");
     out << QString();
@@ -36,10 +47,9 @@ QString CM3F1Profile::systemClockSource(const QString &deviceHeader, quint32 hse
     out << QStringLiteral("    SCB->VTOR = FLASH_BASE;");
     out << QStringLiteral("}");
     out << QString();
-    out << QStringLiteral("/* 8 MHz HSE → 72 MHz：Flash 2 等待、PLL 9 倍、APB1 二分频 */");
     out << QStringLiteral("void SystemCoreClockUpdate(void)");
     out << QStringLiteral("{");
-    out << QStringLiteral("    SystemCoreClock = 72000000u;");
+    out << QStringLiteral("    SystemCoreClock = %1u;").arg(reachable ? kTargetHz : 8000000u);
     out << QStringLiteral("}");
     out << QString();
     out << QStringLiteral("/* 时钟降级标志：1 = PLL 没锁上或没切过去，SystemCoreClock 停在 HSI（M56） */");
@@ -47,12 +57,12 @@ QString CM3F1Profile::systemClockSource(const QString &deviceHeader, quint32 hse
     out << QString();
     out << QStringLiteral("void SystemClock_Config(void)");
     out << QStringLiteral("{");
-    out << QStringLiteral("    if (MCU_HSE_HZ != 8000000u) {");
-    out << QStringLiteral("        /* 非 8 MHz 晶振需要按 PLL 倍数另算，模板不猜，直接停在 HSI */");
-    out << QStringLiteral("        SystemCoreClock = 8000000u;");
-    out << QStringLiteral("        return;");
-    out << QStringLiteral("    }");
-    out << QString();
+    if (!reachable) {
+        out << QStringLiteral("    /* 该晶振拉不到 72 MHz：用复位默认的 HSI 8 MHz，不碰 PLL */");
+        out << QStringLiteral("    SystemCoreClock = 8000000u;");
+        out << QStringLiteral("}");
+        return out.join(kCrLf) + kCrLf;
+    }
     out << QStringLiteral("    RCC->CR |= RCC_CR_HSEON;");
     out << QStringLiteral("    for (uint32_t i = 0; i < 0x2000u; ++i) {");
     out << QStringLiteral("        if (RCC->CR & RCC_CR_HSERDY) {");
@@ -67,8 +77,9 @@ QString CM3F1Profile::systemClockSource(const QString &deviceHeader, quint32 hse
     out << QStringLiteral("    }");
     out << QString();
     out << QStringLiteral("    FLASH->ACR = FLASH_ACR_PRFTBE | FLASH_ACR_LATENCY_2;");
+    out << QStringLiteral("    /* HSE ×%1 → 72 MHz：Flash 2 等待、APB1 二分频（倍数按晶振算出） */").arg(mul);
     out << QStringLiteral("    RCC->CFGR = RCC_CFGR_HPRE_DIV1 | RCC_CFGR_PPRE2_DIV1 | RCC_CFGR_PPRE1_DIV2");
-    out << QStringLiteral("               | RCC_CFGR_ADCPRE_DIV6 | RCC_CFGR_PLLSRC | RCC_CFGR_PLLMULL9;");
+    out << QStringLiteral("               | RCC_CFGR_ADCPRE_DIV6 | RCC_CFGR_PLLSRC | RCC_CFGR_PLLMULL%1;").arg(mul);
     out << QStringLiteral("    RCC->CR |= RCC_CR_PLLON;");
     out << QStringLiteral("    {");
     out << QStringLiteral("        uint32_t timeout = 0x20000u;   /* 131072 次循环：@ HSI 8 MHz 实测 100~160 ms，只为不把板子等死 */");

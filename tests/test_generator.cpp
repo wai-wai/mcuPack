@@ -601,6 +601,35 @@ void GeneratorTests::generationDefaultsFindToolchain()
     QVERIFY(QFileInfo::exists(root + QStringLiteral("/cmake/arm-none-eabi.cmake")));
 }
 
+// ninja 三级解析（v2.39）：Qt/IDE 不自带 ninja，开发机靠工具根、安装态靠插件资源
+// <plugins>/McuPack/bin/。这条链断了 preset 就不写 CMAKE_MAKE_PROGRAM，IDE configure
+// 直接失败（M62 实测吃过这个亏）。
+void GeneratorTests::generationDefaultsResolveNinja()
+{
+    // PATH 清空做确定性：有 PATH 命中时工具根候选轮不到
+    const QByteArray savedPath = qgetenv("PATH");
+    qputenv("PATH", "");
+
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString flat = tmp.filePath(QStringLiteral("ninja.exe"));
+    { QFile f(flat); QVERIFY(f.open(QIODevice::WriteOnly)); }
+    QCOMPARE(App::GenerationDefaults::resolveNinja(tmp.path()), flat);
+
+    // 历史子布局 <toolsRoot>/ninja-win/ninja.exe
+    QVERIFY(QDir(tmp.path()).mkpath(QStringLiteral("ninja-win")));
+    QVERIFY(QFile::remove(flat));
+    const QString nested = tmp.filePath(QStringLiteral("ninja-win/ninja.exe"));
+    { QFile f(nested); QVERIFY(f.open(QIODevice::WriteOnly)); }
+    QCOMPARE(App::GenerationDefaults::resolveNinja(tmp.path()), nested);
+
+    // 工具根没有 + 测试进程旁没有 McuPack 资源 → 空（安装态兜底由 -Install 实测覆盖）
+    QVERIFY(QFile::remove(nested));
+    QVERIFY(App::GenerationDefaults::resolveNinja(tmp.path()).isEmpty());
+
+    qputenv("PATH", savedPath);
+}
+
 
 // 写端（ProjectGenerator）与读端（McuProject::parse）成对：字段名改一边漏另一边，这里立刻红。
 // P0-3 的 RunConfiguration 就读这份数据，不许它靠猜。

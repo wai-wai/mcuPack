@@ -7,6 +7,8 @@
 
 #include <projectexplorer/buildconfiguration.h>
 #include <projectexplorer/project.h>
+#include <projectexplorer/projectexplorerconstants.h>
+#include <projectexplorer/runcontrol.h>
 #include <utils/filepath.h>
 
 namespace McuPack::Internal {
@@ -47,6 +49,38 @@ McuRunConfigurationFactory::availableCreators(ProjectExplorer::BuildConfiguratio
     info.creationMode = ProjectExplorer::RunConfigurationCreationInfo::AlwaysCreate;
     infos.append(info);
     return infos;
+}
+
+} // namespace McuPack::Internal
+
+namespace McuPack::Internal {
+
+namespace {
+
+// Ctrl+R / 运行按钮的执行端：默认 processTask 用 RunControl 里从 RC 拷来的
+// 命令行（mcupack_debug.exe …）在本地起进程，输出走"应用程序输出"。
+// mcupack_debug 自己负责烧录→跑→命中断点→回收 gdbserver，断点 UI 属 P3。
+class McuRunWorkerFactory : public ProjectExplorer::RunWorkerFactory
+{
+public:
+    McuRunWorkerFactory()
+    {
+        setId(Utils::Id::fromString(QStringLiteral("McuPack.RunWorker")));
+        addSupportedRunConfig(mcuRunConfigurationId());
+        addSupportedRunMode(ProjectExplorer::Constants::NORMAL_RUN_MODE);
+        addSupportForLocalRunConfigs();
+        setRecipeProducer([](ProjectExplorer::RunControl *rc) {
+            return rc->processRecipe([](Utils::Process &) {});
+        });
+    }
+};
+
+} // namespace
+
+void registerRunWorkerFactories()
+{
+    // RunWorkerFactory 构造即自注册进 RunControl 的工厂表，保持实例存活即可
+    static McuRunWorkerFactory theFactory;
 }
 
 } // namespace McuPack::Internal

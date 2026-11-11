@@ -214,6 +214,18 @@ if ($Install) {
         Write-Host "未找到 $tcSrc，安装态的生成会被必需资产检查拦下" -ForegroundColor Yellow
     }
 
+    # ninja 不随 Qt/IDE 分发（用户机器没有），tools\ninja-win\ 是我们自己放的——
+    # 一并装进插件资源目录，安装态由 GenerationDefaults::resolveNinja 兜底解析。
+    $ninjaSrc = Join-Path $SrcDir 'tools\ninja-win\ninja.exe'
+    $ninjaDst = Join-Path $plugins 'McuPack\bin'
+    if (Test-Path -LiteralPath $ninjaSrc) {
+        New-Item -ItemType Directory -Force -Path $ninjaDst | Out-Null
+        Copy-Item -LiteralPath $ninjaSrc -Destination $ninjaDst -Force
+        Write-Host "已安装到 $ninjaDst\ninja.exe" -ForegroundColor Green
+    } else {
+        Write-Host "未找到 $ninjaSrc，安装态 Ninja generator 会因缺构建程序失败" -ForegroundColor Yellow
+    }
+
     # P0-3 第二片 b：Run 配置的 runnable() 要这个 CLI，它按 IDE bin 目录找
     # （McuRunConfiguration::debugToolPath 的第 2 条来路）。
     $dbgTool = Join-Path $BuildDir 'src\mcupack_debug.exe'

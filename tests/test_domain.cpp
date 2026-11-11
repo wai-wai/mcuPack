@@ -613,6 +613,42 @@ void DomainTests::deviceIndexMatchesExplicitNamesOnly()
     QVERIFY(!idx.find(QStringLiteral(" ")));
 }
 
+void DomainTests::descriptorClassifiesGenericCore()
+{
+    // CMSIS 包的模板核：family 是 "ARM Cortex Mx ..."，不是具体芯片
+    DeviceDescriptor core;
+    core.name = QStringLiteral("ARMCM3");
+    core.vendor = QStringLiteral("ARM:82");
+    core.family = QStringLiteral("ARM Cortex M3");
+    QVERIFY(core.isGenericCore());
+    QCOMPARE(core.vendorDisplay(), QStringLiteral("ARM"));
+
+    // 同包的其余模板核：SC000/ARMv8-M 不是 "ARM Cortex" 前缀，但 vendor 是 ARM:82
+    DeviceDescriptor sc000;
+    sc000.name = QStringLiteral("SC000");
+    sc000.vendor = QStringLiteral("ARM:82");
+    sc000.family = QStringLiteral("ARM SC000");
+    QVERIFY(sc000.isGenericCore());
+    DeviceDescriptor v8m;
+    v8m.name = QStringLiteral("ARMCM33");
+    v8m.vendor = QStringLiteral("ARM:82");
+    v8m.family = QStringLiteral("ARMv8-M Mainline");
+    QVERIFY(v8m.isGenericCore());
+
+    // DFP 的器件：vendor 带:Dvendor id 后缀，family 是真实系列
+    DeviceDescriptor chip;
+    chip.name = QStringLiteral("STM32F103ZE");
+    chip.vendor = QStringLiteral("STMicroelectronics:13");
+    chip.family = QStringLiteral("STM32F1 Series");
+    QVERIFY(!chip.isGenericCore());
+    QCOMPARE(chip.vendorDisplay(), QStringLiteral("STMicroelectronics"));
+
+    DeviceDescriptor odd;
+    odd.name = QStringLiteral("Weird");
+    QVERIFY(!odd.isGenericCore());          // family 空 = 不是模板核（宁可不误杀）
+    QCOMPARE(odd.vendorDisplay(), QString());  // 空 vendor 原样返回
+}
+
 void DomainTests::pdscRejectsMalformedXml()
 {
     const QList<QByteArray> inputs = {

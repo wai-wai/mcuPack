@@ -66,6 +66,14 @@ struct DeviceDescriptor
     quint32 dataSizeBytes() const;
     bool isValid() const { return !name.isEmpty(); }
 
+    // CMSIS 包（非芯片包）的"器件"是模板核：vendor 一律 ARM:82，family 是
+    // "ARM Cortex Mx ..." / "ARM SC000/SC300" / "ARMv8-M ..."。P2 聚合时按这个判掉，
+    // 中间件包（LVGL/FreeRTOS 等）本来就没有 <device>，在 pdsc_reader 层就是 error。
+    bool isGenericCore() const;
+
+    // 厂商显示名：去掉 "STMicroelectronics:13" 里的 id 后缀
+    QString vendorDisplay() const;
+
     // 供日志/自检使用的一行摘要
     QString summary() const;
 };
