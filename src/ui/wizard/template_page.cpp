@@ -9,6 +9,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QFormLayout>
+#include <QGridLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -137,6 +138,20 @@ TemplatePage::TemplatePage(App::SettingsStore &settings, QWidget *parent)
 
     m_ledLow = new QCheckBox(tr("低电平点亮（阳极接 3.3V）"), this);
 
+    // ---- v2.46-B 外设导入 ----
+    // 勾选框按外设目录生成；某模板没有的模块（如 LL 的 CAN）在 refreshState 里隐藏。
+    // REG 直写没有库可导，整组隐藏。
+    m_periphBox = new QGroupBox(tr("外设导入（随库一起拷进工程并开好配置）"), this);
+    QGridLayout *periphGrid = new QGridLayout(m_periphBox);
+    const QVector<App::PeripheralModule> catalog = App::TemplateCatalog::peripheralCatalog();
+    for (int i = 0; i < catalog.size(); ++i) {
+        QCheckBox *cb = new QCheckBox(catalog.at(i).displayName, m_periphBox);
+        cb->setProperty("key", catalog.at(i).key);
+        m_periphChecks.append(cb);
+        periphGrid->addWidget(cb, i / 4, i % 4);
+    }
+    periphGrid->setColumnStretch(4, 1);
+
     QFormLayout *form = new QFormLayout;
     form->addRow(tr("HSE："), hseRow);
     form->addRow(tr("栈："), m_stackKb);
@@ -156,6 +171,7 @@ TemplatePage::TemplatePage(App::SettingsStore &settings, QWidget *parent)
     QVBoxLayout *root = new QVBoxLayout(this);
     root->addWidget(kindBox);
     root->addLayout(form);
+    root->addWidget(m_periphBox);
     root->addWidget(m_state);
     root->addStretch(1);
 
@@ -230,6 +246,27 @@ bool TemplatePage::ledActiveLow() const
     return m_ledLow->isChecked();
 }
 
+QStringList TemplatePage::selectedPeripherals() const
+{
+    // 只收「勾选了 且 当前模板有」的：从 SPL 切到 REG 再切回来，勾选记忆保留，
+    // 但不会把 LL 没有的 CAN 之类漏进请求里。
+    QStringList out;
+    for (const QCheckBox *cb : m_periphChecks) {
+        if (!cb->isChecked())
+            continue;
+        const App::PeripheralModule *m =
+            App::TemplateCatalog::peripheralFor(cb->property("key").toString());
+        if (!m)
+            continue;
+        const bool available = (m_kind == TemplateKind::Spl && !m->splSource.isEmpty())
+                               || (m_kind == TemplateKind::Ll && !m->llSource.isEmpty())
+                               || (m_kind == TemplateKind::Hal && !m->halSource.isEmpty());
+        if (available)
+            out << m->key;
+    }
+    return out;
+}
+
 bool TemplatePage::isComplete() const
 {
     App::TemplateSpec spec;
@@ -251,6 +288,21 @@ void TemplatePage::refreshState()
     QString text;
     bool ok = isComplete();
 
+    // 外设导入组：REG 没有库可导 → 整组隐藏；其余模板隐藏没有该模块的勾选框
+    m_periphBox->setVisible(m_kind != TemplateKind::Reg);
+    int availableCount = 0;
+    for (QCheckBox *cb : m_periphChecks) {
+        const App::PeripheralModule *m =
+            App::TemplateCatalog::peripheralFor(cb->property("key").toString());
+        const bool available = m
+            && ((m_kind == TemplateKind::Spl && !m->splSource.isEmpty())
+                || (m_kind == TemplateKind::Ll && !m->llSource.isEmpty())
+                || (m_kind == TemplateKind::Hal && !m->halSource.isEmpty()));
+        cb->setVisible(available);
+        if (available)
+            ++availableCount;
+    }
+
     App::TemplateSpec spec;
     if (!App::TemplateCatalog::find(m_kind, &spec)) {
         text = tr("模板不存在。");
@@ -263,11 +315,14 @@ void TemplatePage::refreshState()
                    .arg((stackSize() + heapSize()) / 1024)
                    .arg(m_ramBytes / 4096);
     } else {
-        text = tr("将使用 %1，HSE %2 MHz，栈 %3 KB + 堆 %4 KB。")
+        const int selected = selectedPeripherals().size();
+        text = tr("将使用 %1，HSE %2 MHz，栈 %3 KB + 堆 %4 KB%5。")
                    .arg(spec.displayName)
                    .arg(hseHz() / 1000000)
                    .arg(stackSize() / 1024)
-                   .arg(heapSize() / 1024);
+                   .arg(heapSize() / 1024)
+                   .arg(selected > 0 ? tr("，导入外设 %1/%2").arg(selected).arg(availableCount)
+                                     : QString());
     }
 
     m_state->setText(text);

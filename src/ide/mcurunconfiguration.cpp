@@ -69,6 +69,113 @@ McuRunConfiguration::McuRunConfiguration(ProjectExplorer::BuildConfiguration *bc
         if (const auto *bc = buildConfiguration())
             run.workingDirectory = bc->buildDirectory();
     });
+    // v2.46-C：Run 页控件（后端/探针/连接模式/擦除/校验）——值变即写回 json
+    registerDebugAspects();
+}
+
+void McuRunConfiguration::registerDebugAspects()
+{
+    m_backend = new Utils::SelectionAspect(this);
+    m_backend->setId(Utils::Id::fromString(QStringLiteral("mcu.backend")));
+    m_backend->setDisplayName(tr("调试后端"));
+    m_backend->setDisplayStyle(Utils::SelectionAspect::DisplayStyle::ComboBox);
+    m_backend->addOption({tr("pyOCD"), {}, QStringLiteral("pyocd")});
+    m_backend->addOption({tr("J-Link"), {}, QStringLiteral("jlink")});
+    m_backend->addOption({tr("OpenOCD"), {}, QStringLiteral("openocd")});
+
+    m_probeSerial = new Utils::StringAspect(this);
+    m_probeSerial->setId(Utils::Id::fromString(QStringLiteral("mcu.probeSerial")));
+    m_probeSerial->setDisplayName(tr("探针序列号"));
+    m_probeSerial->setDisplayStyle(Utils::StringAspect::LineEditDisplay);
+    m_probeSerial->setPlaceHolderText(tr("留空 = 烧录时自动扫描"));
+
+    m_connectMode = new Utils::SelectionAspect(this);
+    m_connectMode->setId(Utils::Id::fromString(QStringLiteral("mcu.connectMode")));
+    m_connectMode->setDisplayName(tr("连接模式"));
+    m_connectMode->setDisplayStyle(Utils::SelectionAspect::DisplayStyle::ComboBox);
+    m_connectMode->addOption({tr("自动"), {}, QStringLiteral("auto")});
+    m_connectMode->addOption({tr("复位下连接"), {}, QStringLiteral("under-reset")});
+    m_connectMode->addOption({tr("预复位"), {}, QStringLiteral("pre-reset")});
+
+    m_eraseMode = new Utils::SelectionAspect(this);
+    m_eraseMode->setId(Utils::Id::fromString(QStringLiteral("mcu.eraseMode")));
+    m_eraseMode->setDisplayName(tr("擦除方式"));
+    m_eraseMode->setDisplayStyle(Utils::SelectionAspect::DisplayStyle::ComboBox);
+    m_eraseMode->addOption({tr("区域擦除"), {}, QStringLiteral("sector")});
+    m_eraseMode->addOption({tr("全片擦除"), {}, QStringLiteral("chip")});
+
+    m_flashVerify = new Utils::BoolAspect(this);
+    m_flashVerify->setId(Utils::Id::fromString(QStringLiteral("mcu.flashVerify")));
+    m_flashVerify->setDisplayName(tr("烧录校验"));
+    m_flashVerify->setLabel(tr("下载后 compare-sections 校验"));
+
+    // AspectContainer::registerAspect：不注册的话控件不上 Run 页
+    registerAspect(m_backend);
+    registerAspect(m_probeSerial);
+    registerAspect(m_connectMode);
+    registerAspect(m_eraseMode);
+    registerAspect(m_flashVerify);
+
+    const QList<Utils::BaseAspect *> aspects{m_backend, m_probeSerial, m_connectMode,
+                                             m_eraseMode, m_flashVerify};
+    for (Utils::BaseAspect *a : aspects)
+        a->addOnChanged(this, [this]() { syncDebugFromAspects(); });
+}
+
+// itemData 键值 ↔ 显示名互转（SelectionAspect 的存值是下标，显示名是界面语言）
+namespace {
+
+QString displayNameForItemKey(const Utils::SelectionAspect *a, const QString &itemKey)
+{
+    const int idx = a->indexForItemValue(itemKey);
+    if (idx < 0)
+        return {};
+    const std::optional<Utils::SelectionAspect::Option> opt = a->optionForIndex(idx);
+    return opt ? opt->displayName : QString();
+}
+
+QString itemKeyOfCurrent(const Utils::SelectionAspect *a)
+{
+    const std::optional<Utils::SelectionAspect::Option> opt = a->optionForIndex(a->value());
+    return opt ? opt->itemData.toString() : QString();
+}
+
+} // namespace
+
+void McuRunConfiguration::applyDebugToAspects() const
+{
+    m_updatingAspects = true;
+    const QString backendName = displayNameForItemKey(m_backend, m_data.debug.backend);
+    if (!backendName.isEmpty())
+        m_backend->setStringValue(backendName);
+    m_probeSerial->setValue(m_data.debug.probeSerial);
+    const QString connectName = displayNameForItemKey(m_connectMode, m_data.debug.connectMode);
+    if (!connectName.isEmpty())
+        m_connectMode->setStringValue(connectName);
+    const QString eraseName = displayNameForItemKey(m_eraseMode, m_data.debug.eraseMode);
+    if (!eraseName.isEmpty())
+        m_eraseMode->setStringValue(eraseName);
+    m_flashVerify->setValue(m_data.debug.flashVerify);
+    m_updatingAspects = false;
+}
+
+void McuRunConfiguration::syncDebugFromAspects()
+{
+    if (m_updatingAspects || !m_loaded || !m_data.valid)
+        return;
+
+    App::McuProjectDebug next = m_data.debug;
+    next.backend = itemKeyOfCurrent(m_backend);
+    next.probeSerial = m_probeSerial->value();
+    next.connectMode = itemKeyOfCurrent(m_connectMode);
+    next.eraseMode = itemKeyOfCurrent(m_eraseMode);
+    next.flashVerify = m_flashVerify->value();
+    if (next == m_data.debug)
+        return; // 灌值触发的假变更不落盘
+
+    m_data.debug = next;
+    App::McuProject::updateDebug(projectJsonPath(buildConfiguration()), next);
+    update(); // 让 F5 的命令行 getter 与 enabled 状态立即重算
 }
 
 void McuRunConfiguration::ensureLoaded() const
@@ -77,6 +184,7 @@ void McuRunConfiguration::ensureLoaded() const
         return;
     m_loaded = true;
     m_data = App::McuProject::read(projectJsonPath(buildConfiguration()));
+    applyDebugToAspects();
 }
 
 App::McuProject McuRunConfiguration::projectData() const

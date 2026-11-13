@@ -204,7 +204,10 @@ QString LdScriptBuilder::build(const LdConfig &cfg, const QString &sourceNote)
         QStringLiteral("  FLASH (rx)  : ORIGIN = __ROM_BASE, LENGTH = __ROM_SIZE"),
         QStringLiteral("  RAM   (rwx) : ORIGIN = __RAM_BASE, LENGTH = __RAM_SIZE"),
     };
-    return assembleScript(cfg, sourceNote, {}, memoryLines, QStringLiteral("FLASH"));
+    // M65：VTOR 的锚点。单镜像 = Flash 起始；system_clock.c 一律引用这个符号，
+    // 分区工程的 APP（链接在非零地址）不再需要手改 VTOR。
+    const QStringList symbols{QStringLiteral("__MCUPACK_ACTIVE_BASE = __ROM_BASE;")};
+    return assembleScript(cfg, sourceNote, symbols, memoryLines, QStringLiteral("FLASH"));
 }
 
 QString LdScriptBuilder::buildForLayout(const DeviceDescriptor &dev, const PartitionLayout &layout,
@@ -247,6 +250,9 @@ QString LdScriptBuilder::buildForLayout(const DeviceDescriptor &dev, const Parti
             active = upper;
     }
     regionLines << QStringLiteral("  RAM   (rwx) : ORIGIN = __RAM_BASE, LENGTH = __RAM_SIZE");
+    // M65：system_clock.c 的 VTOR 锚点——指向启动镜像的向量表，分区 APP 一开
+    // 中断不再跳进 boot 的向量表。校验器保证 activeImage 指向某个 Boot/App。
+    symbols << QStringLiteral("__MCUPACK_ACTIVE_BASE = __%1_BASE;").arg(active);
     symbols << QString();
 
     const QString note = QStringLiteral("%1 @ %2 %3（分区 %4，启动镜像 = %5）")

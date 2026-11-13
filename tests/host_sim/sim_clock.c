@@ -29,6 +29,11 @@ SCB_TypeDef sim_scb;
 extern uint32_t SystemCoreClock;
 extern volatile unsigned char g_mcupack_clock_failed;
 extern void SystemClock_Config(void);
+extern void SystemInit(void);
+
+/* M65：ld 符号的主机桩定义（单镜像 = Flash 起始）。放这里既满足链接器，
+ * 也让下面的 VTOR 断言可以直接对着它比。 */
+uint32_t __MCUPACK_ACTIVE_BASE = 0x08000000u;
 
 static int g_fails = 0;
 
@@ -76,9 +81,15 @@ int main(void)
     check("sws-never-pll", sw_bits() == RCC_CFGR_SW_HSI,
           "超时后 SW 必须写回 HSI（旧代码残留 SW=PLL，会 72/8 MHz 不一致）");
 
+    /* ---- M65：SystemInit 把 VTOR 指到本镜像基址（分区 APP 不再指错表） ---- */
+    reset_state();
+    SystemInit();
+    check("vtor-anchor", sim_scb.VTOR == (uint32_t)&__MCUPACK_ACTIVE_BASE,
+          "VTOR 应指向 __MCUPACK_ACTIVE_BASE（旧代码写死 FLASH_BASE）");
+
     if (g_fails != 0)
         return SIM_ASSERT_FAIL;
 
-    printf("SIM OK: pll-never-ready + sws-never-pll 两条超时分支均回退 HSI 并置降级标志\n");
+    printf("SIM OK: 两条超时分支回退 HSI + 降级标志；VTOR 锚点指向 __MCUPACK_ACTIVE_BASE\n");
     return SIM_OK;
 }

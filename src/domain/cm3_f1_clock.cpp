@@ -41,10 +41,15 @@ QString CM3F1Profile::systemClockSource(const QString &deviceHeader, quint32 hse
     out << QString();
     out << QStringLiteral("uint32_t SystemCoreClock = 8000000u;");
     out << QString();
+    // M65：VTOR 锚点由 ld 提供（__MCUPACK_ACTIVE_BASE）。单镜像 = FLASH_BASE；
+    // 分区工程的 APP 链接在非零地址，向量表必须指到自己的基址——否则一开
+    // 中断就跳进 boot 的向量表跑飞。
+    out << QStringLiteral("extern uint32_t __MCUPACK_ACTIVE_BASE; /* 链接脚本符号，非变量 */");
+    out << QString();
     out << QStringLiteral("void SystemInit(void)");
     out << QStringLiteral("{");
-    out << QStringLiteral("    /* 重定位向量表到 Flash 起始（bootloader 场景下由外部改） */");
-    out << QStringLiteral("    SCB->VTOR = FLASH_BASE;");
+    out << QStringLiteral("    /* 向量表重定位到本镜像基址（分区 APP 也正确，M65 修复） */");
+    out << QStringLiteral("    SCB->VTOR = (uint32_t)&__MCUPACK_ACTIVE_BASE;");
     out << QStringLiteral("}");
     out << QString();
     out << QStringLiteral("void SystemCoreClockUpdate(void)");

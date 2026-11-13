@@ -5,7 +5,9 @@
 
 #include <QFile>
 #include <QJsonDocument>
+#include <QJsonParseError>
 #include <QJsonObject>
+#include <QSaveFile>
 
 namespace McuPack::App {
 
@@ -116,6 +118,54 @@ McuProject McuProject::parse(const QByteArray &json)
 
     p.valid = true;
     return p;
+}
+
+// debug 段字段名的唯一来源。生成器落盘与 Run 页写回都走这里——
+// 两端各手抄一份迟早对不上（v2.23 的教训反过来用）。
+QJsonObject debugSectionToJson(const McuProjectDebug &debug)
+{
+    QJsonObject dbg;
+    dbg[QStringLiteral("backend")] = debug.backend;
+    dbg[QStringLiteral("probeSerial")] = debug.probeSerial;
+    dbg[QStringLiteral("connectMode")] = debug.connectMode;
+    dbg[QStringLiteral("probeKind")] = debug.probeKind;
+    dbg[QStringLiteral("portBase")] = debug.portBase;
+    dbg[QStringLiteral("freezeWatchdog")] = debug.freezeWatchdog;
+    dbg[QStringLiteral("flashVerify")] = debug.flashVerify;
+    dbg[QStringLiteral("eraseMode")] = debug.eraseMode;
+    dbg[QStringLiteral("timeoutSec")] = debug.timeoutSec;
+    return dbg;
+}
+
+bool McuProject::updateDebug(const QString &path, const McuProjectDebug &debug, QString *error)
+{
+    const auto fail = [error](const QString &msg) {
+        if (error)
+            *error = msg;
+        return false;
+    };
+
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return fail(QStringLiteral("打不开 %1").arg(path));
+    QJsonParseError err{};
+    QJsonDocument doc = QJsonDocument::fromJson(file.readAll(), &err);
+    file.close();
+    if (err.error != QJsonParseError::NoError || !doc.isObject())
+        return fail(QStringLiteral("JSON 解析失败（偏移 %1）：%2").arg(err.offset).arg(err.errorString()));
+
+    QJsonObject root = doc.object();
+    root.insert(QStringLiteral("debug"), debugSectionToJson(debug));
+    doc.setObject(root);
+
+    // QSaveFile 原子写：写一半崩了也不会留半截 json 给下次读
+    QSaveFile out(path);
+    if (!out.open(QIODevice::WriteOnly))
+        return fail(QStringLiteral("写不开 %1").arg(path));
+    out.write(doc.toJson(QJsonDocument::Indented).replace("\n", "\r\n"));
+    if (!out.commit())
+        return fail(QStringLiteral("提交 %1 失败").arg(path));
+    return true;
 }
 
 } // namespace McuPack::App

@@ -44,9 +44,10 @@ Qt Creator 20.0.2 的 CMSIS-Pack 单片机插件（工程名 `McuPack`）。
 | Kit 接管收尾（v2.43） | ✅ 接管完成后活动 RC 钉到 `McuPack.RunConfig`（QtC 自动建的通用 CMakeRunConfiguration 不走 McuPack 调试 recipe，F5 会弹 "no GDB binary available"）；接管后切回编辑模式 |
 | **P0-4 四套模板（v2.44：reg / SPL / LL / HAL）** | ✅ 同一 STM32F103ZET6 工程四套 `cmake --build` 真编译全过（reg 36.1 KB / spl 58.2 KB / ll 47.3 KB / hal 96.1 KB）。SPL 从 Keil pack 拷 StdPeriph 裁剪集（rcc/gpio/usart + 合成 conf 头）；LL/HAL 从 CubeF1 拷 Inc+Legacy+器件头进 `include/vendor/`（LL 四源 + `USE_FULL_LL_DRIVER`、HAL 七源 + 裁剪版 `stm32f1xx_hal_conf.h` + msp + SysTick tick）；Cube 资产目录解析兼容整包与拆分仓库两种布局（`--cube` / 向导 `tools/sdk/cube`） |
 | **烧录擦除选项 + 闪烁修复（v2.45）** | ✅ 全芯片/区域擦除三后端贯通（向导 P5 + 设置页下拉，对标 Keil Utilities→Flash Download）：pyOCD 预擦除进程 `erase --chip`（带 uid 绕冻结版 GBK 崩溃，无 uid 自动扫探针兜底）、J-Link `monitor flash erase`（真机实证 V8.12g 已无 `monitor erase`）、OpenOCD `mass_erase`（前置 reset halt）；`--verify`（compare-sections）CLI+F5 双链路。闪烁根因：`delay(200000u)` 72 MHz 下 25 Hz 不可见 → `delay(SystemCoreClock / 32u)`（≈250 ms 半周期）；真机验收：DAP@F103ZET6 与 J-Link@F407VE 全片擦除→load→verify 全 matched→break main 命中，ODR 采样 `0x20→0x00→0x20` |
+| **右键免 cmake + 外设勾选导入 + Run 页换调试器 + VTOR 修复（v2.46）** | ✅ ① `src/user/` 加 `.c` 自动进编译（CMakeLists `file(GLOB CONFIGURE_DEPENDS)`，`main.c` 挪 `src/user/`）；② 向导 P3 外设库勾选区（20 项，SPL 全集 24 对收口：rcc/gpio/usart 在基础集、misc 随行；SPL/LL/HAL 三套候选集按实盘资产），按勾选拷库源 + 补 conf 头/宏 + `mcupack/mcu_project.json` `peripherals` 段 + CLI `--peripherals`，真编译门新增 spl-peri/ll-peri/hal-peri 三组全过（58.4/47.5/96.3 KB）；③ Run 配置页随时改后端/探针/连接模式/擦除/校验，原子写回 `mcu_project.json` debug 段，F5 即时生效；④ M65 VTOR 写死修复：链接脚本 `__MCUPACK_ACTIVE_BASE` 锚点 + `SystemInit` 写 `SCB->VTOR`（原来写死 FLASH_BASE，分区 APP 中断全飞）。真机验收：DAP@F103ZET6 勾选 ADC/CAN/SPI 全片擦除→load→4/4 matched→命中 main；分区工程 APP 镜像 lma 0x08004000、断点处读 `0xE000ED08`=0x08004000 |
 | 调试接入（自研 RunConfiguration + GDB Server） | ✅ P0-3（v2.24~v2.40：Run 配置工厂 → DebugServerSupervisor → Ctrl+R 真停 main → F5 真机验收） |
 
-完整设计与决策见仓库根目录的 **`QtCreator_MCU插件开发规划.md`**（v2.45，含缺口表 M1~M63、决策表 D1~D32、P0-1~P0-4 拆分、编译链接全链路、pack 盘点）。
+完整设计与决策见仓库根目录的 **`QtCreator_MCU插件开发规划.md`**（v2.46，含缺口表 M1~M65、决策表 D1~D32、P0-1~P0-4 拆分、编译链接全链路、pack 盘点）。
 
 ## 目录
 

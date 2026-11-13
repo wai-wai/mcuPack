@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <QJsonObject>
 #include <QString>
 
 namespace McuPack::App {
@@ -22,6 +23,17 @@ struct McuProjectDebug
     bool flashVerify = true;
     QString eraseMode = QStringLiteral("sector");  // sector（默认，按扇区）/ chip（全芯片擦除）
     int timeoutSec = 30;
+
+    // Run 页写回前先比对：值没变就不落盘（aspect 灌值触发的假变更不写 json）
+    bool operator==(const McuProjectDebug &other) const
+    {
+        return backend == other.backend && probeSerial == other.probeSerial
+               && connectMode == other.connectMode && probeKind == other.probeKind
+               && portBase == other.portBase && freezeWatchdog == other.freezeWatchdog
+               && flashVerify == other.flashVerify && eraseMode == other.eraseMode
+               && timeoutSec == other.timeoutSec;
+    }
+    bool operator!=(const McuProjectDebug &other) const { return !(*this == other); }
 };
 
 struct McuProject
@@ -59,6 +71,15 @@ struct McuProject
     // 不存在 / 读不开 / 不是 mcupack/1 → valid=false 且 error 有人话
     static McuProject read(const QString &path);
     static McuProject parse(const QByteArray &json);
+
+    // v2.46-C「Run 页随时换调试器」：把 debug 段写回 mcupack/mcu_project.json，
+    // 其余段原样保留。字段名的唯一来源是 debugSectionToJson——生成器与这里
+    // 共用，改名只改一处。失败返回 false 且 error 给人话。
+    static bool updateDebug(const QString &path, const McuProjectDebug &debug,
+                            QString *error = nullptr);
 };
+
+// debug 段 ↔ JSON 的唯一字段映射（生成器写入端与 updateDebug 共用）
+QJsonObject debugSectionToJson(const McuProjectDebug &debug);
 
 } // namespace McuPack::App

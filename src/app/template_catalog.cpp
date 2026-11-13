@@ -8,7 +8,9 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QHash>
+#include <QPair>
 #include <QRegularExpression>
+#include <QSet>
 #include <QVector>
 
 namespace McuPack::App {
@@ -84,6 +86,256 @@ TemplateSpec makeHal()
     s.implemented = true;
     return s;
 }
+
+} // namespace（模板规格的私有工厂到此为止；外设目录是公开数据，放 App 作用域）
+
+// v2.46-B 外设目录（F1）。行的顺序就是向导里的展示顺序。
+// 依据实盘资产（pack 2.4.0 的 StdPeriph_Driver 与 CubeF1 拆分仓库）：
+//   SPL 全集 24 对全部收录（flash/dbgmcu/cec/sdio 为 B+ 补收）——rcc/gpio/usart
+//   在模板基础集、misc 按需随行，勾选区即 SPL 库全集；
+//   LL 无 can/iwdg/wwdg/bkp（ll_iwdg/ll_wwdg 只有头没有 .c），sdmmc/usb 不收；
+//   HAL 的 dma/cortex/flash/uart 在基础集，fsmc/bkp/sdio/dbgmcu 无对应 hal_*.c
+//   或依赖复杂（hal_sd 牵 dma/mmc 链）——要用的走 SPL。
+// 随行规则：
+//   SPL 用中断的模块（can/dma/exti/tim）带 misc.c/h（NVIC_Init）；
+//   HAL 的 rtc 依赖 pwr（备份域访问）；adc/dac/tim 带各自的 _ex（hal 主文件
+//   引用 Ex 函数，实测少了就链接失败）。
+QVector<PeripheralModule> TemplateCatalog::peripheralCatalog()
+{
+    const QString spl = QStringLiteral("Device/StdPeriph_Driver/src/stm32f10x_");
+    const QString splInc = QStringLiteral("Device/StdPeriph_Driver/inc/stm32f10x_");
+    const QString src = QStringLiteral("Src/stm32f1xx_");
+
+    auto splPair = [&spl, &splInc](const char *name) {
+        return QPair<QString, QString>{spl + name + QStringLiteral(".c"),
+                                       splInc + name + QStringLiteral(".h")};
+    };
+    // misc 不是 stm32f10x_ 前缀（pack 里就叫 misc.c/misc.h）
+    const QString miscC = QStringLiteral("Device/StdPeriph_Driver/src/misc.c");
+    const QString miscH = QStringLiteral("Device/StdPeriph_Driver/inc/misc.h");
+
+    QVector<PeripheralModule> catalog;
+
+    PeripheralModule m;
+    m.key = QStringLiteral("adc");
+    m.displayName = QStringLiteral("ADC 模数转换");
+    QPair<QString, QString> p = splPair("adc");
+    m.splSource = p.first;
+    m.splHeader = p.second;
+    m.llSource = src + QStringLiteral("ll_adc.c");
+    m.halSource = src + QStringLiteral("hal_adc.c");
+    m.halExtraSources = {src + QStringLiteral("hal_adc_ex.c")};
+    m.halConfMacro = QStringLiteral("HAL_ADC_MODULE_ENABLED");
+    catalog.append(m);
+
+    m = PeripheralModule{};
+    m.key = QStringLiteral("dac");
+    m.displayName = QStringLiteral("DAC 数模转换");
+    p = splPair("dac");
+    m.splSource = p.first;
+    m.splHeader = p.second;
+    m.llSource = src + QStringLiteral("ll_dac.c");
+    m.halSource = src + QStringLiteral("hal_dac.c");
+    m.halExtraSources = {src + QStringLiteral("hal_dac_ex.c")};
+    m.halConfMacro = QStringLiteral("HAL_DAC_MODULE_ENABLED");
+    catalog.append(m);
+
+    m = PeripheralModule{};
+    m.key = QStringLiteral("can");
+    m.displayName = QStringLiteral("CAN 总线");
+    p = splPair("can");
+    m.splSource = p.first;
+    m.splHeader = p.second;
+    m.splExtraSources = {miscC, miscH};
+    m.halSource = src + QStringLiteral("hal_can.c");
+    m.halConfMacro = QStringLiteral("HAL_CAN_MODULE_ENABLED");
+    catalog.append(m);
+
+    m = PeripheralModule{};
+    m.key = QStringLiteral("spi");
+    m.displayName = QStringLiteral("SPI");
+    p = splPair("spi");
+    m.splSource = p.first;
+    m.splHeader = p.second;
+    m.llSource = src + QStringLiteral("ll_spi.c");
+    m.halSource = src + QStringLiteral("hal_spi.c");
+    m.halConfMacro = QStringLiteral("HAL_SPI_MODULE_ENABLED");
+    catalog.append(m);
+
+    m = PeripheralModule{};
+    m.key = QStringLiteral("i2c");
+    m.displayName = QStringLiteral("I2C");
+    p = splPair("i2c");
+    m.splSource = p.first;
+    m.splHeader = p.second;
+    m.llSource = src + QStringLiteral("ll_i2c.c");
+    m.halSource = src + QStringLiteral("hal_i2c.c");
+    m.halConfMacro = QStringLiteral("HAL_I2C_MODULE_ENABLED");
+    catalog.append(m);
+
+    m = PeripheralModule{};
+    m.key = QStringLiteral("tim");
+    m.displayName = QStringLiteral("TIM 定时器");
+    p = splPair("tim");
+    m.splSource = p.first;
+    m.splHeader = p.second;
+    m.splExtraSources = {miscC, miscH};
+    m.llSource = src + QStringLiteral("ll_tim.c");
+    m.halSource = src + QStringLiteral("hal_tim.c");
+    m.halExtraSources = {src + QStringLiteral("hal_tim_ex.c")};
+    m.halConfMacro = QStringLiteral("HAL_TIM_MODULE_ENABLED");
+    catalog.append(m);
+
+    m = PeripheralModule{};
+    m.key = QStringLiteral("exti");
+    m.displayName = QStringLiteral("EXTI 外部中断");
+    p = splPair("exti");
+    m.splSource = p.first;
+    m.splHeader = p.second;
+    m.splExtraSources = {miscC, miscH};
+    m.llSource = src + QStringLiteral("ll_exti.c");
+    m.halSource = src + QStringLiteral("hal_exti.c");
+    m.halConfMacro = QStringLiteral("HAL_EXTI_MODULE_ENABLED");
+    catalog.append(m);
+
+    m = PeripheralModule{};
+    m.key = QStringLiteral("dma");
+    m.displayName = QStringLiteral("DMA");
+    p = splPair("dma");
+    m.splSource = p.first;
+    m.splHeader = p.second;
+    m.splExtraSources = {miscC, miscH};
+    m.llSource = src + QStringLiteral("ll_dma.c");
+    // HAL 的 hal_dma.c 在基础集（hal_uart 硬依赖），这里只补 conf 开关（已开着）
+    m.halConfMacro = QStringLiteral("HAL_DMA_MODULE_ENABLED");
+    catalog.append(m);
+
+    m = PeripheralModule{};
+    m.key = QStringLiteral("rtc");
+    m.displayName = QStringLiteral("RTC 实时时钟");
+    p = splPair("rtc");
+    m.splSource = p.first;
+    m.splHeader = p.second;
+    m.llSource = src + QStringLiteral("ll_rtc.c");
+    m.halSource = src + QStringLiteral("hal_rtc.c");
+    m.halExtraSources = {src + QStringLiteral("hal_rtc_ex.c"), src + QStringLiteral("hal_pwr.c")};
+    m.halConfMacro = QStringLiteral("HAL_RTC_MODULE_ENABLED");
+    catalog.append(m);
+
+    m = PeripheralModule{};
+    m.key = QStringLiteral("crc");
+    m.displayName = QStringLiteral("CRC");
+    p = splPair("crc");
+    m.splSource = p.first;
+    m.splHeader = p.second;
+    m.llSource = src + QStringLiteral("ll_crc.c");
+    m.halSource = src + QStringLiteral("hal_crc.c");
+    m.halConfMacro = QStringLiteral("HAL_CRC_MODULE_ENABLED");
+    catalog.append(m);
+
+    m = PeripheralModule{};
+    m.key = QStringLiteral("pwr");
+    m.displayName = QStringLiteral("PWR 电源管理");
+    p = splPair("pwr");
+    m.splSource = p.first;
+    m.splHeader = p.second;
+    m.llSource = src + QStringLiteral("ll_pwr.c");
+    m.halSource = src + QStringLiteral("hal_pwr.c");
+    m.halConfMacro = QStringLiteral("HAL_PWR_MODULE_ENABLED");
+    catalog.append(m);
+
+    m = PeripheralModule{};
+    m.key = QStringLiteral("iwdg");
+    m.displayName = QStringLiteral("IWDG 独立看门狗");
+    p = splPair("iwdg");
+    m.splSource = p.first;
+    m.splHeader = p.second;
+    m.halSource = src + QStringLiteral("hal_iwdg.c");
+    m.halConfMacro = QStringLiteral("HAL_IWDG_MODULE_ENABLED");
+    catalog.append(m);
+
+    m = PeripheralModule{};
+    m.key = QStringLiteral("wwdg");
+    m.displayName = QStringLiteral("WWDG 窗口看门狗");
+    p = splPair("wwdg");
+    m.splSource = p.first;
+    m.splHeader = p.second;
+    m.halSource = src + QStringLiteral("hal_wwdg.c");
+    m.halConfMacro = QStringLiteral("HAL_WWDG_MODULE_ENABLED");
+    catalog.append(m);
+
+    m = PeripheralModule{};
+    m.key = QStringLiteral("fsmc");
+    m.displayName = QStringLiteral("FSMC 外部存储");
+    p = splPair("fsmc");
+    m.splSource = p.first;
+    m.splHeader = p.second;
+    m.llSource = src + QStringLiteral("ll_fsmc.c");
+    catalog.append(m);
+
+    m = PeripheralModule{};
+    m.key = QStringLiteral("bkp");
+    m.displayName = QStringLiteral("BKP 备份寄存器");
+    p = splPair("bkp");
+    m.splSource = p.first;
+    m.splHeader = p.second;
+    catalog.append(m);
+
+    // ---- SPL 全集收口（v2.46-B+）：上面 15 项是常用集，pack 里还剩 4 个驱动，全部收录，
+    // SPL 侧自此与 pack 一一对应（rcc/gpio/usart 在基础集、misc 按需随行）----
+    m = PeripheralModule{};
+    m.key = QStringLiteral("flash");
+    m.displayName = QStringLiteral("FLASH 闪存编程");
+    p = splPair("flash");
+    m.splSource = p.first;
+    m.splHeader = p.second;
+    // HAL 的 hal_flash.c 已在模板基础集，无需勾选
+    catalog.append(m);
+
+    m = PeripheralModule{};
+    m.key = QStringLiteral("dbgmcu");
+    m.displayName = QStringLiteral("DBGMCU 调试支持");
+    p = splPair("dbgmcu");
+    m.splSource = p.first;
+    m.splHeader = p.second;
+    // HAL 的 DBGMCU 是纯宏接口（hal_dbgmcu 无 .c），不设 halSource
+    catalog.append(m);
+
+    m = PeripheralModule{};
+    m.key = QStringLiteral("cec");
+    m.displayName = QStringLiteral("CEC HDMI-CEC");
+    p = splPair("cec");
+    m.splSource = p.first;
+    m.splHeader = p.second;
+    m.halSource = src + QStringLiteral("hal_cec.c");
+    m.halConfMacro = QStringLiteral("HAL_CEC_MODULE_ENABLED");
+    catalog.append(m);
+
+    m = PeripheralModule{};
+    m.key = QStringLiteral("sdio");
+    m.displayName = QStringLiteral("SDIO 存储卡");
+    p = splPair("sdio");
+    m.splSource = p.first;
+    m.splHeader = p.second;
+    // HAL 的 hal_sd.c 依赖 hal_dma（DMA 通道由用户接线管理）且 hal_sd 系还牵
+    // mmc/bsd 链，F1 上 SDIO 也不在中小容量型号——SPL-only，要用 HAL 的话
+    // 勾 dma + sdio 后自行在 user 代码里调 hal_sd（头与宏见 hal_conf 注释）。
+    catalog.append(m);
+
+    return catalog;
+}
+
+const PeripheralModule *TemplateCatalog::peripheralFor(const QString &key)
+{
+    static const QVector<PeripheralModule> catalog = peripheralCatalog();
+    for (const PeripheralModule &m : catalog) {
+        if (m.key == key)
+            return &m;
+    }
+    return nullptr;
+}
+
+namespace {
 
 // CubeF1 资产目录解析（D15/D23）。ST 有两种落地形态：
 //   整包  <cubeDir>/Drivers/STM32F1xx_HAL_Driver + <cubeDir>/Drivers/CMSIS/Device/ST/STM32F1xx

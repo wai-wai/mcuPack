@@ -12,6 +12,7 @@
 
 class QCheckBox;
 class QComboBox;
+class QGroupBox;
 class QLabel;
 class QRadioButton;
 class QSpinBox;
@@ -43,6 +44,9 @@ public:
     int ledPin() const;
     bool ledActiveLow() const;
 
+    // v2.46-B 外设导入：勾选且当前模板有的 key 列表（外设目录的 key）
+    QStringList selectedPeripherals() const;
+
     bool isComplete() const override;
 
 private:
@@ -57,6 +61,9 @@ private:
     QSpinBox *m_ledPin = nullptr;
     QCheckBox *m_ledLow = nullptr;
     QLabel *m_state = nullptr;
+
+    QGroupBox *m_periphBox = nullptr;    // 仅 SPL/LL/HAL 显示（REG 直写无库可导）
+    QVector<QCheckBox *> m_periphChecks; // property("key") = 外设目录 key
 
     QVector<QRadioButton *> m_kindButtons;
     TemplateKind m_kind = TemplateKind::Reg;

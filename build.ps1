@@ -130,14 +130,20 @@ if ($Test) {
             # tools/sdk/cube。缺哪份资产就跳过哪套——资产齐的机器上四套都必须编过。
             $RealPack = Join-Path $SrcDir 'tools\Keil.STM32F1xx_DFP.2.4.0.pack'
             $CubeDir = Join-Path $SrcDir 'tools\sdk\cube'
+            # v2.46-B：基础集四套 + 勾选外设三套（spl 带 can/misc 随行、hal 带 tim_ex/rtc→pwr
+            # 依赖、ll 带 ll_rtc 分频表）——外设导入的资产拷贝/conf 宏/链接依赖全走真编译器验
             $Templates = @(
-                @{ id = 'reg'; pack = $SimPack; cube = $null },
-                @{ id = 'spl'; pack = $RealPack; cube = $null },
-                @{ id = 'll';  pack = $RealPack; cube = $CubeDir },
-                @{ id = 'hal'; pack = $RealPack; cube = $CubeDir }
+                @{ id = 'reg'; pack = $SimPack; cube = $null; peri = $null },
+                @{ id = 'spl'; pack = $RealPack; cube = $null; peri = $null },
+                @{ id = 'll';  pack = $RealPack; cube = $CubeDir; peri = $null },
+                @{ id = 'hal'; pack = $RealPack; cube = $CubeDir; peri = $null },
+                @{ id = 'spl-peri'; pack = $RealPack; cube = $null; peri = 'adc,can,spi,exti' },
+                @{ id = 'll-peri';  pack = $RealPack; cube = $CubeDir; peri = 'adc,rtc,dma' },
+                @{ id = 'hal-peri'; pack = $RealPack; cube = $CubeDir; peri = 'adc,spi,tim,rtc' }
             )
             $env:Path = (Join-Path (Split-Path $Ninja -Parent) '') + ';' + $GccDir + '\bin;' + (Join-Path $QtRoot 'bin') + ';' + $env:Path
             foreach ($tpl in $Templates) {
+                $tplId = ($tpl.id -replace '-peri$', '')
                 if (-not (Test-Path -LiteralPath $tpl.pack)) {
                     Write-Host ('[test] 跳过 ' + $tpl.id + ' 真编译：没有 pack ' + $tpl.pack) -ForegroundColor Yellow
                     continue
@@ -151,15 +157,16 @@ if ($Test) {
                 Write-Host ('[test] 真交叉编译 [' + $tpl.id + ']：夹具生成 → cmake → arm-none-eabi-gcc ...') -ForegroundColor Cyan
                 $GenArgs = @($tpl.pack, '--device', 'STM32F103ZE', '--out', $XcOut,
                     '--hse', '8000000', '--led', 'E5', '--led-active-low',
-                    '--template', $tpl.id, '--gcc', $GccDir,
+                    '--template', $tplId, '--gcc', $GccDir,
                     '--toolchain', (Join-Path $SrcDir 'cmake\arm-none-eabi.cmake'), '--force')
                 if ($tpl.cube) { $GenArgs += @('--cube', $tpl.cube) }
+                if ($tpl.peri) { $GenArgs += @('--peripherals', $tpl.peri) }
                 & $GenExe @GenArgs *> (Join-Path $BuildDir ('xc-gen-' + $tpl.id + '.log'))
                 if ($LASTEXITCODE -ne 0) { throw ("真编译前生成失败 [" + $tpl.id + "]（退出码 $LASTEXITCODE，见 build\xc-gen-" + $tpl.id + ".log）") }
 
                 # 生成器必须自己合成这张头：器件头无条件 include 它（M63）；LL/HAL 用 Cube 的
                 # system_stm32f1xx.h（include/vendor），不走合成
-                if ($tpl.id -eq 'reg' -or $tpl.id -eq 'spl') {
+                if ($tplId -eq 'reg' -or $tplId -eq 'spl') {
                     $SysHeader = Join-Path $XcOut 'include\system_stm32f10x.h'
                     if (-not (Test-Path -LiteralPath $SysHeader)) { throw "生成工程缺 system_stm32f10x.h：夹具生成的工程编不过" }
                 }

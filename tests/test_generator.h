@@ -20,6 +20,7 @@ private slots:
     void generateRejectsInvalidPartitions();
     void unimplementedTemplateRejected();
     void generateSplLlHalProjects();
+    void generateSelectedPeripherals();
     void deviceSupportGateRejectsNonF1();
     void rejectsInvalidLedPortAndPin();
     void missingCmsisRequiredHeaderFails();
@@ -27,6 +28,7 @@ private slots:
     void generationDefaultsFindToolchain();
     void generationDefaultsResolveNinja();
     void generatedProjectJsonReadsBack();
+    void updateDebugRewritesOnlyDebugSection();
     void rejectsUnsafeProjectNames_data();
     void rejectsUnsafeProjectNames();
     void acceptsPortableProjectName();

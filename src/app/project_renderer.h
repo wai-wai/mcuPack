@@ -59,12 +59,14 @@ QString halMainSource(const Domain::ICoreProfile &profile, const QString &device
                       const QString &device, const GenerationRequest &req);
 
 // SPL 的 stm32f10x_conf.h：Keil pack 里的模板 include 全部外设头还带
-// RTE_Components.h（pack 专用），这里按裁剪集（RCC/GPIO/USART）重新生成。
-QString splConfSource();
+// RTE_Components.h（pack 专用），这里按裁剪集（RCC/GPIO/USART + 勾选的外设头）
+// 重新生成。extraHeaders 是勾选模块的头文件名（stm32f10x_adc.h …）。
+QString splConfSource(const QStringList &extraHeaders = QStringList());
 
-// HAL 的 stm32f1xx_hal_conf.h：拿 Cube 的 conf 模板只裁模块开关（只留
-// HAL/RCC/GPIO/UART/DMA/CORTEX/FLASH），其余保持模板原文 —— 版本对齐驱动。
-QString halConfSource(const QString &confTemplate);
+// HAL 的 stm32f1xx_hal_conf.h：拿 Cube 的 conf 模板只裁模块开关（基础集
+// HAL/RCC/GPIO/UART/DMA/CORTEX/FLASH + 勾选外设的模块宏），其余保持模板原文。
+QString halConfSource(const QString &confTemplate,
+                      const QStringList &extraEnabledMacros = QStringList());
 
 // HAL 的 stm32f1xx_hal_msp.c：空 MspInit 钩子（用户把时钟/GPIO 搬进来的惯例落点）。
 QString halMspSource();
@@ -88,7 +90,8 @@ QString presetsSource(const QString &projectName, const GenerationRequest &req,
                       const QString &cpu, const Domain::ProcessorProfile &proc,
                       bool useNano, bool useNosys);
 
+// ledDirectRegister：reg 模板为 true —— README 里说明 LED 直写寄存器是设计使然（v2.46-D）。
 QString readmeSource(const QString &projectName, const QString &device, const QString &pack,
-                     const QString &templateName, int interruptCount);
+                     const QString &templateName, int interruptCount, bool ledDirectRegister);
 
 } // namespace McuPack::App::ProjectRenderer

@@ -828,13 +828,13 @@ QString halMainSource(const Domain::ICoreProfile &profile, const QString &device
     return out.join(kCrLf) + kCrLf;
 }
 
-QString splConfSource()
+QString splConfSource(const QStringList &extraHeaders)
 {
     QStringList out;
     out << QStringLiteral("/*");
     out << QStringLiteral(" * stm32f10x_conf.h —— 由 McuPack 生成");
-    out << QStringLiteral(" * 模板示例只用 RCC/GPIO/USART（§6.4.2 最小可编译集）：");
-    out << QStringLiteral(" * 要用别的外设，把对应的 stm32f10x_xxx.h 加进来并把 .c 放进 src/spl/。");
+    out << QStringLiteral(" * 基础集 RCC/GPIO/USART + 向导里勾选的外设（v2.46-B 外设导入）：");
+    out << QStringLiteral(" * 还要别的外设，把对应的 stm32f10x_xxx.h 加进来并把 .c 放进 src/spl/。");
     out << QStringLiteral(" */");
     out << QStringLiteral("#ifndef __STM32F10X_CONF_H");
     out << QStringLiteral("#define __STM32F10X_CONF_H");
@@ -842,6 +842,8 @@ QString splConfSource()
     out << QStringLiteral("#include \"stm32f10x_rcc.h\"");
     out << QStringLiteral("#include \"stm32f10x_gpio.h\"");
     out << QStringLiteral("#include \"stm32f10x_usart.h\"");
+    for (const QString &h : extraHeaders)
+        out << QStringLiteral("#include \"%1\"").arg(h);
     out << QString();
     out << QStringLiteral("#ifdef  USE_FULL_ASSERT");
     out << QStringLiteral("void assert_failed(uint8_t *file, uint32_t line);");
@@ -854,23 +856,24 @@ QString splConfSource()
     return out.join(kCrLf) + kCrLf;
 }
 
-QString halConfSource(const QString &confTemplate)
+QString halConfSource(const QString &confTemplate, const QStringList &extraEnabledMacros)
 {
     // 只裁模块开关：HAL 全家桶的头都拷进 include/vendor 了，开着的模块越多
-    // 只是声明越多；这里收窄到本模板用得到的 7 个，conf 其余原文保留。
+    // 只是声明越多；这里收窄到基础集 7 个 + 勾选外设的模块宏，conf 其余原文保留。
     static const QRegularExpression defined(
         QStringLiteral("^(\\s*)#define\\s+(HAL_[A-Z0-9_]+_MODULE_ENABLED)(.*)$"));
     static const QRegularExpression commented(
         QStringLiteral("^(\\s*)/\\*\\s*#define\\s+(HAL_[A-Z0-9_]+_MODULE_ENABLED)\\s*\\*/(.*)$"));
-    static const QStringList keep = {
+    QStringList keep = {
         QStringLiteral("HAL_MODULE_ENABLED"), QStringLiteral("HAL_RCC_MODULE_ENABLED"),
         QStringLiteral("HAL_GPIO_MODULE_ENABLED"), QStringLiteral("HAL_UART_MODULE_ENABLED"),
         QStringLiteral("HAL_DMA_MODULE_ENABLED"), QStringLiteral("HAL_CORTEX_MODULE_ENABLED"),
         QStringLiteral("HAL_FLASH_MODULE_ENABLED")};
+    keep.append(extraEnabledMacros);
 
     QStringList out;
     out << QStringLiteral("/* 由 McuPack 生成：以 Cube 的 stm32f1xx_hal_conf_template.h 为底，");
-    out << QStringLiteral(" * 只保留 RCC/GPIO/UART/DMA/CORTEX/FLASH 模块，其余开关注释掉。 */");
+    out << QStringLiteral(" * 只保留基础集模块 + 勾选的外设（v2.46-B），其余开关注释掉。 */");
     const QStringList lines = confTemplate.split(QLatin1Char('\n'));
     for (QString line : lines) {
         line.remove(QLatin1Char('\r'));
@@ -982,13 +985,20 @@ QString cmakeListsSource(const QString &projectName, const QStringList &defines,
     out << QStringLiteral("    message(FATAL_ERROR \"请用 cmake --preset debug 构建（preset 里带了工具链文件）\")");
     out << QStringLiteral("endif ()");
     out << QString();
+    // 用户代码区：右键往 src/user/ 加 .c 即自动进编译，不需要手改本文件。
+    // CONFIGURE_DEPENDS 让 Ninja 在重跑时重新 glob（新增/删除文件都会被看见）。
+    // 生成物（startup/system_clock/syscalls）与 vendor 库仍走显式列表——它们归
+    // 生成器管，不归用户管。
+    out << QStringLiteral("file(GLOB MCU_USER_SOURCES CONFIGURE_DEPENDS");
+    out << QStringLiteral("    ${CMAKE_CURRENT_SOURCE_DIR}/src/user/*.c)");
     out << QStringLiteral("add_executable(${PROJECT_NAME}");
-    out << QStringLiteral("    src/main.c");
+    out << QStringLiteral("    src/user/main.c");
     out << QStringLiteral("    src/startup.c");
     out << QStringLiteral("    src/system_clock.c");
     out << QStringLiteral("    src/syscalls.c");
     for (const QString &src : extraSources)
         out << QStringLiteral("    %1").arg(src);
+    out << QStringLiteral("    ${MCU_USER_SOURCES}");
     out << QStringLiteral(")");
     out << QString();
     // 产物后缀钉成 .elf（ARM 生态惯例，objcopy / gdb / Qt Creator 的
@@ -1099,7 +1109,7 @@ QString presetsSource(const QString &projectName, const GenerationRequest &req,
 }
 
 QString readmeSource(const QString &projectName, const QString &device, const QString &pack,
-                     const QString &templateName, int interrupts)
+                     const QString &templateName, int interrupts, bool ledDirectRegister)
 {
     QStringList out;
     out << QStringLiteral("# %1").arg(projectName);
@@ -1122,7 +1132,18 @@ QString readmeSource(const QString &projectName, const QString &device, const QS
     out << QStringLiteral("## 不要手改");
     out << QString();
     out << QStringLiteral("`startup.c` / `system_clock.c` / `syscalls.c` / `ld/*.ld` / `cmake/*.cmake` 都是生成物，");
-    out << QStringLiteral("改器件或参数请重新生成。可以随意改的是 `src/main.c`。");
+    out << QStringLiteral("改器件或参数请重新生成。可以随意改的是 `src/user/` 下的文件（含 `main.c`）：");
+    out << QStringLiteral("在 IDE 里右键往 `src/user/` 添加新的 `.c` 文件即可自动参与编译，无需改 CMakeLists。");
+    if (ledDirectRegister) {
+        // v2.46-D：reg 模板没有外设库，LED 闪烁是裸寄存器写 —— 说明这是设计使然，
+        // 不是生成器忘拷库；想要库风格请换 SPL/LL/HAL 模板。
+        out << QString();
+        out << QStringLiteral("## 关于点灯");
+        out << QString();
+        out << QStringLiteral("`main.c` 的 LED 闪烁直接写 GPIO 寄存器（`ODR`），不依赖任何外设库 ——");
+        out << QStringLiteral("这是寄存器（REG）模板的设计使然：零库开销、零隐藏依赖。");
+        out << QStringLiteral("想要库风格（GPIO_Init / LL_GPIO / HAL_GPIO）请在向导里改选对应模板重新生成。");
+    }
     return out.join(kCrLf) + kCrLf;
 }
 

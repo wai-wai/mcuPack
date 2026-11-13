@@ -17,6 +17,7 @@
 #include "core_profile.h"
 #include "header_irqs.h"
 #include "ld_script_builder.h"
+#include "mcu_project_file.h"
 #include "pdsc_reader.h"
 #include "project_renderer.h"
 #include "svd_interrupts.h"
@@ -48,6 +49,32 @@ bool validProjectName(const QString &name)
         QRegularExpression::CaseInsensitiveOption);
     return allowed.match(name).hasMatch() && !name.endsWith(QLatin1Char('.'))
         && !reserved.match(name).hasMatch();
+}
+
+// v2.46-B：外设导入的 main.c 尾注——只导航（头在哪、库源在哪），不生成假代码。
+// 最小用法看库头文件顶部的注释；示例代码不随库拷贝（体积与维护都不划算）。
+QString peripheralExamplesComment(const QStringList &keys)
+{
+    QStringList out;
+    out << QString();
+    out << QStringLiteral("/* ===== McuPack 外设导入（向导 P3 勾选）=====");
+    for (const QString &key : keys) {
+        const App::PeripheralModule *m = App::TemplateCatalog::peripheralFor(key);
+        if (!m)
+            continue;
+        if (!m->splSource.isEmpty())
+            out << QStringLiteral(" * %1 —— SPL: #include \"stm32f10x_%2.h\"；库源 src/spl/，conf 已含此头")
+                       .arg(m->displayName, key);
+        else if (!m->llSource.isEmpty())
+            out << QStringLiteral(" * %1 —— LL: #include \"stm32f1xx_ll_%2.h\"；库源 src/ll/，include/vendor/ 已在搜索路径")
+                       .arg(m->displayName, key);
+        else if (!m->halSource.isEmpty())
+            out << QStringLiteral(" * %1 —— HAL: #include \"stm32f1xx_%2.h\"；库源 src/hal/，conf 模块已开")
+                       .arg(m->displayName, key);
+    }
+    out << QStringLiteral(" * 各外设最小用法见对应头文件顶部注释与参考手册。");
+    out << QStringLiteral(" * =========================================== */");
+    return out.join(QStringLiteral("\r\n")) + QStringLiteral("\r\n");
 }
 
 } // namespace
@@ -331,9 +358,28 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
         // stm32f10x_conf.h（自动定义那步靠 RTE_Components.h，Keil 环境才有），显式补上
         if (!defines.contains(QLatin1String("USE_STDPERIPH_DRIVER")))
             defines << QStringLiteral("USE_STDPERIPH_DRIVER");
-        const QStringList splSources = {QStringLiteral("stm32f10x_rcc.c"),
-                                        QStringLiteral("stm32f10x_gpio.c"),
-                                        QStringLiteral("stm32f10x_usart.c")};
+        // v2.46-B：基础集 + 勾选外设（来源：外设目录；不认识的 key 跳过并记 warning）
+        QStringList splSources = {QStringLiteral("stm32f10x_rcc.c"),
+                                  QStringLiteral("stm32f10x_gpio.c"),
+                                  QStringLiteral("stm32f10x_usart.c")};
+        QStringList confHeaders;
+        for (const QString &key : req.selectedPeripherals) {
+            const App::PeripheralModule *m = App::TemplateCatalog::peripheralFor(key);
+            if (!m) {
+                res.warnings << QStringLiteral("勾选的外设 %1 不在外设目录里，已跳过").arg(key);
+                continue;
+            }
+            if (m->splSource.isEmpty()) {
+                res.warnings << QStringLiteral("SPL 模板没有 %1（%2），已跳过").arg(m->displayName, key);
+                continue;
+            }
+            splSources << QFileInfo(m->splSource).fileName();
+            confHeaders << QFileInfo(m->splHeader).fileName();
+            for (const QString &extra : m->splExtraSources)
+                splSources << QFileInfo(extra).fileName();
+        }
+        splSources.removeDuplicates();
+        confHeaders.removeDuplicates();
         for (const QString &entry : pack.filePaths()) {
             const QString name = QFileInfo(entry).fileName();
             if (entry.startsWith(QLatin1String("Device/StdPeriph_Driver/src/"), Qt::CaseInsensitive)
@@ -353,9 +399,9 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
             }
         }
         // Keil pack 的 conf 模板 include 全外设头还带 RTE_Components.h（pack 专用），
-        // 按裁剪集重新生成
+        // 按裁剪集重新生成（基础集 + 勾选外设的头）
         vendorFiles.append({QStringLiteral("include/stm32f10x_conf.h"),
-                            ProjectRenderer::splConfSource()});
+                            ProjectRenderer::splConfSource(confHeaders)});
     } else if (useCubeHeader) {
         // LL/HAL：Cube 资产（拆分仓库 / 整包布局都能解析，存在性门槛已过）
         const CubeDirs cube = TemplateCatalog::resolveCubeDirs(req.cubeDir);
@@ -416,6 +462,22 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
                 if (!copyCubeSource(QStringLiteral("Src"), name, QStringLiteral("src/ll")))
                     return res;
             }
+            // v2.46-B：勾选外设的 ll_*.c（目录里 LL 无的模块跳过并记 warning）
+            for (const QString &key : req.selectedPeripherals) {
+                const App::PeripheralModule *m = App::TemplateCatalog::peripheralFor(key);
+                if (!m) {
+                    res.warnings << QStringLiteral("勾选的外设 %1 不在外设目录里，已跳过").arg(key);
+                    continue;
+                }
+                if (m->llSource.isEmpty()) {
+                    res.warnings << QStringLiteral("LL 模板没有 %1（%2），已跳过")
+                                    .arg(m->displayName, key);
+                    continue;
+                }
+                if (!copyCubeSource(QStringLiteral("Src"), QFileInfo(m->llSource).fileName(),
+                                    QStringLiteral("src/ll")))
+                    return res;
+            }
             // ll_rcc.c 的 GetSystemClocksFreq 也要那两张分频表（同 HAL）
             vendorFiles.append({QStringLiteral("src/ll/mcu_presc_tables.c"),
                                 ProjectRenderer::halPrescTablesSource()});
@@ -431,14 +493,40 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
                 if (!copyCubeSource(QStringLiteral("Src"), name, QStringLiteral("src/hal")))
                     return res;
             }
-            // conf：拿 Cube 的模板裁模块开关（只留 RCC/GPIO/UART/DMA/CORTEX/FLASH）
+            // v2.46-B：勾选外设的 hal_*.c + 硬依赖随行（rtc→pwr、_ex 配套）
+            QStringList confMacros;
+            for (const QString &key : req.selectedPeripherals) {
+                const App::PeripheralModule *m = App::TemplateCatalog::peripheralFor(key);
+                if (!m) {
+                    res.warnings << QStringLiteral("勾选的外设 %1 不在外设目录里，已跳过").arg(key);
+                    continue;
+                }
+                if (m->halSource.isEmpty()) {
+                    res.warnings << QStringLiteral("HAL 模板没有 %1（%2），已跳过")
+                                    .arg(m->displayName, key);
+                    continue;
+                }
+                if (!copyCubeSource(QStringLiteral("Src"), QFileInfo(m->halSource).fileName(),
+                                    QStringLiteral("src/hal")))
+                    return res;
+                for (const QString &extra : m->halExtraSources) {
+                    if (!copyCubeSource(QStringLiteral("Src"), QFileInfo(extra).fileName(),
+                                        QStringLiteral("src/hal")))
+                        return res;
+                }
+                if (!m->halConfMacro.isEmpty())
+                    confMacros << m->halConfMacro;
+            }
+            confMacros.removeDuplicates();
+            // conf：拿 Cube 的模板裁模块开关（基础集 + 勾选外设的模块宏）
             QFile confIn(QDir(cube.halRoot).filePath(QStringLiteral("Inc/stm32f1xx_hal_conf_template.h")));
             if (!confIn.open(QIODevice::ReadOnly)) {
                 res.message = QStringLiteral("读 Cube conf 模板失败：%1").arg(confIn.fileName());
                 return res;
             }
             vendorFiles.append({QStringLiteral("include/vendor/stm32f1xx_hal_conf.h"),
-                                ProjectRenderer::halConfSource(QString::fromUtf8(confIn.readAll()))});
+                                ProjectRenderer::halConfSource(QString::fromUtf8(confIn.readAll()),
+                                                               confMacros)});
             vendorFiles.append({QStringLiteral("src/hal/stm32f1xx_hal_msp.c"),
                                 ProjectRenderer::halMspSource()});
             vendorFiles.append({QStringLiteral("src/hal/mcu_presc_tables.c"),
@@ -463,6 +551,9 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
         mainSrc = ProjectRenderer::halMainSource(*coreProfile, runtimeHeader, dev->name, req);
         break;
     }
+    // v2.46-B：勾选了外设就在 main.c 尾部留一份「导入了什么、头在哪」的导航注释
+    if (req.kind != TemplateKind::Reg && !req.selectedPeripherals.isEmpty())
+        mainSrc += peripheralExamplesComment(req.selectedPeripherals);
 
     QVector<Infra::TextFile> files{
         {QStringLiteral("ld/") + ldName, ld},
@@ -470,7 +561,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
         {QStringLiteral("src/system_clock.c"), coreProfile->systemClockSource(runtimeHeader, req.hseHz)},
         {QStringLiteral("src/syscalls.c"),
          ProjectRenderer::syscallsSource(*coreProfile, runtimeHeader, req.printfUart, &res.warnings)},
-        {QStringLiteral("src/main.c"), mainSrc},
+        {QStringLiteral("src/user/main.c"), mainSrc},
         {QStringLiteral("CMakeLists.txt"),
          ProjectRenderer::cmakeListsSource(projectName, defines, extraSources, extraIncludeDirs)},
         {QStringLiteral("CMakePresets.json"),
@@ -479,7 +570,8 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
         {QStringLiteral("README.md"),
          ProjectRenderer::readmeSource(projectName, dev->name,
                                       dev->packName + QLatin1Char('@') + dev->packVersion,
-                                      spec.displayName, peripheralCount)}
+                                      spec.displayName, peripheralCount,
+                                      spec.kind == TemplateKind::Reg)}
     };
     files += vendorFiles;
     if (!req.partitions.isEmpty()) {
@@ -665,16 +757,19 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
 
     // §6.13.3 P5 的 6 个字段在这里落地。P0-3 的 RunConfiguration 读这一段，
     // 不再从 QSettings 里猜（工程跟着人走，设置跟着机器走，别混）。
-    QJsonObject dbg;
-    dbg[QStringLiteral("backend")] = req.debugBackend;
-    dbg[QStringLiteral("probeSerial")] = req.probeSerial;
-    dbg[QStringLiteral("connectMode")] = req.connectMode;
-    dbg[QStringLiteral("portBase")] = req.portBase;
-    dbg[QStringLiteral("freezeWatchdog")] = req.freezeWatchdog;
-    dbg[QStringLiteral("flashVerify")] = req.flashVerify;
-    dbg[QStringLiteral("eraseMode")] = req.eraseMode;
-    dbg[QStringLiteral("timeoutSec")] = req.debugTimeoutSec;
-    root[QStringLiteral("debug")] = dbg;
+    // v2.46-C：字段映射收进 debugSectionToJson（Run 页写回共用，改名只改一处）
+    McuProjectDebug dbgData;
+    dbgData.backend = req.debugBackend;
+    dbgData.probeSerial = req.probeSerial;
+    dbgData.connectMode = req.connectMode;
+    dbgData.portBase = req.portBase;
+    dbgData.freezeWatchdog = req.freezeWatchdog;
+    dbgData.flashVerify = req.flashVerify;
+    dbgData.eraseMode = req.eraseMode;
+    dbgData.timeoutSec = req.debugTimeoutSec;
+    root[QStringLiteral("debug")] = debugSectionToJson(dbgData);
+    // v2.46-B：勾选的外设 key 留档（重新生成时可以回显，后续版本回读）
+    root[QStringLiteral("peripherals")] = QJsonArray::fromStringList(req.selectedPeripherals);
 
     const QString json = QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Indented))
                              .replace(QLatin1String("\n"), ProjectRenderer::crlf());

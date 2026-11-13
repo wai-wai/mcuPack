@@ -89,6 +89,15 @@ void SummaryPage::initializePage()
                                          .arg(m_template->ledPin())
                                          .arg(m_template->ledActiveLow() ? tr("（低电平点亮）")
                                                                          : QString()));
+    // v2.46-B：外设导入清单（空 = 只用基础集）
+    QStringList periphNames;
+    for (const QString &key : m_template->selectedPeripherals()) {
+        if (const App::PeripheralModule *m = App::TemplateCatalog::peripheralFor(key))
+            periphNames << m->displayName;
+    }
+    lines << tr("外设导入：%1").arg(periphNames.isEmpty()
+                                       ? tr("无（仅基础集）")
+                                       : periphNames.join(QStringLiteral("、")));
 
     // ---- 分区 ----
     const Domain::PartitionLayout layout = m_partition->partitionLayout();

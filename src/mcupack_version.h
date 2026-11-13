@@ -4,7 +4,7 @@
 // 用来回答"IDE 里跑的到底是哪个版本/哪次构建的 DLL"——日志与 About 插件页都能对上。
 namespace McuPack {
 
-inline constexpr char kPluginVersion[] = "2.45.0";
+inline constexpr char kPluginVersion[] = "2.46.0";
 
 // 编译时间戳：同一版本号的多次构建也能区分，是取证时最强的标识。
 inline constexpr char kBuildStamp[] = __DATE__ " " __TIME__;

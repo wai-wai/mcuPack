@@ -43,6 +43,27 @@ struct TemplateSpec
     QString implementedNote;    // 未实现的原因/计划
 };
 
+// v2.46-B 外设目录：一个逻辑外设 = 一行。key 是稳定标识（向导勾选、
+// GenerationRequest.selectedPeripherals、生成器、测试共用）。
+// 字段为空 = 该模板没有这个外设的可选导入（UI 隐藏勾选框；生成器忽略）。
+// 基础集（rcc/gpio/usart + ll utils + hal dma/cortex/flash/uart）不在目录里——
+// 它们无条件拷贝，目录只管「多勾的」。
+struct PeripheralModule
+{
+    QString key;
+    QString displayName;
+    // SPL：Keil pack 内相对路径（Device/StdPeriph_Driver/…）
+    QString splSource;
+    QString splHeader;
+    QStringList splExtraSources; // 随行源（用中断的模块带 misc 的 NVIC_Init）
+    // LL/HAL：Cube hal-driver 仓库内相对路径（Src/xxx.c）。
+    // Inc 全头随基础集拷进 include/vendor，这里只管 .c。
+    QString llSource;
+    QString halSource;
+    QStringList halExtraSources; // HAL 硬依赖随行（rtc→pwr；adc/dac/tim 的 _ex）
+    QString halConfMacro;        // HAL_*_MODULE_ENABLED（写回裁剪后的 conf）
+};
+
 class TemplateCatalog
 {
 public:
@@ -50,6 +71,12 @@ public:
     static bool find(TemplateKind kind, TemplateSpec *out);
     static bool findById(const QString &id, TemplateSpec *out);
     static QString id(TemplateKind kind);
+
+    // 外设目录（F1 集合；跨系列后改成按系列档案给，本表只做注册样板）
+    static QVector<PeripheralModule> peripheralCatalog();
+
+    // 按 key 找目录项；找不到返回 nullptr
+    static const PeripheralModule *peripheralFor(const QString &key);
 
     // 对指定器件，检查该模板的必需资产是否齐全：
     //   REG/SPL 的资产在 pack 内（按 packEntries 校验）；

@@ -679,6 +679,8 @@ void DomainTests::ldScriptUsesDeviceMemory()
     QVERIFY2(err.isEmpty(), qPrintable(err));
     QVERIFY(ld.contains(QStringLiteral("__ROM_BASE = 0x08000000")));
     QVERIFY(ld.contains(QStringLiteral("__ROM_SIZE = 0x00080000")));
+    // M65：单镜像的 VTOR 锚点 = Flash 起始
+    QVERIFY(ld.contains(QStringLiteral("__MCUPACK_ACTIVE_BASE = __ROM_BASE;")));
     QVERIFY(ld.contains(QStringLiteral("__RAM_BASE = 0x20000000")));
     QVERIFY(ld.contains(QStringLiteral("__RAM_SIZE = 0x00010000")));
     QVERIFY(ld.contains(QStringLiteral("ENTRY(Reset_Handler)")));
@@ -868,6 +870,8 @@ void DomainTests::ldScriptForLayoutLinksActiveRegion()
     QVERIFY(ld.contains(QStringLiteral("__APP_BASE = 0x08004000;")));
     QVERIFY(ld.contains(QStringLiteral("__APP_SIZE = 0x00078000;")));
     QVERIFY(ld.contains(QStringLiteral("__PARAM_BASE = 0x0807C000;")));
+    // M65：VTOR 锚点 = 启动镜像基址（system_clock.c 只认这一个符号）
+    QVERIFY(ld.contains(QStringLiteral("__MCUPACK_ACTIVE_BASE = __APP_BASE;")));
     QVERIFY(ld.contains(QStringLiteral("__PARAM_SIZE = 0x00004000;")));
 
     // RAM 常量与运行时结构不受分区影响

@@ -253,7 +253,7 @@ void GeneratorTests::generateF103Ze()
     const QStringList expected = {QStringLiteral("/CMakeLists.txt"),
                                   QStringLiteral("/CMakePresets.json"),
                                   QStringLiteral("/src/startup.c"),
-                                  QStringLiteral("/src/main.c"),
+                                  QStringLiteral("/src/user/main.c"),
                                   QStringLiteral("/src/syscalls.c"),
                                   QStringLiteral("/src/system_clock.c"),
                                   QStringLiteral("/ld/stm32f103ze.ld"),
@@ -290,6 +290,9 @@ void GeneratorTests::generateF103Ze()
     // M56：PLL 两处等待都必须限时，失败要回退 HSI 并留下降级标志
     const QString clock = readFile(out + QStringLiteral("/src/system_clock.c"));
     QVERIFY(clock.contains(QStringLiteral("g_mcupack_clock_failed = 0u")));
+    // M65：VTOR 不许再写死 FLASH_BASE——必须引用 ld 的活动镜像基址符号
+    QVERIFY(clock.contains(QStringLiteral("SCB->VTOR = (uint32_t)&__MCUPACK_ACTIVE_BASE;")));
+    QVERIFY(!clock.contains(QStringLiteral("SCB->VTOR = FLASH_BASE;")));
     QCOMPARE(clock.count(QStringLiteral("0x20000u")), 2);   // PLLRDY + SWS 两处各一个超时预算
     QVERIFY(!clock.contains(QStringLiteral("while ((RCC->CR & RCC_CR_PLLRDY) == 0u) {\n    }")));
     // 第二处超时（等 SWS 切到 PLL）必须把 SW 写回 HSI，否则硬件稍后锁定就是 72/8 MHz 不一致
@@ -339,7 +342,7 @@ void GeneratorTests::generateF103Ze()
     QCOMPARE(rt.value(QStringLiteral("led")).toObject().value(QStringLiteral("pin")).toInt(), 5);
 
     // 审核问题 10：器件名走 %s 实参，不进 printf 的格式串
-    const QString mainC = readFile(out + QStringLiteral("/src/main.c"));
+    const QString mainC = readFile(out + QStringLiteral("/src/user/main.c"));
     QVERIFY(mainC.contains(QStringLiteral(
         "printf(\"\\r\\n[mcupack] %s ready, core %lu Hz\\r\\n\", "
         "\"STM32F103ZE\", (unsigned long)SystemCoreClock);")));
@@ -426,6 +429,7 @@ void GeneratorTests::generateWithPartitionsEmitsHeaderAndLayoutLd()
     QVERIFY(ld.contains(QStringLiteral("} > APP")));
     QVERIFY(!ld.contains(QStringLiteral("> FLASH")));
     QVERIFY(ld.contains(QStringLiteral("启动镜像 = APP")));
+    QVERIFY(ld.contains(QStringLiteral("__MCUPACK_ACTIVE_BASE = __APP_BASE;")));   // M65：VTOR 锚点
     QVERIFY(ld.contains(QStringLiteral("__RAM_BASE = 0x20000000;")));   // RAM 仍整块保留
 }
 
@@ -529,7 +533,7 @@ void GeneratorTests::generateSplLlHalProjects()
         QVERIFY2(res.ok, qPrintable(QStringLiteral("%1: %2").arg(v.id, res.message)));
 
         const QString out = tmp.path();
-        const QString mainC = readFile(out + QStringLiteral("/src/main.c"));
+        const QString mainC = readFile(out + QStringLiteral("/src/user/main.c"));
         QVERIFY(mainC.contains(QStringLiteral("SystemClock_Config();")));
         const QJsonDocument doc = QJsonDocument::fromJson(
             readFile(out + QStringLiteral("/mcupack/mcu_project.json")).toUtf8());
@@ -565,6 +569,130 @@ void GeneratorTests::generateSplLlHalProjects()
                 QVERIFY(conf.contains(QStringLiteral("/* #define HAL_ADC_MODULE_ENABLED */")));
             }
         }
+    }
+}
+
+// v2.46-B 外设导入：勾选的模块真拷进工程、conf 头/宏开好、依赖随行；
+// 不认识的 key 记 warning 但不失败。文本断言（能不能编过由 build.ps1 -Test
+// 的 spl-peri/ll-peri/hal-peri 三组真编译门保证）。
+void GeneratorTests::generateSelectedPeripherals()
+{
+    const QString pack = repoRoot() + QStringLiteral("/tools/Keil.STM32F1xx_DFP.2.4.0.pack");
+    const QString cube = repoRoot() + QStringLiteral("/tools/sdk/cube");
+    if (!QFileInfo::exists(pack))
+        QSKIP(qPrintable(QStringLiteral("本机没有 F1 DFP pack：") + pack));
+    if (!QFileInfo::exists(cube))
+        QSKIP(qPrintable(QStringLiteral("本机没有 STM32Cube 资产：") + cube));
+
+    // ---- 目录本体 ----
+    const QVector<App::PeripheralModule> catalog = App::TemplateCatalog::peripheralCatalog();
+    QVERIFY(catalog.size() >= 15);
+    QSet<QString> keys;
+    for (const App::PeripheralModule &m : catalog)
+        keys.insert(m.key);
+    QCOMPARE(keys.size(), catalog.size());   // key 唯一
+    const App::PeripheralModule *adc = App::TemplateCatalog::peripheralFor(QStringLiteral("adc"));
+    QVERIFY(adc && !adc->splSource.isEmpty() && !adc->llSource.isEmpty() && !adc->halSource.isEmpty());
+    QVERIFY(App::TemplateCatalog::peripheralFor(QStringLiteral("can"))->llSource.isEmpty());
+    QVERIFY(App::TemplateCatalog::peripheralFor(QStringLiteral("dma"))->halSource.isEmpty());
+    QVERIFY(App::TemplateCatalog::peripheralFor(QStringLiteral("rtc"))
+                ->halExtraSources.join(QLatin1Char(','))
+                .contains(QStringLiteral("hal_pwr.c")));
+    QVERIFY(App::TemplateCatalog::peripheralFor(QStringLiteral("nope")) == nullptr);
+    // B+ 补收：SPL 全集收口（flash/dbgmcu/cec/sdio），cec 顺带给 HAL
+    const App::PeripheralModule *flash = App::TemplateCatalog::peripheralFor(QStringLiteral("flash"));
+    QVERIFY(flash && !flash->splSource.isEmpty() && flash->halSource.isEmpty());
+    QVERIFY(App::TemplateCatalog::peripheralFor(QStringLiteral("dbgmcu")) != nullptr);
+    const App::PeripheralModule *cec = App::TemplateCatalog::peripheralFor(QStringLiteral("cec"));
+    QVERIFY(cec && !cec->splSource.isEmpty() && !cec->halSource.isEmpty()
+            && cec->halConfMacro == QStringLiteral("HAL_CEC_MODULE_ENABLED"));
+    QVERIFY(!App::TemplateCatalog::peripheralFor(QStringLiteral("sdio"))->splSource.isEmpty());
+
+    auto gen = [&pack, &cube](App::TemplateKind kind, const QStringList &peri,
+                              QStringList *warnings, QString *text) {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        App::GenerationRequest req;
+        req.packPath = pack;
+        req.deviceName = QStringLiteral("STM32F103ZE");
+        req.outputDir = tmp.path();
+        req.kind = kind;
+        req.gccDir = repoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+        req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+        req.cmsisIncludeDir = cmsisInclude();
+        req.cubeDir = cube;
+        req.selectedPeripherals = peri;
+        const App::GenerationResult res = App::ProjectGenerator::generate(req);
+        QVERIFY2(res.ok, qPrintable(res.message));
+        *warnings = res.warnings;
+        *text = readFile(tmp.path() + QStringLiteral("/CMakeLists.txt"))
+                + QLatin1Char('\n')
+                + readFile(tmp.path() + QStringLiteral("/mcupack/mcu_project.json"));
+    };
+
+    // ---- SPL：adc+can+exti（can/exti 随行 misc）----
+    {
+        QStringList w;
+        QString text;
+        gen(App::TemplateKind::Spl, {QStringLiteral("adc"), QStringLiteral("can"),
+                                     QStringLiteral("exti")},
+            &w, &text);
+        // 夹具会报 CMSIS 头补齐之类的环境警告（与外设无关）；外设相关的不该有
+        QVERIFY2(!w.join(QLatin1Char('\n')).contains(QStringLiteral("外设")),
+                 qPrintable(w.join(QLatin1Char('\n'))));
+        QVERIFY(text.contains(QStringLiteral("src/spl/stm32f10x_adc.c")));
+        QVERIFY(text.contains(QStringLiteral("src/spl/stm32f10x_can.c")));
+        QVERIFY(text.contains(QStringLiteral("src/spl/misc.c")));
+        QVERIFY(text.contains(QStringLiteral("peripherals")));
+    }
+
+    // ---- LL：adc（ll 无 can 会跳过并记 warning）----
+    {
+        QStringList w;
+        QString text;
+        gen(App::TemplateKind::Ll, {QStringLiteral("adc"), QStringLiteral("can")}, &w, &text);
+        QVERIFY(w.join(QLatin1Char('\n')).contains(QStringLiteral("LL 模板没有")));
+        QVERIFY(text.contains(QStringLiteral("src/ll/stm32f1xx_ll_adc.c")));
+        QVERIFY(!text.contains(QStringLiteral("ll_can")));
+    }
+
+    // ---- HAL：spi+rtc（rtc 随行 pwr；没勾的 adc 宏保持注释）----
+    {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        App::GenerationRequest req;
+        req.packPath = pack;
+        req.deviceName = QStringLiteral("STM32F103ZE");
+        req.outputDir = tmp.path();
+        req.kind = App::TemplateKind::Hal;
+        req.gccDir = repoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+        req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+        req.cmsisIncludeDir = cmsisInclude();
+        req.cubeDir = cube;
+        req.selectedPeripherals = {QStringLiteral("spi"), QStringLiteral("rtc")};
+        const App::GenerationResult res = App::ProjectGenerator::generate(req);
+        QVERIFY2(res.ok, qPrintable(res.message));
+        const QString out = tmp.path();
+        QVERIFY(QFileInfo::exists(out + QStringLiteral("/src/hal/stm32f1xx_hal_spi.c")));
+        QVERIFY(QFileInfo::exists(out + QStringLiteral("/src/hal/stm32f1xx_hal_rtc.c")));
+        QVERIFY(QFileInfo::exists(out + QStringLiteral("/src/hal/stm32f1xx_hal_rtc_ex.c")));
+        QVERIFY(QFileInfo::exists(out + QStringLiteral("/src/hal/stm32f1xx_hal_pwr.c")));
+        const QString conf =
+            readFile(out + QStringLiteral("/include/vendor/stm32f1xx_hal_conf.h"));
+        QVERIFY(conf.contains(QStringLiteral("#define HAL_SPI_MODULE_ENABLED")));
+        QVERIFY(conf.contains(QStringLiteral("#define HAL_RTC_MODULE_ENABLED")));
+        QVERIFY(conf.contains(QStringLiteral("/* #define HAL_ADC_MODULE_ENABLED */")));
+        const QJsonDocument doc = QJsonDocument::fromJson(
+            readFile(out + QStringLiteral("/mcupack/mcu_project.json")).toUtf8());
+        QCOMPARE(doc.object().value(QStringLiteral("peripherals")).toArray().size(), 2);
+    }
+
+    // ---- 未知 key：不失败，记 warning ----
+    {
+        QStringList w;
+        QString text;
+        gen(App::TemplateKind::Spl, {QStringLiteral("adc"), QStringLiteral("bogus")}, &w, &text);
+        QVERIFY(w.join(QLatin1Char('\n')).contains(QStringLiteral("bogus")));
     }
 }
 
@@ -824,6 +952,74 @@ void GeneratorTests::generatedProjectJsonReadsBack()
         QStringLiteral("{\"schema\":\"mcupack/1\",\"device\":{\"name\":\"STM32F103ZE\"}}").toUtf8());
     QVERIFY(!legacy.valid);
     QVERIFY(legacy.error.contains(QStringLiteral("projectName")));
+}
+
+// v2.46-C「Run 页随时换调试器」：updateDebug 只动 debug 段，其余段原样保留；
+// 字段映射与生成器写盘共用 debugSectionToJson——这边跑一遍闭环，改名漏改会红。
+void GeneratorTests::updateDebugRewritesOnlyDebugSection()
+{
+    const QString pack = f1Pack();
+    QVERIFY2(QFileInfo::exists(pack), qPrintable(QStringLiteral("夹具缺失：") + pack));
+
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+
+    App::GenerationRequest req;
+    req.packPath = pack;
+    req.deviceName = QStringLiteral("STM32F103ZET6");
+    req.outputDir = tmp.path();
+    req.projectName = QStringLiteral("dbgwrite");
+    req.gccDir = repoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+    req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+    req.cmsisIncludeDir = cmsisInclude();
+    req.hseHz = 8000000;
+    req.ledPort = QStringLiteral("E");
+    req.ledPin = 5;
+
+    const App::GenerationResult res = App::ProjectGenerator::generate(req);
+    QVERIFY2(res.ok, qPrintable(res.message));
+
+    const QString jsonPath = tmp.path() + QStringLiteral("/mcupack/mcu_project.json");
+    const App::McuProject before = App::McuProject::read(jsonPath);
+    QVERIFY2(before.valid, qPrintable(before.error));
+    QVERIFY(before.debug.flashVerify == false || before.debug.flashVerify == true);
+
+    App::McuProjectDebug next = before.debug;
+    next.backend = QStringLiteral("openocd");
+    next.probeSerial = QStringLiteral("fedcba987654");
+    next.connectMode = QStringLiteral("pre-reset");
+    next.eraseMode = QStringLiteral("chip");
+    next.flashVerify = true;
+    next.portBase = 5555;
+    next.timeoutSec = 99;
+    QString err;
+    QVERIFY2(App::McuProject::updateDebug(jsonPath, next, &err), qPrintable(err));
+
+    const App::McuProject after = App::McuProject::read(jsonPath);
+    QVERIFY2(after.valid, qPrintable(after.error));
+    // debug 段换新
+    QCOMPARE(after.debug.backend, QStringLiteral("openocd"));
+    QCOMPARE(after.debug.probeSerial, QStringLiteral("fedcba987654"));
+    QCOMPARE(after.debug.connectMode, QStringLiteral("pre-reset"));
+    QCOMPARE(after.debug.eraseMode, QStringLiteral("chip"));
+    QVERIFY(after.debug.flashVerify);
+    QCOMPARE(after.debug.portBase, 5555);
+    QCOMPARE(after.debug.timeoutSec, 99);
+    // 其余段原样保留
+    QCOMPARE(after.projectName, before.projectName);
+    QCOMPARE(after.deviceName, before.deviceName);
+    QCOMPARE(after.templateId, before.templateId);
+    QCOMPARE(after.gccDir, before.gccDir);
+    QCOMPARE(after.hseHz, before.hseHz);
+    QCOMPARE(after.ledPort, before.ledPort);
+    QCOMPARE(after.ledPin, before.ledPin);
+    QCOMPARE(after.interruptCount, before.interruptCount);
+
+    // 写不动的文件要给人话，不能静默假成功
+    QString err2;
+    QVERIFY(!App::McuProject::updateDebug(
+        tmp.path() + QStringLiteral("/no-such-dir/mcu_project.json"), next, &err2));
+    QVERIFY(!err2.isEmpty());
 }
 
 void GeneratorTests::rejectsUnsafeProjectNames_data()

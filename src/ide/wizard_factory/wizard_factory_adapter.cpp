@@ -113,6 +113,7 @@ Utils::Result<Core::GeneratedFiles> WizardFactoryAdapter::generateFiles(const QW
     req.ledPort = templatePage->ledPort();
     req.ledPin = templatePage->ledPin();
     req.ledActiveLow = templatePage->ledActiveLow();
+    req.selectedPeripherals = templatePage->selectedPeripherals();   // v2.46-B
 
     // 分区：空布局 = 单镜像（现状）；非法布局在分区页就被拦下，这里拿到即合法。
     req.partitions = partitionPage->partitionLayout();

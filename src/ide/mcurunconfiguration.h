@@ -13,12 +13,17 @@
 #include "mcu_project_file.h"
 
 #include <projectexplorer/runconfiguration.h>
+#include <utils/aspects.h>
 #include <utils/commandline.h>
 
 namespace McuPack::Internal {
 
 Utils::Id mcuRunConfigurationId();
 
+// v2.46-C：Run 页随时换调试器。QtC 20 的 Run 配置页 UI 走 aspect 机制——
+// 在 RC 上注册 SelectionAspect/StringAspect/BoolAspect，页面自动渲染；
+// 值一变就同步 m_data.debug 并原子写回 mcupack/mcu_project.json（单一事实
+// 来源是 json，RC 的 QSettings 不持久化这些值），F5 链路下轮 refresh 即生效。
 class McuRunConfiguration : public ProjectExplorer::RunConfiguration
 {
     Q_OBJECT
@@ -41,8 +46,20 @@ private:
     QString debugToolPath() const;
     Utils::CommandLine debugCommandLine() const;
 
+    void registerDebugAspects();
+    void applyDebugToAspects() const;   // json → aspects（只灌值，不回写）
+    void syncDebugFromAspects();        // aspects → m_data.debug → 写回 json
+
     mutable App::McuProject m_data;
     mutable bool m_loaded = false;
+
+    // Run 页控件（构造时注册进 AspectContainer，成员直接持有）
+    Utils::SelectionAspect *m_backend = nullptr;      // pyocd / jlink / openocd
+    Utils::StringAspect *m_probeSerial = nullptr;     // 留空 = F5 时自动扫描
+    Utils::SelectionAspect *m_connectMode = nullptr;  // auto / under-reset / pre-reset
+    Utils::SelectionAspect *m_eraseMode = nullptr;    // sector / chip
+    Utils::BoolAspect *m_flashVerify = nullptr;       // load 后 compare-sections
+    mutable bool m_updatingAspects = false;           // 灌值时抑制回写
 };
 
 } // namespace McuPack::Internal

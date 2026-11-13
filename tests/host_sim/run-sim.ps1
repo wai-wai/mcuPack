@@ -118,7 +118,8 @@ function Invoke-SimRun {
         return $rc
     }
 
-    $MainC = Join-Path $Project 'src\main.c'
+    # v2.46-A：main.c 挪进 src\user\（用户代码区）
+    $MainC = Join-Path $Project 'src\user\main.c'
     if (-not (Test-Path -LiteralPath $MainC)) { throw "找不到 $MainC（先跑 mcupack_gen 生成工程）" }
 
     $Exe = Join-Path $Work 'sim_main.exe'

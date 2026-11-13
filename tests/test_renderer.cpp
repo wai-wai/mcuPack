@@ -50,6 +50,15 @@ void TestRenderer::cmakeListsCarriesElfSuffix()
         QStringLiteral("stm32f103ze"), {QStringLiteral("STM32F10X_HD")});
     QVERIFY(txt.contains(QStringLiteral("set_target_properties(${PROJECT_NAME} PROPERTIES SUFFIX \".elf\")")));
     QVERIFY(txt.contains(QStringLiteral("STM32F10X_HD")));
+    // v2.46-A：用户代码区 GLOB —— 右键往 src/user/ 加 .c 即进编译，不用手改 CMakeLists
+    QVERIFY(txt.contains(QStringLiteral("file(GLOB MCU_USER_SOURCES CONFIGURE_DEPENDS")));
+    QVERIFY(txt.contains(QStringLiteral("${CMAKE_CURRENT_SOURCE_DIR}/src/user/*.c)")));
+    QVERIFY(txt.contains(QStringLiteral("    src/user/main.c")));
+    QVERIFY(txt.contains(QStringLiteral("    ${MCU_USER_SOURCES}")));
+    // 生成物仍是显式列表（不归用户管），不许被 GLOB 吃掉
+    QVERIFY(txt.contains(QStringLiteral("    src/startup.c")));
+    QVERIFY(txt.contains(QStringLiteral("    src/system_clock.c")));
+    QVERIFY(txt.contains(QStringLiteral("    src/syscalls.c")));
 }
 
 void TestRenderer::presetsToggleNanoAndNosys()
@@ -121,10 +130,16 @@ void TestRenderer::readmeCountsInterrupts()
 {
     const QString txt = ProjectRenderer::readmeSource(QStringLiteral("p"), QStringLiteral("STM32F103ZE"),
                                                       QStringLiteral("Keil.STM32F1xx_DFP@2.4.0"),
-                                                      QStringLiteral("Cube HAL"), 60);
+                                                      QStringLiteral("Cube HAL"), 60, false);
     QVERIFY(txt.contains(QStringLiteral("60 个外设中断")));
     QVERIFY(txt.contains(QStringLiteral("Keil.STM32F1xx_DFP@2.4.0")));
     QVERIFY(txt.contains(QStringLiteral("Cube HAL 模板")));
+    // v2.46-D：reg 模板的 README 要说明「LED 直写寄存器是设计使然」，库模板不出现这段
+    const QString regTxt = ProjectRenderer::readmeSource(QStringLiteral("p"), QStringLiteral("STM32F103ZE"),
+                                                         QStringLiteral("Keil.STM32F1xx_DFP@2.4.0"),
+                                                         QStringLiteral("寄存器（REG）"), 60, true);
+    QVERIFY(regTxt.contains(QStringLiteral("设计使然")));
+    QVERIFY(!txt.contains(QStringLiteral("设计使然")));
 }
 
 // 审核问题 10：外部字符串进 C 字符串字面量必须转义——引号/反斜杠改变语义，

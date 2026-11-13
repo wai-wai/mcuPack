@@ -60,6 +60,7 @@ int main(int argc, char **argv)
     // --active-image <名> 指定启动镜像分区。start/size 支持 0x 前缀十六进制。
     QList<McuPack::Domain::MemoryPartition> partitions;
     QString activeImage;
+    QStringList peripherals;   // v2.46-B：勾选的外设 key（逗号分隔）
 
     for (int i = 1; i < args.size(); ++i) {
         const QString a = args.at(i);
@@ -79,6 +80,8 @@ int main(int argc, char **argv)
             cmsis = next();
         else if (a == QLatin1String("--cube"))
             cube = next();
+        else if (a == QLatin1String("--peripherals"))
+            peripherals = next().split(QLatin1Char(','), Qt::SkipEmptyParts);
         else if (a == QLatin1String("--cpu"))
             cpu = next();
         else if (a == QLatin1String("--stack"))
@@ -155,6 +158,7 @@ int main(int argc, char **argv)
         std::fprintf(stderr,
                      "用法：mcupack_gen <pack> --device <器件名|订购型号> --out <目录> "
                      "[--template reg|spl|ll|hal] [--gcc <dir>] [--toolchain <file>] "
+                     "[--peripherals adc,can,spi,…] "
                      "[--cmsis <Include>] [--cpu cortex-m3] [--hse N] [--stack N] [--heap N]\n"
                      "                     [--cube <STM32Cube 根>（ll/hal 模板必填）]\n"
                      "                     [--led E5] [--led-active-low] [--force]\n"
@@ -211,6 +215,7 @@ int main(int argc, char **argv)
         return 2;
     }
     req.kind = spec.kind;
+    req.selectedPeripherals = peripherals;   // v2.46-B
 
     const App::GenerationResult res = App::ProjectGenerator::generate(req);
     if (!res.ok) {

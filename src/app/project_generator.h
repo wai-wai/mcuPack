@@ -44,6 +44,10 @@ struct GenerationRequest
     int ledPin = 5;                        // 0..15
     bool ledActiveLow = false;             // 板子上 LED 阳极接 3.3V 时为 true
 
+    // v2.46-B 外设导入：勾选的外设 key 列表（TemplateCatalog::peripheralCatalog 的 key）。
+    // 只对 SPL/LL/HAL 生效；key 不认识或该模板没有的会跳过并记 warning。
+    QStringList selectedPeripherals;
+
     // ---- §6.13.4 补齐的 6 个字段（原先只有 CLI 默认值，向导/设置页需要能改）----
     QString optLevelDebug = QStringLiteral("-O0");    // 写进 preset 的 MCU_OPT_LEVEL
     QString optLevelRelease = QStringLiteral("-Os");
