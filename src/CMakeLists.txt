@@ -102,6 +102,12 @@ add_library(mcupack_app STATIC
   app/toolchain_probe_task.cpp
   app/mcu_project_file.h
   app/mcu_project_file.cpp
+  # P1 外设寄存器视图：pack 内 SVD 抽到工程缓存（QtC Peripherals 树的原料）
+  app/svd_cache.h
+  app/svd_cache.cpp
+  # 浮动外设面板：SVD 只读解析（外设 → 寄存器，含 derivedFrom，与 QtC 同口径）
+  app/svd_parser.h
+  app/svd_parser.cpp
   # 产物路径的唯一来源（v2.29：不再硬拼 buildDir/projectName）
   app/executable_locator.h
   app/executable_locator.cpp
@@ -165,6 +171,15 @@ add_library(mcupack_ide STATIC
   # v2.34：菜单与四个动作（含 worker 线程与弹窗）—— 插件入口只组装（§5.4 规则 5）
   ide/menu_actions.h
   ide/menu_actions.cpp
+  # 浮动调试工具条：动作借 ActionManager 命令、视图按钮重开误关的调试 dock
+  ide/debug_toolbar.h
+  ide/debug_toolbar.cpp
+
+  ide/debug_views.h
+  ide/debug_views.cpp
+  # 浮动外设面板：展开外设挂观察、收起移除，顶部 hex/dec 切换
+  ide/peripherals_panel.h
+  ide/peripherals_panel.cpp
   # M62：生成后自动注册 arm-none-eabi 工具链 + MCU Kit 并附加到工程（免手动选 Kit）
   ide/kit_setup/mcu_kit_setup.h
   ide/kit_setup/mcu_kit_setup.cpp

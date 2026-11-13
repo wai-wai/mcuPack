@@ -4,16 +4,28 @@
 #include "mcurunconfigurationfactory.h"
 
 #include "mcurunconfiguration.h"
+#include "debug_toolbar.h"
 
 #include "executable_locator.h"
 #include "debugserver/debug_server_supervisor.h"
 #include "kit_setup/mcu_kit_setup.h"
 #include "mcupacktr.h"
+#include "debug_views.h"
+#include "peripherals_panel.h"
+#include "svd_cache.h"
 
+#include <debugger/debuggerconstants.h>
 #include <debugger/debuggerengine.h>
 #include <debugger/debuggerruncontrol.h>
+#include <debugger/enginemanager.h>
+
+#include <coreplugin/icore.h>
+#include <coreplugin/messagemanager.h>
+#include <coreplugin/modemanager.h>
+#include <utils/qtcsettings.h>
 
 #include <projectexplorer/buildconfiguration.h>
+#include <projectexplorer/buildsystem.h>
 #include <projectexplorer/buildtargetinfo.h>
 #include <projectexplorer/project.h>
 #include <projectexplorer/projectexplorerconstants.h>
@@ -28,10 +40,153 @@
 #include <QtTaskTree/QTaskTree>
 
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QTimer>
 
 namespace McuPack::Internal {
+
+// 断点自动武装脚本（gdb-py3 专用，随 commandsAfterConnect 以 python 单行注入）。
+// 背景：pyOCD gdbserver 收到目标运行中的 Z1 断点包只登记进 pending 队列，真正
+// 写 FPB 被推迟到下一次 halt/resume（flush）——全速运行期间新增的断点永远不
+// 命中，直到人工暂停+继续（真机复现 + 源码证实，pyOCD 上游至今未修）。
+// 更深一层：QtC 对 C++ 断点一律发 -break-insert -a -f（await 断点），这类断点
+// 不出现在 gdb.breakpoints() Python 列表里、也不会随 resume 武装，只有符号
+// 事件（load 的 breakpoint_re_set）才会落地——所以会话启动时已存在的断点能
+// 命中，运行中新增的永远不命中。因此监视不能走 gdb.breakpoints()，只能轮询
+// info breakpoints 的文本签名（运行中可用，await 断点以 tracepoint 类型出现）。
+// 方案：发现「目标运行中」签名变化时 interrupt 停下（此刻 pyOCD flush FPB），
+// 在停点把 await 断点的地址逐个落成真断点（gdb.Breakpoint，同步发 Z1 并写入
+// FPB），再延迟继续。延迟继续是必须的：停点回调里立刻 continue & 会让 gdb
+// 吞掉下一个 *stopped 应答（真机实测）。0.5s 内用户手动暂停的话仍会续跑，
+// 属可接受边角。made 集合防止重复落地址；删除再重建同一地址的断点不重武装，
+// 属已知边角。J-Link/OpenOCD 在 RSP 层直接写比较器，无此问题，只对 pyOCD 注入。
+const char kBreakpointArmScript[] = R"MCUPACK(import gdb
+import re
+import threading
+
+_TICK_MS = 300
+_BP_LINE = re.compile(
+    r"^\s*(\d+)\s+(tracepoint|breakpoint|hw-breakpoint)\s+(keep|del)\s+([yn])\s+(\S+)\s*(.*)")
+
+
+class _BpArmWatcher(object):
+    def __init__(self):
+        self.seen = None
+        self.armed = False
+        self.made = set()
+        gdb.events.stop.connect(self._on_stop)
+        self._schedule()
+
+    def _schedule(self):
+        timer = threading.Timer(_TICK_MS / 1000.0, self._on_timer)
+        timer.daemon = True
+        timer.start()
+
+    def _on_timer(self):
+        # 线程安全桥接：这里只允许 gdb.post_event，不许直接调 gdb API
+        try:
+            gdb.post_event(self._tick)
+        except Exception:
+            return
+        self._schedule()
+
+    def _snapshot(self):
+        # 运行中唯一可用的断点清单来源；返回(签名, await 断点地址列表)
+        try:
+            out = gdb.execute("info breakpoints", to_string=True)
+        except Exception:
+            return None, []
+        sig = set()
+        pending_addrs = []
+        for line in out.splitlines():
+            m = _BP_LINE.match(line)
+            if not m:
+                continue
+            sig.add(m.group(0).strip())
+            addr = m.group(5)
+            # -break-insert -a 的 await 断点在 info breakpoints 里显示为
+            # tracepoint 类型：没有地址落地、不发 Z1，需要停点落成真断点。
+            # 真断点(breakpoint/hw-breakpoint)不碰，避免同一地址重复武装
+            if m.group(2) == "tracepoint" and addr.lower().startswith("0x"):
+                pending_addrs.append(addr)
+        return sig, pending_addrs
+
+    def _is_running(self):
+        try:
+            thr = gdb.selected_thread()
+            return thr is not None and not thr.is_stopped()
+        except Exception:
+            return False
+
+    def _tick(self):
+        if self.armed:
+            return
+        sig, addrs = self._snapshot()
+        if sig is None or self.seen is None or sig == self.seen or not self._is_running():
+            self.seen = sig
+            return
+        self.seen = sig
+        self.armed = True
+        try:
+            gdb.execute("interrupt")
+        except Exception:
+            self.armed = False
+
+    def _on_stop(self, event):
+        if not self.armed:
+            return
+        self.armed = False
+        try:
+            sig, addrs = self._snapshot()
+            for addr in addrs:
+                if addr in self.made:
+                    continue
+                self.made.add(addr)
+                try:
+                    gdb.Breakpoint("*" + addr, gdb.BP_BREAKPOINT)
+                except Exception:
+                    pass
+            self.seen = sig
+        except Exception:
+            pass
+        # 立刻 continue & 会吞掉下一个 *stopped 应答（真机实测），延迟续跑
+        threading.Timer(0.5, self._delayed_continue).start()
+
+    def _delayed_continue(self):
+        try:
+            gdb.post_event(self._do_continue)
+        except Exception:
+            pass
+
+    def _do_continue(self):
+        try:
+            gdb.execute("continue &")
+        except Exception:
+            pass
+
+
+try:
+    _MCUPACK_BP_WATCHER
+except NameError:
+    _MCUPACK_BP_WATCHER = _BpArmWatcher()
+)MCUPACK";
+
+// 把脚本落盘到 <工程>/mcupack/bp_watch.py（SVD 缓存同一目录）。写失败返回空。
+QString ensureBreakpointArmScript(const QString &projectDir)
+{
+    if (projectDir.isEmpty())
+        return {};
+    const QString path = QDir(projectDir).filePath(QStringLiteral("mcupack/bp_watch.py"));
+    if (!QDir(QFileInfo(path).absolutePath()).mkpath(QStringLiteral(".")))
+        return {};
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        return {};
+    if (file.write(kBreakpointArmScript) <= 0)
+        return {};
+    return path;
+}
 
 McuRunConfigurationFactory::McuRunConfigurationFactory()
 {
@@ -54,6 +209,13 @@ McuRunConfigurationFactory::availableCreators(ProjectExplorer::BuildConfiguratio
                                      .pathAppended(QStringLiteral("mcupack/mcu_project.json"));
     if (!json.exists())
         return infos;   // 不是 MCU Pack 工程：一个都不造
+
+    // QtC 的 updateDefaultRunConfigurations 会在解析数据就绪前跑：那一刻"已存在
+    // RC"匹配列表恒为空，每个 creator 都会被再建一个（名字顺延"MCU Pack 调试N"，
+    // 且顺延即 Customized=true，QtC 永不自动清理 → 每个会话累积一个）。解析完成
+    // 后它还会再跑一次，那次才负责真正的新建与匹配。
+    if (!bc->buildSystem() || !bc->buildSystem()->hasParsingData())
+        return infos;
 
     App::McuProject data = App::McuProject::read(json.toFSPathString());
     if (!data.valid)
@@ -105,6 +267,7 @@ namespace {
 // 编排范式照抄 QtC BareMetal 的 debugServerRecipe()：
 //   When(server 任务, StopOnSuccessOrError) >> Do { Debugger::debuggerRecipe(...) }
 // server 提前退出（崩溃/拔探针）整场调试即停；会话结束 When 分支被停 → server 被杀。
+
 QtTaskTree::Group mcuDebugRecipe(ProjectExplorer::RunControl *rc)
 {
     using namespace QtTaskTree;
@@ -146,6 +309,7 @@ QtTaskTree::Group mcuDebugRecipe(ProjectExplorer::RunControl *rc)
     request.freezeWatchdog = data.debug.freezeWatchdog;
     request.probeUid = data.debug.probeSerial;
     request.connectMode = data.debug.connectMode;
+    request.probeKind = data.debug.probeKind;
     // server 位置解析与 mcupack_debug CLI 同一口径：gdb 同目录 → <toolRoot>/sdk/<tool>
     // → SEGGER 安装根 → PATH（buildDebugServerPlan 不做解析， executable 空直接报错）
     const QString gdbBinDir = data.gccDir + QStringLiteral("/bin");
@@ -167,14 +331,86 @@ QtTaskTree::Group mcuDebugRecipe(ProjectExplorer::RunControl *rc)
     rp.setSymbolFile(Utils::FilePath::fromString(loc.path));
     rp.setInferiorExecutable(Utils::FilePath::fromString(loc.path));
     rp.setDisplayName(McuPack::Tr::tr("MCU Debug (%1)").arg(data.deviceName));
-    // 与 CLI 链路同款节奏：连上先复位停住（命令按后端方言：J-Link 的 monitor reset
-    // 只认数字延时，"halt" 会被拒 → 目标不复位 → main 断点等不到、停在任意旧位置），
-    // QtC 随后给 main 下断点再继续
-    rp.setCommandsAfterConnect(QStringLiteral("set remotetimeout 30\n")
-                               + Infra::debugMonitorResetCommand(request.backend));
+    // F5 语义 = 调试当前构建（对齐 Keil/CubeIDE）：先把 elf 烧进 flash（gdb load，
+    // flash 算法由 server 提供），再按后端方言复位停住（J-Link 的 monitor reset
+    // 只认数字延时，"halt" 会被拒 → 目标不复位 → main 断点等不到、停在任意旧位置）。
+    // 真机验证过时序：QtC 先插断点后跑本串命令，load 后 gdb 会重插断点，main 照停。
+    // 之后的 DWT 三条是运行时间测量（Cortex-M3 内核外设，不在 SVD 里）：
+    // TRCENA → 清零 → CYCCNTENA，纯 gdb 内存写、各后端通用。continue 后计数器从 0
+    // 起走，两次停点的差值 / SystemCoreClock = 实测耗时（真机验证 CYCCNT 正常走）。
+    // "mem inaccessible-by-default off" 必须在任意外设访问前跑：pyOCD 提供给 gdb
+    // 的内存映射只有 Flash/RAM（PDSC 不声明外设总线区），gdb 拿到映射后默认拒读
+    // 未列出地址（真机复现 "Cannot access memory at 0x40020000"，连 SCB 都拒），
+    // 外设观察面板/独立窗口因此永远 "—"。关闭后读请求直达 gdbserver，真机解锁。
+    QString afterConnect =
+        QStringLiteral("set remotetimeout 30\n"
+                       "set mem inaccessible-by-default off\nload\n")
+        + Infra::debugMonitorResetCommand(request.backend)
+        + QStringLiteral("\nset {unsigned int}0xE000EDFC = 0x01000000"
+                         "\nset {unsigned int}0xE0001004 = 0"
+                         "\nset {unsigned int}0xE0001000 = 1");
+    // pyOCD 运行中下断点不生效的修复：给 gdb 注入看门脚本（commandsAfterConnect
+    // 按 \n 逐行执行，Python 必须单行）。只对 pyOCD 注入——J-Link/OpenOCD 在
+    // RSP 层直接写 FPB 比较器，运行中 Z1 立即生效。脚本落盘失败只发提示，
+    // 不挡调试主线（行为退化为修复前的 pyOCD：断点等下次暂停才生效）。
+    if (request.backend == Infra::DebugBackend::PyOcd) {
+        const QString projectDir =
+            rc->target() && rc->target()->project()
+                ? rc->target()->project()->projectDirectory().toFSPathString()
+                : QString();
+        const QString bpWatchPath = ensureBreakpointArmScript(projectDir);
+        if (!bpWatchPath.isEmpty()) {
+            // 必须显式 encoding='utf-8'：脚本含中文注释，Windows 默认 GBK
+            // 打开直接 UnicodeDecodeError，watcher 静默失效（真机踩过）
+            afterConnect += QStringLiteral(
+                "\npython exec(open(r'%1', encoding='utf-8').read())").arg(bpWatchPath);
+        } else {
+            rc->postMessage(McuPack::Tr::tr("断点即时生效脚本（pyOCD 运行中下断点）落盘失败，"
+                                            "运行中新增断点要等下次暂停才会武装"),
+                            Utils::LogMessageFormat);
+        }
+    }
+    rp.setCommandsAfterConnect(afterConnect);
+    rc->postMessage(McuPack::Tr::tr("运行时间测量已开启：观察窗口加 *(unsigned int*)0xE0001004，"
+                                    "两次停点差值 ÷ SystemCoreClock = 秒"),
+                    Utils::LogMessageFormat);
     rp.setUseExtendedRemote(true);
     rp.setUseContinueInsteadOfRun(true);
     rp.setBreakOnMain(true);
+    // 全速运行后「暂停」能停的关键：QtC 的 interruptInferior 只在 target-async
+    // 打开时走 -exec-interrupt（gdb 向 gdbserver 发 \x03，JLink/pyOCD 都会停住
+    // 目标）；否则 Windows 上改走按 PID 发信号，远程会话 inferiorPid 为 0，
+    // 停止必然失败——「全速后停不下来」的根因（默认值恰好是 false）
+    rp.setUseTargetAsync(true);
+
+    // 外设寄存器视图（Keil Peripherals 对标）：SVD 从 pack 抽到工程缓存后交给
+    // Debugger 引擎（gdb Python 解析，会话启动时读文件，所以必须先落盘）。
+    // 拿不到只发警告——外设树缺位不影响断点/单步这条主线。
+    if (!data.svdPath.isEmpty()) {
+        QString svdError;
+        const QString projectDir =
+            rc->target()->project()->projectDirectory().toFSPathString();
+        const QString svd = App::extractSvdToCache(data.devicePackPath, data.svdPath,
+                                                   projectDir, &svdError);
+        if (!svd.isEmpty()) {
+            // 原始 SVD 即"按外设分组"（GPIOA/GPIOB/…各一组，derivedFrom 组由 QtC
+            // 解析器整表继承父外设并换基址），每组寄存器少，停点刷新不卡
+            rp.setPeripheralDescriptionFile(Utils::FilePath::fromString(svd));
+            rc->postMessage(McuPack::Tr::tr("外设寄存器视图：SVD 已就绪（%1）。"
+                                            "工具条「外设」开关可显隐浮动外设面板；"
+                                            "内置 Peripheral Registers 面板仍可"
+                                            "右键 → View Groups 选择外设").arg(svd),
+                            Utils::LogMessageFormat);
+            if (!Ide::createPeripheralsPanel(rc, svd))
+                rc->postMessage(McuPack::Tr::tr("浮动外设面板解析 SVD 失败，"
+                                                "内置 Peripheral Registers 不受影响"),
+                                Utils::LogMessageFormat);
+        } else if (!svdError.isEmpty()) {
+            rc->postMessage(McuPack::Tr::tr("外设寄存器视图不可用（不影响调试）：%1")
+                                .arg(svdError),
+                            Utils::LogMessageFormat);
+        }
+    }
 
     const auto serverKicker = [rc, plan](const QStoredBarrier &ready) -> ExecutableItem {
         return rc->processTaskWithModifier([rc, plan, ready](Utils::Process &process) {
@@ -214,6 +450,12 @@ QtTaskTree::Group mcuDebugRecipe(ProjectExplorer::RunControl *rc)
             });
         });
     };
+
+    // 自制调试视图（局部变量/观察/寄存器/堆栈）+ 工具条。定时器挂 rc，
+    // 会话结束随之销毁；这里只负责发起，别掺进任务树时序。
+    // cpu 用于寄存器视图选清单（cortex-m4 追加 FPU 寄存器）
+    Ide::createDebugViews(rc, data.cpu);
+    Ide::createDebugFloatingToolbar(rc);
 
     return {When(serverKicker, WorkflowPolicy::StopOnSuccessOrError)
             >> Do { Debugger::debuggerRecipe(rc, rp) }};

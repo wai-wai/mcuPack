@@ -15,7 +15,7 @@ class TestDebugServer : public QObject
 private slots:
     void pyOcdPlanCarriesTargetPortAndPack();
     void jlinkPlanUsesItsOwnFlagShape();
-    void openOcdIsNotSilentlyFake();
+    void openOcdPlanMapsInterfaceTargetAndGdbPort();
     void missingExecutableExplainsWhy();
     void probeUidAndConnectModeReachTheCommandLine();
     void portBumpsWhenPreferredIsTaken();

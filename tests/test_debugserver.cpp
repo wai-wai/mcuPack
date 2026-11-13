@@ -104,14 +104,73 @@ void TestDebugServer::jlinkPlanUsesItsOwnFlagShape()
     QVERIFY(!args.contains(QStringLiteral("--target")));   // 别把 pyocd 的写法混进来
 }
 
-void TestDebugServer::openOcdIsNotSilentlyFake()
+void TestDebugServer::openOcdPlanMapsInterfaceTargetAndGdbPort()
 {
+    // P3：默认探针 = cmsis-dap；target cfg 按家族映射；gdb_port 显式钉死，
+    // tcl/telnet 端口必须关（否则它们的 listening 行会抢先把就绪信号发了）
     const DebugServerPlan p = buildDebugServerPlan(serverReq(
-        DebugBackend::OpenOcd, QStringLiteral("D:/openocd/openocd.exe"),
+        DebugBackend::OpenOcd, QStringLiteral("D:/openocd/bin/openocd.exe"),
         QStringLiteral("STM32F103ZE"), QString(), 3333, true));
-    QVERIFY(!p.isValid());
-    QVERIFY(p.error.contains(QStringLiteral("OpenOCD")));
-    QVERIFY(p.arguments.isEmpty());   // 宁可不拼，也别拼一条只会报错的命令
+    QVERIFY(p.isValid());
+    const QString args = p.arguments.join(QLatin1Char(' '));
+    QVERIFY(args.contains(QStringLiteral("-f interface/cmsis-dap.cfg")));
+    QVERIFY(args.contains(QStringLiteral("-f target/stm32f1x.cfg")));
+    QVERIFY(args.contains(QStringLiteral("gdb_port 3333")));
+    QVERIFY(args.contains(QStringLiteral("telnet_port disabled")));
+    QVERIFY(args.contains(QStringLiteral("tcl_port disabled")));
+
+    // 探针类型/序列号进命令行（jlink 探针挂 openocd 的场景）
+    DebugServerRequest jl = serverReq(DebugBackend::OpenOcd,
+                                      QStringLiteral("D:/openocd/bin/openocd.exe"),
+                                      QStringLiteral("STM32F407VG"), QString(), 3400, true);
+    jl.probeKind = QStringLiteral("J-Link");
+    jl.probeUid = QStringLiteral("59701234");
+    const DebugServerPlan pj = buildDebugServerPlan(jl);
+    QVERIFY(pj.isValid());
+    const QString jargs = pj.arguments.join(QLatin1Char(' '));
+    QVERIFY(jargs.contains(QStringLiteral("-f interface/jlink.cfg")));
+    QVERIFY(jargs.contains(QStringLiteral("adapter serial 59701234")));
+    QVERIFY(jargs.contains(QStringLiteral("-f target/stm32f4x.cfg")));
+
+    // 认不出的探针类型 / 映射表外的器件：宁可报错也不拼必失败的命令行
+    DebugServerRequest badKind = jl;
+    badKind.probeKind = QStringLiteral("hot-plug");
+    const DebugServerPlan pk = buildDebugServerPlan(badKind);
+    QVERIFY(!pk.isValid());
+    QVERIFY(pk.error.contains(QStringLiteral("探针类型")));
+    QVERIFY(pk.arguments.isEmpty());
+
+    const DebugServerPlan badDevice = buildDebugServerPlan(serverReq(
+        DebugBackend::OpenOcd, QStringLiteral("D:/openocd/bin/openocd.exe"),
+        QStringLiteral("GD32F103"), QString(), 3333, true));
+    QVERIFY(!badDevice.isValid());
+    QVERIFY(badDevice.error.contains(QStringLiteral("GD32F103")));
+    QVERIFY(badDevice.arguments.isEmpty());
+
+    // 家族映射表（含 L0/L1 的无 x 特例）
+    using McuPack::Infra::openocdTargetConfig;
+    QCOMPARE(openocdTargetConfig(QStringLiteral("STM32F103ZE")), QStringLiteral("target/stm32f1x.cfg"));
+    QCOMPARE(openocdTargetConfig(QStringLiteral("STM32F030K6")), QStringLiteral("target/stm32f0x.cfg"));
+    QCOMPARE(openocdTargetConfig(QStringLiteral("STM32F746ZG")), QStringLiteral("target/stm32f7x.cfg"));
+    QCOMPARE(openocdTargetConfig(QStringLiteral("STM32G071RB")), QStringLiteral("target/stm32g0x.cfg"));
+    QCOMPARE(openocdTargetConfig(QStringLiteral("STM32G474RE")), QStringLiteral("target/stm32g4x.cfg"));
+    QCOMPARE(openocdTargetConfig(QStringLiteral("STM32H743ZI")), QStringLiteral("target/stm32h7x.cfg"));
+    QCOMPARE(openocdTargetConfig(QStringLiteral("STM32L053R8")), QStringLiteral("target/stm32l0.cfg"));
+    QCOMPARE(openocdTargetConfig(QStringLiteral("STM32L151CB")), QStringLiteral("target/stm32l1.cfg"));
+    QCOMPARE(openocdTargetConfig(QStringLiteral("STM32L476RG")), QStringLiteral("target/stm32l4x.cfg"));
+    QCOMPARE(openocdTargetConfig(QStringLiteral("STM32U575RI")), QStringLiteral("target/stm32u5x.cfg"));
+    QCOMPARE(openocdTargetConfig(QStringLiteral("STM32C011F4")), QStringLiteral("target/stm32c0x.cfg"));
+    QCOMPARE(openocdTargetConfig(QStringLiteral("STM32WB55RG")), QStringLiteral("target/stm32wbx.cfg"));
+    QCOMPARE(openocdTargetConfig(QStringLiteral("STM32WL55JC")), QStringLiteral("target/stm32wlx.cfg"));
+    QCOMPARE(openocdTargetConfig(QStringLiteral("GD32F103")), QString());
+    QCOMPARE(openocdTargetConfig(QString()), QString());
+
+    using McuPack::Infra::openocdInterfaceConfig;
+    QCOMPARE(openocdInterfaceConfig(QString()), QStringLiteral("interface/cmsis-dap.cfg"));
+    QCOMPARE(openocdInterfaceConfig(QStringLiteral("STLINK")), QStringLiteral("interface/stlink.cfg"));
+    QCOMPARE(openocdInterfaceConfig(QStringLiteral("st-link")), QStringLiteral("interface/stlink.cfg"));
+    QCOMPARE(openocdInterfaceConfig(QStringLiteral("jlink")), QStringLiteral("interface/jlink.cfg"));
+    QCOMPARE(openocdInterfaceConfig(QStringLiteral("hot-plug")), QString());
 }
 
 void TestDebugServer::missingExecutableExplainsWhy()

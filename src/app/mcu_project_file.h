@@ -16,6 +16,7 @@ struct McuProjectDebug
     QString backend = QStringLiteral("pyocd");
     QString probeSerial;     // 空 = 自动选（D30）
     QString connectMode;     // 空/auto = 正常；under-reset / pre-reset（M47）
+    QString probeKind;       // OpenOCD interface 选型：cmsis-dap/stlink/jlink，空 = cmsis-dap
     int portBase = 3333;
     bool freezeWatchdog = true;
     bool flashVerify = true;

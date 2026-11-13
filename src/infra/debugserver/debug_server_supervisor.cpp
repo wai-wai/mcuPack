@@ -33,6 +33,56 @@ QString debugMonitorResetCommand(DebugBackend backend)
     return QStringLiteral("monitor reset halt");
 }
 
+// 器件家族 → target cfg：覆盖 xpack 0.12 自带 scripts/target 里的 STM32 全家族。
+// L0/L1 的 cfg 文件名没有 x（stm32l0.cfg），别顺手写成 stm32l0x.cfg。
+QString openocdTargetConfig(const QString &deviceName)
+{
+    static const QRegularExpression re(QStringLiteral("^STM32([A-Z]+)(\\d)"),
+                                       QRegularExpression::CaseInsensitiveOption);
+    const QRegularExpressionMatch m = re.match(deviceName.trimmed().toUpper());
+    if (!m.hasMatch())
+        return {};
+    const QString series = m.captured(1);
+    const int digit = m.captured(2).toInt();
+    if (series == QLatin1String("F"))
+        return QStringLiteral("target/stm32f%1x.cfg").arg(digit);
+    if (series == QLatin1String("G"))
+        return QStringLiteral("target/stm32g%1x.cfg").arg(digit);
+    if (series == QLatin1String("U"))
+        return QStringLiteral("target/stm32u%1x.cfg").arg(digit);
+    if (series == QLatin1String("C"))
+        return QStringLiteral("target/stm32c%1x.cfg").arg(digit);
+    if (series == QLatin1String("H") && digit == 7)
+        return QStringLiteral("target/stm32h7x.cfg");
+    if (series == QLatin1String("L")) {
+        if (digit == 0)
+            return QStringLiteral("target/stm32l0.cfg");
+        if (digit == 1)
+            return QStringLiteral("target/stm32l1.cfg");
+        return QStringLiteral("target/stm32l%1x.cfg").arg(digit);
+    }
+    if (series == QLatin1String("WB"))
+        return QStringLiteral("target/stm32wbx.cfg");
+    if (series == QLatin1String("WBA"))
+        return QStringLiteral("target/stm32wbax.cfg");
+    if (series == QLatin1String("WL"))
+        return QStringLiteral("target/stm32wlx.cfg");
+    return {};
+}
+
+QString openocdInterfaceConfig(const QString &probeKind)
+{
+    const QString k = probeKind.trimmed().toLower();
+    if (k.isEmpty() || k == QLatin1String("cmsis-dap") || k == QLatin1String("cmsisdap")
+        || k == QLatin1String("dap"))
+        return QStringLiteral("interface/cmsis-dap.cfg");
+    if (k == QLatin1String("stlink") || k == QLatin1String("st-link"))
+        return QStringLiteral("interface/stlink.cfg");
+    if (k == QLatin1String("jlink") || k == QLatin1String("j-link"))
+        return QStringLiteral("interface/jlink.cfg");
+    return {};
+}
+
 DebugBackend debugBackendFromName(const QString &name)
 {
     const QString s = name.trimmed().toLower();
@@ -73,7 +123,11 @@ QString resolveDebugServerExecutable(DebugBackend backend, const QString &explic
     if (!toolRoot.isEmpty()) {
         const QString sdkDir = toolRoot + QStringLiteral("/sdk/") + debugBackendName(backend);
         for (const QString &name : names) {
-            const QString path = sdkDir + QLatin1Char('/') + name;
+            QString path = sdkDir + QLatin1Char('/') + name;
+            if (QFileInfo::exists(path))
+                return path;
+            // xpack 布局是 <tool>/bin/<exe>（openocd），pyOCD 则直接平铺
+            path = sdkDir + QStringLiteral("/bin/") + name;
             if (QFileInfo::exists(path))
                 return path;
         }
@@ -124,6 +178,7 @@ DebugServerPlan buildDebugServerPlan(const DebugServerRequest &request)
     plan.packPath = request.packPath;
     plan.probeUid = request.probeUid.trimmed();
     plan.connectMode = normalizeConnectMode(request.connectMode);
+    plan.probeKind = request.probeKind.trimmed().toLower();
     plan.gdbPort = request.gdbPort;
     plan.freezeWatchdog = request.freezeWatchdog;
 
@@ -173,11 +228,36 @@ DebugServerPlan buildDebugServerPlan(const DebugServerRequest &request)
                               .arg(connectMode);
         break;
 
-    case DebugBackend::OpenOcd:
-        // 还差 interface/target cfg 映射（§6.6.1 的映射表没落），先别拼一条只会报错的命令
-        plan.error = QStringLiteral("OpenOCD 后端命令行未接线：缺 interface/target cfg 映射；"
-                                    "P0-3 只跑 pyOCD（D12 的兜底后端留到 P3）");
+    case DebugBackend::OpenOcd: {
+        const QString interfaceCfg = openocdInterfaceConfig(plan.probeKind);
+        if (interfaceCfg.isEmpty()) {
+            plan.error = QStringLiteral("OpenOCD 认不出探针类型 \"%1\"（可用：cmsis-dap / stlink / jlink）")
+                             .arg(plan.probeKind);
+            break;
+        }
+        const QString targetCfg = openocdTargetConfig(request.targetName);
+        if (targetCfg.isEmpty()) {
+            plan.error = QStringLiteral("OpenOCD 暂不支持器件 \"%1\"（家族→target cfg 映射没有这条）")
+                             .arg(request.targetName);
+            break;
+        }
+        plan.arguments << QStringLiteral("-f") << interfaceCfg;
+        if (!uid.isEmpty())
+            plan.arguments << QStringLiteral("-c")
+                           << QStringLiteral("adapter serial %1").arg(uid);
+        plan.arguments << QStringLiteral("-f") << targetCfg
+                       << QStringLiteral("-c") << QStringLiteral("gdb_port %1").arg(port);
+        // tcl(6666)/telnet(4444) 各自也会打一行 "listening on port"，不关掉会被
+        // parseListeningPort 捷足先登，gdb 去连一个根本没开的 gdb 端口
+        plan.arguments << QStringLiteral("-c") << QStringLiteral("telnet_port disabled")
+                       << QStringLiteral("-c") << QStringLiteral("tcl_port disabled");
+        plan.notes << QStringLiteral("OpenOCD 不吃 .pack：target cfg 按器件家族映射（%1）")
+                          .arg(targetCfg);
+        if (!connectMode.isEmpty())
+            plan.notes << QStringLiteral("OpenOCD 没有 pyOCD --connect 等价参数，连接模式 %1 仅对 pyOCD 生效")
+                              .arg(connectMode);
         break;
+    }
     }
 
     return plan;
@@ -215,6 +295,10 @@ QStringList buildGdbArguments(const GdbSessionOptions &options)
 
     QStringList commands;
     commands << QStringLiteral("set confirm off") << QStringLiteral("set pagination off");
+    // pyOCD 给 gdb 的内存映射只含 Flash/RAM（PDSC 不声明外设总线区），gdb 拿到
+    // 映射后默认拒读未列出地址（真机复现 "Cannot access memory at 0x40020000"）；
+    // 关掉后读请求直达 gdbserver（真机解锁验证过）
+    commands << QStringLiteral("set mem inaccessible-by-default off");
     commands << (options.useExtendedRemote
                       ? QStringLiteral("target extended-remote localhost:%1")
                             .arg(options.gdbPort)
@@ -309,6 +393,7 @@ bool DebugServerSupervisor::start(const DebugServerPlan &plan)
         rebuilt.packPath = plan.packPath;
         rebuilt.probeUid = plan.probeUid;
         rebuilt.connectMode = plan.connectMode;
+        rebuilt.probeKind = plan.probeKind;
         rebuilt.freezeWatchdog = plan.freezeWatchdog;
         rebuilt.gdbPort = actualPort;
         effective = buildDebugServerPlan(rebuilt);

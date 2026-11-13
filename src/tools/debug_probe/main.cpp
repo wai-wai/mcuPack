@@ -66,7 +66,8 @@ bool portAcceptsConnections(int port, int waitMs)
 void usage()
 {
     out() << "mcupack_debug --elf <elf> --gdb <gdb> --target <device>\n"
-          << "  [--backend pyocd|jlink|openocd] [--pack <pack>] [--port 3333]\n"
+          << "  [--backend pyocd|jlink|openocd] [--probe-kind cmsis-dap|stlink|jlink]\n"
+          << "  [--pack <pack>] [--port 3333]\n"
           << "  [--server <exe> --server-args \"a;b;c\"] [--no-monitor] [--no-load]\n"
           << "  [--timeout 30] [--dry-run]\n"
           << Qt::endl;
@@ -85,6 +86,7 @@ int main(int argc, char **argv)
     QString serverExe;
     QString serverArgs;
     QString backendName = QStringLiteral("pyocd");
+    QString probeKind;
     int port = 3333;
     int timeoutSec = 30;
     int warmupMs = 800;
@@ -106,6 +108,8 @@ int main(int argc, char **argv)
             packPath = next();
         } else if (a == QLatin1String("--backend")) {
             backendName = next();
+        } else if (a == QLatin1String("--probe-kind")) {
+            probeKind = next();   // OpenOCD 的 interface 选型：cmsis-dap / stlink / jlink
         } else if (a == QLatin1String("--port")) {
             port = next().toInt();
         } else if (a == QLatin1String("--timeout")) {
@@ -171,6 +175,7 @@ int main(int argc, char **argv)
         req.packPath = packPath;
         req.gdbPort = port;
         req.freezeWatchdog = true;
+        req.probeKind = probeKind;
         plan = buildDebugServerPlan(req);
     }
     if (!plan.isValid()) {

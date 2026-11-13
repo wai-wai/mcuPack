@@ -33,6 +33,14 @@ DebugBackend debugBackendFromName(const QString &name);  // 认不出 → PyOcd�
 // 丢弃后目标保持原状态，main 断点等不到，F5 表现为"停在任意旧位置、单步挂死"。
 QString debugMonitorResetCommand(DebugBackend backend);
 
+// OpenOCD 器件家族 → target cfg（相对 openocd scripts 目录，如 "target/stm32f1x.cfg"）。
+// 认不出的家族返回空（plan 直接报错，不拼一条必失败的命令行）。
+QString openocdTargetConfig(const QString &deviceName);
+
+// OpenOCD 探针类型 → interface cfg：cmsis-dap（默认）/ stlink / jlink。
+// 认不出的类型返回空。
+QString openocdInterfaceConfig(const QString &probeKind);
+
 // 后端可执行文件名（探测与"是否装了"共用这一套，别在 UI 与探测里各写一份）
 QStringList debugServerExecutableNames(DebugBackend backend);
 
@@ -52,6 +60,7 @@ struct DebugServerPlan
     QString packPath;        // pyocd --pack（可空：pack 已装进用户缓存时）
     QString probeUid;        // 原样保留：端口顺延重拼命令行时不能把 uid 弄丢（D30）
     QString connectMode;     // 同上（M47）
+    QString probeKind;       // 同上（OpenOCD interface cfg 选型，P3）
     bool freezeWatchdog = true;
     int readyTimeoutMs = 15000;
     // 命令行不是 buildDebugServerPlan 拼的（例如 QEMU 的 -gdb tcp::PORT）：
@@ -81,6 +90,8 @@ struct DebugServerRequest
     bool freezeWatchdog = true;
     QString probeUid;        // D30：多探针时钉死哪一块（空 = 让后端自己挑）
     QString connectMode;     // 空/auto/under-reset/pre-reset（M47）
+    // OpenOCD 的 interface cfg 选型：cmsis-dap / stlink / jlink；空 = cmsis-dap（P3）
+    QString probeKind;
 };
 
 // 纯函数：命令行怎么拼。三个后端的参数形态完全不同，别让 Run 配置各写一遍。

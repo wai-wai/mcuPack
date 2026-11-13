@@ -48,4 +48,11 @@ private slots:
     void stagesInsideOutputWhenParentReadOnly();
 #endif
     void resolvesVariantFacts();
+    // P1 外设寄存器视图：SVD 缓存路径约定 + 从 mini pack 真解压
+    void svdCachePathMirrorsPackEntry();
+    void extractsSvdFromPackIntoCache();
+    void svdCacheFallsBackToStaleCopyWhenPackUnavailable();
+    // 浮动外设面板的原料：SVD 只读解析（derivedFrom 整表继承 + 换基址）
+    void svdParserResolvesPeripheralsAndDerivedGroups();
+    void svdParserRejectsMissingFile();
 };

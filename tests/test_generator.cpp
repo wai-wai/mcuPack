@@ -13,6 +13,8 @@
 #include "pdsc_reader.h"
 #include "mcu_project_file.h"
 #include "project_generator.h"
+#include "svd_cache.h"
+#include "svd_parser.h"
 #include "template_catalog.h"
 
 #include <QDir>
@@ -24,6 +26,7 @@
 #include <QProcess>
 #include <QTemporaryDir>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <thread>
@@ -1116,6 +1119,159 @@ void GeneratorTests::resolvesVariantFacts()
     QCOMPARE(parent.strategy, QStringLiteral("exact-name"));
     QCOMPARE(parent.device->codeSizeBytes(), 0x10000u);
     QVERIFY(!App::DeviceResolver::resolve(index, QStringLiteral("BASE1234S1234")).device);
+}
+
+// ---- P1 外设寄存器视图：SVD 缓存 ----
+
+void GeneratorTests::svdCachePathMirrorsPackEntry()
+{
+    using namespace App;
+    const QString project = QStringLiteral("C:/prj/demo");
+    // 缓存镜像 pack 内相对路径：json 的 svd 怎么写，缓存就怎么放
+    QCOMPARE(svdCachePath(project, QStringLiteral("SVD/STM32F103xx.svd")),
+             QDir::fromNativeSeparators(QDir(project).filePath(
+                 QStringLiteral("mcupack/SVD/STM32F103xx.svd"))));
+    // 可疑条目一律给空：缓存分支不许成为穿越后门
+    QVERIFY(svdCachePath(project, QString()).isEmpty());
+    QVERIFY(svdCachePath(project, QStringLiteral("../evil.svd")).isEmpty());
+    QVERIFY(svdCachePath(project, QStringLiteral("/abs.svd")).isEmpty());
+    QVERIFY(svdCachePath(project, QStringLiteral("a\\b.svd")).isEmpty());
+    QVERIFY(svdCachePath(project, QStringLiteral("C:/x.svd")).isEmpty());
+}
+
+void GeneratorTests::extractsSvdFromPackIntoCache()
+{
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString project = tmp.path();
+
+    QString error;
+    const QString svd = App::extractSvdToCache(
+        f1Pack(), QStringLiteral("SVD/STM32F103xx.svd"), project, &error);
+    QVERIFY2(!svd.isEmpty(), qPrintable(error));
+    QVERIFY(svd.endsWith(QStringLiteral("mcupack/SVD/STM32F103xx.svd")));
+    QFileInfo info(svd);
+    QVERIFY(info.exists());
+    QVERIFY(info.size() > 0);
+    QFile f(svd);
+    QVERIFY(f.open(QIODevice::ReadOnly));
+    QVERIFY(f.read(16).startsWith(QStringLiteral("<?xml").toUtf8()));
+    f.close();
+
+    // 重抽覆盖：把缓存改坏再抽，内容应恢复
+    QVERIFY(f.open(QIODevice::ReadWrite));
+    QVERIFY(f.resize(3));
+    f.close();
+    QString error2;
+    const QString again = App::extractSvdToCache(
+        f1Pack(), QStringLiteral("SVD/STM32F103xx.svd"), project, &error2);
+    QCOMPARE(again, svd);
+    QVERIFY(QFileInfo(svd).size() > 3);
+}
+
+void GeneratorTests::svdCacheFallsBackToStaleCopyWhenPackUnavailable()
+{
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString project = tmp.path();
+
+    // 工程 json 带 svd 但 pack 路径失效：没有缓存 → 拿不到，且给得出原因
+    QString error;
+    const QString none = App::extractSvdToCache(
+        QStringLiteral("Z:/no/such.pack"), QStringLiteral("SVD/STM32F103xx.svd"),
+        project, &error);
+    QVERIFY(none.isEmpty());
+    QVERIFY(!error.isEmpty());
+
+    // 有旧缓存 → 退回旧缓存，调试不因 SVD 断
+    QDir().mkpath(QDir(project).filePath(QStringLiteral("mcupack/SVD")));
+    QFile stale(QDir(project).filePath(QStringLiteral("mcupack/SVD/STM32F103xx.svd")));
+    QVERIFY(stale.open(QIODevice::WriteOnly));
+    stale.write("<stale/>");
+    stale.close();
+    QString error2;
+    const QString fallback = App::extractSvdToCache(
+        QStringLiteral("Z:/no/such.pack"), QStringLiteral("SVD/STM32F103xx.svd"),
+        project, &error2);
+    QCOMPARE(fallback, stale.fileName());
+    QVERIFY(error2.isEmpty());
+}
+
+// ---- 浮动外设面板：SVD 只读解析 ----
+
+void GeneratorTests::svdParserResolvesPeripheralsAndDerivedGroups()
+{
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    QString error;
+    const QString svd = App::extractSvdToCache(
+        f1Pack(), QStringLiteral("SVD/STM32F103xx.svd"), tmp.path(), &error);
+    QVERIFY2(!svd.isEmpty(), qPrintable(error));
+
+    const auto peripherals = App::parseSvdPeripherals(svd, &error);
+    QVERIFY2(!peripherals.isEmpty(), qPrintable(error));
+
+    // STM32F103xx.svd：31 个定义外设 + 22 个 derivedFrom（整表继承父寄存器换基址）
+    QCOMPARE(peripherals.size(), 53);
+    int totalRegisters = 0;
+    for (const auto &periph : peripherals)
+        totalRegisters += periph.registers.size();
+    QCOMPARE(totalRegisters, 722);   // 449 定义 + 273 继承
+
+    const auto gpioa = std::find_if(peripherals.cbegin(), peripherals.cend(),
+                                    [](const App::SvdPeripheral &p) {
+        return p.name == QStringLiteral("GPIOA");
+    });
+    QVERIFY2(gpioa != peripherals.cend(), "GPIOA 缺失");
+    QCOMPARE(gpioa->baseAddress, 0x40010800ull);
+    const auto crl = std::find_if(gpioa->registers.cbegin(), gpioa->registers.cend(),
+                                  [](const App::SvdRegister &r) {
+        return r.name == QStringLiteral("CRL");
+    });
+    QVERIFY2(crl != gpioa->registers.cend(), "GPIOA CRL 缺失");
+    QCOMPARE(crl->address, 0x40010800ull);   // 基址 + 0
+
+    // derivedFrom="GPIOA" 的 GPIOB：寄存器表照搬，但地址必须落在自己的基址上
+    const auto gpiob = std::find_if(peripherals.cbegin(), peripherals.cend(),
+                                    [](const App::SvdPeripheral &p) {
+        return p.name == QStringLiteral("GPIOB");
+    });
+    QVERIFY2(gpiob != peripherals.cend(), "GPIOB 缺失");
+    QCOMPARE(gpiob->baseAddress, 0x40010C00ull);
+    QCOMPARE(gpiob->registers.size(), gpioa->registers.size());
+    const auto bcr = std::find_if(gpiob->registers.cbegin(), gpiob->registers.cend(),
+                                  [](const App::SvdRegister &r) {
+        return r.name == QStringLiteral("CRL");
+    });
+    QVERIFY2(bcr != gpiob->registers.cend(), "GPIOB CRL 缺失");
+    QCOMPARE(bcr->address, 0x40010C00ull);   // 不能泄漏 GPIOA 的地址
+
+    // 位域随寄存器整表继承：GPIOA CRL 有 MODE0/CNF0/...，GPIOB CRL 同样齐全
+    QCOMPARE(crl->access, QStringLiteral("RW"));
+    QCOMPARE(gpioa->registers.size(), gpiob->registers.size());
+    QCOMPARE(bcr->fields.size(), crl->fields.size());
+    QVERIFY2(!crl->fields.isEmpty(), "GPIOA CRL 位域缺失");
+    const auto mode0 = std::find_if(crl->fields.cbegin(), crl->fields.cend(),
+                                    [](const App::SvdField &f) {
+        return f.name == QStringLiteral("MODE0");
+    });
+    QVERIFY2(mode0 != crl->fields.cend(), "CRL MODE0 缺失");
+    QCOMPARE(mode0->bitOffset, 0);
+    QCOMPARE(mode0->bitWidth, 2);
+    const auto cnf7 = std::find_if(crl->fields.cbegin(), crl->fields.cend(),
+                                   [](const App::SvdField &f) {
+        return f.name == QStringLiteral("CNF7");
+    });
+    QVERIFY2(cnf7 != crl->fields.cend(), "CRL CNF7 缺失");
+    QCOMPARE(cnf7->bitOffset, 30);
+    QCOMPARE(cnf7->bitWidth, 2);
+}
+
+void GeneratorTests::svdParserRejectsMissingFile()
+{
+    QString error;
+    QVERIFY(App::parseSvdPeripherals(QStringLiteral("Z:/no/such.svd"), &error).isEmpty());
+    QVERIFY(!error.isEmpty());
 }
 
 QTEST_MAIN(GeneratorTests)
