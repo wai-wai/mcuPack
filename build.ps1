@@ -156,7 +156,11 @@ if ($Test) {
                 # v2.49 M68：分区工程真编译——启动镜像 = BOOT（跳转样板 main + .partition_table
                 # 常量段 + 分区 MEMORY 区，app 分区留空 → boot_fail WFI 死循环合法）
                 @{ id = 'm68-boot-f1'; base = 'reg'; pack = $RealPack; cube = $null; peri = $null; dev = 'STM32F103ZE'; elf = 'stm32f103ze.elf'; syshdr = 'system_stm32f10x.h';
-                   partitions = @('BOOT:boot:0x08000000:0x4000', 'APP:app:0x08004000:0x78000', 'PARAM:param:0x0807C000:0x4000'); active = 'BOOT' }
+                   partitions = @('BOOT:boot:0x08000000:0x4000', 'APP:app:0x08004000:0x78000', 'PARAM:param:0x0807C000:0x4000'); active = 'BOOT' },
+                # v2.50 M68-③：运行期分区表真编译——双 App + 参数区（boot 跳转样板带
+                # rt_load/按名找 App + partition_store 双槽冗余 + F1 内置 Flash 驱动）
+                @{ id = 'm68-rt-f1'; base = 'reg'; pack = $RealPack; cube = $null; peri = $null; dev = 'STM32F103ZE'; elf = 'stm32f103ze.elf'; syshdr = 'system_stm32f10x.h';
+                   partitions = @('BOOT:boot:0x08000000:0x4000', 'OTA_A:app:0x08004000:0x3C000', 'OTA_B:app:0x08040000:0x3C000', 'PARAM:param:0x0807C000:0x4000'); active = 'BOOT' }
             )
             $env:Path = (Join-Path (Split-Path $Ninja -Parent) '') + ';' + $GccDir + '\bin;' + (Join-Path $QtRoot 'bin') + ';' + $env:Path
             foreach ($tpl in $Templates) {

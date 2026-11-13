@@ -19,6 +19,7 @@ private slots:
     void generateVct6UsesSmallerMemory();
     void generateWithPartitionsEmitsHeaderAndLayoutLd();
     void bootActiveProjectReplacesMainWithJump();
+    void runtimePartitionTableStoreF1Flash();   // M68-③：运行期表 + 双槽 + F1 驱动
     void generateRejectsInvalidPartitions();
     void unimplementedTemplateRejected();
     void generateSplLlHalProjects();

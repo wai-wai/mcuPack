@@ -92,8 +92,18 @@ QString partitionsHeader(const Domain::PartitionLayout &layout);
 // 链接脚本 KEEP 收进 ROM；boot 的跳转样板按它找 App 分区。
 QString partitionsTableSource(const Domain::PartitionLayout &layout);
 
+// M68-③：运行期活动镜像表读写（src/partition_store.c，家族中立）——CRC32 +
+// 参数区双槽冗余（读 seq 最新，写永远只写最旧槽，防「写表断电」变砖）。
+// 有 Param 分区才生成；Flash 擦/写走弱符号钩子。
+QString partitionStoreSource();
+
+// M68-③：F1 内置 Flash 驱动（src/partition_flash_f1.c，仅 F1 家族生成）——
+// 页擦 + 半字编程，强符号覆盖 store 的 weak 钩子。
+QString partitionFlashF1Source(const QString &deviceHeader);
+
 // M68-②：boot 跳转样板（启动镜像 = Boot 分区时替换常规 main.c）：
-// 关中断 → 分区表找第一个 App → 校验初始 SP / Reset 向量 → VTOR → 换栈跳转。
+// 关中断 → 运行期表指定的 App 优先、回落第一个 App（M68-③）→ 校验初始 SP /
+// Reset 向量 → VTOR → 换栈跳转。
 QString bootMainSource(const QString &deviceHeader);
 
 QString cmakeListsSource(const QString &projectName, const QStringList &defines,

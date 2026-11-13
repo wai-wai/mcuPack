@@ -1033,6 +1033,51 @@ QString partitionsHeader(const Domain::PartitionLayout &layout)
     out << QString();
     out << QStringLiteral("extern const mcupack_partition_table_t mcupack_partition_table;");
     out << QString();
+    // M68-③：运行期活动镜像表——有参数区才出。只覆盖「启动哪个 App」；
+    // 分区几何仍是编译期事实（上面的宏 + .partition_table），改几何必须同时
+    // 重烧 boot/app，把几何放进参数区只会引入第三份会漂移的事实。
+    const Domain::MemoryPartition *param = nullptr;
+    for (const Domain::MemoryPartition &p : layout.partitions) {
+        if (p.kind == Domain::PartitionKind::Param) {
+            param = &p;
+            break;
+        }
+    }
+    if (param) {
+        const QString paramUpper = Domain::PartitionLayoutValidator::regionName(param->name);
+        out << QStringLiteral("/* ---- 运行期活动镜像表（M68-③）：存参数区，双槽冗余防写表断电 ---- */");
+        out << QStringLiteral("#define MCUPACK_RT_MAGIC       0x4D505452u  /* \"MPTR\" */");
+        out << QStringLiteral("#define MCUPACK_RT_VERSION     1u");
+        out << QStringLiteral("#define MCUPACK_RT_SLOT_COUNT  2u");
+        out << QStringLiteral("/* 槽间距 = 擦除单元（每槽独占一页，擦一槽不伤邻槽）：");
+        out << QStringLiteral(" * F1 高密度/互联/XL 页 2KB，其余 1KB */");
+        out << QStringLiteral("#if defined(STM32F10X_HD) || defined(STM32F10X_XL) || defined(STM32F10X_CL)");
+        out << QStringLiteral("#define MCUPACK_RT_SLOT_SIZE 2048u");
+        out << QStringLiteral("#else");
+        out << QStringLiteral("#define MCUPACK_RT_SLOT_SIZE 1024u");
+        out << QStringLiteral("#endif");
+        out << QStringLiteral("#define MCUPACK_RT_BASE MCUPACK_REGION_%1_BASE").arg(paramUpper);
+        out << QString();
+        out << QStringLiteral("#include <stddef.h>   /* offsetof（MCUPACK_RT_CRC_LEN 语义对照） */");
+        out << QStringLiteral("typedef struct {");
+        out << QStringLiteral("    uint32_t magic;      /* = MCUPACK_RT_MAGIC */");
+        out << QStringLiteral("    uint32_t version;    /* = MCUPACK_RT_VERSION */");
+        out << QStringLiteral("    uint32_t seq;        /* 单调递增；比较用带符号差（防回绕） */");
+        out << QStringLiteral("    char     active[24]; /* 活动 App 分区名（大写，NUL 结尾） */");
+        out << QStringLiteral("    uint32_t crc;        /* CRC-32（反射 poly 0xEDB88320），覆盖前 36 字节 */");
+        out << QStringLiteral("} mcupack_rt_record_t;");
+        out << QStringLiteral("#define MCUPACK_RT_CRC_LEN 36u  /* magic+version+seq+active，crc 字段之前 */");
+        out << QString();
+        out << QStringLiteral("/* 读：双槽过 magic/version/CRC 三关取 seq 最大者；全无效返回 -1 */");
+        out << QStringLiteral("int mcupack_rt_load(mcupack_rt_record_t *out);");
+        out << QStringLiteral("/* 写：只写最旧槽（断电只伤旧槽），erase→program→读回比对；成功 0 */");
+        out << QStringLiteral("int mcupack_rt_save(const char *active_name);");
+        out << QStringLiteral("/* Flash 擦/写钩子：默认 weak 返回 -1（load 只读可用，save 不可用）；");
+        out << QStringLiteral(" * 家族驱动给强符号覆盖（F1 见 src/partition_flash_f1.c） */");
+        out << QStringLiteral("int mcupack_partition_flash_erase(uint32_t addr, uint32_t size);");
+        out << QStringLiteral("int mcupack_partition_flash_program(uint32_t addr, const uint8_t *data, uint32_t len);");
+        out << QString();
+    }
     out << QStringLiteral("#endif /* MCUPACK_PARTITIONS_H */");
     return out.join(kCrLf) + kCrLf;
 }
@@ -1045,7 +1090,8 @@ QString partitionsTableSource(const Domain::PartitionLayout &layout)
     out << QStringLiteral("/*");
     out << QStringLiteral(" * partitions.c —— 由 McuPack 生成，请勿手改（重新生成会覆盖）");
     out << QStringLiteral(" * 分区表常量：boot/app 共享同一份事实（头在 src/partitions.h）。");
-    out << QStringLiteral(" * 运行期可改表/双表冗余随 M68-③ 落地——当前是编译期快照。");
+    out << QStringLiteral(" * 运行期「启动哪个 App」的切换表在参数区（M68-③，src/partition_store.c）——");
+    out << QStringLiteral(" * 这里的几何仍是唯一事实，运行期表只覆盖活动镜像选择。");
     out << QStringLiteral(" */");
     out << QStringLiteral("#include \"partitions.h\"");
     out << QString();
@@ -1091,7 +1137,7 @@ QString bootMainSource(const QString &deviceHeader)
     out << QString();
     out << QStringLiteral("static void boot_fail(void)");
     out << QStringLiteral("{");
-    out << QStringLiteral("    /* App 缺失/校验不过：停在 boot。CRC 与串口提示随 M68-③ 接入。 */");
+    out << QStringLiteral("    /* 无 App/向量校验不过：停在 boot。表记录 CRC 已在 rt_load 把关。 */");
     out << QStringLiteral("    for (;;)");
     out << QStringLiteral("        __WFI();");
     out << QStringLiteral("}");
@@ -1100,19 +1146,44 @@ QString bootMainSource(const QString &deviceHeader)
     out << QStringLiteral("{");
     out << QStringLiteral("    __disable_irq();");
     out << QString();
-    out << QStringLiteral("    /* 取分区表里第一个 App 分区（双 App 切换随 M68-③ 运行期表落地） */");
+    out << QStringLiteral("    /* 取活动 App：运行期表指定的优先（M68-③，参数区双槽+CRC）；");
+    out << QStringLiteral("     * 无表/名字不命中回落第一个 App（编译期事实） */");
     out << QStringLiteral("    const mcupack_partition_t *app = 0;");
-    out << QStringLiteral("    for (uint32_t i = 0u; i < mcupack_partition_table.count; ++i) {");
-    out << QStringLiteral("        if (mcupack_partition_table.entries[i].kind == MCUPACK_PARTITION_KIND_APP) {");
-    out << QStringLiteral("            app = &mcupack_partition_table.entries[i];");
-    out << QStringLiteral("            break;");
+    out << QStringLiteral("    const char *wanted = 0;");
+    out << QStringLiteral("#ifdef MCUPACK_RT_BASE");
+    out << QStringLiteral("    {");
+    out << QStringLiteral("        mcupack_rt_record_t rt;");
+    out << QStringLiteral("        if (mcupack_rt_load(&rt) == 0)");
+    out << QStringLiteral("            wanted = rt.active;");
+    out << QStringLiteral("    }");
+    out << QStringLiteral("#endif");
+    out << QStringLiteral("    if (wanted != 0) {");
+    out << QStringLiteral("        for (uint32_t i = 0u; i < mcupack_partition_table.count; ++i) {");
+    out << QStringLiteral("            const mcupack_partition_t *p = &mcupack_partition_table.entries[i];");
+    out << QStringLiteral("            if (p->kind != MCUPACK_PARTITION_KIND_APP)");
+    out << QStringLiteral("                continue;");
+    out << QStringLiteral("            uint32_t j = 0u;");
+    out << QStringLiteral("            while (p->name[j] != '\\0' && p->name[j] == wanted[j])");
+    out << QStringLiteral("                ++j;");
+    out << QStringLiteral("            if (p->name[j] == '\\0' && wanted[j] == '\\0') {");
+    out << QStringLiteral("                app = p;");
+    out << QStringLiteral("                break;");
+    out << QStringLiteral("            }");
+    out << QStringLiteral("        }");
+    out << QStringLiteral("    }");
+    out << QStringLiteral("    if (app == 0) {");
+    out << QStringLiteral("        for (uint32_t i = 0u; i < mcupack_partition_table.count; ++i) {");
+    out << QStringLiteral("            if (mcupack_partition_table.entries[i].kind == MCUPACK_PARTITION_KIND_APP) {");
+    out << QStringLiteral("                app = &mcupack_partition_table.entries[i];");
+    out << QStringLiteral("                break;");
+    out << QStringLiteral("            }");
     out << QStringLiteral("        }");
     out << QStringLiteral("    }");
     out << QStringLiteral("    if (app == 0)");
     out << QStringLiteral("        boot_fail();");
     out << QString();
     out << QStringLiteral("    /* 向量表基本合法性：[0] 初始 SP（非 0、8 字节对齐），[1] Reset（Thumb 位、");
-    out << QStringLiteral("     * 落在本分区内）。CRC 校验随 M68-③ 一起做。 */");
+    out << QStringLiteral("     * 落在本分区内）。表记录的 CRC 在 rt_load 里已把关。 */");
     out << QStringLiteral("    const uint32_t *vt = (const uint32_t *)(uintptr_t)app->start;");
     out << QStringLiteral("    const uint32_t sp = vt[0];");
     out << QStringLiteral("    const uint32_t pc = vt[1];");
@@ -1128,6 +1199,212 @@ QString bootMainSource(const QString &deviceHeader)
     out << QStringLiteral("    ((void (*)(void))(uintptr_t)pc)();");
     out << QString();
     out << QStringLiteral("    boot_fail();   /* 不应到达 */");
+    out << QStringLiteral("}");
+    return out.join(kCrLf) + kCrLf;
+}
+
+// M68-③：运行期活动镜像表的读/写实现（src/partition_store.c，家族中立）。
+// 双槽在参数区：读 = magic+version+CRC 三关 + seq 带符号差取最新；写 = 永远只写
+// 「最旧」槽（最新有效槽永不动），写一半断电只伤旧槽，boot 下次复位仍读到旧表。
+// 擦/写本体走 mcupack_partition_flash_erase/program 钩子（weak 默认 -1，F1 有驱动）。
+QString partitionStoreSource()
+{
+    QStringList out;
+    out << QStringLiteral("/*");
+    out << QStringLiteral(" * partition_store.c —— 由 McuPack 生成，请勿手改（重新生成会覆盖）");
+    out << QStringLiteral(" * 运行期活动镜像表（M68-③）：参数区双槽冗余，防「写表写一半断电」变砖。");
+    out << QStringLiteral(" * 记录类型与槽布局见 partitions.h；本文件不碰任何器件寄存器——");
+    out << QStringLiteral(" * Flash 擦/写走弱符号钩子，家族驱动（F1 见 partition_flash_f1.c）覆盖。");
+    out << QStringLiteral(" */");
+    out << QStringLiteral("#include \"partitions.h\"");
+    out << QString();
+    out << QStringLiteral("/* CRC-32（反射 poly 0xEDB88320）：无表逐位实现——40 字节记录不值得");
+    out << QStringLiteral(" * 搬 256 项表进来，boot 启动时 320 次迭代无感。 */");
+    out << QStringLiteral("static uint32_t rt_crc32(const uint8_t *data, uint32_t len)");
+    out << QStringLiteral("{");
+    out << QStringLiteral("    uint32_t crc = 0xFFFFFFFFu;");
+    out << QStringLiteral("    for (uint32_t i = 0u; i < len; ++i) {");
+    out << QStringLiteral("        crc ^= data[i];");
+    out << QStringLiteral("        for (int bit = 0; bit < 8; ++bit)");
+    out << QStringLiteral("            crc = (crc & 1u) ? (crc >> 1) ^ 0xEDB88320u : (crc >> 1);");
+    out << QStringLiteral("    }");
+    out << QStringLiteral("    return crc ^ 0xFFFFFFFFu;");
+    out << QStringLiteral("}");
+    out << QString();
+    out << QStringLiteral("static uint32_t rt_slot_addr(uint32_t slot)");
+    out << QStringLiteral("{");
+    out << QStringLiteral("    return MCUPACK_RT_BASE + slot * MCUPACK_RT_SLOT_SIZE;");
+    out << QStringLiteral("}");
+    out << QString();
+    out << QStringLiteral("/* 最新有效槽的下标；全无效（空片/全坏）返回 -1 */");
+    out << QStringLiteral("static int rt_best_slot(void)");
+    out << QStringLiteral("{");
+    out << QStringLiteral("    int best = -1;");
+    out << QStringLiteral("    uint32_t bestSeq = 0u;");
+    out << QStringLiteral("    for (uint32_t i = 0u; i < MCUPACK_RT_SLOT_COUNT; ++i) {");
+    out << QStringLiteral("        const mcupack_rt_record_t *r =");
+    out << QStringLiteral("            (const mcupack_rt_record_t *)(uintptr_t)rt_slot_addr(i);");
+    out << QStringLiteral("        if (r->magic != MCUPACK_RT_MAGIC || r->version != MCUPACK_RT_VERSION)");
+    out << QStringLiteral("            continue;   /* 空槽（0xFF）或异版本记录 */");
+    out << QStringLiteral("        if (rt_crc32((const uint8_t *)r, MCUPACK_RT_CRC_LEN) != r->crc)");
+    out << QStringLiteral("            continue;   /* 写一半断电/位翻转：这个槽不可信 */");
+    out << QStringLiteral("        /* 带符号差比较 seq：回绕时（0xFFFFFFFF→0）仍能分出新旧 */");
+    out << QStringLiteral("        if (best < 0 || (int32_t)(r->seq - bestSeq) > 0) {");
+    out << QStringLiteral("            best = (int)i;");
+    out << QStringLiteral("            bestSeq = r->seq;");
+    out << QStringLiteral("        }");
+    out << QStringLiteral("    }");
+    out << QStringLiteral("    return best;");
+    out << QStringLiteral("}");
+    out << QString();
+    out << QStringLiteral("int mcupack_rt_load(mcupack_rt_record_t *out)");
+    out << QStringLiteral("{");
+    out << QStringLiteral("    const int best = rt_best_slot();");
+    out << QStringLiteral("    if (best < 0)");
+    out << QStringLiteral("        return -1;");
+    out << QStringLiteral("    *out = *(const mcupack_rt_record_t *)(uintptr_t)rt_slot_addr((uint32_t)best);");
+    out << QStringLiteral("    return 0;");
+    out << QStringLiteral("}");
+    out << QString();
+    out << QStringLiteral("int mcupack_rt_save(const char *active_name)");
+    out << QStringLiteral("{");
+    out << QStringLiteral("    const int best = rt_best_slot();");
+    out << QStringLiteral("    /* 目标槽 = 最新有效槽的另一块（都无效 → 槽 0）。最新槽永不动：");
+    out << QStringLiteral("     * 写一半断电只伤旧槽，boot 下次复位仍读得到旧表。 */");
+    out << QStringLiteral("    const uint32_t target = (best >= 0) ? ((uint32_t)best ^ 1u) : 0u;");
+    out << QStringLiteral("    const uint32_t seq = (best >= 0)");
+    out << QStringLiteral("        ? ((const mcupack_rt_record_t *)(uintptr_t)rt_slot_addr((uint32_t)best))->seq + 1u");
+    out << QStringLiteral("        : 1u;");
+    out << QString();
+    out << QStringLiteral("    mcupack_rt_record_t rec;");
+    out << QStringLiteral("    rec.magic = MCUPACK_RT_MAGIC;");
+    out << QStringLiteral("    rec.version = MCUPACK_RT_VERSION;");
+    out << QStringLiteral("    rec.seq = seq;");
+    out << QStringLiteral("    /* 名字 24 字节：最多 23 字符 + NUL（分区名 ≤16，绰绰有余） */");
+    out << QStringLiteral("    uint32_t i = 0u;");
+    out << QStringLiteral("    for (; i < 23u && active_name[i] != '\\0'; ++i)");
+    out << QStringLiteral("        rec.active[i] = active_name[i];");
+    out << QStringLiteral("    for (; i < 24u; ++i)");
+    out << QStringLiteral("        rec.active[i] = '\\0';");
+    out << QStringLiteral("    rec.crc = rt_crc32((const uint8_t *)&rec, MCUPACK_RT_CRC_LEN);");
+    out << QString();
+    out << QStringLiteral("    const uint32_t addr = rt_slot_addr(target);");
+    out << QStringLiteral("    if (mcupack_partition_flash_erase(addr, MCUPACK_RT_SLOT_SIZE) != 0)");
+    out << QStringLiteral("        return -1;");
+    out << QStringLiteral("    if (mcupack_partition_flash_program(addr, (const uint8_t *)&rec,");
+    out << QStringLiteral("                                        (uint32_t)sizeof(rec)) != 0)");
+    out << QStringLiteral("        return -1;");
+    out << QStringLiteral("    /* 读回比对：写歪在本次就报出来，不留「下次复位才发现」的哑弹 */");
+    out << QStringLiteral("    const uint8_t *w = (const uint8_t *)&rec;");
+    out << QStringLiteral("    const uint8_t *r = (const uint8_t *)(uintptr_t)addr;");
+    out << QStringLiteral("    for (uint32_t j = 0u; j < sizeof(rec); ++j) {");
+    out << QStringLiteral("        if (w[j] != r[j])");
+    out << QStringLiteral("            return -1;");
+    out << QStringLiteral("    }");
+    out << QStringLiteral("    return 0;");
+    out << QStringLiteral("}");
+    out << QString();
+    out << QStringLiteral("/* 弱钩子：没有家族驱动时 save 不可用（返回 -1），load 纯读不受影响 */");
+    out << QStringLiteral("__attribute__((weak)) int mcupack_partition_flash_erase(uint32_t addr, uint32_t size)");
+    out << QStringLiteral("{");
+    out << QStringLiteral("    (void)addr;");
+    out << QStringLiteral("    (void)size;");
+    out << QStringLiteral("    return -1;");
+    out << QStringLiteral("}");
+    out << QString();
+    out << QStringLiteral("__attribute__((weak)) int mcupack_partition_flash_program(uint32_t addr,");
+    out << QStringLiteral("                                                          const uint8_t *data, uint32_t len)");
+    out << QStringLiteral("{");
+    out << QStringLiteral("    (void)addr;");
+    out << QStringLiteral("    (void)data;");
+    out << QStringLiteral("    (void)len;");
+    out << QStringLiteral("    return -1;");
+    out << QStringLiteral("}");
+    return out.join(kCrLf) + kCrLf;
+}
+
+// M68-③：F1 内置 Flash 驱动（src/partition_flash_f1.c，仅 F1 家族生成）——
+// 页擦 + 半字编程，强符号覆盖 partition_store.c 的 weak 钩子。
+// F1 页大小：高密度/互联/XL 2KB，其余 1KB（与 partitions.h 的 SLOT_SIZE 同条件，
+// 保证「擦一槽不伤邻槽」）。代码与参数区同 bank，擦写期间 CPU 被总线停住，
+// 轮询 BSY 的取指会在操作结束后恢复——ST 标准库同款写法。
+QString partitionFlashF1Source(const QString &deviceHeader)
+{
+    QStringList out;
+    out << QStringLiteral("/*");
+    out << QStringLiteral(" * partition_flash_f1.c —— 由 McuPack 生成，请勿手改（重新生成会覆盖）");
+    out << QStringLiteral(" * F1 内置 Flash 驱动（M68-③）：为 partition_store.c 的擦/写钩子供实现。");
+    out << QStringLiteral(" * 寄存器结构来自 CMSIS 器件头，位掩码这里自带（器件头不含外设位定义）。");
+    out << QStringLiteral(" */");
+    out << QStringLiteral("#include <stdint.h>");
+    out << QStringLiteral("#include \"%1\"").arg(deviceHeader);
+    out << QString();
+    out << QStringLiteral("#if defined(STM32F10X_HD) || defined(STM32F10X_XL) || defined(STM32F10X_CL)");
+    out << QStringLiteral("#define RT_PAGE_SIZE 2048u");
+    out << QStringLiteral("#else");
+    out << QStringLiteral("#define RT_PAGE_SIZE 1024u");
+    out << QStringLiteral("#endif");
+    out << QString();
+    out << QStringLiteral("#define RT_FLASH_CR_PG    (1u << 0)");
+    out << QStringLiteral("#define RT_FLASH_CR_PER   (1u << 1)");
+    out << QStringLiteral("#define RT_FLASH_CR_STRT  (1u << 6)");
+    out << QStringLiteral("#define RT_FLASH_CR_LOCK  (1u << 7)");
+    out << QStringLiteral("#define RT_FLASH_SR_BSY   (1u << 0)");
+    out << QString();
+    out << QStringLiteral("static void rt_unlock(void)");
+    out << QStringLiteral("{");
+    out << QStringLiteral("    while (FLASH->SR & RT_FLASH_SR_BSY)");
+    out << QStringLiteral("        ;");
+    out << QStringLiteral("    if (FLASH->CR & RT_FLASH_CR_LOCK) {");
+    out << QStringLiteral("        FLASH->KEYR = 0x45670123u;");
+    out << QStringLiteral("        FLASH->KEYR = 0xCDEF89ABu;");
+    out << QStringLiteral("    }");
+    out << QStringLiteral("}");
+    out << QString();
+    out << QStringLiteral("static void rt_lock(void)");
+    out << QStringLiteral("{");
+    out << QStringLiteral("    FLASH->CR |= RT_FLASH_CR_LOCK;");
+    out << QStringLiteral("}");
+    out << QString();
+    out << QStringLiteral("int mcupack_partition_flash_erase(uint32_t addr, uint32_t size)");
+    out << QStringLiteral("{");
+    out << QStringLiteral("    if (size == 0u)");
+    out << QStringLiteral("        return 0;");
+    out << QStringLiteral("    rt_unlock();");
+    out << QStringLiteral("    /* 擦掉覆盖 [addr, addr+size) 的所有页（页起点向下取整到页边界） */");
+    out << QStringLiteral("    const uint32_t last = addr + size - 1u;");
+    out << QStringLiteral("    for (uint32_t page = addr - (addr % RT_PAGE_SIZE); page <= last;");
+    out << QStringLiteral("         page += RT_PAGE_SIZE) {");
+    out << QStringLiteral("        FLASH->CR |= RT_FLASH_CR_PER;");
+    out << QStringLiteral("        FLASH->AR = page;");
+    out << QStringLiteral("        FLASH->CR |= RT_FLASH_CR_STRT;");
+    out << QStringLiteral("        while (FLASH->SR & RT_FLASH_SR_BSY)");
+    out << QStringLiteral("            ;");
+    out << QStringLiteral("        FLASH->CR &= ~RT_FLASH_CR_PER;");
+    out << QStringLiteral("    }");
+    out << QStringLiteral("    rt_lock();");
+    out << QStringLiteral("    return 0;");
+    out << QStringLiteral("}");
+    out << QString();
+    out << QStringLiteral("int mcupack_partition_flash_program(uint32_t addr, const uint8_t *data, uint32_t len)");
+    out << QStringLiteral("{");
+    out << QStringLiteral("    if (len == 0u)");
+    out << QStringLiteral("        return 0;");
+    out << QStringLiteral("    if (addr & 1u)");
+    out << QStringLiteral("        return -1;   /* F1 只能半字编程 */");
+    out << QStringLiteral("    rt_unlock();");
+    out << QStringLiteral("    FLASH->CR |= RT_FLASH_CR_PG;");
+    out << QStringLiteral("    for (uint32_t i = 0u; i < len; i += 2u) {");
+    out << QStringLiteral("        /* 尾部落单：高字节补 0xFF——对已擦区域写 1 是无操作，安全 */");
+    out << QStringLiteral("        const uint16_t half = (uint16_t)data[i]");
+    out << QStringLiteral("            | (uint16_t)((i + 1u < len) ? data[i + 1u] : 0xFFu) << 8;");
+    out << QStringLiteral("        *(volatile uint16_t *)(uintptr_t)(addr + i) = half;");
+    out << QStringLiteral("        while (FLASH->SR & RT_FLASH_SR_BSY)");
+    out << QStringLiteral("            ;");
+    out << QStringLiteral("    }");
+    out << QStringLiteral("    FLASH->CR &= ~RT_FLASH_CR_PG;");
+    out << QStringLiteral("    rt_lock();");
+    out << QStringLiteral("    return 0;");
     out << QStringLiteral("}");
     return out.join(kCrLf) + kCrLf;
 }

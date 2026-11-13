@@ -601,6 +601,138 @@ void GeneratorTests::bootActiveProjectReplacesMainWithJump()
     QVERIFY(ld.contains(QStringLiteral("__MCUPACK_ACTIVE_BASE = __BOOT_BASE;")));
 }
 
+// M68-③：运行期活动镜像表——有参数区才出 store（CRC32 + 双槽冗余）；F1 家族
+// 再带内置 Flash 驱动；boot 跳转样板先按运行期表找 App、回落第一个 App。
+void GeneratorTests::runtimePartitionTableStoreF1Flash()
+{
+    const QString pack = f1Pack();
+    QVERIFY2(QFileInfo::exists(pack), qPrintable(QStringLiteral("夹具缺失：") + pack));
+
+    // 恰好铺满 F103ZE 的 512 K：boot 16K + 双 App 各 240K + param 16K
+    const QVector<Domain::MemoryPartition> otaLayout = {
+        {QStringLiteral("boot"), Domain::PartitionKind::Boot, 0x08000000u, 0x4000u},
+        {QStringLiteral("ota_a"), Domain::PartitionKind::App, 0x08004000u, 0x3C000u},
+        {QStringLiteral("ota_b"), Domain::PartitionKind::App, 0x08040000u, 0x3C000u},
+        {QStringLiteral("param"), Domain::PartitionKind::Param, 0x0807C000u, 0x4000u}};
+
+    {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        App::GenerationRequest req;
+        req.packPath = pack;
+        req.deviceName = QStringLiteral("STM32F103ZE");
+        req.outputDir = tmp.path();
+        req.kind = App::TemplateKind::Reg;
+        req.gccDir = repoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+        req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+        req.cmsisIncludeDir = cmsisInclude();
+        req.partitions.partitions = otaLayout;
+        req.partitions.activeImage = QStringLiteral("boot");
+
+        const App::GenerationResult res = App::ProjectGenerator::generate(req);
+        QVERIFY2(res.ok, qPrintable(res.message));
+
+        // partitions.h：运行期表类型与 API（槽间距按 F1 高密度页 2KB，每槽独占一页）
+        const QString ph = readFile(tmp.path() + QStringLiteral("/src/partitions.h"));
+        QVERIFY(ph.contains(QStringLiteral("#define MCUPACK_RT_MAGIC       0x4D505452u")));
+        QVERIFY(ph.contains(QStringLiteral("#define MCUPACK_RT_SLOT_COUNT  2u")));
+        QVERIFY(ph.contains(QStringLiteral("#define MCUPACK_RT_SLOT_SIZE 2048u")));
+        QVERIFY(ph.contains(QStringLiteral("#define MCUPACK_RT_BASE MCUPACK_REGION_PARAM_BASE")));
+        QVERIFY(ph.contains(QStringLiteral("mcupack_rt_record_t")));
+        QVERIFY(ph.contains(QStringLiteral("uint32_t seq;")));
+        QVERIFY(ph.contains(QStringLiteral("#define MCUPACK_RT_CRC_LEN 36u")));
+        QVERIFY(ph.contains(QStringLiteral("int mcupack_rt_load(mcupack_rt_record_t *out);")));
+        QVERIFY(ph.contains(QStringLiteral("int mcupack_rt_save(const char *active_name);")));
+        QVERIFY(ph.contains(QStringLiteral("int mcupack_partition_flash_erase(uint32_t addr, uint32_t size);")));
+        QVERIFY(ph.contains(QStringLiteral("int mcupack_partition_flash_program(uint32_t addr, const uint8_t *data, uint32_t len);")));
+
+        // store：CRC32 + 双槽仲裁 + 只写最旧槽 + weak 钩子
+        QVERIFY(QFileInfo::exists(tmp.path() + QStringLiteral("/src/partition_store.c")));
+        const QString store = readFile(tmp.path() + QStringLiteral("/src/partition_store.c"));
+        QVERIFY(store.contains(QStringLiteral("0xEDB88320u")));
+        QVERIFY(store.contains(QStringLiteral("rt_best_slot")));
+        QVERIFY(store.contains(QStringLiteral("(int32_t)(r->seq - bestSeq) > 0")));
+        QVERIFY(store.contains(QStringLiteral("((uint32_t)best ^ 1u)")));
+        QVERIFY(store.contains(QStringLiteral("__attribute__((weak))")));
+
+        // F1 家族才有的 Flash 驱动：解锁 KEY + 页擦 + 半字编程（HD 页 2KB）
+        QVERIFY(QFileInfo::exists(tmp.path() + QStringLiteral("/src/partition_flash_f1.c")));
+        const QString flash = readFile(tmp.path() + QStringLiteral("/src/partition_flash_f1.c"));
+        QVERIFY(flash.contains(QStringLiteral("FLASH->KEYR = 0x45670123u")));
+        QVERIFY(flash.contains(QStringLiteral("#define RT_PAGE_SIZE 2048u")));
+        QVERIFY(flash.contains(QStringLiteral("*(volatile uint16_t *)(uintptr_t)(addr + i) = half;")));
+
+        const QString cm = readFile(tmp.path() + QStringLiteral("/CMakeLists.txt"));
+        QVERIFY(cm.contains(QStringLiteral("src/partition_store.c")));
+        QVERIFY(cm.contains(QStringLiteral("src/partition_flash_f1.c")));
+
+        // boot 跳转样板：运行期表指定的 App 优先，回落第一个 App
+        const QString mainC = readFile(tmp.path() + QStringLiteral("/src/user/main.c"));
+        QVERIFY(mainC.contains(QStringLiteral("#ifdef MCUPACK_RT_BASE")));
+        QVERIFY(mainC.contains(QStringLiteral("mcupack_rt_load(&rt)")));
+        QVERIFY(mainC.contains(QStringLiteral("wanted = rt.active;")));
+        QVERIFY(mainC.contains(QStringLiteral("if (app == 0)")));
+    }
+
+    // 同布局换 F4：store 在（load 纯读可用），F1 驱动不在
+    const QString f4pack = repoRoot() + QStringLiteral("/tools/Keil.STM32F4xx_DFP.2.17.1.pack");
+    if (QFileInfo::exists(f4pack)) {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        App::GenerationRequest req;
+        req.packPath = f4pack;
+        req.deviceName = QStringLiteral("STM32F407VE");
+        req.outputDir = tmp.path();
+        req.kind = App::TemplateKind::Reg;
+        req.gccDir = repoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+        req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+        req.cmsisIncludeDir = cmsisInclude();
+        req.partitions.partitions = otaLayout;
+        req.partitions.activeImage = QStringLiteral("boot");
+
+        const App::GenerationResult res = App::ProjectGenerator::generate(req);
+        QVERIFY2(res.ok, qPrintable(res.message));
+
+        const QString cm = readFile(tmp.path() + QStringLiteral("/CMakeLists.txt"));
+        QVERIFY(cm.contains(QStringLiteral("src/partition_store.c")));
+        QVERIFY(!cm.contains(QStringLiteral("src/partition_flash_f1.c")));
+        QVERIFY(QFileInfo::exists(tmp.path() + QStringLiteral("/src/partition_store.c")));
+        QVERIFY(!QFileInfo::exists(tmp.path() + QStringLiteral("/src/partition_flash_f1.c")));
+        const QString ph = readFile(tmp.path() + QStringLiteral("/src/partitions.h"));
+        QVERIFY(ph.contains(QStringLiteral("#define MCUPACK_RT_SLOT_SIZE 1024u")));
+    }
+
+    // 没有 Param 分区：不出运行期表（类型/API/store 全无），boot 样板靠 ifdef 兜底
+    {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        App::GenerationRequest req;
+        req.packPath = pack;
+        req.deviceName = QStringLiteral("STM32F103ZE");
+        req.outputDir = tmp.path();
+        req.kind = App::TemplateKind::Reg;
+        req.gccDir = repoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+        req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+        req.cmsisIncludeDir = cmsisInclude();
+        req.partitions.partitions = {
+            {QStringLiteral("boot"), Domain::PartitionKind::Boot, 0x08000000u, 0x4000u},
+            {QStringLiteral("app"), Domain::PartitionKind::App, 0x08004000u, 0x78000u}};
+        req.partitions.activeImage = QStringLiteral("boot");
+
+        const App::GenerationResult res = App::ProjectGenerator::generate(req);
+        QVERIFY2(res.ok, qPrintable(res.message));
+
+        const QString ph = readFile(tmp.path() + QStringLiteral("/src/partitions.h"));
+        QVERIFY(!ph.contains(QStringLiteral("MCUPACK_RT_BASE")));
+        QVERIFY(!ph.contains(QStringLiteral("mcupack_rt_load")));
+        QVERIFY(!QFileInfo::exists(tmp.path() + QStringLiteral("/src/partition_store.c")));
+        const QString cm = readFile(tmp.path() + QStringLiteral("/CMakeLists.txt"));
+        QVERIFY(!cm.contains(QStringLiteral("partition_store")));
+        const QString mainC = readFile(tmp.path() + QStringLiteral("/src/user/main.c"));
+        QVERIFY(mainC.contains(QStringLiteral("#ifdef MCUPACK_RT_BASE")));
+    }
+}
+
 // 校验挡在生成之前：非法布局（这里用 BOOT/APP 重叠）必须整体拒绝，而不是带病产出。
 void GeneratorTests::generateRejectsInvalidPartitions()
 {

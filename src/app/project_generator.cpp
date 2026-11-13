@@ -691,6 +691,21 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
         extraSources << QStringLiteral("src/partitions.c");
         if (!extraIncludeDirs.contains(QStringLiteral("src")))
             extraIncludeDirs << QStringLiteral("src");
+        // M68-③：有参数区就带运行期活动镜像表的读/写实现；F1 家族再加内置
+        // Flash 驱动（页擦 + 半字编程，强符号覆盖 weak 钩子）——其它家族
+        // save 返回 -1，load 纯读不受影响。
+        bool hasParam = false;
+        for (const auto &p : req.partitions.partitions) {
+            if (p.kind == Domain::PartitionKind::Param) {
+                hasParam = true;
+                break;
+            }
+        }
+        if (hasParam) {
+            extraSources << QStringLiteral("src/partition_store.c");
+            if (family.key == QStringLiteral("f1"))
+                extraSources << QStringLiteral("src/partition_flash_f1.c");
+        }
     }
 
     // M64-③：preset 用归一化后的警告等级（req 本体保持用户原样，落档用归一值）
@@ -721,6 +736,22 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
                       ProjectRenderer::partitionsHeader(req.partitions)});
         files.append({QStringLiteral("src/partitions.c"),
                       ProjectRenderer::partitionsTableSource(req.partitions)});
+        // M68-③：参数区在 → 运行期表读写；F1 再带 Flash 驱动（与 extraSources 一致）
+        bool hasParam = false;
+        for (const auto &p : req.partitions.partitions) {
+            if (p.kind == Domain::PartitionKind::Param) {
+                hasParam = true;
+                break;
+            }
+        }
+        if (hasParam) {
+            files.append({QStringLiteral("src/partition_store.c"),
+                          ProjectRenderer::partitionStoreSource()});
+            if (family.key == QStringLiteral("f1")) {
+                files.append({QStringLiteral("src/partition_flash_f1.c"),
+                              ProjectRenderer::partitionFlashF1Source(headerName)});
+            }
+        }
     }
 
     // ---- 6. 拷资产：设备头 + CMSIS Core ----
