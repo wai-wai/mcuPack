@@ -36,7 +36,10 @@ public:
     static void healDebuggerAspect(ProjectExplorer::Kit *kit, const QString &gdbExe);
 
     // 工程成为 current 后给它加一个 kit 的 target（触发自动配置）；只加一次。
-    static void attachWhenOpened(const Utils::FilePath &projectFile, ProjectExplorer::Kit *kit);
+    // activateEdit：接管完成后切回编辑模式（向导新工程的路径用 true，免得停在
+    // Projects 配置页；打开旧工程的修复路径不切）。
+    static void attachWhenOpened(const Utils::FilePath &projectFile, ProjectExplorer::Kit *kit,
+                                 bool activateEdit = false);
 
     // 打开工程时的主动修复：mcupack 工程若挂在我们 kit 上但活动构建配置没有构建步骤
     // （v2.39 之前自建 BC 的缺陷，StepsCount=0 → 点"构建"零反应），重新按 preset 接管。

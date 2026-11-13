@@ -193,7 +193,7 @@ Utils::Result<> WizardFactoryAdapter::postGenerateFiles(const QWizard *wizard,
             ProjectExplorer::Kit *kit = McuKitSetup::ensureArmKit(gccRoot, gdbExe, ninjaExe);
             if (!kit)
                 SetupLog::write(QStringLiteral("[postGenerate] ensureArmKit 返回空 kit"));
-            McuKitSetup::attachWhenOpened(Utils::FilePath::fromString(projectFile), kit);
+            McuKitSetup::attachWhenOpened(Utils::FilePath::fromString(projectFile), kit, true);
             SetupLog::write(QStringLiteral("[postGenerate] 已挂接工程打开后的 target 接管回调"));
         });
     }

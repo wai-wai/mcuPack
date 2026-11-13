@@ -11,10 +11,13 @@
 #include <cmakeprojectmanager/cmakebuildstep.h>
 #include <cmakeprojectmanager/cmaketool.h>
 #include <cmakeprojectmanager/cmaketoolmanager.h>
+#include <coreplugin/coreconstants.h>
+#include <coreplugin/modemanager.h>
 #include <debugger/debuggerconstants.h>
 #include <debugger/debuggeritem.h>
 #include <debugger/debuggeritemmanager.h>
 #include <debugger/debuggerkitaspect.h>
+#include <mcurunconfiguration.h>
 #include <projectexplorer/buildconfiguration.h>
 #include <projectexplorer/buildsteplist.h>
 #include <projectexplorer/devicesupport/devicekitaspects.h>
@@ -25,6 +28,7 @@
 #include <projectexplorer/project.h>
 #include <projectexplorer/projectexplorerconstants.h>
 #include <projectexplorer/projecttree.h>
+#include <projectexplorer/runconfiguration.h>
 #include <projectexplorer/target.h>
 #include <projectexplorer/toolchainkitaspect.h>
 #include <projectexplorer/toolchainmanager.h>
@@ -387,21 +391,48 @@ Kit *McuKitSetup::ensureArmKit(const QString &gccRoot, const QString &gdbExe, co
 
 namespace {
 
+// QtC 会在同一 BC 下自动建一条通用 CMakeRunConfiguration：F5 默认选中它就会
+// 走到 McuPack 调试 recipe 之外（实测弹 "no GDB binary available"、ABI 落 unknown）。
+// 接管完成后把活动 RC 钉到 McuPack.RunConfig（QtC 20 的 RC 挂在 BC 下）；RC 是
+// 解析产物，可能晚于接管出现，用短轮询兜底（25×200ms）。
+void selectMcuRunConfiguration(QPointer<Target> guard, int tries = 0)
+{
+    if (!guard)
+        return;
+    if (BuildConfiguration *bc = guard->activeBuildConfiguration()) {
+        const QList<RunConfiguration *> rcs = bc->runConfigurations();
+        for (RunConfiguration *rc : rcs) {
+            if (rc->id() == mcuRunConfigurationId()) {
+                if (bc->activeRunConfiguration() != rc) {
+                    bc->setActiveRunConfiguration(rc);
+                    SetupLog::write(QStringLiteral("[attach] 活动 RC 已钉到 McuPack.RunConfig"));
+                }
+                return;
+            }
+        }
+    }
+    if (tries < 25) {
+        QTimer::singleShot(200, guard, [guard, tries]() {
+            selectMcuRunConfiguration(guard, tries + 1);
+        });
+    }
+}
+
 // 等工程空闲（解析结束）后按 preset 接管构建配置。两条铁律：
 // 1) 解析进行中替换 BC 会打断 configure，解析状态卡死（构建零反应）；
 // 2) 绝不能在 TaskTree/解析完成回调的调用栈里直接改 BC 列表——删除带任务的
 //    CMakeBuildSystem 会崩在 Qt6TaskTree（v2.39 实测闪退）。所以一律经事件循环
 //    轮询，等解析结束且回调栈退干净后再动手。
 void attemptAdopt(QPointer<Project> guard, Kit *kit, const Utils::FilePath &projectFile,
-                  bool waited = false)
+                  bool waited = false, bool activateEdit = false)
 {
     if (!guard)
         return;
     if (guard->isParsing()) {
         if (!waited)
             SetupLog::write(QStringLiteral("[attach] 工程解析中，延后接管"));
-        QTimer::singleShot(200, guard.data(), [guard, kit, projectFile]() {
-            attemptAdopt(guard, kit, projectFile, true);
+        QTimer::singleShot(200, guard.data(), [guard, kit, projectFile, activateEdit]() {
+            attemptAdopt(guard, kit, projectFile, true, activateEdit);
         });
         return;
     }
@@ -414,26 +445,32 @@ void attemptAdopt(QPointer<Project> guard, Kit *kit, const Utils::FilePath &proj
     timer.start();
     adoptPresetBuildConfigurations(target, projectFile);
     SetupLog::write(QStringLiteral("[attach] 接管完成，耗时 %1 ms").arg(timer.elapsed()));
+    selectMcuRunConfiguration(QPointer<Target>(target));
+    // 向导生成的新工程：QtC 开完工程停在 Projects 配置页，接管完直接回编辑器。
+    if (activateEdit)
+        Core::ModeManager::activateMode(Core::Constants::MODE_EDIT);
 }
 
-void adoptWhenIdle(Project *p, Kit *kit, const Utils::FilePath &projectFile)
+void adoptWhenIdle(Project *p, Kit *kit, const Utils::FilePath &projectFile,
+                   bool activateEdit = false)
 {
     // singleShot(0) 把接管挪出当前信号调用栈（currentProjectChanged / 解析回调）
-    QTimer::singleShot(0, p, [p, kit, projectFile]() {
-        attemptAdopt(QPointer<Project>(p), kit, projectFile);
+    QTimer::singleShot(0, p, [p, kit, projectFile, activateEdit]() {
+        attemptAdopt(QPointer<Project>(p), kit, projectFile, false, activateEdit);
     });
 }
 
 } // namespace
 
-void McuKitSetup::attachWhenOpened(const Utils::FilePath &projectFile, Kit *kit)
+void McuKitSetup::attachWhenOpened(const Utils::FilePath &projectFile, Kit *kit,
+                                   bool activateEdit)
 {
     if (!kit || projectFile.isEmpty())
         return;
-    const auto attach = [projectFile, kit](Project *p) {
+    const auto attach = [projectFile, kit, activateEdit](Project *p) {
         if (!p || !sameProject(p->projectFilePath(), projectFile))
             return false;
-        adoptWhenIdle(p, kit, projectFile);
+        adoptWhenIdle(p, kit, projectFile, activateEdit);
         return true;
     };
     if (attach(ProjectTree::currentProject()))
