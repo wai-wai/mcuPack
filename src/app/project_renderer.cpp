@@ -1045,8 +1045,15 @@ QString cmakeListsSource(const QString &projectName, const QStringList &defines,
     out << QString();
     out << QStringLiteral("target_include_directories(${PROJECT_NAME} PRIVATE");
     out << QStringLiteral("    ${CMAKE_CURRENT_SOURCE_DIR}/include");
-    for (const QString &dir : extraIncludeDirs)
-        out << QStringLiteral("    ${CMAKE_CURRENT_SOURCE_DIR}/%1").arg(dir);
+    // M64-②：相对路径拼工程根；绝对路径（盘符或 / 开头）原样透传。
+    for (const QString &dir : extraIncludeDirs) {
+        const bool absolute = dir.startsWith(QLatin1Char('/'))
+                              || (dir.size() > 1 && dir.at(1) == QLatin1Char(':'));
+        if (absolute)
+            out << QStringLiteral("    %1").arg(dir);
+        else
+            out << QStringLiteral("    ${CMAKE_CURRENT_SOURCE_DIR}/%1").arg(dir);
+    }
     out << QStringLiteral(")");
     // 器件头靠宏分派（stm32f10x.h 的 STM32F10X_HD）：宏必须来自 pdsc 的 compile@define，
     // 漏了就会报 "Please select first the target STM32F10x device"（实测）
@@ -1095,6 +1102,14 @@ QString presetsSource(const QString &projectName, const GenerationRequest &req,
     const QString ninjaLine = req.ninjaPath.isEmpty()
         ? QString()
         : QStringLiteral("        \"CMAKE_MAKE_PROGRAM\": \"%1\",").arg(jsonEscape(toSlash(req.ninjaPath)));
+    // M64-③ 警告等级 / M64-⑥ 附加链接参数（空格连接成一个串，进工具链文件展开）。
+    const QString warnLine = QStringLiteral("        \"MCU_WARN_LEVEL\": \"%1\",")
+                                 .arg(jsonEscape(req.warnLevel.isEmpty() ? QStringLiteral("all")
+                                                                         : req.warnLevel));
+    const QString extraLinkLine = req.extraLinkFlags.isEmpty()
+        ? QString()
+        : QStringLiteral("        \"MCU_EXTRA_LINK_FLAGS\": \"%1\",")
+              .arg(jsonEscape(req.extraLinkFlags.join(QLatin1Char(' '))));
 
     QStringList out;
     out << QStringLiteral("{");
@@ -1114,6 +1129,9 @@ QString presetsSource(const QString &projectName, const GenerationRequest &req,
     out << QStringLiteral("        \"MCU_GCC_DIR\": \"%1\",").arg(gcc);
     out << QStringLiteral("        \"MCU_C_STD\": \"%1\",").arg(jsonEscape(req.cStd));
     out << QStringLiteral("        \"MCU_OPT_LEVEL\": \"%1\",").arg(jsonEscape(req.optLevelDebug));
+    out << warnLine;
+    if (!extraLinkLine.isEmpty())
+        out << extraLinkLine;
     out << archCache;
     out << QStringLiteral("        \"MCU_LD_SCRIPT\": \"${sourceDir}/ld/%1.ld\"").arg(name);
     out << QStringLiteral("      }");
@@ -1131,6 +1149,9 @@ QString presetsSource(const QString &projectName, const GenerationRequest &req,
     out << QStringLiteral("        \"MCU_GCC_DIR\": \"%1\",").arg(gcc);
     out << QStringLiteral("        \"MCU_C_STD\": \"%1\",").arg(jsonEscape(req.cStd));
     out << QStringLiteral("        \"MCU_OPT_LEVEL\": \"%1\",").arg(jsonEscape(req.optLevelRelease));
+    out << warnLine;
+    if (!extraLinkLine.isEmpty())
+        out << extraLinkLine;
     out << archCache;
     out << QStringLiteral("        \"MCU_LD_SCRIPT\": \"${sourceDir}/ld/%1.ld\"").arg(name);
     out << QStringLiteral("      }");

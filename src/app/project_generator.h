@@ -48,6 +48,32 @@ struct GenerationRequest
     // 只对 SPL/LL/HAL 生效；key 不认识或该模板没有的会跳过并记 warning。
     QStringList selectedPeripherals;
 
+    // ---- v2.48 M64：Keil Target/C/C++/Linker 对标的六个配置口（§6.4.3）----
+    // M64-① 用户全局宏（Keil C/C++ → Define）：合并进 target_compile_definitions。
+    QStringList userDefines;
+    // M64-② 用户头目录（Keil Include Paths）：相对工程根，进 target_include_directories。
+    QStringList userIncludeDirs;
+    // M64-③ 警告等级：none / normal(-Wall) / all(-Wall -Wextra，默认=历史行为) /
+    // werror(-Wall -Wextra -Werror)。进 preset 的 MCU_WARN_LEVEL。
+    QString warnLevel = QStringLiteral("all");
+    // M64-④ RAM 覆写（Keil Target → IRAM1 手改）：0 = 取 pack 默认；
+    // >0 只允许**缩小**（给 boot 共享 RAM 留口），超过 pack 容量会被忽略并记 warning。
+    quint32 ramSizeOverride = 0;
+    // M64-⑤ 第二 RAM 块（Keil Target → IRAM2，如 F4 的 CCM）：勾选后 ld 落 RAM2 区
+    // 与 .data2/.bss2 段。器件没有 IRAM2 时忽略并记 warning。
+    bool useRam2 = false;
+    // M64-⑥ 附加链接参数（Keil Linker → Misc controls）：进 preset 的
+    // MCU_EXTRA_LINK_FLAGS；非空时 main.c 追加 .noinit 段用法示例。
+    QStringList extraLinkFlags;
+
+    // ---- v2.48 M63：烧录第二期（§6.6.9）----
+    // M63-① 下载后复位运行（Keil "Reset and Run" 对标）：true = 烧完复位跑起来，
+    // 不停在 main 断点（纯烧录场景）；false = 停 main 断点（调试场景，历史行为）。
+    bool runAfterFlash = false;
+    // M63-② 复位类型细分：auto（默认，不配置）/ hw / sysresetreq / core / vectreset。
+    // 只对 J-Link/OpenOCD 生效，pyOCD 无等价（UI 置灰）。
+    QString resetType = QStringLiteral("auto");
+
     // ---- §6.13.4 补齐的 6 个字段（原先只有 CLI 默认值，向导/设置页需要能改）----
     QString optLevelDebug = QStringLiteral("-O0");    // 写进 preset 的 MCU_OPT_LEVEL
     QString optLevelRelease = QStringLiteral("-Os");

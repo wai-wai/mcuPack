@@ -46,6 +46,8 @@ constexpr const char *kPortBase         = "debug/portBase";
 constexpr const char *kFreezeWatchdog   = "debug/freezeWatchdog";
 constexpr const char *kFlashVerify      = "debug/flashVerify";
 constexpr const char *kEraseMode        = "debug/eraseMode";
+constexpr const char *kRunAfterFlash    = "debug/runAfterFlash";
+constexpr const char *kResetType        = "debug/resetType";
 constexpr const char *kDebugTimeout     = "debug/timeoutSec";
 
 constexpr const char *kOffline          = "net/offlineMode";
@@ -318,6 +320,8 @@ DebugOptions DebugSettings::read() const
     opt.freezeWatchdog = flag(kFreezeWatchdog, true);
     opt.flashVerify = flag(kFlashVerify, true);
     opt.eraseMode = str(kEraseMode, QStringLiteral("sector"));
+    opt.runAfterFlash = flag(kRunAfterFlash, false);
+    opt.resetType = str(kResetType, QStringLiteral("auto"));
     const int timeout = number(kDebugTimeout, 30);
     opt.timeoutSec = timeout <= 0 ? 30 : timeout;
     return opt;
@@ -334,6 +338,8 @@ void DebugSettings::write(const DebugOptions &opt)
     putIfNotDefault(kFreezeWatchdog, opt.freezeWatchdog, def.freezeWatchdog);
     putIfNotDefault(kFlashVerify, opt.flashVerify, def.flashVerify);
     putIfNotDefault(kEraseMode, opt.eraseMode, def.eraseMode);
+    putIfNotDefault(kRunAfterFlash, opt.runAfterFlash, def.runAfterFlash);
+    putIfNotDefault(kResetType, opt.resetType, def.resetType);
     putIfNotDefault(kDebugTimeout, opt.timeoutSec, def.timeoutSec);
 }
 

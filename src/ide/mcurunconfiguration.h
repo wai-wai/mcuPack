@@ -59,6 +59,8 @@ private:
     Utils::SelectionAspect *m_connectMode = nullptr;  // auto / under-reset / pre-reset
     Utils::SelectionAspect *m_eraseMode = nullptr;    // sector / chip
     Utils::BoolAspect *m_flashVerify = nullptr;       // load 后 compare-sections
+    Utils::SelectionAspect *m_runAfterFlash = nullptr;  // v2.48 M63-①：停在 main / 复位运行
+    Utils::SelectionAspect *m_resetType = nullptr;      // v2.48 M63-②：auto/hw/sysresetreq/core/vectreset
     mutable bool m_updatingAspects = false;           // 灌值时抑制回写
 };
 

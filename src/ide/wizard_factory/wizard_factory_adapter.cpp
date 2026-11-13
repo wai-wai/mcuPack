@@ -117,6 +117,8 @@ Utils::Result<Core::GeneratedFiles> WizardFactoryAdapter::generateFiles(const QW
 
     // 分区：空布局 = 单镜像（现状）；非法布局在分区页就被拦下，这里拿到即合法。
     req.partitions = partitionPage->partitionLayout();
+    req.ramSizeOverride = partitionPage->ramSizeOverride();   // v2.48 M64-④
+    req.useRam2 = partitionPage->useRam2();                   // v2.48 M64-⑤
 
     // P4 / P5 的数据一律从页面读：设置页只是它们的默认值来源。
     req.gccDir = toolPage->gccDir();
@@ -127,6 +129,9 @@ Utils::Result<Core::GeneratedFiles> WizardFactoryAdapter::generateFiles(const QW
     req.optLevelDebug = toolPage->optLevelDebug();
     req.optLevelRelease = toolPage->optLevelRelease();
     req.cStd = toolPage->cStd();
+    req.userDefines = toolPage->userDefines();          // v2.48 M64-①
+    req.userIncludeDirs = toolPage->userIncludeDirs();  // v2.48 M64-②
+    req.warnLevel = toolPage->warnLevel();              // v2.48 M64-③
     req.debugBackend = debugPage->backend();
     req.probeSerial = debugPage->probeSerial();
     req.connectMode = debugPage->connectMode();

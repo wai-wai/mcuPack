@@ -80,7 +80,8 @@ void usage()
           << "  [--backend pyocd|jlink|openocd] [--probe-kind cmsis-dap|stlink|jlink]\n"
           << "  [--pack <pack>] [--port 3333] [--uid <sn>]\n"
           << "  [--server <exe> --server-args \"a;b;c\"] [--no-monitor] [--no-load]\n"
-          << "  [--verify] [--erase sector|chip] [--timeout 30] [--dry-run]\n"
+          << "  [--verify] [--erase sector|chip] [--run] [--reset-type auto|hw|sysresetreq|core|vectreset]\n"
+          << "  [--timeout 30] [--dry-run]\n"
           << Qt::endl;
 }
 
@@ -106,6 +107,8 @@ int main(int argc, char **argv)
     bool noLoad = false;
     bool verify = false;
     bool eraseChip = false;
+    bool runAfterFlash = false;            // v2.48 M63-①
+    QString resetType = QStringLiteral("auto");   // v2.48 M63-②
     bool dryRun = false;
 
     const QStringList args = app.arguments().mid(1);
@@ -142,6 +145,12 @@ int main(int argc, char **argv)
             noLoad = true;
         } else if (a == QLatin1String("--verify")) {
             verify = true;
+        } else if (a == QLatin1String("--run")) {
+            // v2.48 M63-①：烧完复位运行（Keil "Reset and Run" 对标），不停 main 断点
+            runAfterFlash = true;
+        } else if (a == QLatin1String("--reset-type")) {
+            // v2.48 M63-②：auto/hw/sysresetreq/core/vectreset（pyOCD 无等价，忽略并提示）
+            resetType = next();
         } else if (a == QLatin1String("--erase")) {
             const QString mode = next();
             if (mode.compare(QLatin1String("chip"), Qt::CaseInsensitive) == 0)
@@ -246,6 +255,18 @@ int main(int argc, char **argv)
     gdbOptions.monitorCommand = noMonitor ? QString() : debugMonitorResetCommand(backend);
     gdbOptions.loadImage = !noLoad;
     gdbOptions.verifySections = verify;
+    // v2.48 M63-①②：复位类型配置 + 烧完复位运行
+    gdbOptions.preCommands = debugResetTypeCommands(backend, resetType);
+    gdbOptions.runAfterFlash = runAfterFlash;
+    gdbOptions.resetRunCommands = runAfterFlash ? debugResetRunCommands(backend) : QStringList();
+    if (runAfterFlash)
+        out() << "[run] 烧录完成后复位运行（不停 main 断点）" << Qt::endl;
+    if (!gdbOptions.preCommands.isEmpty())
+        out() << "[reset-type] " << resetType << " -> "
+              << gdbOptions.preCommands.join(QLatin1Char(' ')) << Qt::endl;
+    else if (!resetType.isEmpty() && resetType != QLatin1String("auto"))
+        out() << "[reset-type] 后端 " << backendName
+              << " 无复位类型等价，已忽略（仅 J-Link/OpenOCD 生效）" << Qt::endl;
 
     // 全芯片擦除（eraseMode=chip，Keil "Erase Full Chip" 对标）：pyOCD 的 gdbserver
     // 没有 erase monitor 命令 → 起 gdbserver 之前先跑一个 pyocd erase --chip 进程；
@@ -389,6 +410,11 @@ int main(int argc, char **argv)
     // 命中判据：gdb 在断点处会打印 "Breakpoint 1, main () at ..."
     const bool hit = gdbOut.contains(QStringLiteral("Breakpoint 1, "))
                      || gdbOut.contains(QStringLiteral("Breakpoint 1, main"));
+    if (runAfterFlash) {
+        // M63-①：复位运行没有断点判据——gdb batch 把 continue 发完正常退出即成功
+        out() << "[result] 烧录完成，已复位运行，server 已回收" << Qt::endl;
+        return 0;
+    }
     if (!hit) {
         out() << "[result] 没看到断点命中（退出码 " << gdb.exitCode() << "）" << Qt::endl;
         return 4;

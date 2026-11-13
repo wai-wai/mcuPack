@@ -334,6 +334,8 @@ void GeneratorTests::generateF103Ze()
     QVERIFY(dbg.value(QStringLiteral("flashVerify")).toBool());
     QCOMPARE(dbg.value(QStringLiteral("eraseMode")).toString(), QStringLiteral("sector"));
     QCOMPARE(dbg.value(QStringLiteral("timeoutSec")).toInt(), 30);
+    QCOMPARE(dbg.value(QStringLiteral("runAfterFlash")).toBool(), false);   // v2.48 M63-①
+    QCOMPARE(dbg.value(QStringLiteral("resetType")).toString(), QStringLiteral("auto"));
     QVERIFY(dbg.contains(QStringLiteral("probeSerial")));
 
     const QJsonObject rt = doc.object().value(QStringLiteral("runtime")).toObject();
@@ -352,6 +354,111 @@ void GeneratorTests::generateF103Ze()
     QVERIFY(!tool.value(QStringLiteral("version")).toString().isEmpty());
     QVERIFY(tool.value(QStringLiteral("useNano")).toBool());
     QVERIFY(tool.value(QStringLiteral("capabilities")).toArray().size() >= 2);
+    QCOMPARE(tool.value(QStringLiteral("warnLevel")).toString(), QStringLiteral("all"));  // M64-③ 默认
+}
+
+// v2.48 M64：用户宏/头目录/警告等级/附加链接参数/RAM 覆写/RAM2 + M63 落档
+void GeneratorTests::m64TargetOptions()
+{
+    const QString pack = f1Pack();
+    QVERIFY2(QFileInfo::exists(pack), qPrintable(QStringLiteral("夹具缺失：") + pack));
+
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+
+    App::GenerationRequest req;
+    req.packPath = pack;
+    req.deviceName = QStringLiteral("STM32F103ZE");
+    req.outputDir = tmp.path();
+    req.gccDir = repoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+    req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+    req.cmsisIncludeDir = cmsisInclude();
+    // M64-①②③⑥
+    req.userDefines = {QStringLiteral("BOOTLOADER"), QStringLiteral("APP_VERSION=2")};
+    req.userIncludeDirs = {QStringLiteral("src/user"), QStringLiteral("D:/libs/mw/include")};
+    req.warnLevel = QStringLiteral("werror");
+    req.extraLinkFlags = {QStringLiteral("-Wl,--cref")};
+    // M64-④⑤：F103ZE 只有 IRAM1（64 KB）——放大被忽略 + RAM2 勾选被忽略，双 warning
+    req.ramSizeOverride = 0x20000;
+    req.useRam2 = true;
+    // M63-①②
+    req.runAfterFlash = true;
+    req.resetType = QStringLiteral("hw");
+
+    const App::GenerationResult res = App::ProjectGenerator::generate(req);
+    QVERIFY2(res.ok, qPrintable(res.message));
+    QVERIFY2(res.warnings.join(QLatin1Char('\n'))
+                 .contains(QStringLiteral("只允许缩小")),
+             qPrintable(res.warnings.join(QLatin1Char('; '))));
+    QVERIFY(res.warnings.join(QLatin1Char('\n')).contains(QStringLiteral("IRAM2")));
+
+    const QString out = tmp.path();
+    // M64-①：宏进 target_compile_definitions（reg 模板的 defines 段）
+    const QString cmakeLists = readFile(out + QStringLiteral("/CMakeLists.txt"));
+    QVERIFY(cmakeLists.contains(QStringLiteral("target_compile_definitions(${PROJECT_NAME} PRIVATE")));
+    QVERIFY(cmakeLists.contains(QStringLiteral("BOOTLOADER")));
+    QVERIFY(cmakeLists.contains(QStringLiteral("APP_VERSION=2")));
+    // M64-②：头目录进 target_include_directories（相对拼根、绝对原样）
+    QVERIFY(cmakeLists.contains(
+        QStringLiteral("${CMAKE_CURRENT_SOURCE_DIR}/src/user")));
+    QVERIFY(cmakeLists.contains(QStringLiteral("D:/libs/mw/include")));
+
+    // M64-③⑥：警告等级 + 附加链接参数进 preset（debug/release 两份都要有）
+    const QString presets = readFile(out + QStringLiteral("/CMakePresets.json"));
+    QCOMPARE(presets.count(QStringLiteral("\"MCU_WARN_LEVEL\": \"werror\"")), 2);
+    QCOMPARE(presets.count(QStringLiteral("\"MCU_EXTRA_LINK_FLAGS\": \"-Wl,--cref\"")), 2);
+    // M64-⑥：main.c 尾注给 .noinit 用法示例
+    const QString mainC = readFile(out + QStringLiteral("/src/user/main.c"));
+    QVERIFY(mainC.contains(QStringLiteral("section(\".noinit\")")));
+    // M64-④⑤：覆写被忽略 → ld 用 pack 默认；RAM2 未落段
+    const QString ld = readFile(out + QStringLiteral("/ld/stm32f103ze.ld"));
+    QVERIFY(ld.contains(QStringLiteral("__RAM_SIZE = 0x00010000")));
+    QVERIFY(!ld.contains(QStringLiteral("RAM2  (rwx)")));
+
+    // M63-①② + M64 留档：json 落 debug/link/toolchain/顶层段
+    const QJsonDocument doc = QJsonDocument::fromJson(
+        readFile(out + QStringLiteral("/mcupack/mcu_project.json")).toUtf8());
+    const QJsonObject dbg = doc.object().value(QStringLiteral("debug")).toObject();
+    QCOMPARE(dbg.value(QStringLiteral("runAfterFlash")).toBool(), true);
+    QCOMPARE(dbg.value(QStringLiteral("resetType")).toString(), QStringLiteral("hw"));
+    const QJsonObject link = doc.object().value(QStringLiteral("link")).toObject();
+    QCOMPARE(link.value(QStringLiteral("ramSizeOverride")).toInt(), 0);   // 忽略后落 0
+    QCOMPARE(link.value(QStringLiteral("useRam2")).toBool(), false);
+    QCOMPARE(doc.object().value(QStringLiteral("toolchain"))
+                 .toObject()
+                 .value(QStringLiteral("warnLevel"))
+                 .toString(),
+             QStringLiteral("werror"));
+    QCOMPARE(doc.object()
+                 .value(QStringLiteral("userDefines"))
+                 .toArray()
+                 .at(0)
+                 .toString(),
+             QStringLiteral("BOOTLOADER"));
+    QCOMPARE(doc.object()
+                 .value(QStringLiteral("userIncludeDirs"))
+                 .toArray()
+                 .at(1)
+                 .toString(),
+             QStringLiteral("D:/libs/mw/include"));
+    QCOMPARE(doc.object()
+                 .value(QStringLiteral("extraLinkFlags"))
+                 .toArray()
+                 .at(0)
+                 .toString(),
+             QStringLiteral("-Wl,--cref"));
+
+    // M64-③：认不出的警告等级回落 all 并给 warning
+    QTemporaryDir tmp2;
+    QVERIFY(tmp2.isValid());
+    req.outputDir = tmp2.path();
+    req.warnLevel = QStringLiteral("loud");
+    const App::GenerationResult res2 = App::ProjectGenerator::generate(req);
+    QVERIFY2(res2.ok, qPrintable(res2.message));
+    QVERIFY(res2.warnings.join(QLatin1Char('\n')).contains(QStringLiteral("已回落 all")));
+    QCOMPARE(readFile(tmp2.path() + QStringLiteral("/CMakePresets.json"))
+                 .count(QStringLiteral("\"MCU_WARN_LEVEL\": \"all\"")),
+             2);
 }
 
 void GeneratorTests::generateVct6UsesSmallerMemory()

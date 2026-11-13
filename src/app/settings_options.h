@@ -65,6 +65,10 @@ struct DebugOptions
     bool flashVerify = true;
     QString eraseMode = QStringLiteral("sector");    // sector=区域擦除 / chip=全芯片擦除（Keil Utilities 对标）
     int timeoutSec = 30;
+    // v2.48 M63：下载后复位运行（Keil "Reset and Run" 对标）与复位类型细分。
+    // 只在 CLI / Ctrl+R 烧录链路生效；Run 页可随时改（写 mcu_project.json）。
+    bool runAfterFlash = false;
+    QString resetType = QStringLiteral("auto");      // auto/hw/sysresetreq/core/vectreset（pyOCD 无等价）
 };
 
 // 子页 4：网络与下载

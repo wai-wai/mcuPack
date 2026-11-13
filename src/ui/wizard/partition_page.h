@@ -15,7 +15,9 @@
 #include <QWizardPage>
 
 class QComboBox;
+class QCheckBox;
 class QLabel;
+class QLineEdit;
 class QPushButton;
 class QSpinBox;
 class QTableWidget;
@@ -35,6 +37,12 @@ public:
     // 表格现状 → 布局。空布局 = 单镜像；名字/类型/起始/大小逐行还原。
     Domain::PartitionLayout partitionLayout() const;
 
+    // v2.48 M64-④⑤：RAM 覆写（KB，0 = 取 pack 默认；只允许缩小）与第二 RAM 块（IRAM2/CCM）。
+    // 覆写值非法时 ramValid() 为 false（isComplete 拦下）；超过器件容量由生成器忽略并记 warning。
+    quint32 ramSizeOverride() const;
+    bool useRam2() const;
+    bool ramValid() const;
+
     bool isComplete() const override;
 
 private:
@@ -51,6 +59,8 @@ private:
 
     QTableWidget *m_table = nullptr;
     QComboBox *m_active = nullptr;
+    QLineEdit *m_ramKb = nullptr;        // M64-④：空 = 默认（pack）；十进制 KB
+    QCheckBox *m_ram2Enabled = nullptr;  // M64-⑤
     QPushButton *m_add = nullptr;
     QPushButton *m_remove = nullptr;
     QVector<QPushButton *> m_presets;

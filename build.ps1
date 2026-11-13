@@ -146,12 +146,19 @@ if ($Test) {
                 @{ id = 'reg-f4'; pack = $RealPackF4; cube = $null; peri = $null; dev = 'STM32F407VE'; elf = 'stm32f407ve.elf'; syshdr = 'system_stm32f4xx.h' },
                 @{ id = 'll-f4';  pack = $RealPackF4; cube = $CubeDir; peri = $null; dev = 'STM32F407VE'; elf = 'stm32f407ve.elf'; syshdr = $null },
                 @{ id = 'hal-f4'; pack = $RealPackF4; cube = $CubeDir; peri = $null; dev = 'STM32F407VE'; elf = 'stm32f407ve.elf'; syshdr = $null },
-                @{ id = 'hal-peri-f4'; pack = $RealPackF4; cube = $CubeDir; peri = 'adc,spi,tim,rtc'; dev = 'STM32F407VE'; elf = 'stm32f407ve.elf'; syshdr = $null }
+                @{ id = 'hal-peri-f4'; pack = $RealPackF4; cube = $CubeDir; peri = 'adc,spi,tim,rtc'; dev = 'STM32F407VE'; elf = 'stm32f407ve.elf'; syshdr = $null },
+                # v2.48 M64：目标配置口真编译——F1 走宏/头目录/警告即错误/附加链接参数；
+                # F4 走 RAM 覆写 + IRAM2（CCM 落 RAM2 区）+ 用户宏
+                @{ id = 'm64-f1'; base = 'reg'; pack = $RealPack; cube = $null; peri = $null; dev = 'STM32F103ZE'; elf = 'stm32f103ze.elf'; syshdr = 'system_stm32f10x.h';
+                   defs = @('APP_BUILD=1', 'MCUPACK_GATE'); incs = @('src/user'); warn = 'werror'; linkf = @('-Wl,--cref'); ram = $null; ram2 = $false },
+                @{ id = 'm64-f4'; base = 'hal'; pack = $RealPackF4; cube = $CubeDir; peri = $null; dev = 'STM32F407VE'; elf = 'stm32f407ve.elf'; syshdr = $null;
+                   defs = @('MCUPACK_GATE'); incs = $null; warn = $null; linkf = $null; ram = '0x20000'; ram2 = $true }
             )
             $env:Path = (Join-Path (Split-Path $Ninja -Parent) '') + ';' + $GccDir + '\bin;' + (Join-Path $QtRoot 'bin') + ';' + $env:Path
             foreach ($tpl in $Templates) {
-                # 标签 → 模板 id：hal-peri / hal-peri-f4 都用 hal 模板
-                $tplId = ($tpl.id -replace '-peri(-f4)?$', '') -replace '-f4$', ''
+                # 标签 → 模板 id：hal-peri / hal-peri-f4 都用 hal 模板；
+                # m64-* 组合显式指定基模板（m64-f1→reg、m64-f4→hal）
+                $tplId = if ($tpl.base) { $tpl.base } else { ($tpl.id -replace '-peri(-f4)?$', '') -replace '-f4$', '' }
                 if (-not (Test-Path -LiteralPath $tpl.pack)) {
                     Write-Host ('[test] 跳过 ' + $tpl.id + ' 真编译：没有 pack ' + $tpl.pack) -ForegroundColor Yellow
                     continue
@@ -169,6 +176,12 @@ if ($Test) {
                     '--toolchain', (Join-Path $SrcDir 'cmake\arm-none-eabi.cmake'), '--force')
                 if ($tpl.cube) { $GenArgs += @('--cube', $tpl.cube) }
                 if ($tpl.peri) { $GenArgs += @('--peripherals', $tpl.peri) }
+                if ($tpl.defs) { foreach ($d in $tpl.defs) { $GenArgs += @('--define', $d) } }
+                if ($tpl.incs) { foreach ($d in $tpl.incs) { $GenArgs += @('--include-dir', $d) } }
+                if ($tpl.warn) { $GenArgs += @('--warn-level', $tpl.warn) }
+                if ($tpl.linkf) { foreach ($f in $tpl.linkf) { $GenArgs += @('--link-flag', $f) } }
+                if ($tpl.ram) { $GenArgs += @('--ram-size', $tpl.ram) }
+                if ($tpl.ram2) { $GenArgs += '--ram2' }
                 & $GenExe @GenArgs *> (Join-Path $BuildDir ('xc-gen-' + $tpl.id + '.log'))
                 if ($LASTEXITCODE -ne 0) { throw ("真编译前生成失败 [" + $tpl.id + "]（退出码 $LASTEXITCODE，见 build\xc-gen-" + $tpl.id + ".log）") }
 

@@ -58,6 +58,27 @@ QString findDebugTool()
 
 } // namespace
 
+// itemData 键值 ↔ 显示名互转（SelectionAspect 的存值是下标，显示名是界面语言）。
+// 放在 registerDebugAspects 之前：下面的置灰 lambda 与 syncDebugFromAspects 都要用。
+namespace {
+
+QString displayNameForItemKey(const Utils::SelectionAspect *a, const QString &itemKey)
+{
+    const int idx = a->indexForItemValue(itemKey);
+    if (idx < 0)
+        return {};
+    const std::optional<Utils::SelectionAspect::Option> opt = a->optionForIndex(idx);
+    return opt ? opt->displayName : QString();
+}
+
+QString itemKeyOfCurrent(const Utils::SelectionAspect *a)
+{
+    const std::optional<Utils::SelectionAspect::Option> opt = a->optionForIndex(a->value());
+    return opt ? opt->itemData.toString() : QString();
+}
+
+} // namespace
+
 McuRunConfiguration::McuRunConfiguration(ProjectExplorer::BuildConfiguration *bc, Utils::Id id)
     : ProjectExplorer::RunConfiguration(bc, id)
 {
@@ -109,38 +130,46 @@ void McuRunConfiguration::registerDebugAspects()
     m_flashVerify->setDisplayName(tr("烧录校验"));
     m_flashVerify->setLabel(tr("下载后 compare-sections 校验"));
 
+    // v2.48 M63-①：下载后行为（Keil "Reset and Run" 对标）
+    m_runAfterFlash = new Utils::SelectionAspect(this);
+    m_runAfterFlash->setId(Utils::Id::fromString(QStringLiteral("mcu.runAfterFlash")));
+    m_runAfterFlash->setDisplayName(tr("下载后"));
+    m_runAfterFlash->setDisplayStyle(Utils::SelectionAspect::DisplayStyle::ComboBox);
+    m_runAfterFlash->addOption({tr("停在 main 断点（调试）"), {}, QStringLiteral("halt")});
+    m_runAfterFlash->addOption({tr("复位运行（纯烧录）"), {}, QStringLiteral("run")});
+
+    // M63-②：复位类型细分。pyOCD 无等价——后端切到 pyocd 时置灰（见 connect 链）
+    m_resetType = new Utils::SelectionAspect(this);
+    m_resetType->setId(Utils::Id::fromString(QStringLiteral("mcu.resetType")));
+    m_resetType->setDisplayName(tr("复位类型"));
+    m_resetType->setDisplayStyle(Utils::SelectionAspect::DisplayStyle::ComboBox);
+    m_resetType->addOption({tr("默认"), {}, QStringLiteral("auto")});
+    m_resetType->addOption({tr("硬件复位（复位引脚）"), {}, QStringLiteral("hw")});
+    m_resetType->addOption({tr("SYSRESETREQ"), {}, QStringLiteral("sysresetreq")});
+    m_resetType->addOption({tr("内核复位"), {}, QStringLiteral("core")});
+    m_resetType->addOption({tr("矢量复位"), {}, QStringLiteral("vectreset")});
+    m_resetType->setToolTip(tr("仅 J-Link / OpenOCD 生效；pyOCD 无等价参数，自动忽略。"));
+
     // AspectContainer::registerAspect：不注册的话控件不上 Run 页
     registerAspect(m_backend);
     registerAspect(m_probeSerial);
     registerAspect(m_connectMode);
     registerAspect(m_eraseMode);
     registerAspect(m_flashVerify);
+    registerAspect(m_runAfterFlash);
+    registerAspect(m_resetType);
 
     const QList<Utils::BaseAspect *> aspects{m_backend, m_probeSerial, m_connectMode,
-                                             m_eraseMode, m_flashVerify};
+                                             m_eraseMode, m_flashVerify,
+                                             m_runAfterFlash, m_resetType};
     for (Utils::BaseAspect *a : aspects)
         a->addOnChanged(this, [this]() { syncDebugFromAspects(); });
+    // pyOCD 没有复位类型等价：后端是 pyocd 时置灰（灌值链路同样经过 changed 回调）
+    m_backend->addOnChanged(this, [this] {
+        const bool pyocd = itemKeyOfCurrent(m_backend) == QLatin1String("pyocd");
+        m_resetType->setEnabled(!pyocd);
+    });
 }
-
-// itemData 键值 ↔ 显示名互转（SelectionAspect 的存值是下标，显示名是界面语言）
-namespace {
-
-QString displayNameForItemKey(const Utils::SelectionAspect *a, const QString &itemKey)
-{
-    const int idx = a->indexForItemValue(itemKey);
-    if (idx < 0)
-        return {};
-    const std::optional<Utils::SelectionAspect::Option> opt = a->optionForIndex(idx);
-    return opt ? opt->displayName : QString();
-}
-
-QString itemKeyOfCurrent(const Utils::SelectionAspect *a)
-{
-    const std::optional<Utils::SelectionAspect::Option> opt = a->optionForIndex(a->value());
-    return opt ? opt->itemData.toString() : QString();
-}
-
-} // namespace
 
 void McuRunConfiguration::applyDebugToAspects() const
 {
@@ -156,6 +185,15 @@ void McuRunConfiguration::applyDebugToAspects() const
     if (!eraseName.isEmpty())
         m_eraseMode->setStringValue(eraseName);
     m_flashVerify->setValue(m_data.debug.flashVerify);
+    // v2.48 M63-①②
+    const QString runName = displayNameForItemKey(
+        m_runAfterFlash, m_data.debug.runAfterFlash ? QStringLiteral("run")
+                                                    : QStringLiteral("halt"));
+    if (!runName.isEmpty())
+        m_runAfterFlash->setStringValue(runName);
+    const QString resetName = displayNameForItemKey(m_resetType, m_data.debug.resetType);
+    if (!resetName.isEmpty())
+        m_resetType->setStringValue(resetName);
     m_updatingAspects = false;
 }
 
@@ -170,6 +208,8 @@ void McuRunConfiguration::syncDebugFromAspects()
     next.connectMode = itemKeyOfCurrent(m_connectMode);
     next.eraseMode = itemKeyOfCurrent(m_eraseMode);
     next.flashVerify = m_flashVerify->value();
+    next.runAfterFlash = itemKeyOfCurrent(m_runAfterFlash) == QLatin1String("run");
+    next.resetType = itemKeyOfCurrent(m_resetType);
     if (next == m_data.debug)
         return; // 灌值触发的假变更不落盘
 
@@ -245,6 +285,13 @@ Utils::CommandLine McuRunConfiguration::debugCommandLine() const
         args << QStringLiteral("--verify");
     if (m_data.debug.eraseMode.compare(QLatin1String("chip"), Qt::CaseInsensitive) == 0)
         args << QStringLiteral("--erase") << QStringLiteral("chip");
+    // v2.48 M63-①②：下载后行为与复位类型（CLI 侧 auto 不传，保持默认）
+    if (m_data.debug.runAfterFlash)
+        args << QStringLiteral("--run");
+    if (!m_data.debug.resetType.isEmpty()
+        && m_data.debug.resetType != QLatin1String("auto")) {
+        args << QStringLiteral("--reset-type") << m_data.debug.resetType;
+    }
     return Utils::CommandLine(Utils::FilePath::fromString(tool), args);
 }
 

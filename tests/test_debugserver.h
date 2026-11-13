@@ -28,6 +28,7 @@ private slots:
     void monitorResetCommandMatchesServerDialect();
     void chipEraseCommandsMatchBackendDialect();
     void gdbArgumentsEraseBeforeLoadAndVerifyAfter();
+    void resetTypeAndRunAfterFlashDialects();
     void halfLineIsNotTreatedAsALine();
     void listeningPortIgnoresUnrelatedNumbers();
 

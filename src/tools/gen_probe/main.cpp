@@ -61,6 +61,13 @@ int main(int argc, char **argv)
     QList<McuPack::Domain::MemoryPartition> partitions;
     QString activeImage;
     QStringList peripherals;   // v2.46-B：勾选的外设 key（逗号分隔）
+    // v2.48 M64：用户宏/头目录/警告等级/RAM 覆写/IRAM2/附加链接参数
+    QStringList userDefines;
+    QStringList userIncludeDirs;
+    QString warnLevel = QStringLiteral("all");
+    quint32 ramSizeOverride = 0;
+    bool useRam2 = false;
+    QStringList extraLinkFlags;
 
     for (int i = 1; i < args.size(); ++i) {
         const QString a = args.at(i);
@@ -82,6 +89,19 @@ int main(int argc, char **argv)
             cube = next();
         else if (a == QLatin1String("--peripherals"))
             peripherals = next().split(QLatin1Char(','), Qt::SkipEmptyParts);
+        // v2.48 M64：Keil 对标的目标配置口（可多次出现，逐个追加）
+        else if (a == QLatin1String("--define"))
+            userDefines << next();
+        else if (a == QLatin1String("--include-dir"))
+            userIncludeDirs << next();
+        else if (a == QLatin1String("--warn-level"))
+            warnLevel = next();
+        else if (a == QLatin1String("--ram-size"))
+            ramSizeOverride = parseSize(next(), &ok);
+        else if (a == QLatin1String("--ram2"))
+            useRam2 = true;
+        else if (a == QLatin1String("--link-flag"))
+            extraLinkFlags << next();
         else if (a == QLatin1String("--cpu"))
             cpu = next();
         else if (a == QLatin1String("--stack"))
@@ -158,7 +178,9 @@ int main(int argc, char **argv)
         std::fprintf(stderr,
                      "用法：mcupack_gen <pack> --device <器件名|订购型号> --out <目录> "
                      "[--template reg|spl|ll|hal] [--gcc <dir>] [--toolchain <file>] "
-                     "[--peripherals adc,can,spi,…] "
+                     "[--peripherals adc,can,spi,…] [--define M[=V]] [--include-dir DIR]\n"
+                     "       [--warn-level none|normal|all|werror] [--ram-size SIZE] [--ram2]\n"
+                     "       [--link-flag FLAG] "
                      "[--cmsis <Include>] [--cpu cortex-m3] [--hse N] [--stack N] [--heap N]\n"
                      "                     [--cube <STM32Cube 根>（ll/hal 模板必填）]\n"
                      "                     [--led E5] [--led-active-low] [--force]\n"
@@ -216,6 +238,13 @@ int main(int argc, char **argv)
     }
     req.kind = spec.kind;
     req.selectedPeripherals = peripherals;   // v2.46-B
+    // v2.48 M64
+    req.userDefines = userDefines;
+    req.userIncludeDirs = userIncludeDirs;
+    req.warnLevel = warnLevel;
+    req.ramSizeOverride = ramSizeOverride;
+    req.useRam2 = useRam2;
+    req.extraLinkFlags = extraLinkFlags;
 
     const App::GenerationResult res = App::ProjectGenerator::generate(req);
     if (!res.ok) {

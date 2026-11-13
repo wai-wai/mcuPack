@@ -88,8 +88,15 @@ QString assembleScript(const LdConfig &cfg, const QString &sourceNote,
     add(QStringLiteral("__HEAP_SIZE  = 0x%1;").arg(hexAddr(cfg.heapSize)));
     s << partitionSymbols;
     if (cfg.hasSecondRam) {
-        add(QStringLiteral("/* 器件还有第二块 RAM：0x%1 / 0x%2（本期未落段，需要时在此加 RAM2 与 .data2/.bss2） */")
-                .arg(hexAddr(cfg.ram2Start), hexAddr(cfg.ram2Size)));
+        if (cfg.useRam2) {
+            // M64-⑤：IRAM2（如 F4 的 CCM）落 RAM2 区。注意 CCM 不能放栈——DMA
+            // 不可达，把栈挪过去会让中断帧/局部变量在 DMA 场景被静默踩坏。
+            add(QStringLiteral("__RAM2_BASE = 0x%1;").arg(hexAddr(cfg.ram2Start)));
+            add(QStringLiteral("__RAM2_SIZE = 0x%1;").arg(hexAddr(cfg.ram2Size)));
+        } else {
+            add(QStringLiteral("/* 器件还有第二块 RAM：0x%1 / 0x%2（未勾选 IRAM2，未落段，需要时在向导里勾选） */")
+                    .arg(hexAddr(cfg.ram2Start), hexAddr(cfg.ram2Size)));
+        }
     }
     add(QString());
     add(QStringLiteral("MEMORY"));
@@ -123,6 +130,11 @@ QString assembleScript(const LdConfig &cfg, const QString &sourceNote,
     add(QStringLiteral("    LONG (__etext)"));
     add(QStringLiteral("    LONG (__data_start__)"));
     add(QStringLiteral("    LONG ((__data_end__ - __data_start__) / 4)"));
+    if (cfg.useRam2) {
+        add(QStringLiteral("    LONG (__etext2)"));
+        add(QStringLiteral("    LONG (__data2_start__)"));
+        add(QStringLiteral("    LONG ((__data2_end__ - __data2_start__) / 4)"));
+    }
     add(QStringLiteral("    __mcupack_copy_table_end__ = .;"));
     add(QStringLiteral("  } > %1").arg(flashRegion));
     add(QString());
@@ -132,6 +144,10 @@ QString assembleScript(const LdConfig &cfg, const QString &sourceNote,
     add(QStringLiteral("    __mcupack_zero_table_start__ = .;"));
     add(QStringLiteral("    LONG (__bss_start__)"));
     add(QStringLiteral("    LONG ((__bss_end__ - __bss_start__) / 4)"));
+    if (cfg.useRam2) {
+        add(QStringLiteral("    LONG (__bss2_start__)"));
+        add(QStringLiteral("    LONG ((__bss2_end__ - __bss2_start__) / 4)"));
+    }
     add(QStringLiteral("    __mcupack_zero_table_end__ = .;"));
     add(QStringLiteral("  } > %1").arg(flashRegion));
     add(QString());
@@ -160,6 +176,22 @@ QString assembleScript(const LdConfig &cfg, const QString &sourceNote,
     add(QStringLiteral("    __data_end__ = .;"));
     add(QStringLiteral("  } > RAM"));
     add(QString());
+    if (cfg.useRam2) {
+        add(QStringLiteral("  __etext2 = ALIGN(4);"));
+        add(QString());
+        add(QStringLiteral("  /* M64-⑤：第二 RAM 块（IRAM2/CCM）。变量用 __attribute__((section(\".data2\")))"));
+        add(QStringLiteral("   * 显式落进来；CCM 不宜放栈（DMA 不可达），栈仍留在主 RAM。 */"));
+        add(QStringLiteral("  .data2 : AT (__etext2)"));
+        add(QStringLiteral("  {"));
+        add(QStringLiteral("    . = ALIGN(4);"));
+        add(QStringLiteral("    __data2_start__ = .;"));
+        add(QStringLiteral("    *(.data2)"));
+        add(QStringLiteral("    *(.data2.*)"));
+        add(QStringLiteral("    . = ALIGN(4);"));
+        add(QStringLiteral("    __data2_end__ = .;"));
+        add(QStringLiteral("  } > RAM2"));
+        add(QString());
+    }
     add(QStringLiteral("  .bss :"));
     add(QStringLiteral("  {"));
     add(QStringLiteral("    . = ALIGN(4);"));
@@ -170,6 +202,30 @@ QString assembleScript(const LdConfig &cfg, const QString &sourceNote,
     add(QStringLiteral("    . = ALIGN(4);"));
     add(QStringLiteral("    __bss_end__ = .;"));
     add(QStringLiteral("  } > RAM AT > RAM"));
+    add(QString());
+    if (cfg.useRam2) {
+        add(QStringLiteral("  .bss2 :"));
+        add(QStringLiteral("  {"));
+        add(QStringLiteral("    . = ALIGN(4);"));
+        add(QStringLiteral("    __bss2_start__ = .;"));
+        add(QStringLiteral("    *(.bss2)"));
+        add(QStringLiteral("    *(.bss2.*)"));
+        add(QStringLiteral("    . = ALIGN(4);"));
+        add(QStringLiteral("    __bss2_end__ = .;"));
+        add(QStringLiteral("  } > RAM2 AT > RAM2"));
+        add(QString());
+    }
+    // M64-⑥：无初始化段（NOLOAD：不进拷贝表、复位后不清零，内容保持原样）。
+    // 用法见 main.c 尾部注释示例——变量加 __attribute__((section(".noinit")))。
+    add(QStringLiteral("  .noinit (NOLOAD) :"));
+    add(QStringLiteral("  {"));
+    add(QStringLiteral("    . = ALIGN(4);"));
+    add(QStringLiteral("    __noinit_start__ = .;"));
+    add(QStringLiteral("    *(.noinit)"));
+    add(QStringLiteral("    *(.noinit.*)"));
+    add(QStringLiteral("    . = ALIGN(4);"));
+    add(QStringLiteral("    __noinit_end__ = .;"));
+    add(QStringLiteral("  } > RAM"));
     add(QString());
     add(QStringLiteral("  .heap (COPY) :"));
     add(QStringLiteral("  {"));
@@ -189,6 +245,18 @@ QString assembleScript(const LdConfig &cfg, const QString &sourceNote,
     add(QStringLiteral("    . = ALIGN(8);"));
     add(QStringLiteral("    __StackTop = .;"));
     add(QStringLiteral("  } > RAM"));
+    if (cfg.useRam2) {
+        add(QStringLiteral("  /* 样板（默认不启用）：CCM 不宜放栈（DMA 不可达），确需时取消注释"));
+        add(QStringLiteral("   * 并把 startup.c 的 __StackTop 引用改到这里——后果自担。"));
+        add(QStringLiteral("  .stack2 (ORIGIN(RAM2) + LENGTH(RAM2) - __STACK_SIZE) (COPY) :"));
+        add(QStringLiteral("  {"));
+        add(QStringLiteral("    . = ALIGN(8);"));
+        add(QStringLiteral("    __StackLimit2 = .;"));
+        add(QStringLiteral("    . = . + __STACK_SIZE;"));
+        add(QStringLiteral("    . = ALIGN(8);"));
+        add(QStringLiteral("    __StackTop2 = .;"));
+        add(QStringLiteral("  } > RAM2 */"));
+    }
     add(QStringLiteral("  PROVIDE(__stack = __StackTop);"));
     add(QString());
     add(QStringLiteral("  ASSERT(__StackLimit >= __HeapLimit, \"region RAM overflowed with stack\")"));
@@ -200,21 +268,33 @@ QString assembleScript(const LdConfig &cfg, const QString &sourceNote,
 
 QString LdScriptBuilder::build(const LdConfig &cfg, const QString &sourceNote)
 {
-    const QStringList memoryLines{
+    QStringList memoryLines{
         QStringLiteral("  FLASH (rx)  : ORIGIN = __ROM_BASE, LENGTH = __ROM_SIZE"),
         QStringLiteral("  RAM   (rwx) : ORIGIN = __RAM_BASE, LENGTH = __RAM_SIZE"),
     };
     // M65：VTOR 的锚点。单镜像 = Flash 起始；system_clock.c 一律引用这个符号，
     // 分区工程的 APP（链接在非零地址）不再需要手改 VTOR。
-    const QStringList symbols{QStringLiteral("__MCUPACK_ACTIVE_BASE = __ROM_BASE;")};
+    QStringList symbols{QStringLiteral("__MCUPACK_ACTIVE_BASE = __ROM_BASE;")};
+    if (cfg.useRam2 && cfg.hasSecondRam) {
+        memoryLines << QStringLiteral("  RAM2  (rwx) : ORIGIN = __RAM2_BASE, LENGTH = __RAM2_SIZE");
+    }
     return assembleScript(cfg, sourceNote, symbols, memoryLines, QStringLiteral("FLASH"));
 }
 
+// M64-④：RAM 覆写只允许缩小（给 boot 共享 RAM 留口）。> pack 容量按 pack 走，
+// 由调用方（project_generator）负责给人话 warning —— 这层只保证不放大。
+void applyRamOverride(LdConfig &cfg, quint32 ramSizeOverride)
+{
+    if (ramSizeOverride > 0 && ramSizeOverride < cfg.ramSize)
+        cfg.ramSize = ramSizeOverride;
+}
+
 QString LdScriptBuilder::buildForLayout(const DeviceDescriptor &dev, const PartitionLayout &layout,
-                                        QString *error, quint32 stackSize, quint32 heapSize)
+                                        QString *error, quint32 stackSize, quint32 heapSize,
+                                        quint32 ramSizeOverride, bool useRam2)
 {
     if (layout.isEmpty())
-        return buildFor(dev, error, stackSize, heapSize);
+        return buildFor(dev, error, stackSize, heapSize, ramSizeOverride, useRam2);
 
     if (!PartitionLayoutValidator::validate(layout, dev, error))
         return {};
@@ -222,6 +302,8 @@ QString LdScriptBuilder::buildForLayout(const DeviceDescriptor &dev, const Parti
     LdConfig cfg = configFor(dev, error);
     if (cfg.romSize == 0 || cfg.ramSize == 0)
         return {};
+    applyRamOverride(cfg, ramSizeOverride);
+    cfg.useRam2 = useRam2;
     cfg.stackSize = stackSize;
     cfg.heapSize = heapSize;
     const quint32 quarter = cfg.ramSize / 4;
@@ -250,6 +332,8 @@ QString LdScriptBuilder::buildForLayout(const DeviceDescriptor &dev, const Parti
             active = upper;
     }
     regionLines << QStringLiteral("  RAM   (rwx) : ORIGIN = __RAM_BASE, LENGTH = __RAM_SIZE");
+    if (cfg.useRam2 && cfg.hasSecondRam)
+        regionLines << QStringLiteral("  RAM2  (rwx) : ORIGIN = __RAM2_BASE, LENGTH = __RAM2_SIZE");
     // M65：system_clock.c 的 VTOR 锚点——指向启动镜像的向量表，分区 APP 一开
     // 中断不再跳进 boot 的向量表。校验器保证 activeImage 指向某个 Boot/App。
     symbols << QStringLiteral("__MCUPACK_ACTIVE_BASE = __%1_BASE;").arg(active);
@@ -262,11 +346,13 @@ QString LdScriptBuilder::buildForLayout(const DeviceDescriptor &dev, const Parti
 }
 
 QString LdScriptBuilder::buildFor(const DeviceDescriptor &dev, QString *error, quint32 stackSize,
-                                  quint32 heapSize)
+                                  quint32 heapSize, quint32 ramSizeOverride, bool useRam2)
 {
     LdConfig cfg = configFor(dev, error);
     if (cfg.romSize == 0 || cfg.ramSize == 0)
         return {};
+    applyRamOverride(cfg, ramSizeOverride);
+    cfg.useRam2 = useRam2;
     cfg.stackSize = stackSize;
     cfg.heapSize = heapSize;
     const quint32 quarter = cfg.ramSize / 4;

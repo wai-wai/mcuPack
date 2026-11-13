@@ -120,6 +120,13 @@ void SummaryPage::initializePage()
                      .arg(parts.join(QStringLiteral(" + ")), layout.activeImage.toHtmlEscaped())
                      .arg(total / 1024);
     }
+    // v2.48 M64-④⑤
+    {
+        const quint32 ramKb = m_partition->ramSizeOverride() / 1024u;
+        lines << tr("RAM：默认取 pack%1；IRAM2：%2")
+                     .arg(ramKb > 0 ? tr("（覆写 %1 KB）").arg(ramKb) : QString())
+                     .arg(m_partition->useRam2() ? tr("启用（.data2/.bss2）") : tr("不启用"));
+    }
 
     // ---- 工具链 ----
     lines << tr("gcc：%1（%2）")
@@ -130,6 +137,11 @@ void SummaryPage::initializePage()
     lines << tr("优化：debug %1 / release %2；C 标准 %3")
                  .arg(m_toolchain->optLevelDebug(), m_toolchain->optLevelRelease(),
                       m_toolchain->cStd());
+    // v2.48 M64-①②③
+    lines << tr("用户宏：%1；头目录：%2；警告等级：%3")
+                 .arg(m_toolchain->userDefines().join(QLatin1Char(' ')),
+                      m_toolchain->userIncludeDirs().join(QStringLiteral("; ")),
+                      m_toolchain->warnLevel());
 
     // ---- 调试 ----
     lines << tr("调试：%1；端口 %2；超时 %3 s；%4%5%6")

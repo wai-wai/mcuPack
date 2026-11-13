@@ -27,9 +27,12 @@ struct LdConfig
     quint32 ramSize = 0;
     quint32 stackSize = 0x400;    // 1 KB，F103 默认；向导可改
     quint32 heapSize = 0xC00;     // 3 KB
-    bool hasSecondRam = false;    // IRAM2（F4 才有）：本期不落段，只在脚本里留注释
+    bool hasSecondRam = false;    // IRAM2（F4 才有）：默认只留注释；useRam2 时才落段
     quint32 ram2Start = 0;
     quint32 ram2Size = 0;
+    // v2.48 M64-⑤：勾选第二 RAM 块 → ld 落 RAM2 区 + .data2/.bss2 段（CCM 不宜放栈，
+    // 栈仍留 RAM；脚本里以注释形式给出 .stack2 样板，确需时用户重新生成后自取）。
+    bool useRam2 = false;
 };
 
 class LdScriptBuilder
@@ -41,9 +44,11 @@ public:
     // 生成脚本文本（CRLF 行尾，Windows 下直接可读）
     static QString build(const LdConfig &cfg, const QString &sourceNote = {});
 
-    // 便捷：configFor + build
+    // 便捷：configFor + build。v2.48 M64-④：ramSizeOverride > 0 时缩小 RAM
+    //（只允许缩，超过 pack 容量按 pack 走——放大等于撒谎）。
     static QString buildFor(const DeviceDescriptor &dev, QString *error = nullptr,
-                            quint32 stackSize = 0x400, quint32 heapSize = 0xC00);
+                            quint32 stackSize = 0x400, quint32 heapSize = 0xC00,
+                            quint32 ramSizeOverride = 0, bool useRam2 = false);
 
     // 带分区布局：每个分区一个 MEMORY 区（Boot/App 为 rx，Param 为 r），
     // 全部代码段落在 activeImage 区，__<NAME>_BASE/__<NAME>_SIZE 符号覆盖全部分区
@@ -51,7 +56,8 @@ public:
     // 布局非法（见 PartitionLayoutValidator）时返回空串并置 error。
     static QString buildForLayout(const DeviceDescriptor &dev, const PartitionLayout &layout,
                                   QString *error = nullptr, quint32 stackSize = 0x400,
-                                  quint32 heapSize = 0xC00);
+                                  quint32 heapSize = 0xC00, quint32 ramSizeOverride = 0,
+                                  bool useRam2 = false);
 };
 
 } // namespace McuPack::Domain

@@ -79,6 +79,23 @@ QString peripheralExamplesComment(const QStringList &keys, const FamilyTraits &f
     return out.join(QStringLiteral("\r\n")) + QStringLiteral("\r\n");
 }
 
+// v2.48 M64-⑥：附加链接参数非空时的 main.c 尾注——.noinit 无初始化段用法示例
+//（ld 里已恒出 .noinit (NOLOAD) 段，这里只教用户怎么把变量放进去）。
+QString noinitExamplesComment(const QString &extraLinkFlagsStr)
+{
+    QStringList out;
+    out << QString();
+    out << QStringLiteral("/* ===== McuPack 附加链接参数与 .noinit 段 =====");
+    out << QStringLiteral(" * 无初始化变量（复位不清零、不占 Flash 拷贝表，Boot 传参/掉电保持的经典用法）：");
+    out << QStringLiteral(" *   __attribute__((section(\".noinit\"))) uint32_t bootArgs[4];");
+    out << QStringLiteral(" * 段定义在 ld/<工程>.ld 的 .noinit (NOLOAD)；符号 __noinit_start__/__noinit_end__");
+    out << QStringLiteral(" * 可取段边界。注意：C 启动代码不会清这个段，使用前请自行初始化有效性标记（CRC/magic）。");
+    out << QStringLiteral(" * 本工程附加链接参数（CMakePresets.json MCU_EXTRA_LINK_FLAGS）：%1")
+               .arg(extraLinkFlagsStr);
+    out << QStringLiteral(" * ============================================ */");
+    return out.join(QStringLiteral("\r\n")) + QStringLiteral("\r\n");
+}
+
 } // namespace
 
 // render：只算不写。整个编排（校验 → 器件事实 → 渲染 → 元数据）产出
@@ -289,16 +306,48 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
     res.interruptCount = peripheralCount;
 
     // ---- 4. 链接脚本（分区布局非空时按分区生成，先过域层校验）----
+    // v2.48 M64-④⑤：RAM 覆写（只允许缩，放大忽略并记 warning）与 IRAM2 勾选
+    //（器件没有第二块 RAM 时忽略并记 warning）。
+    quint32 ramSizeOverride = req.ramSizeOverride;
+    bool useRam2 = req.useRam2;
+    const Domain::MemoryRegion *devData = dev->dataMemory();
+    if (devData) {
+        if (ramSizeOverride > 0 && ramSizeOverride >= devData->size) {
+            res.warnings << QStringLiteral("RAM 覆写 0x%1 不小于器件 RAM 0x%2，已按 pack 默认走（只允许缩小）")
+                                    .arg(ramSizeOverride, 8, 16, QLatin1Char('0'))
+                                    .arg(devData->size, 8, 16, QLatin1Char('0'));
+            ramSizeOverride = 0;
+        }
+        if (useRam2) {
+            bool hasRam2 = false;
+            for (const auto &m : dev->memories) {
+                if (m.id.compare(devData->id, Qt::CaseInsensitive) == 0)
+                    continue;
+                if (m.id.startsWith(QLatin1String("IRAM"), Qt::CaseInsensitive) && m.size > 0
+                    && m.start != devData->start) {
+                    hasRam2 = true;
+                    break;
+                }
+            }
+            if (!hasRam2) {
+                res.warnings << QStringLiteral("器件 %1 没有第二块 RAM（IRAM2/CCM），RAM2 勾选被忽略")
+                                    .arg(dev->name);
+                useRam2 = false;
+            }
+        }
+    }
     QString ldError;
     QString ld;
     if (req.partitions.isEmpty()) {
-        ld = Domain::LdScriptBuilder::buildFor(*dev, &ldError, req.stackSize, req.heapSize);
+        ld = Domain::LdScriptBuilder::buildFor(*dev, &ldError, req.stackSize, req.heapSize,
+                                               ramSizeOverride, useRam2);
     } else if (!Domain::PartitionLayoutValidator::validate(req.partitions, *dev, &ldError)) {
         res.message = QStringLiteral("分区布局不合法：%1").arg(ldError);
         return res;
     } else {
         ld = Domain::LdScriptBuilder::buildForLayout(*dev, req.partitions, &ldError,
-                                                     req.stackSize, req.heapSize);
+                                                     req.stackSize, req.heapSize,
+                                                     ramSizeOverride, useRam2);
     }
     if (ld.isEmpty()) {
         res.message = QStringLiteral("生成链接脚本失败：%1").arg(ldError);
@@ -358,11 +407,53 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
             defines << QStringLiteral("USE_FULL_LL_DRIVER");
     }
 
+    // ---- v2.48 M64-①：用户全局宏（Keil C/C++ → Define 对标）----
+    // 与 pdsc 的 compile@define 合并；空项丢弃、去重（重复的 warning 一句收口）。
+    {
+        QStringList cleaned;
+        for (const QString &raw : req.userDefines) {
+            const QString d = raw.trimmed();
+            if (d.isEmpty())
+                continue;
+            if (!cleaned.contains(d))
+                cleaned << d;
+        }
+        for (const QString &d : cleaned) {
+            if (!defines.contains(d))
+                defines << d;
+            else
+                res.warnings << QStringLiteral("用户宏 %1 与器件/模板宏重复，已合并为一").arg(d);
+        }
+    }
+
+    // ---- M64-③：警告等级归一化（认不出的回落 all = 历史行为）----
+    QString warnLevel = req.warnLevel.trimmed().toLower();
+    if (warnLevel.isEmpty())
+        warnLevel = QStringLiteral("all");
+    if (warnLevel != QLatin1String("none") && warnLevel != QLatin1String("normal")
+        && warnLevel != QLatin1String("all") && warnLevel != QLatin1String("werror")) {
+        res.warnings << QStringLiteral("警告等级 %1 认不出（可用 none/normal/all/werror），已回落 all")
+                            .arg(req.warnLevel);
+        warnLevel = QStringLiteral("all");
+    }
+
     // ---- 5.5 模板各自的库资产 ----
     // SPL 从 pack 拷裁剪集（§6.4.2），LL/HAL 从 cubeDir 拷。统一先算成
     // vendorFiles（相对路径 + 内容），下面与常规文件一起进清单。
     QStringList extraSources;
     QStringList extraIncludeDirs;
+    // v2.48 M64-②：用户头目录（Keil Include Paths 对标）。相对工程根，反斜杠归一；
+    // 绝对路径原样透传（用户指向工程外的库目录是合法场景，CMakeLists 里不做前缀拼接
+    // 会由 renderer 判断）。这里先做去重与反斜杠归一。
+    for (const QString &raw : req.userIncludeDirs) {
+        QString dir = ProjectRenderer::toSlash(raw.trimmed());
+        if (dir.isEmpty())
+            continue;
+        while (dir.endsWith(QLatin1Char('/')) && dir.size() > 1)
+            dir.chop(1);
+        if (!extraIncludeDirs.contains(dir))
+            extraIncludeDirs << dir;
+    }
     QVector<Infra::TextFile> vendorFiles;
 
     if (req.kind == TemplateKind::Spl) {
@@ -573,6 +664,13 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
     // v2.46-B：勾选了外设就在 main.c 尾部留一份「导入了什么、头在哪」的导航注释
     if (req.kind != TemplateKind::Reg && !req.selectedPeripherals.isEmpty())
         mainSrc += peripheralExamplesComment(req.selectedPeripherals, family);
+    // v2.48 M64-⑥：填了附加链接参数才给 .noinit 用法示例（ld 恒出该段，但默认用不到）
+    if (!req.extraLinkFlags.isEmpty())
+        mainSrc += noinitExamplesComment(req.extraLinkFlags.join(QLatin1Char(' ')));
+
+    // M64-③：preset 用归一化后的警告等级（req 本体保持用户原样，落档用归一值）
+    GenerationRequest presetReq = req;
+    presetReq.warnLevel = warnLevel;
 
     QVector<Infra::TextFile> files{
         {QStringLiteral("ld/") + ldName, ld},
@@ -584,7 +682,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
         {QStringLiteral("CMakeLists.txt"),
          ProjectRenderer::cmakeListsSource(projectName, defines, extraSources, extraIncludeDirs)},
         {QStringLiteral("CMakePresets.json"),
-         ProjectRenderer::presetsSource(projectName, req, coreCpu,
+         ProjectRenderer::presetsSource(projectName, presetReq, coreCpu,
                                         coreProfile->processor(), useNano, useNosys)},
         {QStringLiteral("README.md"),
          ProjectRenderer::readmeSource(projectName, dev->name,
@@ -753,6 +851,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
     tool[QStringLiteral("std")] = req.cStd;
     tool[QStringLiteral("optLevelDebug")] = req.optLevelDebug;
     tool[QStringLiteral("optLevelRelease")] = req.optLevelRelease;
+    tool[QStringLiteral("warnLevel")] = warnLevel;   // v2.48 M64-③
     tool[QStringLiteral("useNano")] = useNano;
     tool[QStringLiteral("useNosys")] = useNosys;
     tool[QStringLiteral("capabilities")] = QJsonArray::fromStringList(tcReport.capabilities);
@@ -761,6 +860,9 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
     ldObj[QStringLiteral("script")] = QStringLiteral("ld/%1").arg(ldName);
     ldObj[QStringLiteral("stackSize")] = static_cast<double>(req.stackSize);
     ldObj[QStringLiteral("heapSize")] = static_cast<double>(req.heapSize);
+    // v2.48 M64-④⑤：留档（重新生成回显用）
+    ldObj[QStringLiteral("ramSizeOverride")] = static_cast<double>(ramSizeOverride);
+    ldObj[QStringLiteral("useRam2")] = useRam2;
     root[QStringLiteral("link")] = ldObj;
     QJsonObject rt;
     rt[QStringLiteral("hseHz")] = static_cast<double>(req.hseHz);
@@ -786,9 +888,15 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
     dbgData.flashVerify = req.flashVerify;
     dbgData.eraseMode = req.eraseMode;
     dbgData.timeoutSec = req.debugTimeoutSec;
+    dbgData.runAfterFlash = req.runAfterFlash;   // v2.48 M63-①
+    dbgData.resetType = req.resetType;           // v2.48 M63-②
     root[QStringLiteral("debug")] = debugSectionToJson(dbgData);
     // v2.46-B：勾选的外设 key 留档（重新生成时可以回显，后续版本回读）
     root[QStringLiteral("peripherals")] = QJsonArray::fromStringList(req.selectedPeripherals);
+    // v2.48 M64：目标配置留档（重新生成回显用）
+    root[QStringLiteral("userDefines")] = QJsonArray::fromStringList(req.userDefines);
+    root[QStringLiteral("userIncludeDirs")] = QJsonArray::fromStringList(req.userIncludeDirs);
+    root[QStringLiteral("extraLinkFlags")] = QJsonArray::fromStringList(req.extraLinkFlags);
 
     const QString json = QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Indented))
                              .replace(QLatin1String("\n"), ProjectRenderer::crlf());

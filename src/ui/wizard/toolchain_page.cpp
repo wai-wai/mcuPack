@@ -56,6 +56,23 @@ ToolchainPage::ToolchainPage(App::SettingsStore &settings, QWidget *parent)
                       QStringLiteral("c17")});
     m_cStd->setCurrentText(settings.generate().read().cStd);
 
+    // v2.48 M64-①：用户全局宏（Keil C/C++ → Define）。空格分隔，宏名或 宏=值。
+    m_userDefines = new QLineEdit(this);
+    m_userDefines->setPlaceholderText(tr("可选，空格分隔，如：BOOTLOADER APP_VERSION=2"));
+
+    // M64-②：用户头目录（Keil Include Paths）。分号分隔，相对工程根或绝对路径。
+    m_userIncludeDirs = new QLineEdit(this);
+    m_userIncludeDirs->setPlaceholderText(
+        tr("可选，分号分隔，如：src/user;D:/libs/middleware/include"));
+
+    // M64-③：警告等级。默认「全部」= v2.47 之前的行为（-Wall -Wextra）。
+    m_warnLevel = new QComboBox(this);
+    m_warnLevel->addItem(tr("无（-W 不开）"), QStringLiteral("none"));
+    m_warnLevel->addItem(tr("默认（-Wall）"), QStringLiteral("normal"));
+    m_warnLevel->addItem(tr("全部（-Wall -Wextra）"), QStringLiteral("all"));
+    m_warnLevel->addItem(tr("全部 + 警告即错误（-Werror）"), QStringLiteral("werror"));
+    m_warnLevel->setCurrentIndex(2);
+
     m_probeState = new QLabel(this);
     m_probeState->setWordWrap(true);
     m_probeState->setText(tr("还没探测。生成器会自己再探一次（同一份 ToolchainProbe），"
@@ -66,6 +83,9 @@ ToolchainPage::ToolchainPage(App::SettingsStore &settings, QWidget *parent)
     form->addRow(tr("debug 优化："), m_optDebug);
     form->addRow(tr("release 优化："), m_optRelease);
     form->addRow(tr("C 标准："), m_cStd);
+    form->addRow(tr("用户宏："), m_userDefines);
+    form->addRow(tr("头目录："), m_userIncludeDirs);
+    form->addRow(tr("警告等级："), m_warnLevel);
 
     QVBoxLayout *root = new QVBoxLayout(this);
     root->addLayout(form);
@@ -119,6 +139,21 @@ QString ToolchainPage::optLevelRelease() const
 QString ToolchainPage::cStd() const
 {
     return m_cStd->currentText().trimmed();
+}
+
+QStringList ToolchainPage::userDefines() const
+{
+    return m_userDefines->text().split(QLatin1Char(' '), Qt::SkipEmptyParts);
+}
+
+QStringList ToolchainPage::userIncludeDirs() const
+{
+    return m_userIncludeDirs->text().split(QLatin1Char(';'), Qt::SkipEmptyParts);
+}
+
+QString ToolchainPage::warnLevel() const
+{
+    return m_warnLevel->currentData().toString();
 }
 
 bool ToolchainPage::isComplete() const

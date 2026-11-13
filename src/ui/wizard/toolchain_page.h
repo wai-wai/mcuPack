@@ -32,6 +32,10 @@ public:
     QString optLevelDebug() const;
     QString optLevelRelease() const;
     QString cStd() const;
+    // v2.48 M64-①②③：Keil C/C++ 页对标的三个配置口
+    QStringList userDefines() const;      // 空格分隔（宏名或 宏=值）
+    QStringList userIncludeDirs() const;  // 分号分隔，相对工程根或绝对路径
+    QString warnLevel() const;
 
     bool probed() const { return m_probed; }
     bool probeOk() const { return m_probeOk; }
@@ -49,6 +53,9 @@ private:
     QComboBox *m_optDebug = nullptr;
     QComboBox *m_optRelease = nullptr;
     QComboBox *m_cStd = nullptr;
+    QLineEdit *m_userDefines = nullptr;      // M64-①
+    QLineEdit *m_userIncludeDirs = nullptr;  // M64-②
+    QComboBox *m_warnLevel = nullptr;        // M64-③
     QLabel *m_probeState = nullptr;
     App::ToolchainProbeTask *m_task = nullptr;
     QString m_probeSummary;

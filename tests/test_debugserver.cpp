@@ -455,6 +455,85 @@ void TestDebugServer::gdbArgumentsEraseBeforeLoadAndVerifyAfter()
     QVERIFY2(!plainJoined.contains(QStringLiteral("compare-sections")), qPrintable(plainJoined));
 }
 
+// v2.48 M63-①②：复位类型方言 + 烧完复位运行的命令序列与顺序
+void TestDebugServer::resetTypeAndRunAfterFlashDialects()
+{
+    using McuPack::Infra::debugResetRunCommands;
+    using McuPack::Infra::debugResetTypeCommands;
+
+    // M63-②：auto/空 = 不配置
+    QVERIFY(debugResetTypeCommands(McuPack::Infra::DebugBackend::JLink, QStringLiteral("auto")).isEmpty());
+    QVERIFY(debugResetTypeCommands(McuPack::Infra::DebugBackend::JLink, QString()).isEmpty());
+    // J-Link：软复位 RSetType 0、复位引脚 RSetType 2、vectreset 无等价
+    QCOMPARE(debugResetTypeCommands(McuPack::Infra::DebugBackend::JLink,
+                                    QStringLiteral("sysresetreq"))
+                 .join(QLatin1Char(' ')),
+             QStringLiteral("monitor RSetType 0"));
+    QCOMPARE(debugResetTypeCommands(McuPack::Infra::DebugBackend::JLink, QStringLiteral("hw"))
+                 .join(QLatin1Char(' ')),
+             QStringLiteral("monitor RSetType 2"));
+    QVERIFY(debugResetTypeCommands(McuPack::Infra::DebugBackend::JLink,
+                                   QStringLiteral("vectreset"))
+                .isEmpty());
+    // OpenOCD：reset_config 三档
+    QCOMPARE(debugResetTypeCommands(McuPack::Infra::DebugBackend::OpenOcd,
+                                    QStringLiteral("sysresetreq"))
+                 .join(QLatin1Char(' ')),
+             QStringLiteral("monitor reset_config sysresetreq"));
+    QCOMPARE(debugResetTypeCommands(McuPack::Infra::DebugBackend::OpenOcd,
+                                    QStringLiteral("vectreset"))
+                 .join(QLatin1Char(' ')),
+             QStringLiteral("monitor reset_config vectreset"));
+    QCOMPARE(debugResetTypeCommands(McuPack::Infra::DebugBackend::OpenOcd, QStringLiteral("hw"))
+                 .join(QLatin1Char(' ')),
+             QStringLiteral("monitor reset_config srst_only"));
+    // pyOCD 无等价 → UI 置灰的依据
+    QVERIFY(debugResetTypeCommands(McuPack::Infra::DebugBackend::PyOcd, QStringLiteral("hw"))
+               .isEmpty());
+
+    // M63-①：烧完复位运行的方言
+    QCOMPARE(debugResetRunCommands(McuPack::Infra::DebugBackend::JLink)
+                 .join(QLatin1Char(' ')),
+             QStringLiteral("monitor reset 0 continue"));   // J-Link 只认数字延时（v2.40）
+    QCOMPARE(debugResetRunCommands(McuPack::Infra::DebugBackend::OpenOcd)
+                 .join(QLatin1Char(' ')),
+             QStringLiteral("monitor reset run"));
+    QCOMPARE(debugResetRunCommands(McuPack::Infra::DebugBackend::PyOcd).join(QLatin1Char(' ')),
+             QStringLiteral("monitor reset continue"));
+
+    // 命令顺序：load → verify → 复位运行（无 break main）；不复位时 break main 还在
+    GdbSessionOptions run;
+    run.elfPath = QStringLiteral("C:/build/f407ve");
+    run.gdbPort = 3333;
+    run.verifySections = true;
+    run.runAfterFlash = true;
+    run.resetRunCommands = debugResetRunCommands(McuPack::Infra::DebugBackend::JLink);
+    const QStringList args = buildGdbArguments(run);
+    const int loadPos = args.indexOf(QStringLiteral("load"));
+    const int verifyPos = args.indexOf(QStringLiteral("compare-sections"));
+    const int resetPos = args.indexOf(QStringLiteral("monitor reset 0"));
+    const int continuePos = args.lastIndexOf(QStringLiteral("continue"));
+    QVERIFY(loadPos > 0);
+    QVERIFY(verifyPos > loadPos);
+    QVERIFY(resetPos > verifyPos);
+    QVERIFY(continuePos > resetPos);
+    QVERIFY(!args.contains(QStringLiteral("break main")));
+    QVERIFY(!args.contains(QStringLiteral("bt")));
+
+    // 复位类型命令进 preCommands：连接后、monitor reset 之前
+    GdbSessionOptions typed;
+    typed.elfPath = run.elfPath;
+    typed.gdbPort = 3333;
+    typed.monitorCommand = QStringLiteral("monitor reset halt");
+    typed.preCommands = debugResetTypeCommands(McuPack::Infra::DebugBackend::JLink,
+                                               QStringLiteral("hw"));
+    const QStringList targs = buildGdbArguments(typed);
+    const int prePos = targs.indexOf(QStringLiteral("monitor RSetType 2"));
+    const int resetHaltPos = targs.indexOf(QStringLiteral("monitor reset halt"));
+    QVERIFY(prePos > 0);
+    QVERIFY(resetHaltPos > prePos);
+}
+
 void TestDebugServer::halfLineIsNotTreatedAsALine()
 {
     // QProcess 按管道块投递："listening on port 3333" 完全可能被切成两次到达。

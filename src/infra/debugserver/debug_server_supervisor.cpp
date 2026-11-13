@@ -33,6 +33,54 @@ QString debugMonitorResetCommand(DebugBackend backend)
     return QStringLiteral("monitor reset halt");
 }
 
+// v2.48 M63-②：复位类型 → 后端方言命令。与 debugMonitorResetCommand 同级（文件顶部的
+// 纯函数区），test_debugserver 直接拿返回值断言。
+QStringList debugResetTypeCommands(DebugBackend backend, const QString &resetType)
+{
+    const QString type = resetType.trimmed().toLower();
+    if (type.isEmpty() || type == QLatin1String("auto"))
+        return {};   // 默认：不配置，走后端自己的复位语义
+    QStringList out;
+    if (backend == DebugBackend::JLink) {
+        // J-Link 复位类型编号：0 = Normal（软复位 SYSRESETREQ）、1 = Core、
+        // 2 = Reset pin（硬件）。vectreset 是 Cortex-M 矢量重映射复位，J-Link 无等价。
+        if (type == QLatin1String("sysresetreq") || type == QLatin1String("core"))
+            out << QStringLiteral("monitor RSetType 0");
+        else if (type == QLatin1String("hw"))
+            out << QStringLiteral("monitor RSetType 2");
+        // vectreset / 未知：空 = 不配置
+    } else if (backend == DebugBackend::OpenOcd) {
+        // OpenOCD 的 reset_config：sysresetreq / vectreset / srst（硬件）。
+        // core 复位在 Cortex-M 上就是 SYSRESETREQ，归并到 sysresetreq。
+        if (type == QLatin1String("sysresetreq") || type == QLatin1String("core"))
+            out << QStringLiteral("monitor reset_config sysresetreq");
+        else if (type == QLatin1String("vectreset"))
+            out << QStringLiteral("monitor reset_config vectreset");
+        else if (type == QLatin1String("hw"))
+            out << QStringLiteral("monitor reset_config srst_only");
+        // 未知：空
+    }
+    // PyOcd：无复位类型等价（gdbserver 不透传 reset 配置），返回空——UI 据此置灰
+    return out;
+}
+
+// v2.48 M63-①：烧录后复位运行的命令序列。J-Link 的 monitor reset 只认数字延时
+//（v2.40 实证，"halt" 会被 server 拒掉），所以给 "monitor reset 0" + continue；
+// OpenOCD 的 reset run 一条命令复位并跑；pyOCD gdbserver 的 monitor reset 复位停住，
+// 再 continue 跑起来。
+QStringList debugResetRunCommands(DebugBackend backend)
+{
+    switch (backend) {
+    case DebugBackend::JLink:
+        return {QStringLiteral("monitor reset 0"), QStringLiteral("continue")};
+    case DebugBackend::OpenOcd:
+        return {QStringLiteral("monitor reset run")};
+    case DebugBackend::PyOcd:
+        return {QStringLiteral("monitor reset"), QStringLiteral("continue")};
+    }
+    return {};
+}
+
 // OpenOCD 器件家族 → flash 驱动名（mass_erase 命令挂在驱动名下）。与
 // openocdTargetConfig 同一套家族判定，别各写一份正则。
 QString openocdFlashDriver(const QString &deviceName)
@@ -362,6 +410,9 @@ QStringList buildGdbArguments(const GdbSessionOptions &options)
                       ? QStringLiteral("target extended-remote localhost:%1")
                             .arg(options.gdbPort)
                       : QStringLiteral("target remote localhost:%1").arg(options.gdbPort));
+    // M63-②：复位类型配置（连接后、复位/擦除前）
+    for (const QString &pre : options.preCommands)
+        commands << pre;
     if (!options.monitorCommand.isEmpty())
         commands << options.monitorCommand;
     // 全芯片擦除必须在 load 之前：先抹平整片 flash，load 再从零写
@@ -371,8 +422,14 @@ QStringList buildGdbArguments(const GdbSessionOptions &options)
         commands << QStringLiteral("load");
     if (options.verifySections)
         commands << QStringLiteral("compare-sections");
-    commands << QStringLiteral("break main") << QStringLiteral("continue")
-             << QStringLiteral("info registers pc") << QStringLiteral("bt");
+    if (options.runAfterFlash) {
+        // M63-①：复位运行——不复位停不住在 main（纯烧录场景，Keil "Reset and Run" 对标）
+        for (const QString &runCmd : options.resetRunCommands)
+            commands << runCmd;
+    } else {
+        commands << QStringLiteral("break main") << QStringLiteral("continue")
+                 << QStringLiteral("info registers pc") << QStringLiteral("bt");
+    }
 
     for (const QString &command : commands)
         args << QStringLiteral("-ex") << command;

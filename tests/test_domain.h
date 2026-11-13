@@ -31,6 +31,7 @@ private slots:
     void partitionLayoutAcceptsValidLayouts();
     void partitionLayoutRejectsBadLayouts();
     void ldScriptForLayoutLinksActiveRegion();
+    void ldScriptRamOverrideAndRam2();
     void svdInterruptsParsedAndDeduped();
     void svdTruncatedKeepsEntries();
     void headerIrqsDispatchesDensityBranches();

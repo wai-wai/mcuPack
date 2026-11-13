@@ -43,7 +43,7 @@ set(MCU_GCC_DIR "${MCU_GCC_DIR}" CACHE PATH "arm-none-eabi 工具链根目录" F
 set(CMAKE_TRY_COMPILE_PLATFORM_VARIABLES
     MCU_GCC_DIR MCU_CPU MCU_FPU MCU_FLOAT_ABI MCU_THUMB
     MCU_USE_NANO MCU_USE_NOSYS MCU_USE_SEMIHOSTING MCU_LD_SCRIPT
-    MCU_C_STD MCU_OPT_LEVEL)
+    MCU_C_STD MCU_OPT_LEVEL MCU_WARN_LEVEL MCU_EXTRA_LINK_FLAGS)
 if (NOT EXISTS "${MCU_GCC_DIR}/bin/arm-none-eabi-gcc.exe")
     message(FATAL_ERROR
         "MCU_GCC_DIR 下没有 bin/arm-none-eabi-gcc.exe：${MCU_GCC_DIR}\n"
@@ -111,12 +111,28 @@ string(JOIN " " _mcu_arch ${_mcu_arch_flags})
 set(MCU_C_STD    "gnu11" CACHE STRING "C 语言标准（gnu11 / c11 / gnu17）")
 set(MCU_OPT_LEVEL ""     CACHE STRING "优化等级（-O0 / -Og / -Os / -O2；空 = 不写，交给构建类型）")
 
+# ---- M64-③ 警告等级（Keil C/C++ → Warnings 对标）----
+# none   = 不开任何 -W（生成代码/第三方头告警噪音大时用）
+# normal = -Wall
+# all    = -Wall -Wextra（默认 = v2.47 之前的固定行为）
+# werror = -Wall -Wextra -Werror（CI 门禁档）
+set(MCU_WARN_LEVEL "all" CACHE STRING "警告等级：none / normal / all / werror")
+set(_mcu_warn_flags "")
+if (MCU_WARN_LEVEL STREQUAL "normal")
+    set(_mcu_warn_flags "-Wall")
+elseif (MCU_WARN_LEVEL STREQUAL "all")
+    set(_mcu_warn_flags "-Wall;-Wextra")
+elseif (MCU_WARN_LEVEL STREQUAL "werror")
+    set(_mcu_warn_flags "-Wall;-Wextra;-Werror")
+endif ()
+list(JOIN _mcu_warn_flags " " _mcu_warn_str)
+
 # 调试信息格式固定 DWARF4（附录 B 铁律 2）：GCC 11 起默认发 DWARF5，
 # 而 arm-none-eabi-gdb 的版本可能落后于 gcc（用户换工具链时尤其如此），
 # 那时会"能编译、能下载，但断点落不到源码行"。显式钉成 4 让两边永远对得上。
 # 注：-gdwarf-4 隐含 -g，Release 也会带调试信息；实测 elf 仍 35.9 KB，代价可忽略。
 set(CMAKE_C_FLAGS_INIT
-    "${_mcu_arch} -std=${MCU_C_STD} ${MCU_OPT_LEVEL} -gdwarf-4 -ffunction-sections -fdata-sections -fno-common -Wall -Wextra -finput-charset=UTF-8 -fexec-charset=UTF-8")
+    "${_mcu_arch} -std=${MCU_C_STD} ${MCU_OPT_LEVEL} -gdwarf-4 -ffunction-sections -fdata-sections -fno-common ${_mcu_warn_str} -finput-charset=UTF-8 -fexec-charset=UTF-8")
 set(CMAKE_CXX_FLAGS_INIT
     "${_mcu_arch} -std=gnu++17 -gdwarf-4 -fno-exceptions -fno-rtti -fno-use-cxa-atexit -ffunction-sections -fdata-sections")
 
@@ -137,6 +153,14 @@ endif ()
 # 铁律 4：--gc-sections 与 -ffunction-sections/-fdata-sections 是配套的
 set(CMAKE_EXE_LINKER_FLAGS_INIT
     "${_mcu_specs_str}-Wl,--gc-sections -Wl,--print-memory-usage -Wl,-Map=output.map -nostartfiles")
+
+# ---- M64-⑥ 附加链接参数（Keil Linker → Misc controls 对标）----
+# preset 里给 "MCU_EXTRA_LINK_FLAGS": "-Wl,... ..."（空格分隔的串），原样追加。
+set(MCU_EXTRA_LINK_FLAGS "" CACHE STRING "附加链接参数（空格分隔，原样追加）")
+if (MCU_EXTRA_LINK_FLAGS)
+    set(CMAKE_EXE_LINKER_FLAGS_INIT
+        "${CMAKE_EXE_LINKER_FLAGS_INIT} ${MCU_EXTRA_LINK_FLAGS}")
+endif ()
 
 # ---- 链接脚本：调用方传 MCU_LD_SCRIPT，没传就提示（不要静默用默认链接器脚本）----
 if (MCU_LD_SCRIPT)

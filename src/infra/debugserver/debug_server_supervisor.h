@@ -133,7 +133,29 @@ struct GdbSessionOptions
     bool loadImage = true;
     // 烧录后校验：load 完追加 gdb "compare-sections"（Keil Verify Code Download 对标）
     bool verifySections = false;
+    // v2.48 M63-②：复位类型配置命令（连接后、复位/擦除前发；debugResetTypeCommands）
+    QStringList preCommands;
+    // v2.48 M63-①：烧完复位运行（Keil "Reset and Run" 对标）——跳过 break main/bt，
+    // load/verify 之后发 debugResetRunCommands(backend) 的方言序列。
+    bool runAfterFlash = false;
+    // runAfterFlash 的方言命令由调用方按后端给（debugResetRunCommands），空 = 不发
+    QStringList resetRunCommands;
 };
+
+// M63-②：复位类型 → 后端方言命令（连接后、复位/擦除前发；pyOCD 无等价返回空，UI 置灰）。
+//   auto/未知    → 空（不配置，走后端默认）
+//   hw           → J-Link `monitor RSetType 2`（复位引脚）/ OpenOCD `reset_config srst_only`
+//   sysresetreq  → J-Link `monitor RSetType 0`（软复位）/ OpenOCD `reset_config sysresetreq`
+//   core         → 同 sysresetreq（Cortex-M 的 core 复位经 SYSRESETREQ 实现）
+//   vectreset    → OpenOCD `reset_config vectreset` / J-Link 无等价（返回空）
+QStringList debugResetTypeCommands(DebugBackend backend, const QString &resetType);
+
+// M63-①：烧录后复位运行的命令序列（load/verify 之后发）。方言（均实证或按 v2.40/2.45
+// 的 monitor 命令纪律推导，真机验收见规划文档 §6.6.9）：
+//   J-Link  → monitor reset 0 + continue（monitor reset 只认数字延时）
+//   OpenOCD → monitor reset run（一条命令复位并跑起来）
+//   PyOcd   → monitor reset + continue
+QStringList debugResetRunCommands(DebugBackend backend);
 
 QStringList buildGdbArguments(const GdbSessionOptions &options);
 

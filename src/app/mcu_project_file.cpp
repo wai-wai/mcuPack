@@ -114,6 +114,8 @@ McuProject McuProject::parse(const QByteArray &json)
         p.debug.flashVerify = dbg.value(QStringLiteral("flashVerify")).toBool(true);
         p.debug.eraseMode = dbg.value(QStringLiteral("eraseMode")).toString(p.debug.eraseMode);
         p.debug.timeoutSec = dbg.value(QStringLiteral("timeoutSec")).toInt(p.debug.timeoutSec);
+        p.debug.runAfterFlash = dbg.value(QStringLiteral("runAfterFlash")).toBool(false);
+        p.debug.resetType = dbg.value(QStringLiteral("resetType")).toString(p.debug.resetType);
     }
 
     p.valid = true;
@@ -134,6 +136,8 @@ QJsonObject debugSectionToJson(const McuProjectDebug &debug)
     dbg[QStringLiteral("flashVerify")] = debug.flashVerify;
     dbg[QStringLiteral("eraseMode")] = debug.eraseMode;
     dbg[QStringLiteral("timeoutSec")] = debug.timeoutSec;
+    dbg[QStringLiteral("runAfterFlash")] = debug.runAfterFlash;
+    dbg[QStringLiteral("resetType")] = debug.resetType;
     return dbg;
 }
 

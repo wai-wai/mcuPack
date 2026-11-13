@@ -3,10 +3,12 @@
 
 #include "wizard/partition_page.h"
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QHeaderView>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLineEdit>
 #include <QPushButton>
 #include <QSpinBox>
 #include <QTableWidget>
@@ -60,6 +62,20 @@ PartitionPage::PartitionPage(QWidget *parent)
     m_active->setObjectName(QStringLiteral("partitionActive"));
     m_active->setToolTip(tr("全部代码段（.text/.rodata/拷贝表）落到启动镜像分区"));
 
+    // v2.48 M64-④：RAM 覆写（Keil Target → IRAM1 手改对标）。空 = 取 pack 默认；
+    // 只允许缩小（给 boot 共享 RAM 留口），放大由生成器忽略并记 warning。
+    m_ramKb = new QLineEdit(this);
+    m_ramKb->setObjectName(QStringLiteral("partitionRamKb"));
+    m_ramKb->setPlaceholderText(tr("默认取 pack（KB）"));
+
+    // M64-⑤：第二 RAM 块（IRAM2，如 F4 的 CCM）。选器件后按 pack 事实开禁。
+    m_ram2Enabled = new QCheckBox(tr("启用第二 RAM 块（IRAM2/CCM，落 .data2/.bss2）"), this);
+    m_ram2Enabled->setObjectName(QStringLiteral("partitionRam2"));
+    m_ram2Enabled->setEnabled(false);   // 没选器件前不知道有没有
+    m_ram2Enabled->setToolTip(
+        tr("勾选后链接脚本落 RAM2 区与 .data2/.bss2 段；变量用 __attribute__((section(\".data2\"))) 放进去。"
+           "注意 CCM 不宜放栈（DMA 不可达），栈仍在主 RAM。"));
+
     m_state = new QLabel(this);
     m_state->setObjectName(QStringLiteral("partitionState"));
     m_state->setWordWrap(true);
@@ -75,10 +91,16 @@ PartitionPage::PartitionPage(QWidget *parent)
     activeRow->addWidget(new QLabel(tr("启动镜像："), this));
     activeRow->addWidget(m_active, 1);
 
+    auto *ramRow = new QHBoxLayout;
+    ramRow->addWidget(new QLabel(tr("RAM 覆写 (KB)："), this));
+    ramRow->addWidget(m_ramKb);
+    ramRow->addWidget(m_ram2Enabled, 1);
+
     auto *root = new QVBoxLayout(this);
     root->addWidget(m_table);
     root->addLayout(btnRow);
     root->addLayout(activeRow);
+    root->addLayout(ramRow);
     root->addWidget(m_state);
 
     connect(m_add, &QPushButton::clicked, this, [this] {
@@ -109,6 +131,8 @@ PartitionPage::PartitionPage(QWidget *parent)
 
     connect(m_table, &QTableWidget::cellChanged, this,
             [this](int, int) { refreshState(); });
+    connect(m_ramKb, &QLineEdit::textChanged, this, [this] { refreshState(); });
+    connect(m_ram2Enabled, &QCheckBox::toggled, this, [this] { refreshState(); });
 
     refreshState();
 }
@@ -120,6 +144,31 @@ void PartitionPage::setDevice(const Domain::DeviceDescriptor *device)
         m_device = *device;
     for (QPushButton *btn : std::as_const(m_presets))
         btn->setEnabled(m_hasDevice);
+
+    // M64-④⑤：占位符按 pack 事实显示 RAM 容量；IRAM2 有则开勾选框
+    const auto *dataMem = m_device.dataMemory();
+    if (dataMem && dataMem->size > 0)
+        m_ramKb->setPlaceholderText(tr("默认取 pack：0x%1 (%2 KB)")
+                                        .arg(dataMem->size, 8, 16, QLatin1Char('0'))
+                                        .arg(dataMem->size / 1024));
+    bool hasRam2 = false;
+    if (dataMem) {
+        for (const auto &m : m_device.memories) {
+            if (m.id.compare(dataMem->id, Qt::CaseInsensitive) == 0)
+                continue;
+            if (m.id.startsWith(QLatin1String("IRAM"), Qt::CaseInsensitive) && m.size > 0
+                && m.start != dataMem->start) {
+                hasRam2 = true;
+                break;
+            }
+        }
+    }
+    if (!hasRam2)
+        m_ram2Enabled->setChecked(false);
+    m_ram2Enabled->setEnabled(m_hasDevice && hasRam2);
+    m_ramKb->setPlaceholderText(m_hasDevice && dataMem ? m_ramKb->placeholderText()
+                                                       : tr("默认取 pack（KB）"));
+
     refreshState();
 }
 
@@ -129,6 +178,31 @@ Domain::PartitionLayout PartitionPage::partitionLayout() const
     QString unused;
     collectLayout(&layout, &unused);
     return layout;
+}
+
+quint32 PartitionPage::ramSizeOverride() const
+{
+    const QString text = m_ramKb->text().trimmed();
+    if (text.isEmpty())
+        return 0;   // 空 = 取 pack 默认
+    bool ok = false;
+    const quint32 kb = text.toUInt(&ok, 10);
+    return ok ? kb * 1024u : 0;   // 非法值在 ramValid() 拦下
+}
+
+bool PartitionPage::useRam2() const
+{
+    return m_ram2Enabled->isEnabled() && m_ram2Enabled->isChecked();
+}
+
+bool PartitionPage::ramValid() const
+{
+    const QString text = m_ramKb->text().trimmed();
+    if (text.isEmpty())
+        return true;
+    bool ok = false;
+    text.toUInt(&ok, 10);
+    return ok;
 }
 
 bool PartitionPage::isComplete() const
@@ -314,6 +388,15 @@ void PartitionPage::refreshActiveCombo()
 void PartitionPage::refreshState()
 {
     refreshActiveCombo();
+
+    // M64-④：覆写值必须是合法的十进制 KB 数字
+    if (!ramValid()) {
+        m_layoutOk = false;
+        m_state->setText(tr("🔴 RAM 覆写不是合法的 KB 数字（留空 = 默认取 pack）。"));
+        m_state->setStyleSheet(QStringLiteral("color:#c0392b;"));
+        emit completeChanged();
+        return;
+    }
 
     Domain::PartitionLayout layout;
     QString err;

@@ -387,6 +387,11 @@ QtTaskTree::Group mcuDebugRecipe(ProjectExplorer::RunControl *rc)
     QString afterConnect =
         QStringLiteral("set remotetimeout 30\n"
                        "set mem inaccessible-by-default off\n");
+    // v2.48 M63-②：复位类型细分（连接后、复位前发；pyOCD 无等价返回空）
+    for (const QString &pre :
+         Infra::debugResetTypeCommands(request.backend, data.debug.resetType)) {
+        afterConnect += pre + QLatin1Char('\n');
+    }
     for (const QString &erase : eraseCommands)
         afterConnect += erase + QLatin1Char('\n');
     afterConnect += QStringLiteral("load\n");

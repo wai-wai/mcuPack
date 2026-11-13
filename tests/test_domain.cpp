@@ -893,6 +893,57 @@ void DomainTests::ldScriptForLayoutLinksActiveRegion()
     QVERIFY2(badErr.contains(QStringLiteral("重叠")), qPrintable(badErr));
 }
 
+// v2.48 M64-④⑤：RAM 覆写（只允许缩）与 IRAM2 勾选（RAM2 区 + .data2/.bss2 + 表项）
+void DomainTests::ldScriptRamOverrideAndRam2()
+{
+    DeviceDescriptor d;
+    d.name = QStringLiteral("STM32F407VE");
+    d.packName = QStringLiteral("Keil.STM32F4xx_DFP");
+    d.packVersion = QStringLiteral("2.17.1");
+    // F407VE：主 RAM 128 KB @ 0x20000000 + CCM 64 KB @ 0x10000000
+    d.memories = {{QStringLiteral("IROM1"), 0x08000000, 0x80000, true, true},
+                  {QStringLiteral("IRAM1"), 0x20000000, 0x20000, false, false},
+                  {QStringLiteral("IRAM2"), 0x10000000, 0x10000, false, false}};
+
+    QString err;
+    // M64-④：缩小生效；放大/等值忽略（只允许缩，放大等于撒谎）
+    const QString shrunk = LdScriptBuilder::buildFor(d, &err, 0x400, 0xC00, 0x10000);
+    QVERIFY2(!shrunk.isEmpty(), qPrintable(err));
+    QVERIFY(shrunk.contains(QStringLiteral("__RAM_SIZE = 0x00010000;")));
+    const QString grown = LdScriptBuilder::buildFor(d, &err, 0x400, 0xC00, 0x40000);
+    QVERIFY(!grown.contains(QStringLiteral("__RAM_SIZE = 0x00040000;")));
+    QVERIFY(grown.contains(QStringLiteral("__RAM_SIZE = 0x00020000;")));
+
+    // 默认：.noinit 段恒出（M64-⑥ 的落点），RAM2 不落
+    const QString plain = LdScriptBuilder::buildFor(d, &err);
+    QVERIFY(plain.contains(QStringLiteral(".noinit (NOLOAD) :")));
+    QVERIFY(plain.contains(QStringLiteral("__noinit_start__ = .;")));
+    QVERIFY(!plain.contains(QStringLiteral("RAM2  (rwx)")));
+    QVERIFY(plain.contains(QStringLiteral("未勾选 IRAM2")));
+
+    // M64-⑤：勾选 IRAM2 → RAM2 区 + data2/bss2 段 + 拷贝/清零表项 + .stack2 样板注释
+    const QString ram2 = LdScriptBuilder::buildFor(d, &err, 0x400, 0xC00, 0, true);
+    QVERIFY2(!ram2.isEmpty(), qPrintable(err));
+    QVERIFY(ram2.contains(QStringLiteral("__RAM2_BASE = 0x10000000;")));
+    QVERIFY(ram2.contains(QStringLiteral("__RAM2_SIZE = 0x00010000;")));
+    QVERIFY(ram2.contains(QStringLiteral("  RAM2  (rwx) : ORIGIN = __RAM2_BASE, LENGTH = __RAM2_SIZE")));
+    QVERIFY(ram2.contains(QStringLiteral(".data2 : AT (__etext2)")));
+    QVERIFY(ram2.contains(QStringLiteral(".bss2 :")));
+    QVERIFY(ram2.contains(QStringLiteral("  } > RAM2")));
+    QVERIFY(ram2.contains(QStringLiteral("LONG (__etext2)")));
+    QVERIFY(ram2.contains(QStringLiteral("LONG (__bss2_start__)")));
+    QVERIFY(ram2.contains(QStringLiteral("CCM 不宜放栈")));   // 注释必须写明
+    QVERIFY(ram2.contains(QStringLiteral(".stack2 (ORIGIN(RAM2)")));
+
+    // 没有 IRAM2 的器件：勾选被无视（F103 只有 IRAM1）
+    DeviceDescriptor f1 = d;
+    f1.name = QStringLiteral("STM32F103ZE");
+    f1.memories = {{QStringLiteral("IROM1"), 0x08000000, 0x80000, true, true},
+                   {QStringLiteral("IRAM1"), 0x20000000, 0x10000, false, false}};
+    const QString noRam2 = LdScriptBuilder::buildFor(f1, &err, 0x400, 0xC00, 0, true);
+    QVERIFY(!noRam2.contains(QStringLiteral("RAM2  (rwx)")));
+}
+
 void DomainTests::svdInterruptsParsedAndDeduped()
 {
     QString err;

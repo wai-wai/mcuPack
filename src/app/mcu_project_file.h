@@ -23,6 +23,10 @@ struct McuProjectDebug
     bool flashVerify = true;
     QString eraseMode = QStringLiteral("sector");  // sector（默认，按扇区）/ chip（全芯片擦除）
     int timeoutSec = 30;
+    // v2.48 M63：下载后复位运行（Keil "Reset and Run" 对标）与复位类型细分。
+    // resetType 只对 J-Link/OpenOCD 生效，pyOCD 无等价（Run 页置灰）。
+    bool runAfterFlash = false;
+    QString resetType = QStringLiteral("auto");    // auto/hw/sysresetreq/core/vectreset
 
     // Run 页写回前先比对：值没变就不落盘（aspect 灌值触发的假变更不写 json）
     bool operator==(const McuProjectDebug &other) const
@@ -31,7 +35,8 @@ struct McuProjectDebug
                && connectMode == other.connectMode && probeKind == other.probeKind
                && portBase == other.portBase && freezeWatchdog == other.freezeWatchdog
                && flashVerify == other.flashVerify && eraseMode == other.eraseMode
-               && timeoutSec == other.timeoutSec;
+               && timeoutSec == other.timeoutSec && runAfterFlash == other.runAfterFlash
+               && resetType == other.resetType;
     }
     bool operator!=(const McuProjectDebug &other) const { return !(*this == other); }
 };

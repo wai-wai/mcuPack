@@ -15,6 +15,7 @@ private slots:
     void templateCatalogIsConsistent();
     void deviceResolverPrefersLongestPrefix();
     void generateF103Ze();
+    void m64TargetOptions();
     void generateVct6UsesSmallerMemory();
     void generateWithPartitionsEmitsHeaderAndLayoutLd();
     void generateRejectsInvalidPartitions();
