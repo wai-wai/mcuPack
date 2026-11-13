@@ -484,11 +484,19 @@ void GeneratorTests::deviceSupportGateRejectsNonF1()
     f4.compileHeader = QStringLiteral("Drivers/CMSIS/Device/ST/stm32f4xx.h");
     f4.compileDefines = {QStringLiteral("STM32F407xx")};
     f4.clockHz = 168000000u;
-    const QString f4Error = App::TemplateCatalog::deviceSupportError(reg, f4);
-    QVERIFY(!f4Error.isEmpty());
-    // M58：门槛改由内核档案注册表判定 —— F4 没有匹配档案，报错点名"内核档案"并列出已注册项
-    QVERIFY(f4Error.contains(QStringLiteral("内核档案")));
-    QVERIFY(f4Error.contains(QStringLiteral("cm3-f1")));
+    // cm4-f4 注册后 F4 可生成；门槛测试换用没注册的 L 系列
+    QVERIFY(App::TemplateCatalog::deviceSupportError(reg, f4).isEmpty());
+
+    Domain::DeviceDescriptor l1 = f1;
+    l1.name = QStringLiteral("STM32L151CB");
+    l1.compileHeader = QStringLiteral("Device/Include/stm32l1xx.h");
+    l1.compileDefines = {QStringLiteral("STM32L151xB")};
+    const QString l1Error = App::TemplateCatalog::deviceSupportError(reg, l1);
+    QVERIFY(!l1Error.isEmpty());
+    // M58：门槛改由内核档案注册表判定 —— L 系列没有匹配档案，报错点名"内核档案"并列出已注册项
+    QVERIFY(l1Error.contains(QStringLiteral("内核档案")));
+    QVERIFY(l1Error.contains(QStringLiteral("cm3-f1")));
+    QVERIFY(l1Error.contains(QStringLiteral("cm4-f4")));
 
     // 头像 F1 但时钟超 F1 上限：同样不许生成（时钟树按 72 MHz 生成）
     Domain::DeviceDescriptor overclocked = f1;

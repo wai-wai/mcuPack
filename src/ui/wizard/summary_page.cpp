@@ -4,6 +4,7 @@
 #include "wizard/summary_page.h"
 
 #include "partitions.h"
+#include "core_profile.h"
 #include "template_catalog.h"
 #include "wizard/debug_page.h"
 #include "wizard/pack_device_page.h"
@@ -131,10 +132,15 @@ void SummaryPage::initializePage()
 
     // ---- 文件 ----
     lines << QStringLiteral("<hr><b>%1</b>").arg(tr("生成器会落盘这些（实际清单以生成结果为准）："));
+    const Domain::DeviceDescriptor *devForFiles = m_device->device();
+    const Domain::ICoreProfile *profile =
+        devForFiles ? Domain::CoreProfileCatalog::forDevice(*devForFiles) : nullptr;
+    const QString systemHeader = profile ? profile->systemHeaderName()
+                                         : QStringLiteral("system_stm32f10x.h");
     const QString fileList = QStringLiteral(
         "CMakeLists.txt · CMakePresets.json · README.md · cmake/arm-none-eabi.cmake · "
         "ld/&lt;器件&gt;.ld · src/{startup,system_clock,syscalls,main}.c · "
-        "include/{器件头, system_stm32f10x.h, core_*.h, cmsis_*.h} · mcupack/mcu_project.json");
+        "include/{器件头, %1, core_*.h, cmsis_*.h} · mcupack/mcu_project.json").arg(systemHeader);
     if (layout.isEmpty())
         lines << fileList;
     else

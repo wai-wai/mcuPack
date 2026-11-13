@@ -4,6 +4,7 @@
 #include "wizard/pack_device_page.h"
 
 #include "chip_catalog_task.h"
+#include "core_profile.h"
 #include "pack_scan_task.h"
 #include "settings_store.h"
 
@@ -29,7 +30,7 @@ PackDevicePage::PackDevicePage(App::SettingsStore &settings, QWidget *parent)
     m_seriesCombo->setMinimumWidth(320);
 
     m_search = new QLineEdit(this);
-    m_search->setPlaceholderText(tr("搜索器件或订购型号（跨所有系列，如 F103 / ZET6）"));
+    m_search->setPlaceholderText(tr("搜索器件或订购型号（当前系列内过滤；输入厂家名如 apm32 可跨系列搜索）"));
     m_search->setClearButtonEnabled(true);
 
     m_devices = new QListWidget(this);
@@ -173,36 +174,57 @@ void PackDevicePage::fillDevices()
         return;
     }
 
-    // 搜索框非空时跨全部系列找；否则只列当前系列
+    // 搜索口径（用户两轮反馈）：先在当前选中的系列内过滤（选完厂家搜 407
+    // 不混入 GD32F407）；当前系列一条都没有时回落为全局搜索——输入厂家/
+    // 系列名（apm32、stm32、GigaDevice）要能搜到别家。全局判定：器件名/
+    // 订购型号命中，或整个系列名命中（命中则出全系）
     const QString filter = m_search->text().trimmed();
     const int seriesIdx = m_seriesCombo->currentIndex();
 
-    for (int si = 0; si < m_catalog.series.size(); ++si) {
-        if (filter.isEmpty() && si != seriesIdx)
-            continue;
-        const QVector<App::ChipEntry> &entries = m_catalog.series.at(si).entries;
-        for (int ei = 0; ei < entries.size(); ++ei) {
-            const Domain::DeviceDescriptor &d = entries.at(ei).device;
-            if (!filter.isEmpty()) {
-                bool hit = d.name.contains(filter, Qt::CaseInsensitive);
-                if (!hit) {
-                    for (const QString &v : d.variants) {
-                        if (v.contains(filter, Qt::CaseInsensitive)) {
-                            hit = true;
-                            break;
-                        }
-                    }
-                }
-                if (!hit)
-                    continue;
-            }
-            QListWidgetItem *item = new QListWidgetItem(d.name, m_devices);
-            item->setToolTip(d.variants.isEmpty()
-                                 ? d.name
-                                 : tr("订购型号：%1").arg(d.variants.join(QStringLiteral(", "))));
-            item->setData(Qt::UserRole, si);
-            item->setData(Qt::UserRole + 1, ei);
+    if (seriesIdx < 0 || seriesIdx >= m_catalog.series.size()) {
+        refreshState();
+        return;
+    }
+
+    auto addDevice = [this](int si, int ei, const Domain::DeviceDescriptor &d) {
+        QListWidgetItem *item = new QListWidgetItem(d.name, m_devices);
+        item->setToolTip(d.variants.isEmpty()
+                             ? d.name
+                             : tr("订购型号：%1").arg(d.variants.join(QStringLiteral(", "))));
+        item->setData(Qt::UserRole, si);
+        item->setData(Qt::UserRole + 1, ei);
+    };
+    auto deviceMatch = [&filter](const Domain::DeviceDescriptor &d) {
+        if (d.name.contains(filter, Qt::CaseInsensitive))
+            return true;
+        for (const QString &v : d.variants) {
+            if (v.contains(filter, Qt::CaseInsensitive))
+                return true;
         }
+        return false;
+    };
+
+    const QVector<App::ChipEntry> &entries = m_catalog.series.at(seriesIdx).entries;
+    for (int ei = 0; ei < entries.size(); ++ei) {
+        const Domain::DeviceDescriptor &d = entries.at(ei).device;
+        if (filter.isEmpty() || deviceMatch(d))
+            addDevice(seriesIdx, ei, d);
+    }
+
+    if (!filter.isEmpty() && m_devices->count() == 0) {
+        for (int si = 0; si < m_catalog.series.size(); ++si) {
+            if (si == seriesIdx)
+                continue;
+            const App::ChipSeries &s = m_catalog.series.at(si);
+            const bool seriesHit = s.label.contains(filter, Qt::CaseInsensitive);
+            for (int ei = 0; ei < s.entries.size(); ++ei) {
+                const Domain::DeviceDescriptor &d = s.entries.at(ei).device;
+                if (seriesHit || deviceMatch(d))
+                    addDevice(si, ei, d);
+            }
+        }
+        if (m_devices->count() > 0)
+            m_status->setText(tr("当前系列无匹配，已跨系列搜索（可输入厂家名如 stm32 / apm32）"));
     }
 
     if (m_devices->count() > 0)
@@ -241,8 +263,16 @@ void PackDevicePage::showFacts()
     if (!m_device->variants.isEmpty())
         lines << tr("订购型号：%1").arg(m_device->variants.join(QStringLiteral(", ")));
     lines << tr("来源：%1 %2").arg(m_entry->packName, m_entry->packVersion);
-    lines << tr("内核：%1").arg(m_device->processorName.isEmpty() ? QStringLiteral("(pack 未写，按 cortex-m3)")
-                                                                 : m_device->processorName);
+    // pack 常不写 Pname（F4 DFP 的 compile 标签只有 define）；显示口径与生成
+    // 一致：能匹配系列档案就报档案的 -mcpu，别让用户以为会生成 cortex-m3
+    QString coreText = m_device->processorName;
+    if (coreText.isEmpty()) {
+        if (const Domain::ICoreProfile *profile = Domain::CoreProfileCatalog::forDevice(*m_device))
+            coreText = tr("%1（按系列档案 %2）").arg(profile->processor().cpu, profile->id());
+        else
+            coreText = tr("(pack 未写，默认 cortex-m3)");
+    }
+    lines << tr("内核：%1").arg(coreText);
     lines << tr("Flash：%1 KB @ 0x%2").arg(m_device->codeSizeBytes() / 1024)
                  .arg(m_device->codeMemory() ? m_device->codeMemory()->start : 0, 8, 16, QLatin1Char('0'));
     lines << tr("RAM：%1 KB").arg(m_device->dataSizeBytes() / 1024);

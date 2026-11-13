@@ -91,15 +91,29 @@ ChipCatalog buildChipCatalog(const QVector<QPair<QString, Domain::DeviceIndex>> 
                 entry.packName = index.packName;
                 entry.packVersion = index.packVersion;
                 catalog.series[si].entries.append(entry);
-            } else if (v > version.value(nameKey)) {
-                // 同名器件 = 同一颗 die 的旧/新 pack；换到高版本包的描述
-                version.insert(nameKey, v);
-                ChipEntry entry;
-                entry.device = *d;
-                entry.packPath = packPath;
-                entry.packName = index.packName;
-                entry.packVersion = index.packVersion;
-                catalog.series[existing.value().first].entries[existing.value().second] = entry;
+            } else {
+                // 同名器件 = 同一颗 die 的旧/新 pack。版本高 ≠ 能生成：
+                // 3.1.0 这类纯 Flash 算法包 compile 标签不带 header 属性（包里
+                // 也没有设备头文件），按版本号硬选它，REG 模板会以
+                // "header 字段为空"拒绝生成。口径：优先留带设备头的描述；
+                // 双方都有头或都没头时才按版本号取高。
+                const ChipEntry &kept =
+                    catalog.series[existing.value().first].entries[existing.value().second];
+                const bool keptHasHeader = !kept.device.compileHeader.isEmpty();
+                const bool candidateHasHeader = !d->compileHeader.isEmpty();
+                const bool candidateNewer = v > version.value(nameKey);
+                const bool replace = candidateHasHeader
+                    ? (!keptHasHeader || candidateNewer)
+                    : (!keptHasHeader && candidateNewer);
+                if (replace) {
+                    version.insert(nameKey, v);
+                    ChipEntry entry;
+                    entry.device = *d;
+                    entry.packPath = packPath;
+                    entry.packName = index.packName;
+                    entry.packVersion = index.packVersion;
+                    catalog.series[existing.value().first].entries[existing.value().second] = entry;
+                }
             }
         }
     }

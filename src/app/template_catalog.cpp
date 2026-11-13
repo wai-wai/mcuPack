@@ -128,7 +128,9 @@ QStringList TemplateCatalog::missingAssets(const TemplateSpec &spec,
     }
     if (!headerInPack)
         missing << (dev.compileHeader.isEmpty()
-                        ? QStringLiteral("pdsc 未给出设备头（header 字段为空）")
+                        ? QStringLiteral("pdsc 未给出设备头（header 字段为空）。所选 pack %1 %2 "
+                                         "可能是纯 Flash 算法包（不带头文件），请改用带设备头的版本")
+                              .arg(dev.packName, dev.packVersion)
                         : QStringLiteral("pack 内找不到设备头：%1").arg(dev.compileHeader));
 
     for (const auto &asset : spec.requiredAssets) {

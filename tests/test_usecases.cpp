@@ -354,6 +354,14 @@ void TestUseCases::chipCatalogGroupsFiltersAndDedupes()
     f1v24.packVersion = QStringLiteral("2.4.0");
     f1v24.devices = {f103v24, f101v24};
 
+    // 包 3b：更高版本但 compile 标签不带 header（仿 STM32F4xx_DFP 3.1.0 纯
+    // Flash 算法包）→ 版本高也不能顶掉带头文件的 2.4.0 描述
+    DeviceDescriptor f103v25 = f103v23;   // 无 compileHeader
+    DeviceIndex f1v25;
+    f1v25.packName = QStringLiteral("Keil.STM32F1xx_DFP");
+    f1v25.packVersion = QStringLiteral("2.5.0");
+    f1v25.devices = {f103v25};
+
     // 包 4：空 family 的芯片（异常包但确有器件）→ 单独一组 "(无系列)"
     DeviceDescriptor orphan;
     orphan.name = QStringLiteral("ORPHAN1");
@@ -367,13 +375,14 @@ void TestUseCases::chipCatalogGroupsFiltersAndDedupes()
         {QStringLiteral("cmsis.pack"), cmsis},
         {QStringLiteral("f1v23.pack"), f1v23},
         {QStringLiteral("f1v24.pack"), f1v24},
+        {QStringLiteral("f1v25.pack"), f1v25},
         {QStringLiteral("orphan.pack"), orphanPack},
     };
 
     const App::ChipCatalog catalog = App::buildChipCatalog(parsed);
 
-    // CMSIS 被过滤；两个 F1 pack 都算芯片包
-    QCOMPARE(catalog.chipPackCount, 3);
+    // CMSIS 被过滤；三个 F1 pack 都算芯片包
+    QCOMPARE(catalog.chipPackCount, 4);
     QCOMPARE(catalog.filteredPacks, QStringList{QStringLiteral("ARM.CMSIS")});
 
     // 系列按 label 排序（QString 逐码元）：'T'(0x54) < 'o'(0x6F)
@@ -381,7 +390,8 @@ void TestUseCases::chipCatalogGroupsFiltersAndDedupes()
     QCOMPARE(catalog.series.at(0).label, QStringLiteral("STMicroelectronics · STM32F1 Series"));
     QCOMPARE(catalog.series.at(1).label, QStringLiteral("SomeVendor · (无系列)"));
 
-    // F1 系列内按名字排序，且 STM32F103ZE 只留 2.4.0 的描述
+    // F1 系列内按名字排序，且 STM32F103ZE 留带头文件的 2.4.0 描述（2.5.0
+    // 无头不顶掉）、packVersion 不回退
     const QVector<App::ChipEntry> &f1 = catalog.series.at(0).entries;
     QCOMPARE(f1.size(), 2);
     QCOMPARE(f1.at(0).device.name, QStringLiteral("STM32F101RG"));

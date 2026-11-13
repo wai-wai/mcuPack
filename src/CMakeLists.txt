@@ -31,6 +31,11 @@ add_library(mcupack_domain STATIC
   domain/cm3_f1_clock.cpp
   domain/cm3_f1_uart.cpp
   domain/cm3_f1_pins.h
+  domain/cm4_f4_profile.h
+  domain/cm4_f4_profile.cpp
+  domain/cm4_f4_clock.cpp
+  domain/cm4_f4_uart.cpp
+  domain/cm4_f4_pins.h
 )
 target_include_directories(mcupack_domain PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/domain)
 target_link_libraries(mcupack_domain PUBLIC Qt6::Core)

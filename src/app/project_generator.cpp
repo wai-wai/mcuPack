@@ -120,6 +120,9 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
         res.message = QStringLiteral("器件 %1 没有匹配的内核档案，无法生成").arg(dev->name);
         return res;
     }
+    // 内核开关以档案为准（M58）：req.cpu/device 的 Pname 只是提示，F4 pack 不写
+    // Pname，沿用请求默认值会把 cortex-m4 生成成 cortex-m3 的 preset。
+    const QString coreCpu = coreProfile->processor().cpu;
     const QStringList missing = TemplateCatalog::missingAssets(spec, *dev, pack.filePaths());
     if (!missing.isEmpty()) {
         res.message = QStringLiteral("%1 模板的必需资产缺失，拒绝生成：\n  - %2")
@@ -164,9 +167,6 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
     }
 
     // ---- 2. 内核/头文件 ----
-    QString cpu = req.cpu;
-    if (!dev->processorName.isEmpty())
-        cpu = dev->processorName.toLower();
     res.coreHeader = coreProfile->coreHeader();
 
     // ---- 3. 中断向量：设备头 IRQn_Type 优先，SVD 兜底（审核问题 11）----
@@ -195,9 +195,28 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
             }
         }
         if (!headerEntry.isEmpty()) {
+            // 分发头里没有 IRQn_Type（stm32f4xx.h 只按 define #include 真器件头）：
+            // 顺 define 推出的器件头再读一遍（STM32F407xx → stm32f407xx.h）
+            QByteArray headerData = pack.read(headerEntry);
+            if (!headerData.contains("IRQn_Type")) {
+                for (const QString &define : dev->compileDefines) {
+                    const QString candidate = define.toLower() + QStringLiteral(".h");
+                    for (const QString &entry : packEntries) {
+                        if (QFileInfo(entry).fileName().compare(candidate, Qt::CaseInsensitive) == 0) {
+                            const QByteArray data = pack.read(entry);
+                            if (data.contains("IRQn_Type")) {
+                                headerData = data;
+                                break;
+                            }
+                        }
+                    }
+                    if (headerData.contains("IRQn_Type"))
+                        break;
+                }
+            }
             QString irqError;
             const QStringList names =
-                Domain::HeaderIrqs::externalNames(pack.read(headerEntry), dev->compileDefines, &irqError);
+                Domain::HeaderIrqs::externalNames(headerData, dev->compileDefines, &irqError);
             if (!names.isEmpty()) {
                 vectors = names;
                 vectorsFromHeader = true;
@@ -284,7 +303,8 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
         {QStringLiteral("CMakeLists.txt"),
          ProjectRenderer::cmakeListsSource(projectName, dev->compileDefines)},
         {QStringLiteral("CMakePresets.json"),
-         ProjectRenderer::presetsSource(projectName, req, cpu, coreProfile->processor(), useNano, useNosys)},
+         ProjectRenderer::presetsSource(projectName, req, coreCpu,
+                                        coreProfile->processor(), useNano, useNosys)},
         {QStringLiteral("README.md"),
          ProjectRenderer::readmeSource(projectName, dev->name,
                                       dev->packName + QLatin1Char('@') + dev->packVersion,
@@ -301,6 +321,24 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
         if (entry.startsWith(QLatin1String("Device/Include/"), Qt::CaseInsensitive)
             && entry.endsWith(QLatin1String(".h"), Qt::CaseInsensitive)) {
             headerEntries << entry;
+        }
+    }
+    // 新式布局（F4 DFP 2.13+ 等）：头在 Drivers/CMSIS/Device/<厂商>/<系列>/Include，
+    // pdsc 的 compile@header 直接指向那里。拷主头 + 按 define 推出的器件头
+    // （F4 的 Include 目录 25 个头 17 MB，不全拷）。
+    if (headerEntries.isEmpty() && !dev->compileHeader.isEmpty()) {
+        for (const QString &entry : pack.filePaths()) {
+            if (!entry.endsWith(QLatin1String(".h"), Qt::CaseInsensitive))
+                continue;
+            const QString name = QFileInfo(entry).fileName();
+            if (name.compare(headerName, Qt::CaseInsensitive) == 0) {
+                headerEntries << entry;   // 主头（分发头 stm32f4xx.h）
+                continue;
+            }
+            for (const QString &define : dev->compileDefines) {
+                if (name.compare(define.toLower() + QStringLiteral(".h"), Qt::CaseInsensitive) == 0)
+                    headerEntries << entry;   // define 推出的器件头（stm32f407xx.h）
+            }
         }
     }
     // 审核问题 8：设备头是必需资产——没有它工程当场编不过，缺失必须拒绝而不是带病生成
@@ -408,7 +446,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
     deviceObj[QStringLiteral("vendor")] = dev->vendor;
     deviceObj[QStringLiteral("family")] = dev->family;
     deviceObj[QStringLiteral("subFamily")] = dev->subFamily;
-    deviceObj[QStringLiteral("cpu")] = cpu;
+    deviceObj[QStringLiteral("cpu")] = coreCpu;
     deviceObj[QStringLiteral("coreHeader")] = res.coreHeader;
     deviceObj[QStringLiteral("coreProfile")] = coreProfile->id();
     deviceObj[QStringLiteral("pack")] = dev->packName + QLatin1Char('@') + dev->packVersion;
@@ -424,7 +462,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
     tool[QStringLiteral("profile")] = tcProfile.id;
     tool[QStringLiteral("version")] = tcReport.compilerVersion;
     tool[QStringLiteral("gccDir")] = ProjectRenderer::toSlash(req.gccDir);
-    tool[QStringLiteral("cpu")] = cpu;
+    tool[QStringLiteral("cpu")] = coreCpu;
     tool[QStringLiteral("std")] = req.cStd;
     tool[QStringLiteral("optLevelDebug")] = req.optLevelDebug;
     tool[QStringLiteral("optLevelRelease")] = req.optLevelRelease;
