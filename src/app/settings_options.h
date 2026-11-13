@@ -63,6 +63,7 @@ struct DebugOptions
     int portBase = 3333;                            // §6.6.4
     bool freezeWatchdog = true;                     // D31
     bool flashVerify = true;
+    QString eraseMode = QStringLiteral("sector");    // sector=区域擦除 / chip=全芯片擦除（Keil Utilities 对标）
     int timeoutSec = 30;
 };
 

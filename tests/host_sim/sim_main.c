@@ -1,7 +1,7 @@
 /* 主机桩仿真宿主：跑生成工程的 main()，用 __NOP 计数桩把 delay 循环变成可观测时间轴。
  *
  * 判定（全部要满足，退出码 0）：
- *   1. 每个 delay(200000) 结束的时刻采样一次 LED 端口 ODR 对应位，4 次采样必须两两不同（真的在翻转）
+ *   1. 每个 delay(SystemCoreClock/32) 结束的时刻采样一次 LED 端口 ODR 对应位，4 次采样必须两两不同（真的在翻转）
  *   2. 第一次采样为 0（低电平点亮 → 亮）
  *   3. mcupack_uart_baud 收到 115200
  *   4. GPIOE 的 RCC 时钟位已置
@@ -26,7 +26,10 @@ void mcupack_uart_baud(uint32_t baud) { g_baud = baud; }
 
 #define SIM_LED_PORT   (&sim_gpioe)
 #define SIM_LED_PIN    5u
-#define SIM_DELAY_LOOP 200000u
+/* 采样周期 = 生成器 delay 的标定值 SystemCoreClock/32（72 MHz → 2250000）。
+ * 生成器改标定，这里必须跟着改：不一致时 4 次采样会落在同一个 delay 周期内，
+ * LED 看起来不翻转，SIM 会假报 FAIL（v2.45 闪烁修复时踩过）。 */
+#define SIM_DELAY_LOOP 2250000u
 #define SIM_SAMPLES    4u
 
 static uint32_t g_nops = 0;

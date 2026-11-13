@@ -9,6 +9,7 @@
 #include "executable_locator.h"
 #include "debugserver/debug_server_supervisor.h"
 #include "kit_setup/mcu_kit_setup.h"
+#include "probe/probe_detector.h"
 #include "mcupacktr.h"
 #include "debug_views.h"
 #include "peripherals_panel.h"
@@ -342,10 +343,57 @@ QtTaskTree::Group mcuDebugRecipe(ProjectExplorer::RunControl *rc)
     // 的内存映射只有 Flash/RAM（PDSC 不声明外设总线区），gdb 拿到映射后默认拒读
     // 未列出地址（真机复现 "Cannot access memory at 0x40020000"，连 SCB 都拒），
     // 外设观察面板/独立窗口因此永远 "—"。关闭后读请求直达 gdbserver，真机解锁。
+    // 擦除方式（Keil Utilities→Flash Download 对标）：sector=按扇区（gdb load 自带），
+    // chip=全芯片。J-Link/OpenOCD 在 gdb 会话里发 monitor 方言命令；pyOCD 的
+    // gdbserver 没有 erase monitor 命令，在 server 起来之前先跑 pyocd erase --chip。
+    const bool chipErase =
+        data.debug.eraseMode.compare(QLatin1String("chip"), Qt::CaseInsensitive) == 0;
+    const QStringList eraseCommands =
+        chipErase ? Infra::debugGdbEraseChipCommands(request.backend, request.targetName)
+                  : QStringList();
+    // pyOCD 全芯片擦除：plan.executable 就是 pyocd.exe（gdbserver 是它的子命令）。
+    // 向导没存 probeSerial（老工程）时先扫一遍探针兜底：无 uid 的 pyocd erase
+    // 会打印探针表，冻结版 0.46 在 GBK 控制台打尾部 ✖ 直接崩 —— 带 uid 才稳。
+    QStringList pyocdEraseArgs;
+    if (chipErase && request.backend == Infra::DebugBackend::PyOcd) {
+        QString eraseUid = request.probeUid;
+        if (eraseUid.isEmpty()) {
+            // pyocd.exe 在 <toolRoot>/sdk/pyocd/，上溯两级到 toolRoot
+            const QString pyocdToolRoot =
+                QFileInfo(plan.executable).absolutePath() + QStringLiteral("/../..");
+            Infra::ProbeDetector detector(Infra::ProbeDetector::defaultBackends(pyocdToolRoot));
+            for (const Infra::ProbeScanResult &r : detector.scanAll()) {
+                if (!r.ok)
+                    continue;
+                for (const Infra::ProbeInfo &p : r.probes) {
+                    if (p.kind == Infra::ProbeKind::PyOcd && !p.uniqueId.isEmpty()) {
+                        eraseUid = p.uniqueId;
+                        break;
+                    }
+                }
+                if (!eraseUid.isEmpty())
+                    break;
+            }
+            if (eraseUid.isEmpty())
+                rc->postMessage(McuPack::Tr::tr(
+                                    "未找到 pyOCD 探针序列号，全芯片擦除回退为区域擦除"),
+                                Utils::LogMessageFormat);
+        }
+        if (!eraseUid.isEmpty()) {
+            pyocdEraseArgs = Infra::buildPyocdEraseArguments(request.targetName,
+                                                             request.packPath, eraseUid);
+        }
+    }
     QString afterConnect =
         QStringLiteral("set remotetimeout 30\n"
-                       "set mem inaccessible-by-default off\nload\n")
-        + Infra::debugMonitorResetCommand(request.backend)
+                       "set mem inaccessible-by-default off\n");
+    for (const QString &erase : eraseCommands)
+        afterConnect += erase + QLatin1Char('\n');
+    afterConnect += QStringLiteral("load\n");
+    // 烧录校验（Keil Verify Code Download 对标）：load 完读回比对
+    if (data.debug.flashVerify)
+        afterConnect += QStringLiteral("compare-sections\n");
+    afterConnect += Infra::debugMonitorResetCommand(request.backend)
         + QStringLiteral("\nset {unsigned int}0xE000EDFC = 0x01000000"
                          "\nset {unsigned int}0xE0001004 = 0"
                          "\nset {unsigned int}0xE0001000 = 1");
@@ -457,6 +505,26 @@ QtTaskTree::Group mcuDebugRecipe(ProjectExplorer::RunControl *rc)
     Ide::createDebugViews(rc, data.cpu);
     Ide::createDebugFloatingToolbar(rc);
 
+    // pyOCD 全芯片擦除的预擦除任务：gdbserver 没有 erase monitor 命令，在 server
+    // 起来之前独立跑一次 pyocd erase --chip。失败即停：flash 内容未知，继续只会
+    // 烧进去一份自己都不知道落在哪的镜像。
+    const auto makePyocdEraseTask = [rc, exe = plan.executable,
+                                     args = pyocdEraseArgs]() -> ExecutableItem {
+        return rc->processTaskWithModifier([rc, exe, args](Utils::Process &process) {
+            rc->postMessage(McuPack::Tr::tr("全芯片擦除（pyocd erase --chip）进行中…"),
+                            Utils::LogMessageFormat);
+            process.setCommand(Utils::CommandLine{Utils::FilePath::fromString(exe), args});
+            // pyOCD 在 GBK 控制台打印 '❌' 会崩：与 gdbserver 子进程同一纪律，钉 UTF-8
+            Utils::Environment env = Utils::Environment::systemEnvironment();
+            env.set(QStringLiteral("PYTHONIOENCODING"), QStringLiteral("utf-8"));
+            process.setEnvironment(env);
+        });
+    };
+
+    if (!pyocdEraseArgs.isEmpty()) {
+        return {makePyocdEraseTask(), When(serverKicker, WorkflowPolicy::StopOnSuccessOrError)
+                >> Do { Debugger::debuggerRecipe(rc, rp) }};
+    }
     return {When(serverKicker, WorkflowPolicy::StopOnSuccessOrError)
             >> Do { Debugger::debuggerRecipe(rc, rp) }};
 }

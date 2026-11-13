@@ -20,6 +20,7 @@ struct McuProjectDebug
     int portBase = 3333;
     bool freezeWatchdog = true;
     bool flashVerify = true;
+    QString eraseMode = QStringLiteral("sector");  // sector（默认，按扇区）/ chip（全芯片擦除）
     int timeoutSec = 30;
 };
 

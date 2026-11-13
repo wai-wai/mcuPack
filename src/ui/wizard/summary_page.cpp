@@ -123,12 +123,14 @@ void SummaryPage::initializePage()
                       m_toolchain->cStd());
 
     // ---- 调试 ----
-    lines << tr("调试：%1；端口 %2；超时 %3 s；%4%5")
+    lines << tr("调试：%1；端口 %2；超时 %3 s；%4%5%6")
                  .arg(m_debug->backend())
                  .arg(m_debug->portBase())
                  .arg(m_debug->debugTimeoutSec())
                  .arg(m_debug->freezeWatchdog() ? tr("冻结看门狗；") : QString())
-                 .arg(m_debug->flashVerify() ? tr("烧录校验") : tr("不校验"));
+                 .arg(m_debug->flashVerify() ? tr("烧录校验；") : tr("不校验；"))
+                 .arg(m_debug->eraseMode() == QLatin1String("chip") ? tr("全芯片擦除")
+                                                                    : tr("区域擦除"));
 
     // ---- 文件 ----
     lines << QStringLiteral("<hr><b>%1</b>").arg(tr("生成器会落盘这些（实际清单以生成结果为准）："));

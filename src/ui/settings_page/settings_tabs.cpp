@@ -447,6 +447,10 @@ QWidget *DebugTab::createWidget(QWidget *parent)
     nameWidget(m_flashVerify, "flashVerify");
     form->addRow(QString(), m_flashVerify);
 
+    m_eraseMode = comboWith(page, {QStringLiteral("sector"), QStringLiteral("chip")});
+    nameWidget(m_eraseMode, "eraseMode");
+    form->addRow(QStringLiteral("烧录擦除（sector=区域 / chip=全芯片）"), m_eraseMode);
+
     m_debugTimeout = new QSpinBox(page);
     nameWidget(m_debugTimeout, "debugTimeoutSec");
     m_debugTimeout->setRange(5, 300);
@@ -463,6 +467,7 @@ void DebugTab::load(SettingsStore &store)
     m_portBase->setValue(opt.portBase);
     m_freezeWatchdog->setChecked(opt.freezeWatchdog);
     m_flashVerify->setChecked(opt.flashVerify);
+    m_eraseMode->setCurrentText(opt.eraseMode);
     m_debugTimeout->setValue(opt.timeoutSec);
 }
 
@@ -474,6 +479,7 @@ void DebugTab::save(SettingsStore &store) const
     opt.portBase = m_portBase->value();
     opt.freezeWatchdog = m_freezeWatchdog->isChecked();
     opt.flashVerify = m_flashVerify->isChecked();
+    opt.eraseMode = m_eraseMode->currentText();
     opt.timeoutSec = m_debugTimeout->value();
     store.debug().write(opt);
 }

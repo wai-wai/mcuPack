@@ -22,6 +22,9 @@ using McuPack::Infra::buildDebugServerPlan;
 using McuPack::Infra::debugBackendFromName;
 using McuPack::Infra::debugBackendName;
 using McuPack::Infra::buildGdbArguments;
+using McuPack::Infra::buildPyocdEraseArguments;
+using McuPack::Infra::debugGdbEraseChipCommands;
+using McuPack::Infra::debugMonitorResetCommand;
 using McuPack::Infra::GdbSessionOptions;
 using McuPack::Infra::normalizeConnectMode;
 using McuPack::Infra::parseListeningPort;
@@ -386,6 +389,70 @@ void TestDebugServer::monitorResetCommandMatchesServerDialect()
     const QString jargs = buildGdbArguments(jl).join(QLatin1Char(' '));
     QVERIFY2(jargs.contains(QStringLiteral("monitor reset 0")), qPrintable(jargs));
     QVERIFY2(!jargs.contains(QStringLiteral("reset halt")), qPrintable(jargs));
+}
+
+void TestDebugServer::chipEraseCommandsMatchBackendDialect()
+{
+    // 全芯片擦除（eraseMode=chip）按后端方言：J-Link monitor flash erase（V8.12g
+    // 真机实测：monitor erase 已被移除，monitor help 列出的是 "flash erase"）；
+    // OpenOCD 驱动 mass_erase（F1/F4 都要认得出）；pyOCD 的 gdbserver 没有 erase
+    // 命令 → 空，由 CLI/F5 链路改跑 pyocd erase --chip 预擦除进程。
+    const QStringList jlinkErase = debugGdbEraseChipCommands(DebugBackend::JLink,
+                                                             QStringLiteral("STM32F407ZGT6"));
+    QCOMPARE(jlinkErase, QStringList{QStringLiteral("monitor flash erase")});
+    const QStringList f1Erase = debugGdbEraseChipCommands(DebugBackend::OpenOcd,
+                                                          QStringLiteral("STM32F103ZET6"));
+    QCOMPARE(f1Erase.size(), 2);
+    QCOMPARE(f1Erase.at(0), QStringLiteral("monitor reset halt"));
+    QCOMPARE(f1Erase.at(1), QStringLiteral("monitor stm32f1x mass_erase 0"));
+    const QStringList f4Erase = debugGdbEraseChipCommands(DebugBackend::OpenOcd,
+                                                          QStringLiteral("STM32F417VG"));
+    QCOMPARE(f4Erase.size(), 2);
+    QCOMPARE(f4Erase.at(1), QStringLiteral("monitor stm32f4x mass_erase 0"));
+    QVERIFY(debugGdbEraseChipCommands(DebugBackend::OpenOcd, QStringLiteral("GRX500AB")).isEmpty());
+    QVERIFY(debugGdbEraseChipCommands(DebugBackend::PyOcd, QStringLiteral("STM32F103ZET6")).isEmpty());
+
+    // pyOCD 预擦除命令行：pack/uid 有就带，没有就不带
+    const QStringList fullArgs = buildPyocdEraseArguments(
+        QStringLiteral("stm32f103ze"),
+        QStringLiteral("E:/tools/Keil.STM32F1xx_DFP.2.4.0.pack"), QStringLiteral("07A5"));
+    QCOMPARE(fullArgs.size(), 8);
+    QCOMPARE(fullArgs.at(0), QStringLiteral("erase"));
+    QCOMPARE(fullArgs.at(1), QStringLiteral("--chip"));
+    QCOMPARE(fullArgs.at(2), QStringLiteral("--target"));
+    QCOMPARE(fullArgs.at(3), QStringLiteral("stm32f103ze"));
+    QCOMPARE(fullArgs.at(4), QStringLiteral("--pack"));
+    QCOMPARE(fullArgs.at(6), QStringLiteral("--uid"));
+    QVERIFY(buildPyocdEraseArguments(QStringLiteral("stm32f407ze"), QString(), QString())
+                .contains(QStringLiteral("--target")));
+}
+
+void TestDebugServer::gdbArgumentsEraseBeforeLoadAndVerifyAfter()
+{
+    // 顺序硬约束：全芯片擦除必须在 load 之前（先抹平再写）；校验在 load 之后。
+    GdbSessionOptions options;
+    options.elfPath = QStringLiteral("C:/build/stm32f103ze");
+    options.gdbPort = 3333;
+    options.monitorCommand = QStringLiteral("monitor reset halt");
+    options.eraseCommands = QStringList{QStringLiteral("monitor reset halt"),
+                                        QStringLiteral("monitor stm32f1x mass_erase 0")};
+    options.verifySections = true;
+
+    const QStringList args = buildGdbArguments(options);
+    const int erasePos = args.indexOf(QStringLiteral("monitor stm32f1x mass_erase 0"));
+    const int loadPos = args.indexOf(QStringLiteral("load"));
+    const int verifyPos = args.indexOf(QStringLiteral("compare-sections"));
+    QVERIFY(erasePos > 0);
+    QVERIFY(loadPos > erasePos);
+    QVERIFY(verifyPos > loadPos);
+    QVERIFY(args.contains(QStringLiteral("break main")));   // 主流程不丢
+
+    // 默认值不带擦除/校验：老工程零行为变化
+    GdbSessionOptions plain;
+    plain.elfPath = options.elfPath;
+    const QString plainJoined = buildGdbArguments(plain).join(QLatin1Char(' '));
+    QVERIFY2(!plainJoined.contains(QStringLiteral("mass_erase")), qPrintable(plainJoined));
+    QVERIFY2(!plainJoined.contains(QStringLiteral("compare-sections")), qPrintable(plainJoined));
 }
 
 void TestDebugServer::halfLineIsNotTreatedAsALine()

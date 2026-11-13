@@ -33,6 +33,65 @@ QString debugMonitorResetCommand(DebugBackend backend)
     return QStringLiteral("monitor reset halt");
 }
 
+// OpenOCD 器件家族 → flash 驱动名（mass_erase 命令挂在驱动名下）。与
+// openocdTargetConfig 同一套家族判定，别各写一份正则。
+QString openocdFlashDriver(const QString &deviceName)
+{
+    static const QRegularExpression re(QStringLiteral("^STM32([A-Z]+)(\\d)"),
+                                       QRegularExpression::CaseInsensitiveOption);
+    const QRegularExpressionMatch m = re.match(deviceName.trimmed().toUpper());
+    if (!m.hasMatch())
+        return {};
+    const QString series = m.captured(1);
+    const int digit = m.captured(2).toInt();
+    if (series == QLatin1String("F"))
+        return QStringLiteral("stm32f%1x").arg(digit);
+    if (series == QLatin1String("G"))
+        return QStringLiteral("stm32g%1x").arg(digit);
+    if (series == QLatin1String("L"))
+        return QStringLiteral("stm32l%1x").arg(digit);
+    if (series == QLatin1String("H") && digit == 7)
+        return QStringLiteral("stm32h7x");
+    if (series == QLatin1String("WB"))
+        return QStringLiteral("stm32wbx");
+    return {};
+}
+
+QStringList debugGdbEraseChipCommands(DebugBackend backend, const QString &deviceName)
+{
+    switch (backend) {
+    case DebugBackend::JLink:
+        // J-Link GDB Server：monitor flash erase = 全片擦除。真机实测（V8.12g）：
+        // monitor erase 已不存在（server 回 "Target does not support this command"），
+        // monitor help 列出的命令是 "flash erase"。
+        return {QStringLiteral("monitor flash erase")};
+    case DebugBackend::OpenOcd: {
+        const QString driver = openocdFlashDriver(deviceName);
+        if (driver.isEmpty())
+            return {};
+        // mass_erase 要求目标停机：gdb attach 不保证已 halt，先复位停住再擦
+        return {QStringLiteral("monitor reset halt"),
+                QStringLiteral("monitor %1 mass_erase 0").arg(driver)};
+    }
+    case DebugBackend::PyOcd:
+        // gdbserver 没有 erase monitor 命令：走 pyocd erase --chip 预擦除进程
+        break;
+    }
+    return {};
+}
+
+QStringList buildPyocdEraseArguments(const QString &targetName, const QString &packPath,
+                                     const QString &probeUid)
+{
+    QStringList args{QStringLiteral("erase"), QStringLiteral("--chip"),
+                     QStringLiteral("--target"), targetName};
+    if (!packPath.isEmpty())
+        args << QStringLiteral("--pack") << packPath;
+    if (!probeUid.isEmpty())
+        args << QStringLiteral("--uid") << probeUid;
+    return args;
+}
+
 // 器件家族 → target cfg：覆盖 xpack 0.12 自带 scripts/target 里的 STM32 全家族。
 // L0/L1 的 cfg 文件名没有 x（stm32l0.cfg），别顺手写成 stm32l0x.cfg。
 QString openocdTargetConfig(const QString &deviceName)
@@ -305,8 +364,13 @@ QStringList buildGdbArguments(const GdbSessionOptions &options)
                       : QStringLiteral("target remote localhost:%1").arg(options.gdbPort));
     if (!options.monitorCommand.isEmpty())
         commands << options.monitorCommand;
+    // 全芯片擦除必须在 load 之前：先抹平整片 flash，load 再从零写
+    for (const QString &erase : options.eraseCommands)
+        commands << erase;
     if (options.loadImage)
         commands << QStringLiteral("load");
+    if (options.verifySections)
+        commands << QStringLiteral("compare-sections");
     commands << QStringLiteral("break main") << QStringLiteral("continue")
              << QStringLiteral("info registers pc") << QStringLiteral("bt");
 

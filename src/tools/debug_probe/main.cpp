@@ -9,12 +9,23 @@
 //
 //   mcupack_debug --elf <elf> --gdb <arm-none-eabi-gdb> --target STM32F103ZET6
 //                 [--backend pyocd|jlink|openocd] [--pack <pack>] [--port 3333]
+//                 [--uid <sn>]                            // 钉死探针（D30）；pyOCD 没给会自动扫
 //                 [--server <exe> --server-args "a;b;c"]   // 自定义 server（QEMU 冒烟用这个）
-//                 [--no-monitor] [--no-load] [--timeout 30] [--dry-run]
+//                 [--no-monitor] [--no-load] [--verify] [--erase sector|chip]
+//                 [--timeout 30] [--dry-run]
+//
+// --erase chip：全芯片擦除（Keil "Erase Full Chip" 对标）。pyOCD 走独立预擦除进程
+// （pyocd erase --chip）；J-Link/OpenOCD 走 gdb monitor 命令（flash erase / mass_erase）。
+// --verify：load 后追加 compare-sections（Keil Verify Code Download 对标）。
+//
+// pyOCD 带 --uid 的另一个理由：无 uid 的 pyocd 子命令会打印探针表，0.46 冻结版在
+// GBK 控制台打尾部 ✔/✖ 时 UnicodeEncodeError 崩掉（退出码 1）。带 uid 就不打印表，
+// 彻底绕开。所以没给 --uid 时先用 ProbeDetector 扫一遍，把 uid 钉进所有 pyocd 命令。
 //
 // 退出码：0 命中 main / 2 server 起不来 / 3 gdb 超时 / 4 没命中断点 / 5 参数错误
 
 #include "debugserver/debug_server_supervisor.h"
+#include "probe/probe_detector.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -67,9 +78,9 @@ void usage()
 {
     out() << "mcupack_debug --elf <elf> --gdb <gdb> --target <device>\n"
           << "  [--backend pyocd|jlink|openocd] [--probe-kind cmsis-dap|stlink|jlink]\n"
-          << "  [--pack <pack>] [--port 3333]\n"
+          << "  [--pack <pack>] [--port 3333] [--uid <sn>]\n"
           << "  [--server <exe> --server-args \"a;b;c\"] [--no-monitor] [--no-load]\n"
-          << "  [--timeout 30] [--dry-run]\n"
+          << "  [--verify] [--erase sector|chip] [--timeout 30] [--dry-run]\n"
           << Qt::endl;
 }
 
@@ -87,11 +98,14 @@ int main(int argc, char **argv)
     QString serverArgs;
     QString backendName = QStringLiteral("pyocd");
     QString probeKind;
+    QString uidOption;
     int port = 3333;
     int timeoutSec = 30;
     int warmupMs = 800;
     bool noMonitor = false;
     bool noLoad = false;
+    bool verify = false;
+    bool eraseChip = false;
     bool dryRun = false;
 
     const QStringList args = app.arguments().mid(1);
@@ -110,6 +124,8 @@ int main(int argc, char **argv)
             backendName = next();
         } else if (a == QLatin1String("--probe-kind")) {
             probeKind = next();   // OpenOCD 的 interface 选型：cmsis-dap / stlink / jlink
+        } else if (a == QLatin1String("--uid")) {
+            uidOption = next();   // D30：多探针钉死哪一块；pyOCD 空着会自动扫
         } else if (a == QLatin1String("--port")) {
             port = next().toInt();
         } else if (a == QLatin1String("--timeout")) {
@@ -124,6 +140,18 @@ int main(int argc, char **argv)
             noMonitor = true;
         } else if (a == QLatin1String("--no-load")) {
             noLoad = true;
+        } else if (a == QLatin1String("--verify")) {
+            verify = true;
+        } else if (a == QLatin1String("--erase")) {
+            const QString mode = next();
+            if (mode.compare(QLatin1String("chip"), Qt::CaseInsensitive) == 0)
+                eraseChip = true;
+            else if (mode.compare(QLatin1String("sector"), Qt::CaseInsensitive) == 0)
+                eraseChip = false;
+            else {
+                out() << "--erase 只认 sector / chip：" << mode << Qt::endl;
+                return 5;
+            }
         } else if (a == QLatin1String("--dry-run")) {
             dryRun = true;
         } else if (a == QLatin1String("--help") || a == QLatin1String("-h")) {
@@ -167,15 +195,41 @@ int main(int argc, char **argv)
         const QString gdbDir = QFileInfo(gdbPath).absolutePath();
         // gcc 在 <toolRoot>/sdk/gcc-x.y/bin，上溯三级到 toolRoot
         const QString toolRoot = QDir(gdbDir + QStringLiteral("/../../..")).absolutePath();
-        const QString serverPath = resolveDebugServerExecutable(backend, gdbDir, toolRoot);
+
+        // pyOCD 没给 --uid：先扫一遍探针把 uid 钉死。这不只是 D30 多探针的事 ——
+        // 无 uid 的 pyocd 子命令会打探针表，冻结版 0.46 在 GBK 控制台打尾部 ✖ 直接崩
+        // （UnicodeEncodeError），带 uid 的命令根本不打印表，从根上绕开。
+        QString uid = uidOption;
+        if (backend == DebugBackend::PyOcd && uid.isEmpty()) {
+            ProbeDetector detector(ProbeDetector::defaultBackends(toolRoot));
+            for (const ProbeScanResult &r : detector.scanAll()) {
+                if (!r.ok)
+                    continue;
+                for (const ProbeInfo &p : r.probes) {
+                    if (p.kind == ProbeKind::PyOcd && !p.uniqueId.isEmpty()) {
+                        uid = p.uniqueId;
+                        break;
+                    }
+                }
+                if (!uid.isEmpty())
+                    break;
+            }
+            if (uid.isEmpty())
+                out() << "[probe] 没扫到 pyOCD 探针的 uid，命令行不带 --uid 直接交给后端挑"
+                      << Qt::endl;
+            else
+                out() << "[probe] 自动选定 pyOCD 探针 uid: " << uid << Qt::endl;
+        }
+
         DebugServerRequest req;
         req.backend = backend;
-        req.executable = serverPath;
+        req.executable = resolveDebugServerExecutable(backend, gdbDir, toolRoot);
         req.targetName = targetName;
         req.packPath = packPath;
         req.gdbPort = port;
         req.freezeWatchdog = true;
         req.probeKind = probeKind;
+        req.probeUid = uid;
         plan = buildDebugServerPlan(req);
     }
     if (!plan.isValid()) {
@@ -191,9 +245,64 @@ int main(int argc, char **argv)
     gdbOptions.useExtendedRemote = true;
     gdbOptions.monitorCommand = noMonitor ? QString() : debugMonitorResetCommand(backend);
     gdbOptions.loadImage = !noLoad;
+    gdbOptions.verifySections = verify;
+
+    // 全芯片擦除（eraseMode=chip，Keil "Erase Full Chip" 对标）：pyOCD 的 gdbserver
+    // 没有 erase monitor 命令 → 起 gdbserver 之前先跑一个 pyocd erase --chip 进程；
+    // J-Link/OpenOCD 在 gdb 会话里发 monitor 方言命令（见 debugGdbEraseChipCommands）。
+    QStringList eraseCommands;
+    QStringList pyocdEraseArgs;
+    if (eraseChip && backend == DebugBackend::PyOcd) {
+        if (plan.customCommandLine) {
+            out() << "[erase] 自定义 server 场景没有 pyOCD 可执行文件，全芯片擦除已跳过" << Qt::endl;
+        } else {
+            // plan.executable 就是 pyocd.exe：gdbserver 是它的子命令，erase 也是
+            pyocdEraseArgs = buildPyocdEraseArguments(targetName, packPath, plan.probeUid);
+        }
+    } else if (eraseChip) {
+        eraseCommands = debugGdbEraseChipCommands(backend, targetName);
+        if (eraseCommands.isEmpty())
+            out() << "[erase] 器件 " << targetName << " 认不出 flash 驱动，回退区域擦除" << Qt::endl;
+    }
+    gdbOptions.eraseCommands = eraseCommands;
+
+    if (!pyocdEraseArgs.isEmpty()) {
+        out() << "[erase] " << plan.executable << ' ' << pyocdEraseArgs.join(QLatin1Char(' '))
+              << Qt::endl;
+        QProcess eraseProc;
+        eraseProc.setProgram(plan.executable);
+        eraseProc.setArguments(pyocdEraseArgs);
+        eraseProc.setProcessChannelMode(QProcess::MergedChannels);
+        eraseProc.setProcessEnvironment(debugServerProcessEnvironment());
+        eraseProc.start();
+        // 512K flash 的整片擦除在慢速 SWD 下可能要几十秒，给足窗口
+        if (!eraseProc.waitForStarted(5000)) {
+            out() << "[erase] 起不来：" << eraseProc.errorString() << Qt::endl;
+            return 2;
+        }
+        if (!eraseProc.waitForFinished(120000)) {
+            eraseProc.kill();
+            eraseProc.waitForFinished(2000);
+            out() << "[erase] 120 秒内没结束（探针没连上/器件选错？）" << Qt::endl;
+            return 2;
+        }
+        for (const QString &line : QString::fromLocal8Bit(eraseProc.readAllStandardOutput())
+                                      .split(QLatin1Char('\n'))) {
+            if (!line.trimmed().isEmpty())
+                out() << "[erase] " << line << Qt::endl;
+        }
+        if (eraseProc.exitCode() != 0) {
+            out() << "[erase] pyocd erase --chip 失败（退出码 " << eraseProc.exitCode() << "）"
+                  << Qt::endl;
+            return 2;
+        }
+        out() << "[erase] 全芯片擦除完成" << Qt::endl;
+    }
 
     if (dryRun) {
         out() << "[server] " << plan.executable << ' ' << plan.arguments.join(QLatin1Char(' ')) << Qt::endl;
+        if (!eraseCommands.isEmpty())
+            out() << "[erase] " << eraseCommands.join(QLatin1Char(' ')) << Qt::endl;
         out() << "[gdb] " << gdbPath << ' ' << buildGdbArguments(gdbOptions).join(QLatin1Char(' ')) << Qt::endl;
         return 0;
     }

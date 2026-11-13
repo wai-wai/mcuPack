@@ -45,6 +45,7 @@ constexpr const char *kLastProbeSerial  = "debug/lastProbeSerial";
 constexpr const char *kPortBase         = "debug/portBase";
 constexpr const char *kFreezeWatchdog   = "debug/freezeWatchdog";
 constexpr const char *kFlashVerify      = "debug/flashVerify";
+constexpr const char *kEraseMode        = "debug/eraseMode";
 constexpr const char *kDebugTimeout     = "debug/timeoutSec";
 
 constexpr const char *kOffline          = "net/offlineMode";
@@ -316,6 +317,7 @@ DebugOptions DebugSettings::read() const
     opt.portBase = (port < 1024 || port > 65500) ? 3333 : port;
     opt.freezeWatchdog = flag(kFreezeWatchdog, true);
     opt.flashVerify = flag(kFlashVerify, true);
+    opt.eraseMode = str(kEraseMode, QStringLiteral("sector"));
     const int timeout = number(kDebugTimeout, 30);
     opt.timeoutSec = timeout <= 0 ? 30 : timeout;
     return opt;
@@ -331,6 +333,7 @@ void DebugSettings::write(const DebugOptions &opt)
     putIfNotDefault(kPortBase, opt.portBase, def.portBase);
     putIfNotDefault(kFreezeWatchdog, opt.freezeWatchdog, def.freezeWatchdog);
     putIfNotDefault(kFlashVerify, opt.flashVerify, def.flashVerify);
+    putIfNotDefault(kEraseMode, opt.eraseMode, def.eraseMode);
     putIfNotDefault(kDebugTimeout, opt.timeoutSec, def.timeoutSec);
 }
 

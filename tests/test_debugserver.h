@@ -26,6 +26,8 @@ private slots:
     void gdbArgumentsUseThePortServerActuallyListens();
     void gdbArgumentsHonourNoLoadAndNoMonitor();
     void monitorResetCommandMatchesServerDialect();
+    void chipEraseCommandsMatchBackendDialect();
+    void gdbArgumentsEraseBeforeLoadAndVerifyAfter();
     void halfLineIsNotTreatedAsALine();
     void listeningPortIgnoresUnrelatedNumbers();
 

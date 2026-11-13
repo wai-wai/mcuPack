@@ -42,6 +42,7 @@ public:
     QString backend() const;          // pyocd / jlink / openocd
     QString probeSerial() const;      // 空 = 自动选
     QString connectMode() const;      // auto / under-reset / pre-reset（M47）
+    QString eraseMode() const;        // sector（区域擦除）/ chip（全芯片擦除）
     int portBase() const;
     bool freezeWatchdog() const;
     bool flashVerify() const;
@@ -59,6 +60,7 @@ private:
     QLineEdit *m_serial = nullptr;
     QComboBox *m_probeCombo = nullptr;
     QComboBox *m_connect = nullptr;
+    QComboBox *m_erase = nullptr;
     QSpinBox *m_port = nullptr;
     QSpinBox *m_timeout = nullptr;
     QCheckBox *m_freeze = nullptr;

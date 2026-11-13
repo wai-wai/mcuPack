@@ -110,6 +110,7 @@ McuProject McuProject::parse(const QByteArray &json)
         p.debug.portBase = dbg.value(QStringLiteral("portBase")).toInt(p.debug.portBase);
         p.debug.freezeWatchdog = dbg.value(QStringLiteral("freezeWatchdog")).toBool(true);
         p.debug.flashVerify = dbg.value(QStringLiteral("flashVerify")).toBool(true);
+        p.debug.eraseMode = dbg.value(QStringLiteral("eraseMode")).toString(p.debug.eraseMode);
         p.debug.timeoutSec = dbg.value(QStringLiteral("timeoutSec")).toInt(p.debug.timeoutSec);
     }
 

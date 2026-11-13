@@ -329,6 +329,7 @@ void GeneratorTests::generateF103Ze()
     QCOMPARE(dbg.value(QStringLiteral("portBase")).toInt(), 3333);
     QVERIFY(dbg.value(QStringLiteral("freezeWatchdog")).toBool());
     QVERIFY(dbg.value(QStringLiteral("flashVerify")).toBool());
+    QCOMPARE(dbg.value(QStringLiteral("eraseMode")).toString(), QStringLiteral("sector"));
     QCOMPARE(dbg.value(QStringLiteral("timeoutSec")).toInt(), 30);
     QVERIFY(dbg.contains(QStringLiteral("probeSerial")));
 
@@ -769,6 +770,7 @@ void GeneratorTests::generatedProjectJsonReadsBack()
     req.portBase = 3344;
     req.freezeWatchdog = false;
     req.flashVerify = false;
+    req.eraseMode = QStringLiteral("chip");
     req.debugTimeoutSec = 45;
 
     const App::GenerationResult res = App::ProjectGenerator::generate(req);
@@ -799,6 +801,7 @@ void GeneratorTests::generatedProjectJsonReadsBack()
     QCOMPARE(p.debug.portBase, 3344);
     QVERIFY(!p.debug.freezeWatchdog);
     QVERIFY(!p.debug.flashVerify);
+    QCOMPARE(p.debug.eraseMode, QStringLiteral("chip"));
     QCOMPARE(p.debug.timeoutSec, 45);
 
     // 坏输入：不是 mcupack/1、不是 JSON、device.name 空 —— 一律 valid=false 且有原因

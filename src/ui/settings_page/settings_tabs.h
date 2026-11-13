@@ -120,6 +120,7 @@ private:
     QSpinBox *m_portBase = nullptr;
     QCheckBox *m_freezeWatchdog = nullptr;
     QCheckBox *m_flashVerify = nullptr;
+    QComboBox *m_eraseMode = nullptr;
     QSpinBox *m_debugTimeout = nullptr;
 };
 

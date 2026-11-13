@@ -39,6 +39,7 @@ private slots:
     void splMainUsesSplApis();
     void llMainUsesLlApis();
     void halMainDefinesSysTickHandler();
+    void regMainDelayFollowsCoreClock();
     void halConfTrimsModuleSwitches();
 };
 
@@ -326,6 +327,21 @@ void TestRenderer::halMainDefinesSysTickHandler()
     QVERIFY(mainC.contains(QStringLiteral("GPIO_MODE_OUTPUT_PP")));
     QVERIFY(mainC.contains(QStringLiteral("#define LED_ON    GPIO_PIN_RESET")));
     QVERIFY(mainC.contains(QStringLiteral("HAL_Delay(200u);")));
+}
+
+// 闪烁修复（v2.45）：delay 值必须随主频走（SystemCoreClock/32 ≈ 250 ms 半周期），
+// 不能回到旧的 200000 固定值——72 MHz 下只有 ~20 ms，25 Hz 翻转肉眼看是常亮。
+void TestRenderer::regMainDelayFollowsCoreClock()
+{
+    GenerationRequest req;
+    req.ledPort = QStringLiteral("E");
+    req.ledPin = 5;
+    req.ledActiveLow = true;
+    const Domain::CM3F1Profile profile;
+    const QString mainC = ProjectRenderer::mainSource(
+        profile, QStringLiteral("stm32f10x.h"), QStringLiteral("STM32F103ZE"), req);
+    QVERIFY(mainC.contains(QStringLiteral("delay(SystemCoreClock / 32u);")));
+    QVERIFY(!mainC.contains(QStringLiteral("delay(200000u);")));
 }
 
 // conf 模板裁剪：只留本模板用的 7 个模块，注释态的模块也不许被误开

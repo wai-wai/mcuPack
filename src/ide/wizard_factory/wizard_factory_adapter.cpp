@@ -132,6 +132,7 @@ Utils::Result<Core::GeneratedFiles> WizardFactoryAdapter::generateFiles(const QW
     req.portBase = debugPage->portBase();
     req.freezeWatchdog = debugPage->freezeWatchdog();
     req.flashVerify = debugPage->flashVerify();
+    req.eraseMode = debugPage->eraseMode();
     req.debugTimeoutSec = debugPage->debugTimeoutSec();
 
     if (req.outputDir.isEmpty())

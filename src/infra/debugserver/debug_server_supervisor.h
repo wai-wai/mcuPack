@@ -33,6 +33,18 @@ DebugBackend debugBackendFromName(const QString &name);  // 认不出 → PyOcd�
 // 丢弃后目标保持原状态，main 断点等不到，F5 表现为"停在任意旧位置、单步挂死"。
 QString debugMonitorResetCommand(DebugBackend backend);
 
+// 全芯片擦除（eraseMode=chip）的 gdb monitor 命令，**按后端方言**：
+// J-Link 是 "monitor flash erase"；OpenOCD 是 "<driver> mass_erase 0"（驱动名按器件
+// 家族推，认不出/不支持的家族返回空，调用方回退区域擦除并提示）；
+// pyOCD 的 gdbserver 没有 erase monitor 命令 → 返回空，改走 buildPyocdEraseArguments
+// 的独立预擦除进程（pyocd erase --chip）。
+QStringList debugGdbEraseChipCommands(DebugBackend backend, const QString &deviceName);
+
+// 全芯片擦除的 pyOCD 预擦除命令行参数（可执行文件用 resolveDebugServerExecutable
+// 拿 pyocd.exe）。仅当 backend==PyOcd 时非空。
+QStringList buildPyocdEraseArguments(const QString &targetName, const QString &packPath,
+                                     const QString &probeUid);
+
 // OpenOCD 器件家族 → target cfg（相对 openocd scripts 目录，如 "target/stm32f1x.cfg"）。
 // 认不出的家族返回空（plan 直接报错，不拼一条必失败的命令行）。
 QString openocdTargetConfig(const QString &deviceName);
@@ -116,7 +128,11 @@ struct GdbSessionOptions
     bool useExtendedRemote = true;
     // 复位停住命令按 server 后端方言给（debugMonitorResetCommand）；空 = 不发
     QString monitorCommand = QStringLiteral("monitor reset halt");
+    // 全芯片擦除的 monitor 命令（debugGdbEraseChipCommands），在 load 之前发；空 = 跳过
+    QStringList eraseCommands;
     bool loadImage = true;
+    // 烧录后校验：load 完追加 gdb "compare-sections"（Keil Verify Code Download 对标）
+    bool verifySections = false;
 };
 
 QStringList buildGdbArguments(const GdbSessionOptions &options);

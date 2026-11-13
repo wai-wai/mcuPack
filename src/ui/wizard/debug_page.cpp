@@ -67,6 +67,12 @@ DebugPage::DebugPage(App::SettingsStore &settings, QWidget *parent)
                        QStringLiteral("pre-reset"));
     m_connect->setCurrentIndex(0);
 
+    m_erase = new QComboBox(this);
+    m_erase->setObjectName(QStringLiteral("debugEraseMode"));
+    m_erase->addItem(tr("区域擦除（按扇区，速度快）"), QStringLiteral("sector"));
+    m_erase->addItem(tr("全芯片擦除（整片抹平，慢；换镜像/救砖用）"), QStringLiteral("chip"));
+    m_erase->setCurrentIndex(settings.debug().read().eraseMode == QLatin1String("chip") ? 1 : 0);
+
     m_port = new QSpinBox(this);
     m_port->setRange(1024, 65535);
     m_port->setValue(settings.debug().read().portBase);
@@ -97,6 +103,7 @@ DebugPage::DebugPage(App::SettingsStore &settings, QWidget *parent)
     form->addRow(tr("探针："), m_serial);
     form->addRow(QString(), probeRow);
     form->addRow(tr("连接模式："), m_connect);
+    form->addRow(tr("烧录擦除："), m_erase);
     form->addRow(tr("GDB Server 起始端口："), m_port);
     form->addRow(tr("调试超时："), m_timeout);
     form->addRow(QString(), m_freeze);
@@ -148,6 +155,11 @@ QString DebugPage::probeSerial() const
 QString DebugPage::connectMode() const
 {
     return m_connect->currentData().toString();
+}
+
+QString DebugPage::eraseMode() const
+{
+    return m_erase->currentData().toString();
 }
 
 int DebugPage::portBase() const

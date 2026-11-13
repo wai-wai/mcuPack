@@ -672,6 +672,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
     dbg[QStringLiteral("portBase")] = req.portBase;
     dbg[QStringLiteral("freezeWatchdog")] = req.freezeWatchdog;
     dbg[QStringLiteral("flashVerify")] = req.flashVerify;
+    dbg[QStringLiteral("eraseMode")] = req.eraseMode;
     dbg[QStringLiteral("timeoutSec")] = req.debugTimeoutSec;
     root[QStringLiteral("debug")] = dbg;
 

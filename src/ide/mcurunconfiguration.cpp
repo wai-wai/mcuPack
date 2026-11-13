@@ -132,6 +132,11 @@ Utils::CommandLine McuRunConfiguration::debugCommandLine() const
     // 这里照搬即可；旧工程没有这个字段时留给 mcupack_debug 自行报错。
     if (!m_data.devicePackPath.isEmpty())
         args << QStringLiteral("--pack") << m_data.devicePackPath;
+    // 擦除方式与烧录校验：默认值不传，mcupack_debug 的行为保持原样
+    if (m_data.debug.flashVerify)
+        args << QStringLiteral("--verify");
+    if (m_data.debug.eraseMode.compare(QLatin1String("chip"), Qt::CaseInsensitive) == 0)
+        args << QStringLiteral("--erase") << QStringLiteral("chip");
     return Utils::CommandLine(Utils::FilePath::fromString(tool), args);
 }
 

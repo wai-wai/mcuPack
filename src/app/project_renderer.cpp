@@ -388,6 +388,8 @@ QString mainSource(const Domain::ICoreProfile &profile, const QString &deviceHea
         out << QStringLiteral("}");
         out << QString();
     }
+    out << QStringLiteral("/* 忙等延时：SystemCoreClock/32 ≈ 250 ms 半周期（-O0 下 volatile 循环");
+    out << QStringLiteral(" * 一圈约 8 个周期），肉眼可见；时钟降级/换主频后自动跟随，不用重算 */");
     out << QStringLiteral("static void delay(volatile uint32_t n)");
     out << QStringLiteral("{");
     out << QStringLiteral("    while (n--) {");
@@ -418,7 +420,7 @@ QString mainSource(const Domain::ICoreProfile &profile, const QString &deviceHea
         out << QStringLiteral("        led_toggle();");
         out << QStringLiteral("        printf(\"[mcupack] tick\\r\\n\");");
     }
-    out << QStringLiteral("        delay(200000u);");
+    out << QStringLiteral("        delay(SystemCoreClock / 32u);");
     out << QStringLiteral("    }");
     out << QStringLiteral("}");
     return out.join(kCrLf) + kCrLf;
@@ -481,7 +483,7 @@ QStringList delayLoopLines(bool hasLed)
         loop << QStringLiteral("        led_toggle();");
         loop << QStringLiteral("        printf(\"[mcupack] tick\\r\\n\");");
     }
-    loop << QStringLiteral("        delay(200000u);");
+    loop << QStringLiteral("        delay(SystemCoreClock / 32u);");
     return loop;
 }
 
