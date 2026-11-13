@@ -572,6 +572,139 @@ void GeneratorTests::generateSplLlHalProjects()
     }
 }
 
+// v2.47（M67 F4 全模板落地）：F4 家族端到端——家族特征、目录分支、资产路径、
+// conf 头名、器件 define、LL 的 AHB1/AF7/四参波特率、HAL 的 Alternate。
+// 文本断言；能不能编过由 build.ps1 -Test 的 *-f4 真编译门保证。
+void GeneratorTests::generateF407Ve()
+{
+    // ---- 家族特征与目录分支（不依赖 pack）----
+    const App::FamilyTraits f4 = App::familyTraitsFor(QStringLiteral("STM32F407VET6"));
+    QCOMPARE(f4.key, QStringLiteral("f4"));
+    QVERIFY(f4.halPrefix == QStringLiteral("stm32f4xx_") && !f4.supportsSpl
+            && f4.gpioHasAlternate);
+    const App::FamilyTraits f1 = App::familyTraitsFor(QStringLiteral("STM32F103ZET6"));
+    QCOMPARE(f1.key, QStringLiteral("f1"));
+    QVERIFY(f1.supportsSpl && f1.splPrefix == QStringLiteral("stm32f10x_"));
+    // F4 器件 define：整线覆盖（密度位不参与分派）；F1 仍按密度
+    Domain::DeviceDescriptor dev;
+    dev.name = QStringLiteral("STM32F407VET6");
+    QCOMPARE(App::TemplateCatalog::cubeDeviceDefine(dev), QStringLiteral("STM32F407xx"));
+    dev.name = QStringLiteral("STM32F411CEU6");
+    QCOMPARE(App::TemplateCatalog::cubeDeviceDefine(dev), QStringLiteral("STM32F411xx"));
+    // F4 外设目录：SPL 字段整族置空；bkp 消失；fsmc 走 ll_fsmc；i2c 带 _ex；
+    // cec 的 HAL 在（F1 的 supportsSpl 收口块不能挡它）
+    const QVector<App::PeripheralModule> f4Cat =
+        App::TemplateCatalog::peripheralCatalog(QStringLiteral("f4"));
+    QVERIFY(f4Cat.size() >= 14);
+    for (const App::PeripheralModule &m : f4Cat)
+        QVERIFY2(m.splSource.isEmpty() && m.splHeader.isEmpty()
+                     && m.splExtraSources.isEmpty(),
+                 qPrintable(QStringLiteral("F4 目录行 %1 不应带 SPL 字段").arg(m.key)));
+    QVERIFY(App::TemplateCatalog::peripheralFor(QStringLiteral("bkp"), QStringLiteral("f4"))
+            == nullptr);
+    const App::PeripheralModule *fsmc =
+        App::TemplateCatalog::peripheralFor(QStringLiteral("fsmc"), QStringLiteral("f4"));
+    QVERIFY(fsmc && fsmc->llSource == QStringLiteral("Src/stm32f4xx_ll_fsmc.c"));
+    const App::PeripheralModule *i2c =
+        App::TemplateCatalog::peripheralFor(QStringLiteral("i2c"), QStringLiteral("f4"));
+    QVERIFY(i2c && i2c->halExtraSources.contains(QStringLiteral("Src/stm32f4xx_hal_i2c_ex.c")));
+    QVERIFY(App::TemplateCatalog::peripheralFor(QStringLiteral("cec"), QStringLiteral("f4"))
+                ->halSource == QStringLiteral("Src/stm32f4xx_hal_cec.c"));
+
+    // ---- 端到端（真 pack + Cube F4）----
+    const QString pack = repoRoot() + QStringLiteral("/tools/Keil.STM32F4xx_DFP.2.17.1.pack");
+    const QString cube = repoRoot() + QStringLiteral("/tools/sdk/cube");
+    if (!QFileInfo::exists(pack))
+        QSKIP(qPrintable(QStringLiteral("本机没有 F4 DFP pack：") + pack));
+    if (!QFileInfo::exists(cube + QStringLiteral("/stm32f4xx-hal-driver")))
+        QSKIP(qPrintable(QStringLiteral("本机没有 Cube F4 资产：") + cube));
+
+    // 注意：lambda 里不能用 QVERIFY（宏里的 return; 与非 void 返回冲突），错误带出去；
+    // QTemporaryDir 不可拷贝（QVector 装不下），用 std::vector<unique_ptr> 保活到断言结束
+    auto gen = [&pack, &cube](App::TemplateKind kind,
+                              std::vector<std::unique_ptr<QTemporaryDir>> *keep,
+                              QString *mainOut, QString *cmakeOut) -> QString {
+        keep->push_back(std::make_unique<QTemporaryDir>());
+        if (!keep->back()->isValid())
+            return {};
+        App::GenerationRequest req;
+        req.packPath = pack;
+        req.deviceName = QStringLiteral("STM32F407VE");
+        req.outputDir = keep->back()->path();
+        req.kind = kind;
+        req.gccDir = repoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+        req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+        req.cmsisIncludeDir = cmsisInclude();
+        req.cubeDir = cube;
+        req.ledPort = QStringLiteral("A");
+        req.ledPin = 5;
+        req.ledActiveLow = true;
+        const App::GenerationResult res = App::ProjectGenerator::generate(req);
+        if (!res.ok) {
+            *cmakeOut = res.message;
+            return {};
+        }
+        const QString out = keep->back()->path();
+        *mainOut = readFile(out + QStringLiteral("/src/user/main.c"));
+        *cmakeOut = readFile(out + QStringLiteral("/CMakeLists.txt"));
+        return out;
+    };
+
+    // HAL：f4 conf 头/msp、器件头三件套、AF 矩阵补丁
+    {
+        std::vector<std::unique_ptr<QTemporaryDir>> keep;
+        QString mainC, msg;
+        const QString out = gen(App::TemplateKind::Hal, &keep, &mainC, &msg);
+        QVERIFY2(!out.isEmpty(), qPrintable(msg));
+        QVERIFY(QFileInfo::exists(out + QStringLiteral("/include/vendor/stm32f4xx.h")));
+        QVERIFY(QFileInfo::exists(out + QStringLiteral("/include/vendor/stm32f407xx.h")));
+        QVERIFY(QFileInfo::exists(out + QStringLiteral("/include/vendor/system_stm32f4xx.h")));
+        QVERIFY(QFileInfo::exists(out + QStringLiteral("/src/hal/stm32f4xx_hal_uart.c")));
+        QVERIFY(QFileInfo::exists(out + QStringLiteral("/include/vendor/stm32f4xx_hal_conf.h")));
+        QVERIFY(mainC.contains(QStringLiteral("gpio.Alternate = GPIO_AF7_USART1;")));
+        QVERIFY(mainC.contains(QStringLiteral("HAL_UART_Init(&huart);")));
+        QVERIFY(mainC.contains(QStringLiteral("LL_AHB1_GRP1")) == false); // HAL 不该混 LL
+        QVERIFY(msg.contains(QStringLiteral("STM32F407xx"))); // gen 成功时 msg 是 CMakeLists 内容
+    }
+    // LL：AHB1 GPIO 时钟、AF7、四参 SetBaudRate（F4 的 16 倍过采样签名）
+    {
+        std::vector<std::unique_ptr<QTemporaryDir>> keep;
+        QString mainC, cmake;
+        const QString out = gen(App::TemplateKind::Ll, &keep, &mainC, &cmake);
+        QVERIFY2(!out.isEmpty(), qPrintable(cmake));
+        QVERIFY(QFileInfo::exists(out + QStringLiteral("/src/ll/stm32f4xx_ll_gpio.c")));
+        QVERIFY(QFileInfo::exists(out + QStringLiteral("/src/ll/mcu_presc_tables.c")));
+        QVERIFY(mainC.contains(QStringLiteral(
+            "LL_AHB1_GRP1_EnableClock(LL_AHB1_GRP1_PERIPH_GPIOA);")));
+        QVERIFY(mainC.contains(QStringLiteral("LL_GPIO_SetAFPin_0_7(GPIOA, LL_GPIO_PIN_9, LL_GPIO_AF_7);")));
+        QVERIFY(mainC.contains(QStringLiteral(
+            "LL_USART_SetBaudRate(USART1, clocks.PCLK2_Frequency, LL_USART_OVERSAMPLING_16, 115200u);")));
+        QVERIFY(cmake.contains(QStringLiteral("STM32F407xx")));
+    }
+}
+
+// v2.47：SPL 对 F4 拒绝生成——报人话（没有标准外设库），不产出半成品
+void GeneratorTests::splRejectedOnF4()
+{
+    const QString pack = repoRoot() + QStringLiteral("/tools/Keil.STM32F4xx_DFP.2.17.1.pack");
+    if (!QFileInfo::exists(pack))
+        QSKIP(qPrintable(QStringLiteral("本机没有 F4 DFP pack：") + pack));
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    App::GenerationRequest req;
+    req.packPath = pack;
+    req.deviceName = QStringLiteral("STM32F407VE");
+    req.outputDir = tmp.path();
+    req.kind = App::TemplateKind::Spl;
+    req.gccDir = repoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+    req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+    req.cmsisIncludeDir = cmsisInclude();
+    const App::GenerationResult res = App::ProjectGenerator::generate(req);
+    QVERIFY2(!res.ok, qPrintable(res.message));
+    QVERIFY(res.message.contains(QStringLiteral("标准外设库")));
+    QVERIFY(res.message.contains(QStringLiteral("LL")));
+}
+
 // v2.46-B 外设导入：勾选的模块真拷进工程、conf 头/宏开好、依赖随行；
 // 不认识的 key 记 warning 但不失败。文本断言（能不能编过由 build.ps1 -Test
 // 的 spl-peri/ll-peri/hal-peri 三组真编译门保证）。

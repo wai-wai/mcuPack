@@ -128,22 +128,30 @@ if ($Test) {
             # 四套模板各过一遍真编译门（§9 P0-4 验收口径：同一 ZET6 工程四套全编过）。
             # REG 用夹具；SPL 的 StdPeriph 在真实 F1 DFP 里；LL/HAL 的 Cube 资产在
             # tools/sdk/cube。缺哪份资产就跳过哪套——资产齐的机器上四套都必须编过。
+            # v2.47（M67）：F4 组合真编译门（hal/ll/reg + hal-peri）——SPL 对 F4 拒绝，
+            # 由 test_generator 断言，不进编译门。
             $RealPack = Join-Path $SrcDir 'tools\Keil.STM32F1xx_DFP.2.4.0.pack'
+            $RealPackF4 = Join-Path $SrcDir 'tools\Keil.STM32F4xx_DFP.2.17.1.pack'
             $CubeDir = Join-Path $SrcDir 'tools\sdk\cube'
             # v2.46-B：基础集四套 + 勾选外设三套（spl 带 can/misc 随行、hal 带 tim_ex/rtc→pwr
             # 依赖、ll 带 ll_rtc 分频表）——外设导入的资产拷贝/conf 宏/链接依赖全走真编译器验
             $Templates = @(
-                @{ id = 'reg'; pack = $SimPack; cube = $null; peri = $null },
-                @{ id = 'spl'; pack = $RealPack; cube = $null; peri = $null },
-                @{ id = 'll';  pack = $RealPack; cube = $CubeDir; peri = $null },
-                @{ id = 'hal'; pack = $RealPack; cube = $CubeDir; peri = $null },
-                @{ id = 'spl-peri'; pack = $RealPack; cube = $null; peri = 'adc,can,spi,exti' },
-                @{ id = 'll-peri';  pack = $RealPack; cube = $CubeDir; peri = 'adc,rtc,dma' },
-                @{ id = 'hal-peri'; pack = $RealPack; cube = $CubeDir; peri = 'adc,spi,tim,rtc' }
+                @{ id = 'reg'; pack = $SimPack; cube = $null; peri = $null; dev = 'STM32F103ZE'; elf = 'stm32f103ze.elf'; syshdr = 'system_stm32f10x.h' },
+                @{ id = 'spl'; pack = $RealPack; cube = $null; peri = $null; dev = 'STM32F103ZE'; elf = 'stm32f103ze.elf'; syshdr = 'system_stm32f10x.h' },
+                @{ id = 'll';  pack = $RealPack; cube = $CubeDir; peri = $null; dev = 'STM32F103ZE'; elf = 'stm32f103ze.elf'; syshdr = $null },
+                @{ id = 'hal'; pack = $RealPack; cube = $CubeDir; peri = $null; dev = 'STM32F103ZE'; elf = 'stm32f103ze.elf'; syshdr = $null },
+                @{ id = 'spl-peri'; pack = $RealPack; cube = $null; peri = 'adc,can,spi,exti'; dev = 'STM32F103ZE'; elf = 'stm32f103ze.elf'; syshdr = 'system_stm32f10x.h' },
+                @{ id = 'll-peri';  pack = $RealPack; cube = $CubeDir; peri = 'adc,rtc,dma'; dev = 'STM32F103ZE'; elf = 'stm32f103ze.elf'; syshdr = $null },
+                @{ id = 'hal-peri'; pack = $RealPack; cube = $CubeDir; peri = 'adc,spi,tim,rtc'; dev = 'STM32F103ZE'; elf = 'stm32f103ze.elf'; syshdr = $null },
+                @{ id = 'reg-f4'; pack = $RealPackF4; cube = $null; peri = $null; dev = 'STM32F407VE'; elf = 'stm32f407ve.elf'; syshdr = 'system_stm32f4xx.h' },
+                @{ id = 'll-f4';  pack = $RealPackF4; cube = $CubeDir; peri = $null; dev = 'STM32F407VE'; elf = 'stm32f407ve.elf'; syshdr = $null },
+                @{ id = 'hal-f4'; pack = $RealPackF4; cube = $CubeDir; peri = $null; dev = 'STM32F407VE'; elf = 'stm32f407ve.elf'; syshdr = $null },
+                @{ id = 'hal-peri-f4'; pack = $RealPackF4; cube = $CubeDir; peri = 'adc,spi,tim,rtc'; dev = 'STM32F407VE'; elf = 'stm32f407ve.elf'; syshdr = $null }
             )
             $env:Path = (Join-Path (Split-Path $Ninja -Parent) '') + ';' + $GccDir + '\bin;' + (Join-Path $QtRoot 'bin') + ';' + $env:Path
             foreach ($tpl in $Templates) {
-                $tplId = ($tpl.id -replace '-peri$', '')
+                # 标签 → 模板 id：hal-peri / hal-peri-f4 都用 hal 模板
+                $tplId = ($tpl.id -replace '-peri(-f4)?$', '') -replace '-f4$', ''
                 if (-not (Test-Path -LiteralPath $tpl.pack)) {
                     Write-Host ('[test] 跳过 ' + $tpl.id + ' 真编译：没有 pack ' + $tpl.pack) -ForegroundColor Yellow
                     continue
@@ -155,7 +163,7 @@ if ($Test) {
                 $XcOut = Join-Path $env:TEMP ('mcupack-build-xc-' + $tpl.id)
                 if (Test-Path -LiteralPath $XcOut) { Remove-Item -LiteralPath $XcOut -Recurse -Force }
                 Write-Host ('[test] 真交叉编译 [' + $tpl.id + ']：夹具生成 → cmake → arm-none-eabi-gcc ...') -ForegroundColor Cyan
-                $GenArgs = @($tpl.pack, '--device', 'STM32F103ZE', '--out', $XcOut,
+                $GenArgs = @($tpl.pack, '--device', $tpl.dev, '--out', $XcOut,
                     '--hse', '8000000', '--led', 'E5', '--led-active-low',
                     '--template', $tplId, '--gcc', $GccDir,
                     '--toolchain', (Join-Path $SrcDir 'cmake\arm-none-eabi.cmake'), '--force')
@@ -166,9 +174,9 @@ if ($Test) {
 
                 # 生成器必须自己合成这张头：器件头无条件 include 它（M63）；LL/HAL 用 Cube 的
                 # system_stm32f1xx.h（include/vendor），不走合成
-                if ($tplId -eq 'reg' -or $tplId -eq 'spl') {
-                    $SysHeader = Join-Path $XcOut 'include\system_stm32f10x.h'
-                    if (-not (Test-Path -LiteralPath $SysHeader)) { throw "生成工程缺 system_stm32f10x.h：夹具生成的工程编不过" }
+                if ($tpl.syshdr) {
+                    $SysHeader = Join-Path $XcOut ('include\' + $tpl.syshdr)
+                    if (-not (Test-Path -LiteralPath $SysHeader)) { throw ("生成工程缺 " + $tpl.syshdr + "：夹具生成的工程编不过") }
                 }
 
                 Push-Location $XcOut
@@ -179,7 +187,7 @@ if ($Test) {
                     if ($LASTEXITCODE -ne 0) { throw ("真编译失败 [" + $tpl.id + "]（见 build\xc-build-" + $tpl.id + ".log）") }
                 } finally { Pop-Location }
 
-                $XcElf = Join-Path $XcOut 'build\debug\stm32f103ze.elf'
+                $XcElf = Join-Path $XcOut ('build\debug\' + $tpl.elf)
                 if (-not (Test-Path -LiteralPath $XcElf)) { throw ("真编译没有产出 .elf [" + $tpl.id + "]：" + $XcElf + "（后缀由 target 属性给定，见生成器 cmakeListsSource）") }
                 $XcSize = (Get-Item -LiteralPath $XcElf).Length
                 Write-Host ('[test] 真编译 OK [' + $tpl.id + ']  ' + [math]::Round($XcSize / 1KB, 1) + ' KB  ' + $XcElf) -ForegroundColor Green

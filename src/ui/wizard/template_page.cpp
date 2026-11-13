@@ -14,6 +14,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QRadioButton>
+#include <QSet>
 #include <QSpinBox>
 #include <QVBoxLayout>
 
@@ -141,16 +142,11 @@ TemplatePage::TemplatePage(App::SettingsStore &settings, QWidget *parent)
     // ---- v2.46-B 外设导入 ----
     // 勾选框按外设目录生成；某模板没有的模块（如 LL 的 CAN）在 refreshState 里隐藏。
     // REG 直写没有库可导，整组隐藏。
+    // v2.47：目录按器件家族给（F4 无 SPL/BKP 行），器件换家族时在 setDevice 重建。
     m_periphBox = new QGroupBox(tr("外设导入（随库一起拷进工程并开好配置）"), this);
-    QGridLayout *periphGrid = new QGridLayout(m_periphBox);
-    const QVector<App::PeripheralModule> catalog = App::TemplateCatalog::peripheralCatalog();
-    for (int i = 0; i < catalog.size(); ++i) {
-        QCheckBox *cb = new QCheckBox(catalog.at(i).displayName, m_periphBox);
-        cb->setProperty("key", catalog.at(i).key);
-        m_periphChecks.append(cb);
-        periphGrid->addWidget(cb, i / 4, i % 4);
-    }
-    periphGrid->setColumnStretch(4, 1);
+    m_periphGrid = new QGridLayout(m_periphBox);
+    m_periphGrid->setColumnStretch(4, 1);
+    rebuildPeripheralChecks(QStringLiteral("f1"));
 
     QFormLayout *form = new QFormLayout;
     form->addRow(tr("HSE："), hseRow);
@@ -199,9 +195,38 @@ TemplatePage::TemplatePage(App::SettingsStore &settings, QWidget *parent)
     refreshState();
 }
 
+void TemplatePage::rebuildPeripheralChecks(const QString &familyKey)
+{
+    if (m_periphFamily == familyKey)
+        return;
+    m_periphFamily = familyKey;
+    // 记住旧勾选（跨家族重选器件时尽量保住用户选择，家族里没有的 key 自然丢弃）
+    QSet<QString> checked;
+    for (QCheckBox *cb : std::as_const(m_periphChecks))
+        if (cb->isChecked())
+            checked.insert(cb->property("key").toString());
+    for (QCheckBox *cb : std::as_const(m_periphChecks))
+        cb->deleteLater();
+    m_periphChecks.clear();
+    const QVector<App::PeripheralModule> catalog =
+        App::TemplateCatalog::peripheralCatalog(familyKey);
+    for (int i = 0; i < catalog.size(); ++i) {
+        QCheckBox *cb = new QCheckBox(catalog.at(i).displayName, m_periphBox);
+        cb->setProperty("key", catalog.at(i).key);
+        cb->setChecked(checked.contains(catalog.at(i).key));
+        connect(cb, &QCheckBox::toggled, this, &TemplatePage::refreshState);
+        m_periphChecks.append(cb);
+        m_periphGrid->addWidget(cb, i / 4, i % 4);
+    }
+    refreshState();
+}
+
 void TemplatePage::setDevice(const Domain::DeviceDescriptor *device)
 {
     m_ramBytes = device ? device->dataSizeBytes() : 0;
+    // v2.47：器件家族变了就重建外设勾选区（F4 没有 SPL/BKP/Flash/DbgMcu/Sdio 行）
+    rebuildPeripheralChecks(device ? App::familyTraitsFor(device->name).key
+                                   : QStringLiteral("f1"));
     refreshState();
 }
 

@@ -31,6 +31,29 @@ struct CubeDirs
     QString deviceRoot;
 };
 
+// M66 家族特征：从器件名推出的系列级「名字与路径」参数，模板工厂 / 外设目录 /
+// 生成器 / 渲染共用。只放纯数据；碰硬件的代码归内核档案（ICoreProfile），
+// 资产存在性兜底归 missingAssets —— 加家族 = 表里加一行。
+struct FamilyTraits
+{
+    QString key;               // f1 / f4
+    QString halPrefix;         // stm32f1xx_ / stm32f4xx_
+    QString deviceHeader;      // stm32f1xx.h / stm32f4xx.h
+    QString systemHeader;      // system_stm32f1xx.h / system_stm32f4xx.h
+    QString halDriverRepo;     // stm32f1xx-hal-driver / stm32f4xx-hal-driver
+    QString deviceRepo;        // cmsis-device-f1 / cmsis-device-f4
+    bool supportsSpl = false;  // pack 里带 StdPeriph_Driver 的家族（实盘只有 F1）
+    // SPL 专用（supportsSpl=false 时为空）：pack 内前缀与 conf 头名
+    QString splPrefix;         // stm32f10x_ / 空
+    QString splConfHeader;     // stm32f10x_conf.h / 空
+    // HAL GPIO_InitTypeDef 是否带 Alternate 字段（F4 起 AF 矩阵，串口引脚要给 AF 号）
+    bool gpioHasAlternate = false;
+};
+
+// 器件名 → 家族特征。认不出的名字回退 F1（真正的系列门槛在内核档案，
+// 这里只为能推出路径的名字服务）。
+FamilyTraits familyTraitsFor(const QString &deviceName);
+
 struct TemplateSpec
 {
     TemplateKind kind = TemplateKind::Reg;
@@ -67,16 +90,24 @@ struct PeripheralModule
 class TemplateCatalog
 {
 public:
-    static QVector<TemplateSpec> all();
-    static bool find(TemplateKind kind, TemplateSpec *out);
-    static bool findById(const QString &id, TemplateSpec *out);
+    // familyKey 缺省 f1：UI 只列模板名（家族中立）；生成路径的调用方
+    // （生成器/missingAssets）传器件推出的家族 key。
+    static QVector<TemplateSpec> all(const QString &familyKey = QStringLiteral("f1"));
+    static bool find(TemplateKind kind, TemplateSpec *out,
+                     const QString &familyKey = QStringLiteral("f1"));
+    static bool findById(const QString &id, TemplateSpec *out,
+                         const QString &familyKey = QStringLiteral("f1"));
     static QString id(TemplateKind kind);
 
-    // 外设目录（F1 集合；跨系列后改成按系列档案给，本表只做注册样板）
-    static QVector<PeripheralModule> peripheralCatalog();
+    // 外设目录（按家族给路径；LL/HAL 的可用性矩阵 F1/F4 一致，SPL 只有 F1 有）。
+    // 基础集（rcc/gpio/usart + ll utils + hal dma/cortex/flash/uart）不在目录里——
+    // 它们无条件拷贝，目录只管「多勾的」。
+    static QVector<PeripheralModule> peripheralCatalog(
+        const QString &familyKey = QStringLiteral("f1"));
 
     // 按 key 找目录项；找不到返回 nullptr
-    static const PeripheralModule *peripheralFor(const QString &key);
+    static const PeripheralModule *peripheralFor(
+        const QString &key, const QString &familyKey = QStringLiteral("f1"));
 
     // 对指定器件，检查该模板的必需资产是否齐全：
     //   REG/SPL 的资产在 pack 内（按 packEntries 校验）；
@@ -85,9 +116,10 @@ public:
                                      const QStringList &packEntries,
                                      const QString &cubeDir = QString());
 
-    // cubeDir → HAL 驱动 / F1 器件头目录。missingAssets 与生成器共用同一套解析，
-    // 避免"门槛放行、生成找不到"的两套口径。
-    static CubeDirs resolveCubeDirs(const QString &cubeDir);
+    // cubeDir → HAL 驱动 / 器件头目录（按家族解析仓库名与标记文件）。
+    // missingAssets 与生成器共用同一套解析，避免"门槛放行、生成找不到"的两套口径。
+    static CubeDirs resolveCubeDirs(const QString &cubeDir,
+                                    const QString &familyKey = QStringLiteral("f1"));
 
     // LL/HAL 走 Cube 器件头（stm32f1xx.h 按 STM32F103xE 这类 define 分派），
     // 与 pdsc 的 STM32F10X_HD（老式分派）并存。define 从器件名的密度位推出：

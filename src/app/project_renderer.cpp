@@ -619,9 +619,14 @@ QString splMainSource(const Domain::ICoreProfile &profile, const QString &device
 }
 
 // LL：内联函数直配。外设时钟位名翻译成 LL_APB2_GRP1_PERIPH_USART1 这类。
+// 家族差异（M66）：F1 的 GPIO 在 APB2、F4 的 GPIO 在 AHB1；F4 支持 8/16 倍
+// 过采样（SetBaudRate 四参签名）且 AF 矩阵要给引脚 AF 号（USART1/2/3 都是 AF7）。
 QString llMainSource(const Domain::ICoreProfile &profile, const QString &deviceHeader,
-                     const QString &device, const GenerationRequest &req)
+                     const QString &device, const GenerationRequest &req,
+                     const FamilyTraits &fam)
 {
+    const bool isF4 = fam.key == QLatin1String("f4");
+    const QString gpioBus = isF4 ? QStringLiteral("AHB1_GRP1") : QStringLiteral("APB2_GRP1");
     const bool hasLed = !req.ledPort.isEmpty() && req.ledPort != QLatin1String("-");
     const QString port = req.ledPort.toUpper();
     const int pin = req.ledPin;
@@ -644,10 +649,10 @@ QString llMainSource(const Domain::ICoreProfile &profile, const QString &deviceH
     out << QStringLiteral(" */");
     out << QString();
     out << QStringLiteral("#include \"%1\"").arg(deviceHeader);
-    out << QStringLiteral("#include \"stm32f1xx_ll_bus.h\"");
-    out << QStringLiteral("#include \"stm32f1xx_ll_rcc.h\"");
-    out << QStringLiteral("#include \"stm32f1xx_ll_gpio.h\"");
-    out << QStringLiteral("#include \"stm32f1xx_ll_usart.h\"");
+    out << QStringLiteral("#include \"%1ll_bus.h\"").arg(fam.halPrefix);
+    out << QStringLiteral("#include \"%1ll_rcc.h\"").arg(fam.halPrefix);
+    out << QStringLiteral("#include \"%1ll_gpio.h\"").arg(fam.halPrefix);
+    out << QStringLiteral("#include \"%1ll_usart.h\"").arg(fam.halPrefix);
     out << QString();
     out << QStringLiteral("#include <stdio.h>");
     out << QString();
@@ -661,8 +666,9 @@ QString llMainSource(const Domain::ICoreProfile &profile, const QString &deviceH
         out << QString();
         out << QStringLiteral("static void led_init(void)");
         out << QStringLiteral("{");
-        out << QStringLiteral("    /* GPIO 全在 APB2（F1） */");
-        out << QStringLiteral("    LL_APB2_GRP1_EnableClock(LL_APB2_GRP1_PERIPH_GPIO%1);").arg(port);
+        out << QStringLiteral("    /* GPIO 时钟：%1 上在 %2 */")
+                   .arg(port, isF4 ? QStringLiteral("AHB1") : QStringLiteral("APB2"));
+        out << QStringLiteral("    LL_%1_EnableClock(LL_%1_PERIPH_GPIO%2);").arg(gpioBus, port);
         out << QStringLiteral("    LL_GPIO_SetPinMode(LED_PORT, LED_PIN, LL_GPIO_MODE_OUTPUT);");
         out << QStringLiteral("    LL_GPIO_SetPinOutputType(LED_PORT, LED_PIN, LL_GPIO_OUTPUT_PUSHPULL);");
         out << QStringLiteral("    LL_GPIO_SetPinSpeed(LED_PORT, LED_PIN, LL_GPIO_SPEED_FREQ_LOW);");
@@ -690,7 +696,7 @@ QString llMainSource(const Domain::ICoreProfile &profile, const QString &deviceH
         out << QStringLiteral("{");
         out << QStringLiteral("    LL_RCC_ClocksTypeDef clocks;");
         out << QStringLiteral("    /* %1 复用推挽（TX）；RX 浮空输入 */").arg(uartComment(*plan));
-        out << QStringLiteral("    LL_APB2_GRP1_EnableClock(LL_APB2_GRP1_PERIPH_%1);").arg(plan->port);
+        out << QStringLiteral("    LL_%1_EnableClock(LL_%1_PERIPH_%2);").arg(gpioBus, plan->port);
         out << QStringLiteral("    LL_%1_EnableClock(%2);")
                    .arg(onApb2 ? QStringLiteral("APB2_GRP1") : QStringLiteral("APB1_GRP1"), periph);
         out << QStringLiteral("    LL_GPIO_SetPinMode(%1, LL_GPIO_PIN_%2, LL_GPIO_MODE_ALTERNATE);")
@@ -699,16 +705,34 @@ QString llMainSource(const Domain::ICoreProfile &profile, const QString &deviceH
                    .arg(plan->port).arg(plan->txPin);
         out << QStringLiteral("    LL_GPIO_SetPinSpeed(%1, LL_GPIO_PIN_%2, LL_GPIO_SPEED_FREQ_HIGH);")
                    .arg(plan->port).arg(plan->txPin);
-        out << QStringLiteral("    LL_GPIO_SetPinMode(%1, LL_GPIO_PIN_%2, LL_GPIO_MODE_FLOATING);")
-                   .arg(plan->port).arg(plan->rxPin);
+        if (isF4) {
+            // F4 的 AF 矩阵：USART1/2/3 都在 AF7，TX/RX 都要挂上（实盘踩过 RX 漏配）
+            out << QStringLiteral("    LL_GPIO_SetAFPin_0_7(%1, LL_GPIO_PIN_%2, LL_GPIO_AF_7);")
+                       .arg(plan->port).arg(plan->txPin);
+            out << QStringLiteral("    LL_GPIO_SetPinMode(%1, LL_GPIO_PIN_%2, LL_GPIO_MODE_ALTERNATE);")
+                       .arg(plan->port).arg(plan->rxPin);
+            out << QStringLiteral("    LL_GPIO_SetAFPin_0_7(%1, LL_GPIO_PIN_%2, LL_GPIO_AF_7);")
+                       .arg(plan->port).arg(plan->rxPin);
+        } else {
+            out << QStringLiteral("    LL_GPIO_SetPinMode(%1, LL_GPIO_PIN_%2, LL_GPIO_MODE_FLOATING);")
+                       .arg(plan->port).arg(plan->rxPin);
+        }
         out << QStringLiteral("    LL_USART_SetTransferDirection(%1, LL_USART_DIRECTION_TX_RX);")
                    .arg(plan->name);
-        out << QStringLiteral("    /* F1 的 CMSIS 头不定义 USART_CR1_OVER8：LL 只支持 16 倍过采样，");
-        out << QStringLiteral("     * LL_USART_SetOverSampling 在 F1 上整个编译掉了，直接配波特率 */");
-        out << QStringLiteral("    /* 波特率按该串口所在总线时钟算：USART1 在 APB2，USART2/3 在 APB1 */");
-        out << QStringLiteral("    LL_RCC_GetSystemClocksFreq(&clocks);");
-        out << QStringLiteral("    LL_USART_SetBaudRate(%1, clocks.%2_Frequency, 115200u);")
-                   .arg(plan->name, onApb2 ? QStringLiteral("PCLK2") : QStringLiteral("PCLK1"));
+        if (isF4) {
+            out << QStringLiteral("    /* F4 支持 8/16 倍过采样：四参 SetBaudRate 直接收过采样档 */");
+            out << QStringLiteral("    /* 波特率按该串口所在总线时钟算：USART1 在 APB2，USART2/3 在 APB1 */");
+            out << QStringLiteral("    LL_RCC_GetSystemClocksFreq(&clocks);");
+            out << QStringLiteral("    LL_USART_SetBaudRate(%1, clocks.%2_Frequency, LL_USART_OVERSAMPLING_16, 115200u);")
+                       .arg(plan->name, onApb2 ? QStringLiteral("PCLK2") : QStringLiteral("PCLK1"));
+        } else {
+            out << QStringLiteral("    /* F1 的 CMSIS 头不定义 USART_CR1_OVER8：LL 只支持 16 倍过采样，");
+            out << QStringLiteral("     * LL_USART_SetOverSampling 在 F1 上整个编译掉了，直接配波特率 */");
+            out << QStringLiteral("    /* 波特率按该串口所在总线时钟算：USART1 在 APB2，USART2/3 在 APB1 */");
+            out << QStringLiteral("    LL_RCC_GetSystemClocksFreq(&clocks);");
+            out << QStringLiteral("    LL_USART_SetBaudRate(%1, clocks.%2_Frequency, 115200u);")
+                       .arg(plan->name, onApb2 ? QStringLiteral("PCLK2") : QStringLiteral("PCLK1"));
+        }
         out << QStringLiteral("    LL_USART_Enable(%1);").arg(plan->name);
         out << QStringLiteral("}");
         out << QString();
@@ -725,9 +749,12 @@ QString llMainSource(const Domain::ICoreProfile &profile, const QString &deviceH
 
 // HAL：句柄初始化 + MspInit 惯例。SysTick_Handler 在这里接 HAL_IncTick
 // （HAL_Init 开了 SysTick 中断，不接的话 HAL_Delay 直接卡死）。
+// 家族差异（M66）：F4 起 AF 矩阵，串口引脚要给 gpio.Alternate（USART1/2/3 = AF7）。
 QString halMainSource(const Domain::ICoreProfile &profile, const QString &deviceHeader,
-                      const QString &device, const GenerationRequest &req)
+                      const QString &device, const GenerationRequest &req,
+                      const FamilyTraits &fam)
 {
+    const bool isF4 = fam.key == QLatin1String("f4");
     const bool hasLed = !req.ledPort.isEmpty() && req.ledPort != QLatin1String("-");
     const QString port = req.ledPort.toUpper();
     const int pin = req.ledPin;
@@ -794,10 +821,19 @@ QString halMainSource(const Domain::ICoreProfile &profile, const QString &device
         out << QStringLiteral("    gpio.Pin = GPIO_PIN_%1;").arg(plan->txPin);
         out << QStringLiteral("    gpio.Mode = GPIO_MODE_AF_PP;");
         out << QStringLiteral("    gpio.Speed = GPIO_SPEED_FREQ_HIGH;");
+        if (isF4)
+            out << QStringLiteral("    gpio.Alternate = GPIO_AF7_%1;").arg(plan->name);
         out << QStringLiteral("    HAL_GPIO_Init(%1, &gpio);").arg(plan->port);
         out << QStringLiteral("    gpio.Pin = GPIO_PIN_%1;").arg(plan->rxPin);
-        out << QStringLiteral("    gpio.Mode = GPIO_MODE_INPUT;");
-        out << QStringLiteral("    gpio.Pull = GPIO_PULLUP;");
+        if (isF4) {
+            // F4 的 RX 也走 AF 矩阵（INPUT 模式接不到 USART）
+            out << QStringLiteral("    gpio.Mode = GPIO_MODE_AF_PP;");
+            out << QStringLiteral("    gpio.Pull = GPIO_PULLUP;");
+            out << QStringLiteral("    gpio.Alternate = GPIO_AF7_%1;").arg(plan->name);
+        } else {
+            out << QStringLiteral("    gpio.Mode = GPIO_MODE_INPUT;");
+            out << QStringLiteral("    gpio.Pull = GPIO_PULLUP;");
+        }
         out << QStringLiteral("    HAL_GPIO_Init(%1, &gpio);").arg(plan->port);
         out << QStringLiteral("    /* HAL_UART_Init 按实际 PCLK 算 BRR，并回调 HAL_UART_MspInit */");
         out << QStringLiteral("    huart.Instance = %1;").arg(plan->name);
@@ -872,7 +908,7 @@ QString halConfSource(const QString &confTemplate, const QStringList &extraEnabl
     keep.append(extraEnabledMacros);
 
     QStringList out;
-    out << QStringLiteral("/* 由 McuPack 生成：以 Cube 的 stm32f1xx_hal_conf_template.h 为底，");
+    out << QStringLiteral("/* 由 McuPack 生成：以 Cube 的 hal_conf_template.h 为底，");
     out << QStringLiteral(" * 只保留基础集模块 + 勾选的外设（v2.46-B），其余开关注释掉。 */");
     const QStringList lines = confTemplate.split(QLatin1Char('\n'));
     for (QString line : lines) {
@@ -897,16 +933,16 @@ QString halConfSource(const QString &confTemplate, const QStringList &extraEnabl
     return out.join(kCrLf) + kCrLf;
 }
 
-QString halMspSource()
+QString halMspSource(const QString &halHeader)
 {
     QStringList out;
     out << QStringLiteral("/*");
-    out << QStringLiteral(" * stm32f1xx_hal_msp.c —— 由 McuPack 生成");
+    out << QStringLiteral(" * %1hal_msp.c —— 由 McuPack 生成").arg(halHeader.left(halHeader.indexOf(QLatin1Char('_')) + 1));
     out << QStringLiteral(" * HAL_xxx_Init 会回调对应的 MspInit：把外设时钟/引脚配置搬进来");
     out << QStringLiteral(" * 就是 HAL 的惯例做法。演示工程直接写在 main.c 里，这里留空钩子。");
     out << QStringLiteral(" */");
     out << QString();
-    out << QStringLiteral("#include \"stm32f1xx_hal.h\"");
+    out << QStringLiteral("#include \"%1\"").arg(halHeader);
     out << QString();
     out << QStringLiteral("void HAL_MspInit(void)");
     out << QStringLiteral("{");
@@ -919,17 +955,17 @@ QString halMspSource()
     return out.join(kCrLf) + kCrLf;
 }
 
-QString halPrescTablesSource()
+QString halPrescTablesSource(const QString &deviceHeader)
 {
     QStringList out;
     out << QStringLiteral("/*");
     out << QStringLiteral(" * mcu_presc_tables.c —— 由 McuPack 生成");
     out << QStringLiteral(" * HAL 的 hal_rcc.c / LL 的 ll_rcc.c 依赖这两张分频表。原版定义在");
-    out << QStringLiteral(" * Cube 的 system_stm32f1xx.c——那份文件自带 SystemInit，与");
-    out << QStringLiteral(" * src/system_clock.c 重名，所以这里只摘表。");
+    out << QStringLiteral(" * Cube 的 system_stm32f4xx.c 系文件——那份文件自带 SystemInit，与");
+    out << QStringLiteral(" * src/system_clock.c 重名，所以这里只摘表（F1/F4 表值一致，共用）。");
     out << QStringLiteral(" */");
     out << QString();
-    out << QStringLiteral("#include \"stm32f1xx.h\"");
+    out << QStringLiteral("#include \"%1\"").arg(deviceHeader);
     out << QString();
     out << QStringLiteral("const uint8_t AHBPrescTable[16U] = {0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U,");
     out << QStringLiteral("                                    1U, 2U, 3U, 4U, 6U, 7U, 8U, 9U};");

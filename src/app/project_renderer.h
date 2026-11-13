@@ -19,6 +19,7 @@
 #include "project_generator.h"
 
 #include "core_profile.h"
+#include "template_catalog.h"
 
 #include <QString>
 #include <QStringList>
@@ -51,12 +52,16 @@ QString mainSource(const Domain::ICoreProfile &profile, const QString &deviceHea
 // ---- P0-4 另外三套模板的 main.c（§9）：同一个"点灯 + printf + 时钟降级提示"骨架，
 // 初始化部分各用各家库的 API（SPL 结构体 / LL 内联函数 / HAL 句柄）。
 // 时钟树与 printf 通道仍是档案出的 system_clock.c / syscalls.c —— 四套模板共享。
+// fam：家族特征（M66）——LL 的 GPIO 总线组 / 波特率签名、HAL 的 AF 矩阵按它分派；
+// 缺省 F1（SPL 只存在于 F1，SPL 模板无需家族参数）。
 QString splMainSource(const Domain::ICoreProfile &profile, const QString &deviceHeader,
                       const QString &device, const GenerationRequest &req);
 QString llMainSource(const Domain::ICoreProfile &profile, const QString &deviceHeader,
-                     const QString &device, const GenerationRequest &req);
+                     const QString &device, const GenerationRequest &req,
+                     const FamilyTraits &fam = familyTraitsFor(QString()));
 QString halMainSource(const Domain::ICoreProfile &profile, const QString &deviceHeader,
-                      const QString &device, const GenerationRequest &req);
+                      const QString &device, const GenerationRequest &req,
+                      const FamilyTraits &fam = familyTraitsFor(QString()));
 
 // SPL 的 stm32f10x_conf.h：Keil pack 里的模板 include 全部外设头还带
 // RTE_Components.h（pack 专用），这里按裁剪集（RCC/GPIO/USART + 勾选的外设头）
@@ -68,13 +73,15 @@ QString splConfSource(const QStringList &extraHeaders = QStringList());
 QString halConfSource(const QString &confTemplate,
                       const QStringList &extraEnabledMacros = QStringList());
 
-// HAL 的 stm32f1xx_hal_msp.c：空 MspInit 钩子（用户把时钟/GPIO 搬进来的惯例落点）。
-QString halMspSource();
+// HAL 的 <fam>_hal_msp.c：空 MspInit 钩子（用户把时钟/GPIO 搬进来的惯例落点）。
+// halHeader：家族 HAL 主头（stm32f1xx_hal.h / stm32f4xx_hal.h）。
+QString halMspSource(const QString &halHeader);
 
 // 分频表：hal_rcc.c（HAL）与 ll_rcc.c 的 GetSystemClocksFreq（LL）都引用
-// AHBPrescTable/APBPrescTable。原版定义在 Cube 的 system_stm32f1xx.c——那份
-// 文件自带 SystemInit，与 src/system_clock.c 重名，所以这里只摘表。
-QString halPrescTablesSource();
+// AHBPrescTable/APBPrescTable。原版定义在 Cube 的 system_stm32f4xx.c 系文件——那份
+// 文件自带 SystemInit，与 src/system_clock.c 重名，所以这里只摘表
+//（实盘核对：F1/F4 的两张表值完全一致，共用一份）。deviceHeader 是家族分发头。
+QString halPrescTablesSource(const QString &deviceHeader);
 
 // 分区布局头（src/partitions.h）：MCUPACK_REGION_<NAME>_BASE/SIZE 与启动镜像宏，
 // 地址与 ld/<工程>.ld 的 MEMORY 区一一对应。布局为空时调用方不应生成该文件。

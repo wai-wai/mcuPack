@@ -12,6 +12,7 @@
 
 class QCheckBox;
 class QComboBox;
+class QGridLayout;
 class QGroupBox;
 class QLabel;
 class QRadioButton;
@@ -51,6 +52,8 @@ public:
 
 private:
     void refreshState();
+    // v2.47：外设勾选区按器件家族重建（家族没变的重入直接返回）
+    void rebuildPeripheralChecks(const QString &familyKey);
 
     QComboBox *m_hse = nullptr;
     QSpinBox *m_hseCustom = nullptr;
@@ -63,7 +66,9 @@ private:
     QLabel *m_state = nullptr;
 
     QGroupBox *m_periphBox = nullptr;    // 仅 SPL/LL/HAL 显示（REG 直写无库可导）
+    QGridLayout *m_periphGrid = nullptr;
     QVector<QCheckBox *> m_periphChecks; // property("key") = 外设目录 key
+    QString m_periphFamily = QStringLiteral("f1"); // v2.47：勾选区当前家族
 
     QVector<QRadioButton *> m_kindButtons;
     TemplateKind m_kind = TemplateKind::Reg;
