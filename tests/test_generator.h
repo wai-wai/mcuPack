@@ -19,6 +19,7 @@ private slots:
     void generateWithPartitionsEmitsHeaderAndLayoutLd();
     void generateRejectsInvalidPartitions();
     void unimplementedTemplateRejected();
+    void generateSplLlHalProjects();
     void deviceSupportGateRejectsNonF1();
     void rejectsInvalidLedPortAndPin();
     void missingCmsisRequiredHeaderFails();

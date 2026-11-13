@@ -184,10 +184,17 @@ void GeneratorTests::templateCatalogIsConsistent()
     QCOMPARE(App::TemplateCatalog::id(App::TemplateKind::Reg), QStringLiteral("reg"));
     App::TemplateSpec reg;
     QVERIFY(App::TemplateCatalog::find(App::TemplateKind::Reg, &reg));
-    QVERIFY(reg.implemented);   // 本期只承诺 REG
-    App::TemplateSpec spl;
-    QVERIFY(App::TemplateCatalog::findById(QStringLiteral("spl"), &spl));
-    QVERIFY(!spl.implemented);
+    QVERIFY(reg.implemented);
+    // P0-4 起四套模板全部可用（SPL 资产在 pack，LL/HAL 在 Cube 目录）
+    for (const auto &spec : all)
+        QVERIFY2(spec.implemented, qPrintable(spec.id));
+    // cubeDeviceDefine 按器件名密度位分派（STM32F103Z[E]T6 → STM32F103xE）
+    Domain::DeviceDescriptor zet6;
+    zet6.name = QStringLiteral("STM32F103ZET6");
+    QCOMPARE(App::TemplateCatalog::cubeDeviceDefine(zet6), QStringLiteral("STM32F103xE"));
+    Domain::DeviceDescriptor c8;
+    c8.name = QStringLiteral("STM32F103C8T6");
+    QCOMPARE(App::TemplateCatalog::cubeDeviceDefine(c8), QStringLiteral("STM32F103xB"));
 }
 
 void GeneratorTests::deviceResolverPrefersLongestPrefix()
@@ -451,6 +458,10 @@ void GeneratorTests::generateRejectsInvalidPartitions()
     QVERIFY(!QFileInfo::exists(tmp.path() + QStringLiteral("/src/partitions.h")));
 }
 
+// 四套模板都已实现，这道门槛改考"资产在不在"：
+//   SPL 资产在 pack —— mini 夹具不带 StdPeriph_Driver，要明确拒绝；
+//   HAL 资产在 Cube 目录 —— 没配 cubeDir 同样拒绝。
+// 拒绝要给出"缺什么、去哪找"（而不是生成半成品工程）。
 void GeneratorTests::unimplementedTemplateRejected()
 {
     const QString pack = f1Pack();
@@ -461,11 +472,99 @@ void GeneratorTests::unimplementedTemplateRejected()
     req.packPath = pack;
     req.deviceName = QStringLiteral("STM32F103ZE");
     req.outputDir = tmp.path();
-    req.kind = App::TemplateKind::Hal;
+    req.kind = App::TemplateKind::Spl;
 
-    const App::GenerationResult res = App::ProjectGenerator::generate(req);
-    QVERIFY(!res.ok);
-    QVERIFY(res.message.contains(QStringLiteral("未实现")));
+    const App::GenerationResult spl = App::ProjectGenerator::generate(req);
+    QVERIFY(!spl.ok);
+    QVERIFY(spl.message.contains(QStringLiteral("标准外设库")));
+    QVERIFY(spl.message.contains(QStringLiteral("Device/StdPeriph_Driver/src/stm32f10x_rcc.c")));
+
+    req.kind = App::TemplateKind::Hal;
+    const App::GenerationResult hal = App::ProjectGenerator::generate(req);
+    QVERIFY(!hal.ok);
+    QVERIFY(hal.message.contains(QStringLiteral("找不到 Cube HAL 驱动目录")));
+    QVERIFY(hal.message.contains(QStringLiteral("未配置")));
+}
+
+// P0-4 端到端：真实 F1 pack + STM32Cube 资产生成 SPL/LL/HAL 三套工程。
+// 缺资产就 skip（红绿灯只反映代码缺陷）；能不能编过由 build.ps1 -Test 的
+// 真编译门保证，这里断言"该出现的文件和库 API 都落进去了"。
+void GeneratorTests::generateSplLlHalProjects()
+{
+    const QString pack = repoRoot() + QStringLiteral("/tools/Keil.STM32F1xx_DFP.2.4.0.pack");
+    const QString cube = repoRoot() + QStringLiteral("/tools/sdk/cube");
+    if (!QFileInfo::exists(pack))
+        QSKIP(qPrintable(QStringLiteral("本机没有 F1 DFP pack：") + pack));
+
+    struct Variant
+    {
+        App::TemplateKind kind;
+        const char *id;
+        bool needsCube;
+    };
+    const QVector<Variant> variants = {
+        {App::TemplateKind::Spl, "spl", false},
+        {App::TemplateKind::Ll, "ll", true},
+        {App::TemplateKind::Hal, "hal", true},
+    };
+    for (const Variant &v : variants) {
+        if (v.needsCube && !QFileInfo::exists(cube))
+            QSKIP(qPrintable(QStringLiteral("本机没有 STM32Cube 资产：") + cube));
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        App::GenerationRequest req;
+        req.packPath = pack;
+        req.deviceName = QStringLiteral("STM32F103ZE");
+        req.outputDir = tmp.path();
+        req.kind = v.kind;
+        req.gccDir = repoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+        req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+        req.cmsisIncludeDir = cmsisInclude();
+        req.cubeDir = cube;
+        req.ledPort = QStringLiteral("E");   // 真板 ZET6 的 LED 在 PE5
+        req.ledPin = 5;
+        req.ledActiveLow = true;
+        const App::GenerationResult res = App::ProjectGenerator::generate(req);
+        QVERIFY2(res.ok, qPrintable(QStringLiteral("%1: %2").arg(v.id, res.message)));
+
+        const QString out = tmp.path();
+        const QString mainC = readFile(out + QStringLiteral("/src/main.c"));
+        QVERIFY(mainC.contains(QStringLiteral("SystemClock_Config();")));
+        const QJsonDocument doc = QJsonDocument::fromJson(
+            readFile(out + QStringLiteral("/mcupack/mcu_project.json")).toUtf8());
+        QCOMPARE(doc.object().value(QStringLiteral("template")).toString(),
+                 QString::fromLatin1(v.id));
+
+        if (qstrcmp(v.id, "spl") == 0) {
+            QVERIFY(QFileInfo::exists(out + QStringLiteral("/src/spl/stm32f10x_rcc.c")));
+            QVERIFY(QFileInfo::exists(out + QStringLiteral("/include/stm32f10x_conf.h")));
+            QVERIFY(QFileInfo::exists(out + QStringLiteral("/include/stm32f10x_usart.h")));
+            const QString cmake = readFile(out + QStringLiteral("/CMakeLists.txt"));
+            QVERIFY(cmake.contains(QStringLiteral("src/spl/stm32f10x_rcc.c")));
+            QVERIFY(mainC.contains(QStringLiteral("USART_Init(USART1, &uart);")));
+        } else {
+            // LL/HAL 共同点：Cube 器件头进 include/vendor，器件 define 进编译定义
+            QVERIFY(QFileInfo::exists(out + QStringLiteral("/include/vendor/stm32f1xx.h")));
+            QVERIFY(QFileInfo::exists(out + QStringLiteral("/include/vendor/system_stm32f1xx.h")));
+            const QString cmake = readFile(out + QStringLiteral("/CMakeLists.txt"));
+            QVERIFY(cmake.contains(QStringLiteral("${CMAKE_CURRENT_SOURCE_DIR}/include/vendor")));
+            QVERIFY(cmake.contains(QStringLiteral("STM32F103xE")));
+            if (qstrcmp(v.id, "ll") == 0) {
+                QVERIFY(QFileInfo::exists(out + QStringLiteral("/src/ll/stm32f1xx_ll_gpio.c")));
+                QVERIFY(QFileInfo::exists(out + QStringLiteral("/include/vendor/stm32f1xx_ll_gpio.h")));
+                QVERIFY(mainC.contains(QStringLiteral(
+                    "LL_USART_SetBaudRate(USART1, clocks.PCLK2_Frequency, 115200u);")));
+            } else {
+                QVERIFY(QFileInfo::exists(out + QStringLiteral("/src/hal/stm32f1xx_hal_uart.c")));
+                QVERIFY(QFileInfo::exists(out + QStringLiteral("/include/vendor/stm32f1xx_hal_conf.h")));
+                QVERIFY(QFileInfo::exists(out + QStringLiteral("/src/hal/mcu_presc_tables.c")));
+                QVERIFY(mainC.contains(QStringLiteral("void SysTick_Handler(void)")));
+                const QString conf = readFile(out + QStringLiteral("/include/vendor/stm32f1xx_hal_conf.h"));
+                QVERIFY(conf.contains(QStringLiteral("#define HAL_UART_MODULE_ENABLED")));
+                QVERIFY(conf.contains(QStringLiteral("/* #define HAL_ADC_MODULE_ENABLED */")));
+            }
+        }
+    }
 }
 
 // 审核问题 6：REG 的寄存器实现只面向 STM32F1 —— 非系列器件在生成前被挡下，

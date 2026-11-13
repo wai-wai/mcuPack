@@ -125,31 +125,58 @@ if ($Test) {
         if (-not (Test-Path -LiteralPath $GccDir)) {
             Write-Host '[test] 跳过真交叉编译：没有 tools\sdk\gcc-12.3' -ForegroundColor Yellow
         } else {
-            $XcOut = Join-Path $env:TEMP 'mcupack-build-xc'
-            if (Test-Path -LiteralPath $XcOut) { Remove-Item -LiteralPath $XcOut -Recurse -Force }
-            $XcLog = Join-Path $BuildDir 'xc-gen.log'
-            Write-Host '[test] 真交叉编译：夹具生成 → cmake → arm-none-eabi-gcc ...' -ForegroundColor Cyan
-            & $GenExe $SimPack --device STM32F103ZE --out $XcOut --hse 8000000 --led E5 --led-active-low `
-                --template reg --gcc $GccDir --toolchain (Join-Path $SrcDir 'cmake\arm-none-eabi.cmake') --force *> $XcLog
-            if ($LASTEXITCODE -ne 0) { throw "真编译前生成失败（退出码 $LASTEXITCODE，见 build\xc-gen.log）" }
-
-            # 生成器必须自己合成这张头：器件头无条件 include 它（M63）
-            $SysHeader = Join-Path $XcOut 'include\system_stm32f10x.h'
-            if (-not (Test-Path -LiteralPath $SysHeader)) { throw "生成工程缺 system_stm32f10x.h：夹具生成的工程编不过" }
-
+            # 四套模板各过一遍真编译门（§9 P0-4 验收口径：同一 ZET6 工程四套全编过）。
+            # REG 用夹具；SPL 的 StdPeriph 在真实 F1 DFP 里；LL/HAL 的 Cube 资产在
+            # tools/sdk/cube。缺哪份资产就跳过哪套——资产齐的机器上四套都必须编过。
+            $RealPack = Join-Path $SrcDir 'tools\Keil.STM32F1xx_DFP.2.4.0.pack'
+            $CubeDir = Join-Path $SrcDir 'tools\sdk\cube'
+            $Templates = @(
+                @{ id = 'reg'; pack = $SimPack; cube = $null },
+                @{ id = 'spl'; pack = $RealPack; cube = $null },
+                @{ id = 'll';  pack = $RealPack; cube = $CubeDir },
+                @{ id = 'hal'; pack = $RealPack; cube = $CubeDir }
+            )
             $env:Path = (Join-Path (Split-Path $Ninja -Parent) '') + ';' + $GccDir + '\bin;' + (Join-Path $QtRoot 'bin') + ';' + $env:Path
-            Push-Location $XcOut
-            try {
-                & $CMake --preset debug *> (Join-Path $BuildDir 'xc-cfg.log')
-                if ($LASTEXITCODE -ne 0) { throw "真编译 configure 失败（见 build\xc-cfg.log）" }
-                & $CMake --build --preset debug *> (Join-Path $BuildDir 'xc-build.log')
-                if ($LASTEXITCODE -ne 0) { throw "真编译失败（见 build\xc-build.log）" }
-            } finally { Pop-Location }
+            foreach ($tpl in $Templates) {
+                if (-not (Test-Path -LiteralPath $tpl.pack)) {
+                    Write-Host ('[test] 跳过 ' + $tpl.id + ' 真编译：没有 pack ' + $tpl.pack) -ForegroundColor Yellow
+                    continue
+                }
+                if ($tpl.cube -and -not (Test-Path -LiteralPath $tpl.cube)) {
+                    Write-Host ('[test] 跳过 ' + $tpl.id + ' 真编译：没有 Cube 资产 ' + $tpl.cube) -ForegroundColor Yellow
+                    continue
+                }
+                $XcOut = Join-Path $env:TEMP ('mcupack-build-xc-' + $tpl.id)
+                if (Test-Path -LiteralPath $XcOut) { Remove-Item -LiteralPath $XcOut -Recurse -Force }
+                Write-Host ('[test] 真交叉编译 [' + $tpl.id + ']：夹具生成 → cmake → arm-none-eabi-gcc ...') -ForegroundColor Cyan
+                $GenArgs = @($tpl.pack, '--device', 'STM32F103ZE', '--out', $XcOut,
+                    '--hse', '8000000', '--led', 'E5', '--led-active-low',
+                    '--template', $tpl.id, '--gcc', $GccDir,
+                    '--toolchain', (Join-Path $SrcDir 'cmake\arm-none-eabi.cmake'), '--force')
+                if ($tpl.cube) { $GenArgs += @('--cube', $tpl.cube) }
+                & $GenExe @GenArgs *> (Join-Path $BuildDir ('xc-gen-' + $tpl.id + '.log'))
+                if ($LASTEXITCODE -ne 0) { throw ("真编译前生成失败 [" + $tpl.id + "]（退出码 $LASTEXITCODE，见 build\xc-gen-" + $tpl.id + ".log）") }
 
-            $XcElf = Join-Path $XcOut 'build\debug\stm32f103ze.elf'
-            if (-not (Test-Path -LiteralPath $XcElf)) { throw "真编译没有产出 .elf：$XcElf（后缀由 target 属性给定，见生成器 cmakeListsSource）" }
-            $XcSize = (Get-Item -LiteralPath $XcElf).Length
-            Write-Host ('[test] 真编译 OK  ' + [math]::Round($XcSize / 1KB, 1) + ' KB  ' + $XcElf) -ForegroundColor Green
+                # 生成器必须自己合成这张头：器件头无条件 include 它（M63）；LL/HAL 用 Cube 的
+                # system_stm32f1xx.h（include/vendor），不走合成
+                if ($tpl.id -eq 'reg' -or $tpl.id -eq 'spl') {
+                    $SysHeader = Join-Path $XcOut 'include\system_stm32f10x.h'
+                    if (-not (Test-Path -LiteralPath $SysHeader)) { throw "生成工程缺 system_stm32f10x.h：夹具生成的工程编不过" }
+                }
+
+                Push-Location $XcOut
+                try {
+                    & $CMake --preset debug *> (Join-Path $BuildDir ('xc-cfg-' + $tpl.id + '.log'))
+                    if ($LASTEXITCODE -ne 0) { throw ("真编译 configure 失败 [" + $tpl.id + "]（见 build\xc-cfg-" + $tpl.id + ".log）") }
+                    & $CMake --build --preset debug *> (Join-Path $BuildDir ('xc-build-' + $tpl.id + '.log'))
+                    if ($LASTEXITCODE -ne 0) { throw ("真编译失败 [" + $tpl.id + "]（见 build\xc-build-" + $tpl.id + ".log）") }
+                } finally { Pop-Location }
+
+                $XcElf = Join-Path $XcOut 'build\debug\stm32f103ze.elf'
+                if (-not (Test-Path -LiteralPath $XcElf)) { throw ("真编译没有产出 .elf [" + $tpl.id + "]：" + $XcElf + "（后缀由 target 属性给定，见生成器 cmakeListsSource）") }
+                $XcSize = (Get-Item -LiteralPath $XcElf).Length
+                Write-Host ('[test] 真编译 OK [' + $tpl.id + ']  ' + [math]::Round($XcSize / 1KB, 1) + ' KB  ' + $XcElf) -ForegroundColor Green
+            }
         }
     }
 

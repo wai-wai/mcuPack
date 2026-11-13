@@ -7,8 +7,8 @@
 // 用法：
 //   mcupack_gen <pack> --device STM32F103ZE --out D:/tmp/f103 [--template reg]
 //               [--gcc <工具链根>] [--toolchain <arm-none-eabi.cmake>]
-//               [--cmsis <Include 目录>] [--cpu cortex-m3] [--hse 8000000]
-//               [--stack 0x400] [--heap 0xC00] [--force]
+//               [--cmsis <Include 目录>] [--cube <STM32Cube 根>] [--cpu cortex-m3]
+//               [--hse 8000000] [--stack 0x400] [--heap 0xC00] [--force]
 
 #include "project_generator.h"
 #include "template_catalog.h"
@@ -43,6 +43,7 @@ int main(int argc, char **argv)
     QString gcc = QStringLiteral("E:/work/mcuPlugin/tools/sdk/gcc-12.3");
     QString toolchain = QStringLiteral("E:/work/mcuPlugin/cmake/arm-none-eabi.cmake");
     QString cmsis = QStringLiteral("E:/work/mcuPlugin/tools/sdk/cmsis/Include");
+    QString cube = QStringLiteral("E:/work/mcuPlugin/tools/sdk/cube");   // LL/HAL 模板的 Cube 根
     QString cpu = QStringLiteral("cortex-m3");
     quint32 stack = 0x400;
     quint32 heap = 0xC00;
@@ -76,6 +77,8 @@ int main(int argc, char **argv)
             toolchain = next();
         else if (a == QLatin1String("--cmsis"))
             cmsis = next();
+        else if (a == QLatin1String("--cube"))
+            cube = next();
         else if (a == QLatin1String("--cpu"))
             cpu = next();
         else if (a == QLatin1String("--stack"))
@@ -153,6 +156,7 @@ int main(int argc, char **argv)
                      "用法：mcupack_gen <pack> --device <器件名|订购型号> --out <目录> "
                      "[--template reg|spl|ll|hal] [--gcc <dir>] [--toolchain <file>] "
                      "[--cmsis <Include>] [--cpu cortex-m3] [--hse N] [--stack N] [--heap N]\n"
+                     "                     [--cube <STM32Cube 根>（ll/hal 模板必填）]\n"
                      "                     [--led E5] [--led-active-low] [--force]\n"
                      "                     [--printf-uart USART1|USART2|USART3|-] [--cstd gnu11]\n"
                      "                     [--opt-debug -O0] [--opt-release -Os] [--ninja <exe>]\n"
@@ -170,6 +174,7 @@ int main(int argc, char **argv)
     req.gccDir = gcc;
     req.toolchainFile = toolchain;
     req.cmsisIncludeDir = cmsis;
+    req.cubeDir = cube;
     req.cpu = cpu;
     req.stackSize = stack;
     req.heapSize = heap;

@@ -31,6 +31,7 @@ struct GenerationRequest
     QString gccDir;        // tools/sdk/gcc-12.3（写进 preset 的 MCU_GCC_DIR）
     QString toolchainFile; // 仓库的 cmake/arm-none-eabi.cmake（会拷进工程）
     QString cmsisIncludeDir; // tools/sdk/cmsis/Include
+    QString cubeDir;       // tools/sdk/cube（LL/HAL 模板的 STM32Cube 资产根，空 = 缺失）
 
     QString cpu = QStringLiteral("cortex-m3"); // pdsc 没写 Pname 时的兜底
     quint32 stackSize = 0x400;

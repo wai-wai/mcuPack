@@ -210,6 +210,11 @@ QString EnvironmentSettings::cmsisIncludeDir() const
     return v.isEmpty() ? deriveUnderToolsRoot(QStringLiteral("sdk/cmsis/Include")) : v;
 }
 
+QString EnvironmentSettings::cubeDir() const
+{
+    return deriveUnderToolsRoot(QStringLiteral("sdk/cube"));
+}
+
 QString EnvironmentSettings::deriveUnderToolsRoot(const QString &relative) const
 {
     const QString root = toolsRoot();

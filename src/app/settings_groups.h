@@ -52,6 +52,7 @@ public:
     QStringList packRoots() const;
     QString gccDir() const;
     QString cmsisIncludeDir() const;
+    QString cubeDir() const;   // LL/HAL 模板的 STM32Cube 资产根（tools/sdk/cube）
 
     // 探测工具根：要求目录下有 sdk/gcc-*/bin/arm-none-eabi-gcc.exe，不写死盘符（D27）
     static QString guessToolsRoot();

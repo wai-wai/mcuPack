@@ -121,6 +121,7 @@ Utils::Result<Core::GeneratedFiles> WizardFactoryAdapter::generateFiles(const QW
     req.gccDir = toolPage->gccDir();
     req.ninjaPath = App::GenerationDefaults::resolveNinja(m_settings->env().toolsRoot());
     req.cmsisIncludeDir = m_settings->env().cmsisIncludeDir();
+    req.cubeDir = m_settings->env().cubeDir();   // ll/hal 模板用；缺了由生成器门槛拒绝
     req.toolchainFile = App::GenerationDefaults::toolchainFile();
     req.optLevelDebug = toolPage->optLevelDebug();
     req.optLevelRelease = toolPage->optLevelRelease();

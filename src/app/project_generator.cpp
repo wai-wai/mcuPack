@@ -123,7 +123,8 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
     // 内核开关以档案为准（M58）：req.cpu/device 的 Pname 只是提示，F4 pack 不写
     // Pname，沿用请求默认值会把 cortex-m4 生成成 cortex-m3 的 preset。
     const QString coreCpu = coreProfile->processor().cpu;
-    const QStringList missing = TemplateCatalog::missingAssets(spec, *dev, pack.filePaths());
+    const QStringList missing =
+        TemplateCatalog::missingAssets(spec, *dev, pack.filePaths(), req.cubeDir);
     if (!missing.isEmpty()) {
         res.message = QStringLiteral("%1 模板的必需资产缺失，拒绝生成：\n  - %2")
                           .arg(spec.displayName, missing.join(QStringLiteral("\n  - ")));
@@ -293,30 +294,204 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
     }
 
     const QString ldName = projectName + QStringLiteral(".ld");
+
+    // LL/HAL 的设备头走 Cube（stm32f1xx.h 按 STM32F103xE 这类 define 分派），
+    // REG/SPL 仍用 pack 设备头。system_clock.c / syscalls.c 的寄存器位名两套头
+    // 同源（都是 CMSIS F1 位名），所以只换 include 的文件名。
+    const bool useCubeHeader = req.kind == TemplateKind::Ll || req.kind == TemplateKind::Hal;
+    const QString runtimeHeader = useCubeHeader ? QStringLiteral("stm32f1xx.h") : headerName;
+
+    // LL/HAL 追加 Cube 器件 define（define 推不出已在门槛挡过）。USE_HAL_DRIVER
+    // 只给 HAL：器件头 stm32f1xx.h 见到它会拉 stm32f1xx_hal.h → 需要 conf，
+    // LL 不用 HAL 就不该背上这条依赖链。
+    QStringList defines = dev->compileDefines;
+    if (useCubeHeader) {
+        const QString cubeDefine = TemplateCatalog::cubeDeviceDefine(*dev);
+        if (!defines.contains(cubeDefine))
+            defines << cubeDefine;
+        if (req.kind == TemplateKind::Hal
+            && !defines.contains(QLatin1String("USE_HAL_DRIVER")))
+            defines << QStringLiteral("USE_HAL_DRIVER");
+        // LL：GetSystemClocksFreq 等非内联函数的声明挂在 USE_FULL_LL_DRIVER 下
+        //（ll_rcc/ll_gpio/ll_usart/ll_utils 这四份 .c 就是"full 集"），要一并定义
+        if (req.kind == TemplateKind::Ll
+            && !defines.contains(QLatin1String("USE_FULL_LL_DRIVER")))
+            defines << QStringLiteral("USE_FULL_LL_DRIVER");
+    }
+
+    // ---- 5.5 模板各自的库资产 ----
+    // SPL 从 pack 拷裁剪集（§6.4.2），LL/HAL 从 cubeDir 拷。统一先算成
+    // vendorFiles（相对路径 + 内容），下面与常规文件一起进清单。
+    QStringList extraSources;
+    QStringList extraIncludeDirs;
+    QVector<Infra::TextFile> vendorFiles;
+
+    if (req.kind == TemplateKind::Spl) {
+        // pack 的 stm32f10x.h 只在定义 USE_STDPERIPH_DRIVER 时才 include
+        // stm32f10x_conf.h（自动定义那步靠 RTE_Components.h，Keil 环境才有），显式补上
+        if (!defines.contains(QLatin1String("USE_STDPERIPH_DRIVER")))
+            defines << QStringLiteral("USE_STDPERIPH_DRIVER");
+        const QStringList splSources = {QStringLiteral("stm32f10x_rcc.c"),
+                                        QStringLiteral("stm32f10x_gpio.c"),
+                                        QStringLiteral("stm32f10x_usart.c")};
+        for (const QString &entry : pack.filePaths()) {
+            const QString name = QFileInfo(entry).fileName();
+            if (entry.startsWith(QLatin1String("Device/StdPeriph_Driver/src/"), Qt::CaseInsensitive)
+                && splSources.contains(name, Qt::CaseInsensitive)) {
+                const QByteArray data = pack.read(entry);
+                if (data.isEmpty()) {
+                    res.message = QStringLiteral("SPL 源读取失败：%1（%2）").arg(entry, pack.lastError());
+                    return res;
+                }
+                vendorFiles.append({QStringLiteral("src/spl/") + name, QString::fromUtf8(data)});
+                extraSources << (QStringLiteral("src/spl/") + name);
+            } else if (entry.startsWith(QLatin1String("Device/StdPeriph_Driver/inc/"), Qt::CaseInsensitive)
+                       && entry.endsWith(QLatin1String(".h"), Qt::CaseInsensitive)) {
+                // inc 全 24 头都拷（每个几 KB）：用户往 conf 里加外设头不用再翻 pack
+                vendorFiles.append({QStringLiteral("include/") + name,
+                                    QString::fromUtf8(pack.read(entry))});
+            }
+        }
+        // Keil pack 的 conf 模板 include 全外设头还带 RTE_Components.h（pack 专用），
+        // 按裁剪集重新生成
+        vendorFiles.append({QStringLiteral("include/stm32f10x_conf.h"),
+                            ProjectRenderer::splConfSource()});
+    } else if (useCubeHeader) {
+        // LL/HAL：Cube 资产（拆分仓库 / 整包布局都能解析，存在性门槛已过）
+        const CubeDirs cube = TemplateCatalog::resolveCubeDirs(req.cubeDir);
+        const QString cubeDefine = TemplateCatalog::cubeDeviceDefine(*dev);
+        // 驱动 Inc 全部头 → include/vendor/（头之间互相 include，不猜依赖）；
+        // Inc/Legacy/（stm32_hal_legacy.h 等）保留子目录结构，hal_def.h 按相对路径引它
+        const QDir incDir(cube.halRoot + QStringLiteral("/Inc"));
+        for (const QFileInfo &fi : incDir.entryInfoList({QStringLiteral("*.h")}, QDir::Files)) {
+            QFile in(fi.absoluteFilePath());
+            if (!in.open(QIODevice::ReadOnly)) {
+                res.message = QStringLiteral("读 Cube 头失败：%1").arg(fi.absoluteFilePath());
+                return res;
+            }
+            vendorFiles.append({QStringLiteral("include/vendor/") + fi.fileName(),
+                                QString::fromUtf8(in.readAll())});
+        }
+        const QDir legacyDir(cube.halRoot + QStringLiteral("/Inc/Legacy"));
+        for (const QFileInfo &fi : legacyDir.entryInfoList({QStringLiteral("*.h")}, QDir::Files)) {
+            QFile in(fi.absoluteFilePath());
+            if (!in.open(QIODevice::ReadOnly)) {
+                res.message = QStringLiteral("读 Cube Legacy 头失败：%1").arg(fi.absoluteFilePath());
+                return res;
+            }
+            vendorFiles.append({QStringLiteral("include/vendor/Legacy/") + fi.fileName(),
+                                QString::fromUtf8(in.readAll())});
+        }
+        // 器件头三件套：分发头 + 按 define 推的器件头（STM32F103xE → stm32f103xe.h）
+        // + system 声明头（只含 extern，与我们的 system_clock.c 实现正好配套）
+        const QStringList deviceHeaders = {QStringLiteral("stm32f1xx.h"),
+                                           cubeDefine.toLower() + QStringLiteral(".h"),
+                                           QStringLiteral("system_stm32f1xx.h")};
+        for (const QString &h : deviceHeaders) {
+            QFile in(QDir(cube.deviceRoot).filePath(QStringLiteral("Include/") + h));
+            if (!in.open(QIODevice::ReadOnly)) {
+                res.message = QStringLiteral("读 Cube 器件头失败：%1").arg(in.fileName());
+                return res;
+            }
+            vendorFiles.append({QStringLiteral("include/vendor/") + h, QString::fromUtf8(in.readAll())});
+        }
+        extraIncludeDirs << QStringLiteral("include/vendor");
+
+        const auto copyCubeSource = [&](const QString &dir, const QString &name,
+                                        const QString &relPrefix) -> bool {
+            QFile in(QDir(cube.halRoot).filePath(dir + QLatin1Char('/') + name));
+            if (!in.open(QIODevice::ReadOnly)) {
+                res.message = QStringLiteral("读 Cube 源失败：%1").arg(in.fileName());
+                return false;
+            }
+            vendorFiles.append({relPrefix + QLatin1Char('/') + name, QString::fromUtf8(in.readAll())});
+            extraSources << (relPrefix + QLatin1Char('/') + name);
+            return true;
+        };
+        if (req.kind == TemplateKind::Ll) {
+            for (const QString &name : {QStringLiteral("stm32f1xx_ll_rcc.c"),
+                                        QStringLiteral("stm32f1xx_ll_gpio.c"),
+                                        QStringLiteral("stm32f1xx_ll_usart.c"),
+                                        QStringLiteral("stm32f1xx_ll_utils.c")}) {
+                if (!copyCubeSource(QStringLiteral("Src"), name, QStringLiteral("src/ll")))
+                    return res;
+            }
+            // ll_rcc.c 的 GetSystemClocksFreq 也要那两张分频表（同 HAL）
+            vendorFiles.append({QStringLiteral("src/ll/mcu_presc_tables.c"),
+                                ProjectRenderer::halPrescTablesSource()});
+            extraSources << QStringLiteral("src/ll/mcu_presc_tables.c");
+        } else {
+            for (const QString &name : {QStringLiteral("stm32f1xx_hal.c"),
+                                        QStringLiteral("stm32f1xx_hal_rcc.c"),
+                                        QStringLiteral("stm32f1xx_hal_gpio.c"),
+                                        QStringLiteral("stm32f1xx_hal_uart.c"),
+                                        QStringLiteral("stm32f1xx_hal_dma.c"),
+                                        QStringLiteral("stm32f1xx_hal_cortex.c"),
+                                        QStringLiteral("stm32f1xx_hal_flash.c")}) {
+                if (!copyCubeSource(QStringLiteral("Src"), name, QStringLiteral("src/hal")))
+                    return res;
+            }
+            // conf：拿 Cube 的模板裁模块开关（只留 RCC/GPIO/UART/DMA/CORTEX/FLASH）
+            QFile confIn(QDir(cube.halRoot).filePath(QStringLiteral("Inc/stm32f1xx_hal_conf_template.h")));
+            if (!confIn.open(QIODevice::ReadOnly)) {
+                res.message = QStringLiteral("读 Cube conf 模板失败：%1").arg(confIn.fileName());
+                return res;
+            }
+            vendorFiles.append({QStringLiteral("include/vendor/stm32f1xx_hal_conf.h"),
+                                ProjectRenderer::halConfSource(QString::fromUtf8(confIn.readAll()))});
+            vendorFiles.append({QStringLiteral("src/hal/stm32f1xx_hal_msp.c"),
+                                ProjectRenderer::halMspSource()});
+            vendorFiles.append({QStringLiteral("src/hal/mcu_presc_tables.c"),
+                                ProjectRenderer::halPrescTablesSource()});
+            extraSources << QStringLiteral("src/hal/stm32f1xx_hal_msp.c")
+                         << QStringLiteral("src/hal/mcu_presc_tables.c");
+        }
+    }
+
+    QString mainSrc;
+    switch (req.kind) {
+    case TemplateKind::Reg:
+        mainSrc = ProjectRenderer::mainSource(*coreProfile, headerName, dev->name, req);
+        break;
+    case TemplateKind::Spl:
+        mainSrc = ProjectRenderer::splMainSource(*coreProfile, headerName, dev->name, req);
+        break;
+    case TemplateKind::Ll:
+        mainSrc = ProjectRenderer::llMainSource(*coreProfile, runtimeHeader, dev->name, req);
+        break;
+    case TemplateKind::Hal:
+        mainSrc = ProjectRenderer::halMainSource(*coreProfile, runtimeHeader, dev->name, req);
+        break;
+    }
+
     QVector<Infra::TextFile> files{
         {QStringLiteral("ld/") + ldName, ld},
         {QStringLiteral("src/startup.c"), ProjectRenderer::startupSources(vectors, dev->name)},
-        {QStringLiteral("src/system_clock.c"), coreProfile->systemClockSource(headerName, req.hseHz)},
+        {QStringLiteral("src/system_clock.c"), coreProfile->systemClockSource(runtimeHeader, req.hseHz)},
         {QStringLiteral("src/syscalls.c"),
-         ProjectRenderer::syscallsSource(*coreProfile, headerName, req.printfUart, &res.warnings)},
-        {QStringLiteral("src/main.c"), ProjectRenderer::mainSource(*coreProfile, headerName, dev->name, req)},
+         ProjectRenderer::syscallsSource(*coreProfile, runtimeHeader, req.printfUart, &res.warnings)},
+        {QStringLiteral("src/main.c"), mainSrc},
         {QStringLiteral("CMakeLists.txt"),
-         ProjectRenderer::cmakeListsSource(projectName, dev->compileDefines)},
+         ProjectRenderer::cmakeListsSource(projectName, defines, extraSources, extraIncludeDirs)},
         {QStringLiteral("CMakePresets.json"),
          ProjectRenderer::presetsSource(projectName, req, coreCpu,
                                         coreProfile->processor(), useNano, useNosys)},
         {QStringLiteral("README.md"),
          ProjectRenderer::readmeSource(projectName, dev->name,
                                       dev->packName + QLatin1Char('@') + dev->packVersion,
-                                      peripheralCount)}
+                                      spec.displayName, peripheralCount)}
     };
+    files += vendorFiles;
     if (!req.partitions.isEmpty()) {
         files.append({QStringLiteral("src/partitions.h"),
                       ProjectRenderer::partitionsHeader(req.partitions)});
     }
 
     // ---- 6. 拷资产：设备头 + CMSIS Core ----
+    // LL/HAL 的设备头来自 Cube（已在 5.5 拷进 include/vendor），pack 设备头只
+    // 服务 REG/SPL——但中断向量仍从 pack 设备头抽（第 3 步，纯内存不走盘）。
     QStringList headerEntries;
+    if (!useCubeHeader) {
     for (const QString &entry : pack.filePaths()) {
         if (entry.startsWith(QLatin1String("Device/Include/"), Qt::CaseInsensitive)
             && entry.endsWith(QLatin1String(".h"), Qt::CaseInsensitive)) {
@@ -380,6 +555,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
                                        "已按 src/system_clock.c 的实现合成一份声明头")
                             .arg(sysHeaderName);
     }
+    } // !useCubeHeader
 
     const QString cmsisDir = req.cmsisIncludeDir;
     // 审核问题 8：前四个头缺任何一个工程都当场编不过——必需资产缺失即失败；

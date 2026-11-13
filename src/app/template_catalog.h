@@ -22,6 +22,15 @@ enum class TemplateKind
     Hal   // Cube HAL
 };
 
+// CubeF1 资产目录解析结果（D15/D23）：ST 有整包与拆分仓库两种落地形态，
+// 解析规则见 template_catalog.cpp。halRoot 含 Inc/stm32f1xx_hal.h，
+// deviceRoot 含 Include/stm32f1xx.h；任一为空 = 该形态没找到。
+struct CubeDirs
+{
+    QString halRoot;
+    QString deviceRoot;
+};
+
 struct TemplateSpec
 {
     TemplateKind kind = TemplateKind::Reg;
@@ -42,9 +51,21 @@ public:
     static bool findById(const QString &id, TemplateSpec *out);
     static QString id(TemplateKind kind);
 
-    // 对指定器件，检查该模板的必需资产是否齐全（此处只校验“pack 内是否可见”）
+    // 对指定器件，检查该模板的必需资产是否齐全：
+    //   REG/SPL 的资产在 pack 内（按 packEntries 校验）；
+    //   LL/HAL 的资产在 STM32Cube 目录（按 cubeDir 校验，空视为缺失）。
     static QStringList missingAssets(const TemplateSpec &spec, const Domain::DeviceDescriptor &dev,
-                                     const QStringList &packEntries);
+                                     const QStringList &packEntries,
+                                     const QString &cubeDir = QString());
+
+    // cubeDir → HAL 驱动 / F1 器件头目录。missingAssets 与生成器共用同一套解析，
+    // 避免"门槛放行、生成找不到"的两套口径。
+    static CubeDirs resolveCubeDirs(const QString &cubeDir);
+
+    // LL/HAL 走 Cube 器件头（stm32f1xx.h 按 STM32F103xE 这类 define 分派），
+    // 与 pdsc 的 STM32F10X_HD（老式分派）并存。define 从器件名的密度位推出：
+    // STM32F103Z[ET]6 → STM32F103xE。推不出返回空（生成器据此拒绝）。
+    static QString cubeDeviceDefine(const Domain::DeviceDescriptor &dev);
 
     // 模板的寄存器级实现面向特定系列（REG 目前是 STM32F1）：器件不匹配时
     // 返回给人看的原因，匹配返回空。“能解析这个器件”不等于“能生成可运行的

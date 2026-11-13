@@ -48,11 +48,39 @@ QString syscallsSource(const Domain::ICoreProfile &profile, const QString &devic
 QString mainSource(const Domain::ICoreProfile &profile, const QString &deviceHeader,
                    const QString &device, const GenerationRequest &req);
 
+// ---- P0-4 另外三套模板的 main.c（§9）：同一个"点灯 + printf + 时钟降级提示"骨架，
+// 初始化部分各用各家库的 API（SPL 结构体 / LL 内联函数 / HAL 句柄）。
+// 时钟树与 printf 通道仍是档案出的 system_clock.c / syscalls.c —— 四套模板共享。
+QString splMainSource(const Domain::ICoreProfile &profile, const QString &deviceHeader,
+                      const QString &device, const GenerationRequest &req);
+QString llMainSource(const Domain::ICoreProfile &profile, const QString &deviceHeader,
+                     const QString &device, const GenerationRequest &req);
+QString halMainSource(const Domain::ICoreProfile &profile, const QString &deviceHeader,
+                      const QString &device, const GenerationRequest &req);
+
+// SPL 的 stm32f10x_conf.h：Keil pack 里的模板 include 全部外设头还带
+// RTE_Components.h（pack 专用），这里按裁剪集（RCC/GPIO/USART）重新生成。
+QString splConfSource();
+
+// HAL 的 stm32f1xx_hal_conf.h：拿 Cube 的 conf 模板只裁模块开关（只留
+// HAL/RCC/GPIO/UART/DMA/CORTEX/FLASH），其余保持模板原文 —— 版本对齐驱动。
+QString halConfSource(const QString &confTemplate);
+
+// HAL 的 stm32f1xx_hal_msp.c：空 MspInit 钩子（用户把时钟/GPIO 搬进来的惯例落点）。
+QString halMspSource();
+
+// 分频表：hal_rcc.c（HAL）与 ll_rcc.c 的 GetSystemClocksFreq（LL）都引用
+// AHBPrescTable/APBPrescTable。原版定义在 Cube 的 system_stm32f1xx.c——那份
+// 文件自带 SystemInit，与 src/system_clock.c 重名，所以这里只摘表。
+QString halPrescTablesSource();
+
 // 分区布局头（src/partitions.h）：MCUPACK_REGION_<NAME>_BASE/SIZE 与启动镜像宏，
 // 地址与 ld/<工程>.ld 的 MEMORY 区一一对应。布局为空时调用方不应生成该文件。
 QString partitionsHeader(const Domain::PartitionLayout &layout);
 
-QString cmakeListsSource(const QString &projectName, const QStringList &defines);
+QString cmakeListsSource(const QString &projectName, const QStringList &defines,
+                         const QStringList &extraSources = {},
+                         const QStringList &extraIncludeDirs = {});
 
 // preset 的内核开关（-mcpu/-mfpu/-mfloat-abi/-mthumb）来自档案的 ProcessorProfile，
 // 不再写死 cortex-m3（M58 / D27）。
@@ -61,6 +89,6 @@ QString presetsSource(const QString &projectName, const GenerationRequest &req,
                       bool useNano, bool useNosys);
 
 QString readmeSource(const QString &projectName, const QString &device, const QString &pack,
-                     int interruptCount);
+                     const QString &templateName, int interruptCount);
 
 } // namespace McuPack::App::ProjectRenderer

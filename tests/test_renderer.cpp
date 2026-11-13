@@ -36,6 +36,10 @@ private slots:
     void mainPrintfKeepsDeviceOutOfFormatString();
     void uartBrrUsesTheRightClockDomain();
     void partitionsHeaderEmitsRegionMacros();
+    void splMainUsesSplApis();
+    void llMainUsesLlApis();
+    void halMainDefinesSysTickHandler();
+    void halConfTrimsModuleSwitches();
 };
 
 void TestRenderer::cmakeListsCarriesElfSuffix()
@@ -115,9 +119,11 @@ void TestRenderer::systemClockCarriesHse()
 void TestRenderer::readmeCountsInterrupts()
 {
     const QString txt = ProjectRenderer::readmeSource(QStringLiteral("p"), QStringLiteral("STM32F103ZE"),
-                                                      QStringLiteral("Keil.STM32F1xx_DFP@2.4.0"), 60);
+                                                      QStringLiteral("Keil.STM32F1xx_DFP@2.4.0"),
+                                                      QStringLiteral("Cube HAL"), 60);
     QVERIFY(txt.contains(QStringLiteral("60 个外设中断")));
     QVERIFY(txt.contains(QStringLiteral("Keil.STM32F1xx_DFP@2.4.0")));
+    QVERIFY(txt.contains(QStringLiteral("Cube HAL 模板")));
 }
 
 // 审核问题 10：外部字符串进 C 字符串字面量必须转义——引号/反斜杠改变语义，
@@ -256,6 +262,86 @@ void TestRenderer::partitionsHeaderEmitsRegionMacros()
 
     // 生成文本一律 CRLF：每个 LF 都必须是 CRLF 的一部分
     QCOMPARE(h.count(QLatin1Char('\n')), h.count(QStringLiteral("\r\n")));
+}
+
+// ---- P0-4：SPL / LL / HAL 三套模板的 main.c 渲染 ----
+// 断言"各家库的 API 真的落进去了"：初始化用库函数/结构体，而不是寄存器直写；
+// 库常量必须从档案的 UartPlan 位名正确翻译（RCC_APB2ENR_USART1EN → 各家命名）。
+void TestRenderer::splMainUsesSplApis()
+{
+    GenerationRequest req;
+    req.ledPort = QStringLiteral("E");
+    req.ledPin = 5;
+    req.ledActiveLow = true;
+    const Domain::CM3F1Profile profile;
+    const QString mainC = ProjectRenderer::splMainSource(
+        profile, QStringLiteral("stm32f10x.h"), QStringLiteral("STM32F103ZE"), req);
+    QVERIFY(mainC.contains(QStringLiteral("RCC_APB2PeriphClockCmd(RCC_APB2Periph_USART1, ENABLE);")));
+    QVERIFY(mainC.contains(QStringLiteral("USART_Init(USART1, &uart);")));
+    QVERIFY(mainC.contains(QStringLiteral("GPIO_Mode_Out_PP")));
+    QVERIFY(mainC.contains(QStringLiteral("#define LED_PIN   GPIO_Pin_5")));
+    QVERIFY(mainC.contains(QStringLiteral("GPIO_WriteBit(LED_PORT, LED_PIN, LED_OFF);")));
+    // 时钟树/printf 通道与 REG 模板共享：main 只管调档案出的 SystemClock_Config
+    QVERIFY(mainC.contains(QStringLiteral("SystemClock_Config();")));
+    QVERIFY(!mainC.contains(QStringLiteral("GPIOA->ODR")));
+}
+
+void TestRenderer::llMainUsesLlApis()
+{
+    GenerationRequest req;
+    req.ledPort = QStringLiteral("E");
+    req.ledPin = 5;
+    const Domain::CM3F1Profile profile;
+    const QString mainC = ProjectRenderer::llMainSource(
+        profile, QStringLiteral("stm32f1xx.h"), QStringLiteral("STM32F103ZE"), req);
+    // USART1 在 APB2：PCLK2；换成 USART2 必须落到 APB1/PCLK1（审核问题 7 的 LL 版）
+    QVERIFY(mainC.contains(QStringLiteral("LL_APB2_GRP1_EnableClock(LL_APB2_GRP1_PERIPH_USART1);")));
+    QVERIFY(mainC.contains(QStringLiteral("LL_USART_SetBaudRate(USART1, clocks.PCLK2_Frequency, 115200u);")));
+    QVERIFY(mainC.contains(QStringLiteral("LL_GPIO_MODE_ALTERNATE")));
+    QVERIFY(mainC.contains(QStringLiteral("#define LED_PIN   LL_GPIO_PIN_5")));
+
+    GenerationRequest req2;
+    req2.ledPort = QStringLiteral("-");
+    req2.printfUart = QStringLiteral("USART2");
+    const QString uart2 = ProjectRenderer::llMainSource(
+        profile, QStringLiteral("stm32f1xx.h"), QStringLiteral("STM32F103ZE"), req2);
+    QVERIFY(uart2.contains(QStringLiteral("LL_APB1_GRP1_EnableClock(LL_APB1_GRP1_PERIPH_USART2);")));
+    QVERIFY(uart2.contains(QStringLiteral("LL_USART_SetBaudRate(USART2, clocks.PCLK1_Frequency, 115200u);")));
+}
+
+void TestRenderer::halMainDefinesSysTickHandler()
+{
+    GenerationRequest req;
+    req.ledPort = QStringLiteral("E");
+    req.ledPin = 5;
+    req.ledActiveLow = true;
+    const Domain::CM3F1Profile profile;
+    const QString mainC = ProjectRenderer::halMainSource(
+        profile, QStringLiteral("stm32f1xx.h"), QStringLiteral("STM32F103ZE"), req);
+    // HAL_Init 开了 SysTick 中断：不接 HAL_IncTick 的话 HAL_Delay 卡死（§9 HAL 模板备注）
+    QVERIFY(mainC.contains(QStringLiteral("void SysTick_Handler(void)")));
+    QVERIFY(mainC.contains(QStringLiteral("HAL_IncTick();")));
+    QVERIFY(mainC.contains(QStringLiteral("__HAL_RCC_USART1_CLK_ENABLE();")));
+    QVERIFY(mainC.contains(QStringLiteral("HAL_UART_Init(&huart);")));
+    QVERIFY(mainC.contains(QStringLiteral("GPIO_MODE_OUTPUT_PP")));
+    QVERIFY(mainC.contains(QStringLiteral("#define LED_ON    GPIO_PIN_RESET")));
+    QVERIFY(mainC.contains(QStringLiteral("HAL_Delay(200u);")));
+}
+
+// conf 模板裁剪：只留本模板用的 7 个模块，注释态的模块也不许被误开
+void TestRenderer::halConfTrimsModuleSwitches()
+{
+    const QString conf = ProjectRenderer::halConfSource(QStringLiteral(
+        "#define HAL_MODULE_ENABLED\n"
+        "#define HAL_ADC_MODULE_ENABLED\n"
+        "/* #define HAL_GPIO_MODULE_ENABLED */\n"
+        "#define HAL_UART_MODULE_ENABLED\n"));
+    QVERIFY(conf.contains(QStringLiteral("#define HAL_MODULE_ENABLED")));
+    QVERIFY(conf.contains(QStringLiteral("/* #define HAL_ADC_MODULE_ENABLED */")));
+    QVERIFY(conf.contains(QStringLiteral("#define HAL_GPIO_MODULE_ENABLED")));
+    QVERIFY(conf.contains(QStringLiteral("#define HAL_UART_MODULE_ENABLED")));
+    // 注释态那行包含 "#define HAL_ADC_MODULE_ENABLED" 子串，所以要带行首断言
+    QVERIFY(!conf.contains(QStringLiteral("\n#define HAL_ADC_MODULE_ENABLED")));
 }
 
 QTEST_GUILESS_MAIN(TestRenderer)
