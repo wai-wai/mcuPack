@@ -57,7 +57,7 @@ $Work = Join-Path $env:TEMP 'mcupack-host-sim'
 New-Item -ItemType Directory -Force -Path $Work | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $Work 'obj') | Out-Null
 
-$envLines = & $CmdExe /c "`"$VcVars`" -vcvars_ver=$MsvcVer >/dev/null && set"
+$envLines = & $CmdExe /c "`"$VcVars`" -vcvars_ver=$MsvcVer >nul 2>&1 && set"
 foreach ($line in $envLines) {
     $eq = $line.IndexOf('=')
     if ($eq -lt 1) { continue }

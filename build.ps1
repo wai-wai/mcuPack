@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
     构建 McuPack 插件（Qt Creator 20.0.2 外部插件路线）

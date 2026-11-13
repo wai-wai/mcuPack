@@ -4,7 +4,7 @@ Qt Creator 20.0.2 的 CMSIS-Pack 单片机插件（工程名 `McuPack`）。
 
 目标：在 Qt Creator 里"选芯片 → 一键生成工程 → 一键编译 → 一键烧录/调试"，不捆绑工具链、不依赖 Keil，Packs 走在线商店按需下载。
 
-## 当前状态（2026-11-11）
+## 当前状态（2026-11-13）
 
 | 模块 | 状态 |
 |---|---|
@@ -21,7 +21,7 @@ Qt Creator 20.0.2 的 CMSIS-Pack 单片机插件（工程名 `McuPack`）。
 | **Pack 目录扫描 `PackLocator` + `mcupack_packs` CLI** | ✅ 递归扫根目录、器件索引按 (size,mtime) 缓存、跨 pack 查器件（模块在 `infra/pack/`） |
 | **环境诊断 `EnvironmentCheck`** | ✅ 13 项分级（Error 阻断 / Warn 只提示），工具链三项来自 `ToolchainProbe`，工具菜单与设置页共用；**M61 起在 worker 线程跑**（GUI 只取设置快照，弹窗在 `finished` 之后） |
 | **工具根自动探测** | ✅ 设置项 → 环境变量 `MCUPACK_TOOLS_ROOT` → 扫常见位置（含 `sdk/gcc-*` 即命中） |
-| 单测基线（Qt Test + ctest） | ✅ **14 个用例组、227 例全部通过、0 skip**（domain 27 / generator 55 / settings 16 / pack_locator 10 / debugserver 17 / probedetector 19 / locator 9 / renderer 14 / **core_profile 11** / usecases 16 / settings_ui 7 / layering 10 / partition_page 8 / project_page 8；计数取 Qt Test 的 `Totals` 行，含 init/cleanup）；`debugserver` 17 例里**只有 2 例真起 `cmd` 假 server**（ready+回收 / 静默超时+回收），其余是纯函数与幂等断言；`core_profile` 喂假 F4 档案断言渲染产出随档案变（零改动换内核）；夹具已入库 `tests/data/`；`PackArchive`/`PdscReader` 三道上限各有判红用例；`settings_ui` 用 offscreen 平台**真建控件树**（真 setValue / 真 apply → 读 `SettingsStore` 断言字段落地），`layering` 扫源码断言分层并做过反向验证（注入一条 coreplugin include 立刻红），其中的 `noGodClasses()` 还断言「任何类公有方法 ≤ 12」（反向验证：给 `LogOptions` 注入 13 个假方法立刻红）；`tests/host_sim -Clock` 真跑时钟失败分支 |
+| 单测基线（Qt Test + ctest） | ✅ **14 个用例组、244 例全部通过、0 skip**（domain 28 / generator 61 / settings 16 / pack_locator 10 / debugserver 18 / probedetector 19 / locator 9 / renderer 14 / **core_profile 19** / usecases 17 / settings_ui 7 / layering 10 / partition_page 8 / project_page 8；计数取 Qt Test 的 `Totals` 行，含 init/cleanup）；`debugserver` 18 例里**只有 2 例真起 `cmd` 假 server**（ready+回收 / 静默超时+回收），其余是纯函数与幂等断言；`core_profile` 覆盖 CM3-F1 与 CM4-F4 两个真档案 + 假档案（零改动换内核）；夹具已入库 `tests/data/`；`PackArchive`/`PdscReader` 三道上限各有判红用例；`settings_ui` 用 offscreen 平台**真建控件树**（真 setValue / 真 apply → 读 `SettingsStore` 断言字段落地），`layering` 扫源码断言分层并做过反向验证（注入一条 coreplugin include 立刻红），其中的 `noGodClasses()` 还断言「任何类公有方法 ≤ 12」（反向验证：给 `LogOptions` 注入 13 个假方法立刻红）；`tests/host_sim -Clock` 真跑时钟失败分支 |
 | 产物路径 | ✅ `.elf` 后缀由 `set_target_properties` 给定（工具链文件里设 `CMAKE_EXECUTABLE_SUFFIX` 会被 CMake 清掉）；Run 配置先问 `BuildTargetInfo::targetFilePath`，拿不到再退化试 `.elf`/无后缀。证据：`build stm32f103ze.elf:`（ninja）+ FileAPI `artifacts:["stm32f103ze.elf"]` |
 | 用例层（§5.2） | ✅ `app/use_cases/`：`createProject`（含"哪个文件算工程"的规则）、`scanDevicePacks` / `loadDeviceIndex`、`runSelfCheck`（结论措辞与分级只在一处）。向导工厂、两个 pack 线程壳、菜单诊断、设置页诊断全部改成调它们，不是"建了没人用" |
 | 生成器拆分（v2.31） | ✅ `project_generator.cpp` 1001 行按职责切开：编排 339（`app/project_generator`）、渲染 719（`app/project_renderer`，纯函数，输入输出全是值）、写盘 44（`infra/fs/file_writer`）。新增 `test_renderer` 6 例直接断言单文件内容（preset 的 MCU_USE_NANO、CMakeLists 的 ELF 后缀、ledPort 为空时不生成点灯代码），不再需要生成整个工程 |
@@ -33,13 +33,18 @@ Qt Creator 20.0.2 的 CMSIS-Pack 单片机插件（工程名 `McuPack`）。
 | 调试工具位置解析统一（v2.38） | ✅ 修「填了工具根、pyOCD 目录留空 → 诊断误报 pyOCD 未找到，探针项却真枚举到」的自相矛盾：新增 `Infra::resolveDebugServerExecutable`（显式目录 → `<toolRoot>/sdk/<tool>` → PATH），诊断三后端 / 向导 P5 红字 / `mcupack_debug` 共用一份，不再四处各查各的。回归 `resolverFindsToolRootSdkAndPrefersExplicitDir`（sdk 命中 / 显式优先 / 回落 / 不捏路径）。解锁真机 pyOCD 烧录（B2） |
 | 探针枚举（M35） | ✅ `infra/probe/probe_detector`：`pyocd list` / SEGGER `ShowEmuList` 的输出由纯函数解析，**工具没装 / 明确报 0 个 / 输出认不出** 三种状态分开报；已接进环境诊断的 `probes` 项。本机实测：`pyocd: 没有可用探针（工具明确报告 0 个）` → 警告，提示上电接 SWD。J-Link 真跑路径未验（本机未装 SEGGER） |
 | 真交叉编译门 | ✅ `build.ps1 -Test` 末尾会用夹具生成一份工程，真跑 `cmake` + `arm-none-eabi-gcc`，**必须有 elf 产出**（实测 35.9 KB）。ctest 全是生成文本断言，「少一张 `system_stm32f10x.h` 就编不过」这类问题它照不出来；`-NoCompile` 可跳 |
-| Ctrl+R 调试链路（无硬件） | ✅ `mcupack_debug` + QEMU：`Breakpoint 1, main () at main.c:42`、`pc 0x80001b0`、`taskkill /F /T` 回收 server 与子进程，退出码 0。**只接 `RunMode`（Ctrl+R）**，F5 的 `DEBUG_RUN_MODE` 待 P3；真板 pyOCD 路径未验（本机 `pyocd list` 无探针） |
+| Ctrl+R 调试链路（无硬件） | ✅ `mcupack_debug` + QEMU：`Breakpoint 1, main () at main.c:42`、`pc 0x80001b0`、`taskkill /F /T` 回收 server 与子进程，退出码 0。F5 已在 v2.40 走 Debugger 插件落地（见上） |
 | 板级实测（德飞莱 LY-M3S / STM32F103ZET6，PE5 点灯 + USART1 打印） | ✅ `.hex` 15483 B / `.bin` 5480 B，基址 0x08000000 |
 | 仿真冒烟（QEMU + 主机桩，无需硬件） | ✅ `scripts\qemu-run.ps1`：F100RB 在 `-M stm32vldiscovery` 3 秒跑出 437 行 tick；`tests/host_sim/run-sim.ps1` 在 PC 上跑生成工程的 `main.c` 与 `system_clock.c` 失败分支 |
 | 新建工程向导 6 页（工程 / Pack 与器件 / 模板与时钟 / 工具链 / 调试 / 汇总） | ✅ P0-2 第 3~4 步（v2.20 + v2.22） |
-| 调试接入（自研 RunConfiguration + GDB Server） | ⬜ P0-3（内置 `BareMetal` 插件零导出、不可复用，D20） |
+| 芯片系列目录 + 自动 Kit 接管（v2.39 / M62） | ✅ `ChipCatalog` 把 pack 翻译成「ST · STM32F1 系列」（模板核过滤、跨包同名器件去重、异步加载不卡 UI）；向导完成后自动接管 BC 并补 CMake MakeStep（修「构建零反应」），`SetupLog` 落 `<项目>/mcupack/setup_log.txt`；改 BC 一律经事件循环轮询等解析结束（v2.39 实测闪退教训） |
+| **F5 真调试（Debugger 插件 + gdbserver，v2.40 / P0-3 全部落地）** | ✅ 官方 When/Do 模式：起 gdbserver（就绪屏障=listening 行解析+超时兜底）→ debuggerRecipe(AttachToRemoteServer)，server 崩溃即中止；复位命令按后端方言解析（J-Link `monitor reset` 只认数字延时的坑真机定位）；kit 调试器自愈优先 gdb-py3；**真机验收通过**（pyOCD / J-Link 双后端） |
+| **CM4/F4 内核档案（v2.41）** | ✅ `domain/cm4_f4_{profile,clock,uart,pins}` 注册进 `CoreProfileCatalog`——M58「加内核只加档案」兑现；生成链路去掉 F1 默认假设（内核开关取档案 `-mcpu`、F4 新式头布局、IRQ 头回退）；`chip_catalog` 修「高版本纯 Flash 算法包顶掉带设备头的包」的选包口径。F4 无真板，验收=生成+真编译 |
+| **调试链路增强（v2.42）** | ✅ `debugserver` 补 OpenOCD target/interface cfg 选型与 xpack `bin/` 布局；`app/svd_parser`（derivedFrom 继承）+ `svd_cache`（SVD 抽到 `<工程>/mcupack` 缓存）；浮动外设面板 / 调试视图 / 浮动工具条；调试启动喂 QtC 内置 Peripheral Registers + pyOCD 注入 DWT 运行时长观察。**IDE 真机复验待做**（11-12 曾崩两次，之后多轮构建无新崩溃记录） |
+| Kit 接管收尾（v2.43） | ✅ 接管完成后活动 RC 钉到 `McuPack.RunConfig`（QtC 自动建的通用 CMakeRunConfiguration 不走 McuPack 调试 recipe，F5 会弹 "no GDB binary available"）；接管后切回编辑模式 |
+| 调试接入（自研 RunConfiguration + GDB Server） | ✅ P0-3（v2.24~v2.40：Run 配置工厂 → DebugServerSupervisor → Ctrl+R 真停 main → F5 真机验收） |
 
-完整设计与决策见仓库根目录的 **`QtCreator_MCU插件开发规划.md`**（v2.38，含缺口表 M1~M63、决策表 D1~D32、P0-1~P0-4 拆分、编译链接全链路、pack 盘点）。
+完整设计与决策见仓库根目录的 **`QtCreator_MCU插件开发规划.md`**（v2.43，含缺口表 M1~M63、决策表 D1~D32、P0-1~P0-4 拆分、编译链接全链路、pack 盘点）。
 
 ## 目录
 
