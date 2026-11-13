@@ -39,8 +39,8 @@ Qt Creator 20.0.2 的 CMSIS-Pack 单片机插件（工程名 `McuPack`）。
 | 新建工程向导 6 页（工程 / Pack 与器件 / 模板与时钟 / 工具链 / 调试 / 汇总） | ✅ P0-2 第 3~4 步（v2.20 + v2.22） |
 | 芯片系列目录 + 自动 Kit 接管（v2.39 / M62） | ✅ `ChipCatalog` 把 pack 翻译成「ST · STM32F1 系列」（模板核过滤、跨包同名器件去重、异步加载不卡 UI）；向导完成后自动接管 BC 并补 CMake MakeStep（修「构建零反应」），`SetupLog` 落 `<项目>/mcupack/setup_log.txt`；改 BC 一律经事件循环轮询等解析结束（v2.39 实测闪退教训） |
 | **F5 真调试（Debugger 插件 + gdbserver，v2.40 / P0-3 全部落地）** | ✅ 官方 When/Do 模式：起 gdbserver（就绪屏障=listening 行解析+超时兜底）→ debuggerRecipe(AttachToRemoteServer)，server 崩溃即中止；复位命令按后端方言解析（J-Link `monitor reset` 只认数字延时的坑真机定位）；kit 调试器自愈优先 gdb-py3；**真机验收通过**（pyOCD / J-Link 双后端） |
-| **CM4/F4 内核档案（v2.41）** | ✅ `domain/cm4_f4_{profile,clock,uart,pins}` 注册进 `CoreProfileCatalog`——M58「加内核只加档案」兑现；生成链路去掉 F1 默认假设（内核开关取档案 `-mcpu`、F4 新式头布局、IRQ 头回退）；`chip_catalog` 修「高版本纯 Flash 算法包顶掉带设备头的包」的选包口径。F4 无真板，验收=生成+真编译 |
-| **调试链路增强（v2.42）** | ✅ `debugserver` 补 OpenOCD target/interface cfg 选型与 xpack `bin/` 布局；`app/svd_parser`（derivedFrom 继承）+ `svd_cache`（SVD 抽到 `<工程>/mcupack` 缓存）；浮动外设面板 / 调试视图 / 浮动工具条；调试启动喂 QtC 内置 Peripheral Registers + pyOCD 注入 DWT 运行时长观察。**IDE 真机复验待做**（11-12 曾崩两次，之后多轮构建无新崩溃记录） |
+| **CM4/F4 内核档案（v2.41）** | ✅ `domain/cm4_f4_{profile,clock,uart,pins}` 注册进 `CoreProfileCatalog`——M58「加内核只加档案」兑现；生成链路去掉 F1 默认假设（内核开关取档案 `-mcpu`、F4 新式头布局、IRQ 头回退）；`chip_catalog` 修「高版本纯 Flash 算法包顶掉带设备头的包」的选包口径。F4 真机（STM32F407VG）已可 F5 调试 + 外设面板（见 v2.42 行），时钟树等外设行为未板测 |
+| **调试链路增强（v2.42）** | ✅ `debugserver` 补 OpenOCD target/interface cfg 选型与 xpack `bin/` 布局；`app/svd_parser`（derivedFrom 继承）+ `svd_cache`（SVD 抽到 `<工程>/mcupack` 缓存）；浮动外设面板 / 调试视图 / 浮动工具条；调试启动喂 QtC 内置 Peripheral Registers + pyOCD 注入 DWT 运行时长观察。**真机复验通过（2026-11-13）**：STM32F407VG 上 F5 全链跑通，外设面板展开 GPIOA 实时寄存器值（MODER/ODR/AFRH…）、GPIOE ODR 挂观察，IDE 无崩溃（11-12 的两次崩溃未再复现） |
 | Kit 接管收尾（v2.43） | ✅ 接管完成后活动 RC 钉到 `McuPack.RunConfig`（QtC 自动建的通用 CMakeRunConfiguration 不走 McuPack 调试 recipe，F5 会弹 "no GDB binary available"）；接管后切回编辑模式 |
 | 调试接入（自研 RunConfiguration + GDB Server） | ✅ P0-3（v2.24~v2.40：Run 配置工厂 → DebugServerSupervisor → Ctrl+R 真停 main → F5 真机验收） |
 
