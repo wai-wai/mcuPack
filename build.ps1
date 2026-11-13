@@ -152,7 +152,11 @@ if ($Test) {
                 @{ id = 'm64-f1'; base = 'reg'; pack = $RealPack; cube = $null; peri = $null; dev = 'STM32F103ZE'; elf = 'stm32f103ze.elf'; syshdr = 'system_stm32f10x.h';
                    defs = @('APP_BUILD=1', 'MCUPACK_GATE'); incs = @('src/user'); warn = 'werror'; linkf = @('-Wl,--cref'); ram = $null; ram2 = $false },
                 @{ id = 'm64-f4'; base = 'hal'; pack = $RealPackF4; cube = $CubeDir; peri = $null; dev = 'STM32F407VE'; elf = 'stm32f407ve.elf'; syshdr = $null;
-                   defs = @('MCUPACK_GATE'); incs = $null; warn = $null; linkf = $null; ram = '0x20000'; ram2 = $true }
+                   defs = @('MCUPACK_GATE'); incs = $null; warn = $null; linkf = $null; ram = '0x20000'; ram2 = $true },
+                # v2.49 M68：分区工程真编译——启动镜像 = BOOT（跳转样板 main + .partition_table
+                # 常量段 + 分区 MEMORY 区，app 分区留空 → boot_fail WFI 死循环合法）
+                @{ id = 'm68-boot-f1'; base = 'reg'; pack = $RealPack; cube = $null; peri = $null; dev = 'STM32F103ZE'; elf = 'stm32f103ze.elf'; syshdr = 'system_stm32f10x.h';
+                   partitions = @('BOOT:boot:0x08000000:0x4000', 'APP:app:0x08004000:0x78000', 'PARAM:param:0x0807C000:0x4000'); active = 'BOOT' }
             )
             $env:Path = (Join-Path (Split-Path $Ninja -Parent) '') + ';' + $GccDir + '\bin;' + (Join-Path $QtRoot 'bin') + ';' + $env:Path
             foreach ($tpl in $Templates) {
@@ -182,6 +186,8 @@ if ($Test) {
                 if ($tpl.linkf) { foreach ($f in $tpl.linkf) { $GenArgs += @('--link-flag', $f) } }
                 if ($tpl.ram) { $GenArgs += @('--ram-size', $tpl.ram) }
                 if ($tpl.ram2) { $GenArgs += '--ram2' }
+                if ($tpl.partitions) { foreach ($p in $tpl.partitions) { $GenArgs += @('--partition', $p) } }
+                if ($tpl.active) { $GenArgs += @('--active-image', $tpl.active) }
                 & $GenExe @GenArgs *> (Join-Path $BuildDir ('xc-gen-' + $tpl.id + '.log'))
                 if ($LASTEXITCODE -ne 0) { throw ("真编译前生成失败 [" + $tpl.id + "]（退出码 $LASTEXITCODE，见 build\xc-gen-" + $tpl.id + ".log）") }
 

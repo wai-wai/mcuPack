@@ -84,8 +84,17 @@ QString halMspSource(const QString &halHeader);
 QString halPrescTablesSource(const QString &deviceHeader);
 
 // 分区布局头（src/partitions.h）：MCUPACK_REGION_<NAME>_BASE/SIZE 与启动镜像宏，
-// 地址与 ld/<工程>.ld 的 MEMORY 区一一对应。布局为空时调用方不应生成该文件。
+// 地址与 ld/<工程>.ld 的 MEMORY 区一一对应。M68-② 起还带分区表类型（boot/app
+// 共享）。布局为空时调用方不应生成该文件。
 QString partitionsHeader(const Domain::PartitionLayout &layout);
+
+// M68-②：分区表常量定义（src/partitions.c），used + section(".partition_table")，
+// 链接脚本 KEEP 收进 ROM；boot 的跳转样板按它找 App 分区。
+QString partitionsTableSource(const Domain::PartitionLayout &layout);
+
+// M68-②：boot 跳转样板（启动镜像 = Boot 分区时替换常规 main.c）：
+// 关中断 → 分区表找第一个 App → 校验初始 SP / Reset 向量 → VTOR → 换栈跳转。
+QString bootMainSource(const QString &deviceHeader);
 
 QString cmakeListsSource(const QString &projectName, const QStringList &defines,
                          const QStringList &extraSources = {},

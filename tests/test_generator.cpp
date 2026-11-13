@@ -538,6 +538,67 @@ void GeneratorTests::generateWithPartitionsEmitsHeaderAndLayoutLd()
     QVERIFY(ld.contains(QStringLiteral("启动镜像 = APP")));
     QVERIFY(ld.contains(QStringLiteral("__MCUPACK_ACTIVE_BASE = __APP_BASE;")));   // M65：VTOR 锚点
     QVERIFY(ld.contains(QStringLiteral("__RAM_BASE = 0x20000000;")));   // RAM 仍整块保留
+
+    // M68-②：分区表常量（src/partitions.c 落 .partition_table 段）+ 收进显式源码表
+    QVERIFY(QFileInfo::exists(tmp.path() + QStringLiteral("/src/partitions.c")));
+    const QString ptab = readFile(tmp.path() + QStringLiteral("/src/partitions.c"));
+    QVERIFY(ptab.contains(QStringLiteral("section(\".partition_table\")")));
+    QVERIFY(ptab.contains(QStringLiteral("MCUPACK_PARTITION_KIND_BOOT")));
+    QVERIFY(ptab.contains(QStringLiteral("MCUPACK_PARTITION_KIND_APP")));
+    QVERIFY(ptab.contains(QStringLiteral("MCUPACK_PARTITION_KIND_PARAM")));
+    QVERIFY(ld.contains(QStringLiteral(".partition_table :")));
+    QVERIFY(ld.contains(QStringLiteral("KEEP(*(.partition_table))")));
+    const QString cm = readFile(tmp.path() + QStringLiteral("/CMakeLists.txt"));
+    QVERIFY(cm.contains(QStringLiteral("src/partitions.c")));
+
+    // 启动镜像 = APP：main.c 是常规骨架，不是 boot 跳转样板
+    const QString mainC = readFile(tmp.path() + QStringLiteral("/src/user/main.c"));
+    QVERIFY(!mainC.contains(QStringLiteral("__set_MSP")));
+}
+
+// M68-②：启动镜像 = Boot 分区时，main.c 换成 boot 跳转样板（其余文件/门禁不变）
+void GeneratorTests::bootActiveProjectReplacesMainWithJump()
+{
+    const QString pack = f1Pack();
+    QVERIFY2(QFileInfo::exists(pack), qPrintable(QStringLiteral("夹具缺失：") + pack));
+
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+
+    App::GenerationRequest req;
+    req.packPath = pack;
+    req.deviceName = QStringLiteral("STM32F103ZE");
+    req.outputDir = tmp.path();
+    req.kind = App::TemplateKind::Reg;
+    req.gccDir = repoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+    req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+    req.cmsisIncludeDir = cmsisInclude();
+    req.partitions.partitions = {
+        {QStringLiteral("boot"), Domain::PartitionKind::Boot, 0x08000000u, 0x4000u},
+        {QStringLiteral("app"), Domain::PartitionKind::App, 0x08004000u, 0x78000u},
+        {QStringLiteral("param"), Domain::PartitionKind::Param, 0x0807C000u, 0x4000u}};
+    req.partitions.activeImage = QStringLiteral("boot");
+
+    const App::GenerationResult res = App::ProjectGenerator::generate(req);
+    QVERIFY2(res.ok, qPrintable(res.message));
+
+    const QString mainC = readFile(tmp.path() + QStringLiteral("/src/user/main.c"));
+    QVERIFY(mainC.contains(QStringLiteral("#include \"partitions.h\"")));
+    QVERIFY(mainC.contains(QStringLiteral("mcupack_partition_table")));
+    QVERIFY(mainC.contains(QStringLiteral("MCUPACK_PARTITION_KIND_APP")));
+    QVERIFY(mainC.contains(QStringLiteral("SCB->VTOR")));
+    QVERIFY(mainC.contains(QStringLiteral("__set_MSP")));
+    QVERIFY(mainC.contains(QStringLiteral("boot_fail")));
+
+    // 分区头给出表类型与表符号（boot/app 共享同一份事实）
+    const QString ph = readFile(tmp.path() + QStringLiteral("/src/partitions.h"));
+    QVERIFY(ph.contains(QStringLiteral("mcupack_partition_table_t")));
+    QVERIFY(ph.contains(QStringLiteral("extern const mcupack_partition_table_t")));
+    QVERIFY(ph.contains(QStringLiteral("#define MCUPACK_ACTIVE_IMAGE_BOOT 1")));
+
+    // ld 的 ACTIVE 锚点跟随启动镜像（boot 工程 = __BOOT_BASE）
+    const QString ld = readFile(tmp.path() + QStringLiteral("/ld/stm32f103ze.ld"));
+    QVERIFY(ld.contains(QStringLiteral("__MCUPACK_ACTIVE_BASE = __BOOT_BASE;")));
 }
 
 // 校验挡在生成之前：非法布局（这里用 BOOT/APP 重叠）必须整体拒绝，而不是带病产出。

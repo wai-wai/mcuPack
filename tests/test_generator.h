@@ -18,6 +18,7 @@ private slots:
     void m64TargetOptions();
     void generateVct6UsesSmallerMemory();
     void generateWithPartitionsEmitsHeaderAndLayoutLd();
+    void bootActiveProjectReplacesMainWithJump();
     void generateRejectsInvalidPartitions();
     void unimplementedTemplateRejected();
     void generateSplLlHalProjects();

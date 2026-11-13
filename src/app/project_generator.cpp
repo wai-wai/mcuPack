@@ -646,7 +646,22 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
         }
     }
 
+    // M68-②：启动镜像 = Boot 分区时，main.c 换成 boot 跳转样板（其余文件不变）
+    bool bootActive = false;
+    if (!req.partitions.isEmpty()) {
+        for (const auto &p : req.partitions.partitions) {
+            if (p.name == req.partitions.activeImage
+                && p.kind == Domain::PartitionKind::Boot) {
+                bootActive = true;
+                break;
+            }
+        }
+    }
+
     QString mainSrc;
+    if (bootActive) {
+        mainSrc = ProjectRenderer::bootMainSource(headerName);
+    } else {
     switch (req.kind) {
     case TemplateKind::Reg:
         mainSrc = ProjectRenderer::mainSource(*coreProfile, headerName, dev->name, req);
@@ -661,12 +676,22 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
         mainSrc = ProjectRenderer::halMainSource(*coreProfile, runtimeHeader, dev->name, req, family);
         break;
     }
+    }
     // v2.46-B：勾选了外设就在 main.c 尾部留一份「导入了什么、头在哪」的导航注释
     if (req.kind != TemplateKind::Reg && !req.selectedPeripherals.isEmpty())
         mainSrc += peripheralExamplesComment(req.selectedPeripherals, family);
     // v2.48 M64-⑥：填了附加链接参数才给 .noinit 用法示例（ld 恒出该段，但默认用不到）
     if (!req.extraLinkFlags.isEmpty())
         mainSrc += noinitExamplesComment(req.extraLinkFlags.join(QLatin1Char(' ')));
+
+    // M68-②：分区工程额外带 src/partitions.c（.partition_table 常量定义）——
+    // 必须在 CMakeLists 渲染前进 extraSources，显式列表才收得到；
+    // 同时把 src/ 加进头目录（partitions.h 被 boot 跳转样板/用户代码直接 include）
+    if (!req.partitions.isEmpty()) {
+        extraSources << QStringLiteral("src/partitions.c");
+        if (!extraIncludeDirs.contains(QStringLiteral("src")))
+            extraIncludeDirs << QStringLiteral("src");
+    }
 
     // M64-③：preset 用归一化后的警告等级（req 本体保持用户原样，落档用归一值）
     GenerationRequest presetReq = req;
@@ -694,6 +719,8 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
     if (!req.partitions.isEmpty()) {
         files.append({QStringLiteral("src/partitions.h"),
                       ProjectRenderer::partitionsHeader(req.partitions)});
+        files.append({QStringLiteral("src/partitions.c"),
+                      ProjectRenderer::partitionsTableSource(req.partitions)});
     }
 
     // ---- 6. 拷资产：设备头 + CMSIS Core ----

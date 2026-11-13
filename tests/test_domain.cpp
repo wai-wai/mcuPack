@@ -873,6 +873,9 @@ void DomainTests::ldScriptForLayoutLinksActiveRegion()
     // M65：VTOR 锚点 = 启动镜像基址（system_clock.c 只认这一个符号）
     QVERIFY(ld.contains(QStringLiteral("__MCUPACK_ACTIVE_BASE = __APP_BASE;")));
     QVERIFY(ld.contains(QStringLiteral("__PARAM_SIZE = 0x00004000;")));
+    // M68-②：分区表常量段（KEEP 收进 ROM，防「没被引用」被优化掉）
+    QVERIFY(ld.contains(QStringLiteral(".partition_table :")));
+    QVERIFY(ld.contains(QStringLiteral("KEEP(*(.partition_table))")));
 
     // RAM 常量与运行时结构不受分区影响
     QVERIFY(ld.contains(QStringLiteral("__RAM_BASE = 0x20000000;")));

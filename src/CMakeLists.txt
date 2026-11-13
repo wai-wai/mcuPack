@@ -147,6 +147,8 @@ add_library(mcupack_ui STATIC
   ui/wizard/pack_device_page.cpp
   ui/wizard/template_page.h
   ui/wizard/template_page.cpp
+  ui/wizard/partition_bar.h
+  ui/wizard/partition_bar.cpp
   ui/wizard/partition_page.h
   ui/wizard/partition_page.cpp
   ui/wizard/toolchain_page.h

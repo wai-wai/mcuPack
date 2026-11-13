@@ -975,6 +975,8 @@ QString halPrescTablesSource(const QString &deviceHeader)
 
 // 分区布局头：地址常量与 ld/<工程>.ld 的 MEMORY 区一一对应，用户代码据此寻址
 // 参数区（MCUPACK_REGION_PARAM_BASE）或做双区跳转（MCUPACK_REGION_APP_BASE）。
+// M68-②：同一份头再给出分区表类型（boot/app 共享）——常量定义在 src/partitions.c，
+// 落 .partition_table 段；boot 的跳转样板按它找 App 分区。
 // 名称已在 PartitionLayoutValidator 校验过是标识符，这里只做大小写归一。
 QString partitionsHeader(const Domain::PartitionLayout &layout)
 {
@@ -1005,7 +1007,128 @@ QString partitionsHeader(const Domain::PartitionLayout &layout)
     if (!active.isEmpty())
         out << QStringLiteral("#define MCUPACK_ACTIVE_IMAGE_%1 1").arg(active);
     out << QString();
+    // M68-②：分区表（编译期常量，boot/app 共享同一份）。name[24] 而不是 16——
+    // 校验器允许 16 字符名，C 字符串还要留 NUL。
+    out << QStringLiteral("/* ---- 分区表（M68）：常量定义在 src/partitions.c，落 .partition_table 段 ---- */");
+    out << QStringLiteral("#define MCUPACK_PARTITION_MAGIC      0x4D505442u  /* \"MPTB\" */");
+    out << QStringLiteral("#define MCUPACK_PARTITION_VERSION    1u");
+    out << QStringLiteral("#define MCUPACK_PARTITION_KIND_BOOT  0u");
+    out << QStringLiteral("#define MCUPACK_PARTITION_KIND_APP   1u");
+    out << QStringLiteral("#define MCUPACK_PARTITION_KIND_PARAM 2u");
+    out << QString();
+    out << QStringLiteral("typedef struct {");
+    out << QStringLiteral("    uint32_t magic;        /* = MCUPACK_PARTITION_MAGIC */");
+    out << QStringLiteral("    char     name[24];     /* 分区名（大写，NUL 结尾） */");
+    out << QStringLiteral("    uint32_t kind;         /* KIND_BOOT / KIND_APP / KIND_PARAM */");
+    out << QStringLiteral("    uint32_t start;");
+    out << QStringLiteral("    uint32_t size;");
+    out << QStringLiteral("} mcupack_partition_t;");
+    out << QString();
+    out << QStringLiteral("typedef struct {");
+    out << QStringLiteral("    uint32_t magic;");
+    out << QStringLiteral("    uint32_t version;");
+    out << QStringLiteral("    uint32_t count;");
+    out << QStringLiteral("    mcupack_partition_t entries[%1];").arg(layout.partitions.size());
+    out << QStringLiteral("} mcupack_partition_table_t;");
+    out << QString();
+    out << QStringLiteral("extern const mcupack_partition_table_t mcupack_partition_table;");
+    out << QString();
     out << QStringLiteral("#endif /* MCUPACK_PARTITIONS_H */");
+    return out.join(kCrLf) + kCrLf;
+}
+
+// M68-②：分区表常量定义（src/partitions.c）。used 防优化掉（boot 靠它找 App），
+// section(".partition_table") 由链接脚本 KEEP 收进 ROM。
+QString partitionsTableSource(const Domain::PartitionLayout &layout)
+{
+    QStringList out;
+    out << QStringLiteral("/*");
+    out << QStringLiteral(" * partitions.c —— 由 McuPack 生成，请勿手改（重新生成会覆盖）");
+    out << QStringLiteral(" * 分区表常量：boot/app 共享同一份事实（头在 src/partitions.h）。");
+    out << QStringLiteral(" * 运行期可改表/双表冗余随 M68-③ 落地——当前是编译期快照。");
+    out << QStringLiteral(" */");
+    out << QStringLiteral("#include \"partitions.h\"");
+    out << QString();
+    out << QStringLiteral("const mcupack_partition_table_t mcupack_partition_table");
+    out << QStringLiteral("    __attribute__((used, section(\".partition_table\"))) = {");
+    out << QStringLiteral("    MCUPACK_PARTITION_MAGIC,");
+    out << QStringLiteral("    MCUPACK_PARTITION_VERSION,");
+    out << QStringLiteral("    %1u,").arg(layout.partitions.size());
+    out << QStringLiteral("    {");
+    for (const Domain::MemoryPartition &p : layout.partitions) {
+        const QString upper = Domain::PartitionLayoutValidator::regionName(p.name);
+        QString kind;
+        if (p.kind == Domain::PartitionKind::Boot)
+            kind = QStringLiteral("MCUPACK_PARTITION_KIND_BOOT");
+        else if (p.kind == Domain::PartitionKind::Param)
+            kind = QStringLiteral("MCUPACK_PARTITION_KIND_PARAM");
+        else
+            kind = QStringLiteral("MCUPACK_PARTITION_KIND_APP");
+        const QString base = QString::number(p.start, 16).toUpper().rightJustified(8, QLatin1Char('0'));
+        const QString size = QString::number(p.size, 16).toUpper().rightJustified(8, QLatin1Char('0'));
+        out << QStringLiteral("        { MCUPACK_PARTITION_MAGIC, \"%1\", %2, 0x%3u, 0x%4u },")
+                   .arg(upper, kind, base, size);
+    }
+    out << QStringLiteral("    }");
+    out << QStringLiteral("};");
+    return out.join(kCrLf) + kCrLf;
+}
+
+// M68-②：boot 跳转样板（启动镜像 = Boot 分区时替换常规 main.c）。
+// 关中断 → 分区表找第一个 App → 校验初始 SP / Reset 向量 → VTOR → 换栈跳转。
+// 双 App 的 active 切换与 CRC 校验随 M68-③ 的运行期分区表落地。
+QString bootMainSource(const QString &deviceHeader)
+{
+    QStringList out;
+    out << QStringLiteral("/*");
+    out << QStringLiteral(" * main.c —— boot 跳转样板，由 McuPack 生成（M68-②），请勿手改");
+    out << QStringLiteral(" * 启动镜像 = Boot 分区：复位后从分区表找 App，校验向量表基本合法性");
+    out << QStringLiteral(" * 后跳过去。校验不过停在 boot_fail（WFI 死循环，调试器可在此断住）。");
+    out << QStringLiteral(" */");
+    out << QStringLiteral("#include <stdint.h>");
+    out << QStringLiteral("#include \"%1\"").arg(deviceHeader);
+    out << QStringLiteral("#include \"partitions.h\"");
+    out << QString();
+    out << QStringLiteral("static void boot_fail(void)");
+    out << QStringLiteral("{");
+    out << QStringLiteral("    /* App 缺失/校验不过：停在 boot。CRC 与串口提示随 M68-③ 接入。 */");
+    out << QStringLiteral("    for (;;)");
+    out << QStringLiteral("        __WFI();");
+    out << QStringLiteral("}");
+    out << QString();
+    out << QStringLiteral("int main(void)");
+    out << QStringLiteral("{");
+    out << QStringLiteral("    __disable_irq();");
+    out << QString();
+    out << QStringLiteral("    /* 取分区表里第一个 App 分区（双 App 切换随 M68-③ 运行期表落地） */");
+    out << QStringLiteral("    const mcupack_partition_t *app = 0;");
+    out << QStringLiteral("    for (uint32_t i = 0u; i < mcupack_partition_table.count; ++i) {");
+    out << QStringLiteral("        if (mcupack_partition_table.entries[i].kind == MCUPACK_PARTITION_KIND_APP) {");
+    out << QStringLiteral("            app = &mcupack_partition_table.entries[i];");
+    out << QStringLiteral("            break;");
+    out << QStringLiteral("        }");
+    out << QStringLiteral("    }");
+    out << QStringLiteral("    if (app == 0)");
+    out << QStringLiteral("        boot_fail();");
+    out << QString();
+    out << QStringLiteral("    /* 向量表基本合法性：[0] 初始 SP（非 0、8 字节对齐），[1] Reset（Thumb 位、");
+    out << QStringLiteral("     * 落在本分区内）。CRC 校验随 M68-③ 一起做。 */");
+    out << QStringLiteral("    const uint32_t *vt = (const uint32_t *)(uintptr_t)app->start;");
+    out << QStringLiteral("    const uint32_t sp = vt[0];");
+    out << QStringLiteral("    const uint32_t pc = vt[1];");
+    out << QStringLiteral("    if (sp == 0u || (sp & 7u) != 0u)");
+    out << QStringLiteral("        boot_fail();");
+    out << QStringLiteral("    if ((pc & 1u) != 1u || pc < app->start || pc >= app->start + app->size)");
+    out << QStringLiteral("        boot_fail();");
+    out << QString();
+    out << QStringLiteral("    __set_MSP(sp);");
+    out << QStringLiteral("    SCB->VTOR = app->start;");
+    out << QStringLiteral("    __DSB();");
+    out << QStringLiteral("    __ISB();");
+    out << QStringLiteral("    ((void (*)(void))(uintptr_t)pc)();");
+    out << QString();
+    out << QStringLiteral("    boot_fail();   /* 不应到达 */");
+    out << QStringLiteral("}");
     return out.join(kCrLf) + kCrLf;
 }
 

@@ -6,6 +6,7 @@
 // 预设真点、表格真改，断言布局还原与 isComplete 联动。
 // 控件树建在 offscreen 平台上（本机无 GUI 会话，见 test_settings_ui.cpp 的说明）。
 
+#include "wizard/partition_bar.h"
 #include "wizard/partition_page.h"
 
 #include <QApplication>
@@ -16,6 +17,7 @@
 
 using McuPack::Domain::DeviceDescriptor;
 using McuPack::Domain::MemoryRegion;
+using McuPack::Ui::PartitionBar;
 using McuPack::Ui::PartitionPage;
 
 namespace {
@@ -53,6 +55,7 @@ private slots:
     void overlapMarksPageIncomplete();
     void nonEmptyWithoutDeviceIsIncomplete();
     void badHexAddressIsFlagged();
+    void edgeDragResizesGluedNeighboursAndWritesBackTable();
 };
 
 // 默认（没点任何东西）= 单镜像：空布局且放行 —— 这正是"和没有这一页完全一样"
@@ -186,6 +189,67 @@ void TestPartitionPage::badHexAddressIsFlagged()
     auto *state = page.findChild<QLabel *>(QStringLiteral("partitionState"));
     QVERIFY(state);
     QVERIFY(state->text().contains(QStringLiteral("十六进制")));
+}
+
+// M68-①：拖动条上拖 BOOT/APP 共享边界。两段验证：
+//   ① 真拖（QTest 鼠标）：像素→地址有 ±1px 的整型量化，只断不变量——
+//      边界确实动了、邻接粘连保持、PARAM 不被波及、页面放行；
+//   ② 回写契约（直接给边界地址）：表格必须精确落位，512 对齐 + 邻接联动。
+void TestPartitionPage::edgeDragResizesGluedNeighboursAndWritesBackTable()
+{
+    PartitionPage page;
+    const DeviceDescriptor dev = f103ze();
+    page.setDevice(&dev);
+    page.findChild<QPushButton *>(QStringLiteral("partitionPreset1"))->click();
+    QVERIFY(page.isComplete());
+
+    page.resize(800, 400);
+    page.show();
+    QTest::qWait(100);   // 等 offscreen 布局稳定——条宽之后不再变
+
+    auto *bar = page.findChild<PartitionBar *>(QStringLiteral("partitionBar"));
+    QVERIFY(bar);
+
+    // 与 partition_bar.cpp 的几何共识：条宽 w、两端留白 8px、线性映射地址
+    const int w = bar->width() - 16;
+    auto xForAddr = [w](quint32 addr) {
+        const quint32 base = 0x08000000u;
+        const quint32 total = 0x80000u;
+        return 8 + int(quint64(addr - base) * quint64(w) / total);
+    };
+
+    const QPoint grab(xForAddr(0x08004000u), bar->height() / 2);   // BOOT/APP 共享边界
+    QTest::mousePress(bar, Qt::LeftButton, Qt::NoModifier, grab);
+    const QPoint drop(xForAddr(0x08008000u), bar->height() / 2);
+    QTest::mouseMove(bar, drop);
+    QTest::mouseRelease(bar, Qt::LeftButton, Qt::NoModifier, drop);
+
+    auto layout = page.partitionLayout();
+    QVERIFY(layout.partitions.at(0).size != 0x4000u);   // 拖动确实改了 BOOT 边界
+    QCOMPARE(layout.partitions.at(1).start,
+             layout.partitions.at(0).start + layout.partitions.at(0).size);   // 粘连保持
+    QCOMPARE(layout.partitions.at(2).start, 0x0807C000u);   // PARAM 没被波及
+    QCOMPARE(layout.partitions.at(2).size, 0x4000u);
+    QVERIFY(layout.partitions.at(1).size >= 512u);
+    QVERIFY(page.isComplete());
+
+    // 回写契约：BOOT 终点 → 0x08008000（APP 联动缩，起点对齐共享边界；
+    // 边界取 1KB 粒度——表格大小列是 KB 旋钮）
+    page.applyEdgeMove(0, false, 0x08008000u);
+    layout = page.partitionLayout();
+    QCOMPARE(layout.partitions.at(0).start, 0x08000000u);
+    QCOMPARE(layout.partitions.at(0).size, 0x8000u);
+    QCOMPARE(layout.partitions.at(1).start, 0x08008000u);
+    QCOMPARE(layout.partitions.at(1).size, 0x74000u);
+    QVERIFY(page.isComplete());
+
+    // 回写契约：APP 起点 → 0x08006000（BOOT 粘连缩）
+    page.applyEdgeMove(1, true, 0x08006000u);
+    layout = page.partitionLayout();
+    QCOMPARE(layout.partitions.at(0).size, 0x6000u);
+    QCOMPARE(layout.partitions.at(1).start, 0x08006000u);
+    QCOMPARE(layout.partitions.at(1).size, 0x76000u);
+    QVERIFY(page.isComplete());
 }
 
 int main(int argc, char *argv[])

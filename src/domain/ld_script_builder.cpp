@@ -123,6 +123,14 @@ QString assembleScript(const LdConfig &cfg, const QString &sourceNote,
     add(QStringLiteral("  .ARM.exidx : { *(.ARM.exidx* .gnu.linkonce.armexidx.*) } > %1").arg(flashRegion));
     add(QStringLiteral("  __exidx_end = .;"));
     add(QString());
+    // M68-②：分区表常量（src/partitions.c 落进本段，boot/app 共享同一份）。
+    // KEEP 防链接器把「没被引用」的表优化掉——boot 的跳转样板靠它找 App。
+    add(QStringLiteral("  .partition_table :"));
+    add(QStringLiteral("  {"));
+    add(QStringLiteral("    . = ALIGN(4);"));
+    add(QStringLiteral("    KEEP(*(.partition_table))"));
+    add(QStringLiteral("  } > %1").arg(flashRegion));
+    add(QString());
     add(QStringLiteral("  .copy.table :"));
     add(QStringLiteral("  {"));
     add(QStringLiteral("    . = ALIGN(4);"));

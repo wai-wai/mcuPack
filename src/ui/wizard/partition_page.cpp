@@ -1,6 +1,7 @@
 // Copyright (C) 2026 mcuPlugin project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "wizard/partition_bar.h"
 #include "wizard/partition_page.h"
 
 #include <QCheckBox>
@@ -40,6 +41,10 @@ PartitionPage::PartitionPage(QWidget *parent)
     m_table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     m_table->verticalHeader()->setVisible(false);
     m_table->setMinimumHeight(160);
+
+    // M68-①：可视化分区条（磁盘分区工具的隐喻）。三色区分 boot/app/param，
+    // 拖边界改地址——只回写表格，校验仍走 PartitionLayoutValidator。
+    m_bar = new PartitionBar(this);
 
     m_add = new QPushButton(tr("添加分区"), this);
     m_add->setObjectName(QStringLiteral("partitionAdd"));
@@ -98,6 +103,7 @@ PartitionPage::PartitionPage(QWidget *parent)
 
     auto *root = new QVBoxLayout(this);
     root->addWidget(m_table);
+    root->addWidget(m_bar);
     root->addLayout(btnRow);
     root->addLayout(activeRow);
     root->addLayout(ramRow);
@@ -134,6 +140,11 @@ PartitionPage::PartitionPage(QWidget *parent)
     connect(m_ramKb, &QLineEdit::textChanged, this, [this] { refreshState(); });
     connect(m_ram2Enabled, &QCheckBox::toggled, this, [this] { refreshState(); });
 
+    // M68-①：条上的拖动只回写表格；点击块选中对应行（双向定位）
+    connect(m_bar, &PartitionBar::edgeMoved, this, &PartitionPage::applyEdgeMove);
+    connect(m_bar, &PartitionBar::blockClicked, this,
+            [this](int row) { m_table->selectRow(row); });
+
     refreshState();
 }
 
@@ -168,6 +179,12 @@ void PartitionPage::setDevice(const Domain::DeviceDescriptor *device)
     m_ram2Enabled->setEnabled(m_hasDevice && hasRam2);
     m_ramKb->setPlaceholderText(m_hasDevice && dataMem ? m_ramKb->placeholderText()
                                                        : tr("默认取 pack（KB）"));
+
+    // M68-①：代码区范围喂给拖动条（无器件 = 整条占位）
+    if (const auto *code = m_device.codeMemory(); code && code->size > 0)
+        m_bar->setCodeRange(code->start, code->size);
+    else
+        m_bar->setCodeRange(0, 0);
 
     refreshState();
 }
@@ -365,6 +382,103 @@ bool PartitionPage::collectLayout(Domain::PartitionLayout *out, QString *error) 
     return true;
 }
 
+void PartitionPage::updateBar()
+{
+    QVector<PartitionBar::Block> blocks;
+    for (int r = 0; r < m_table->rowCount(); ++r) {
+        if (!m_table->item(r, 0) || !m_table->item(r, 2))
+            continue;
+        PartitionBar::Block b;
+        b.row = r;
+        b.name = m_table->item(r, 0)->text().trimmed();
+        if (const auto *kindCombo = qobject_cast<const QComboBox *>(m_table->cellWidget(r, 1)))
+            b.kind = Domain::PartitionKind(kindCombo->currentData().toInt());
+        QString hex = m_table->item(r, 2)->text().trimmed();
+        if (hex.startsWith(QLatin1String("0x"), Qt::CaseInsensitive))
+            hex.remove(0, 2);
+        b.start = hex.toUInt(nullptr, 16);
+        if (const auto *box = qobject_cast<const QSpinBox *>(m_table->cellWidget(r, 3)))
+            b.size = quint32(box->value()) * 1024u;
+        if (b.size > 0)
+            blocks << b;
+    }
+    m_bar->setBlocks(blocks);
+}
+
+void PartitionPage::applyEdgeMove(int row, bool startEdge, quint32 addr)
+{
+    if (row < 0 || row >= m_table->rowCount() || !m_hasDevice)
+        return;
+    const auto *code = m_device.codeMemory();
+    if (!code || code->size == 0)
+        return;
+
+    // 行 → [start, end)。地址表是唯一事实，拖动条只是可视化编辑器
+    auto rowStartEnd = [this](int r, quint32 *s, quint32 *e) {
+        QString hex = m_table->item(r, 2)->text().trimmed();
+        if (hex.startsWith(QLatin1String("0x"), Qt::CaseInsensitive))
+            hex.remove(0, 2);
+        *s = hex.toUInt(nullptr, 16);
+        const auto *box = qobject_cast<const QSpinBox *>(m_table->cellWidget(r, 3));
+        *e = *s + (box ? quint32(box->value()) * 1024u : 0u);
+    };
+
+    quint32 start = 0, end = 0;
+    rowStartEnd(row, &start, &end);
+    if (end <= start)
+        return;
+
+    // 邻接邻居（地址上紧贴本块）：拖共享边界时联动伸缩；有缝隙则边界在缝隙内自由
+    int leftNb = -1, rightNb = -1;
+    quint32 leftStart = 0, rightEnd = 0;
+    for (int r = 0; r < m_table->rowCount(); ++r) {
+        if (r == row)
+            continue;
+        quint32 s = 0, e = 0;
+        rowStartEnd(r, &s, &e);
+        if (e == start) {
+            leftNb = r;
+            leftStart = s;
+        }
+        if (s == end) {
+            rightNb = r;
+            rightEnd = e;
+        }
+    }
+
+    addr &= ~(PartitionBar::kAlign - 1);
+    auto *thisSize = qobject_cast<QSpinBox *>(m_table->cellWidget(row, 3));
+    auto *thisAddrItem = m_table->item(row, 2);
+    if (!thisSize || !thisAddrItem)
+        return;
+
+    if (startEdge) {
+        const quint32 lo = leftNb >= 0 ? leftStart + PartitionBar::kMinSize : code->start;
+        addr = std::min(std::max(addr, lo), end - PartitionBar::kMinSize);
+        if (addr < lo)   // 对齐下取可能低于下限（邻居起始未对齐的瞬态）：直接钉回
+            addr = lo;
+        thisAddrItem->setText(hexAddr(addr));
+        thisSize->setValue(int((end - addr) / 1024));
+        if (leftNb >= 0) {
+            if (auto *nb = qobject_cast<QSpinBox *>(m_table->cellWidget(leftNb, 3)))
+                nb->setValue(int((addr - leftStart) / 1024));
+        }
+    } else {
+        const quint32 hi = rightNb >= 0 ? rightEnd - PartitionBar::kMinSize
+                                        : code->start + code->size;
+        addr = std::min(std::max(addr, start + PartitionBar::kMinSize), hi);
+        if (addr > hi)
+            addr = hi;
+        thisSize->setValue(int((addr - start) / 1024));
+        if (rightNb >= 0) {
+            m_table->item(rightNb, 2)->setText(hexAddr(addr));
+            if (auto *nb = qobject_cast<QSpinBox *>(m_table->cellWidget(rightNb, 3)))
+                nb->setValue(int((rightEnd - addr) / 1024));
+        }
+    }
+    refreshState();
+}
+
 void PartitionPage::refreshActiveCombo()
 {
     const QString prev = m_active->currentText();
@@ -388,6 +502,7 @@ void PartitionPage::refreshActiveCombo()
 void PartitionPage::refreshState()
 {
     refreshActiveCombo();
+    updateBar();   // M68-①：条永远反映表格现状（含未通过校验的中间态）
 
     // M64-④：覆写值必须是合法的十进制 KB 数字
     if (!ramValid()) {

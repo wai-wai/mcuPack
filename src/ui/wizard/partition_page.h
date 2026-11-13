@@ -24,6 +24,8 @@ class QTableWidget;
 
 namespace McuPack::Ui {
 
+class PartitionBar;
+
 class PartitionPage : public QWizardPage
 {
     Q_OBJECT
@@ -57,6 +59,16 @@ private:
     void refreshActiveCombo();
     void refreshState();
 
+public:
+    // M68-①：拖动条交互的回写入口（PartitionBar::edgeMoved 的落点，公开给测试）。
+    // 表格是单一数据来源——条上的编辑只回写表格单元格，重绘快照每次都从表格
+    // 现状取；合法性仍由 PartitionLayoutValidator 把关。
+    void applyEdgeMove(int row, bool startEdge, quint32 addr);
+
+private:
+    void updateBar();
+
+    PartitionBar *m_bar = nullptr;
     QTableWidget *m_table = nullptr;
     QComboBox *m_active = nullptr;
     QLineEdit *m_ramKb = nullptr;        // M64-④：空 = 默认（pack）；十进制 KB
