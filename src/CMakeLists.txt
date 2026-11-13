@@ -53,6 +53,9 @@ add_library(mcupack_infra STATIC
   # v2.51 M69-①：Qt 原生下载器（https-only / 大小上限 / 超时重试）
   infra/net/pack_downloader.h
   infra/net/pack_downloader.cpp
+  # v2.52 M69-②：aria2 引擎（RPC→CLI，调用规范 §6.8.6）
+  infra/net/aria2_downloader.h
+  infra/net/aria2_downloader.cpp
   infra/toolchain_probe.h
   infra/toolchain_probe.cpp
   infra/debugserver/debug_server_supervisor.h
@@ -98,6 +101,9 @@ add_library(mcupack_app STATIC
   app/pack_store_task.cpp
   app/installed_packs.h
   app/installed_packs.cpp
+  # v2.52 M69-②：工具链下载中心清单与判定（§6.8.4）
+  app/tool_catalog.h
+  app/tool_catalog.cpp
   app/probe_scan_task.h
   app/probe_scan_task.cpp
   app/pack_parse_task.h
@@ -158,6 +164,9 @@ add_library(mcupack_ui STATIC
   # v2.51 M69-①：Pack 商店（在线下载与落库的最小闭环）
   ui/pack_store_dialog.h
   ui/pack_store_dialog.cpp
+  # v2.52 M69-②：工具链下载中心
+  ui/tool_center_dialog.h
+  ui/tool_center_dialog.cpp
   ui/wizard/project_page.h
   ui/wizard/project_page.cpp
   ui/wizard/pack_device_page.h

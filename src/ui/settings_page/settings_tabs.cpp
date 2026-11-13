@@ -500,10 +500,30 @@ QWidget *NetworkTab::createWidget(QWidget *parent)
     nameWidget(m_proxyMode, "proxyMode");
     form->addRow(QStringLiteral("代理"), m_proxyMode);
 
-    m_mirror = comboWith(page, {QStringLiteral("auto"), QStringLiteral("official"),
-                                QStringLiteral("github-mirror"), QStringLiteral("manual")});
-    nameWidget(m_mirror, "mirror");
-    form->addRow(QStringLiteral("下载镜像策略"), m_mirror);
+    // manual 代理的主机/端口：只有选 manual 才显示（system/none 用不上）
+    m_proxyHost = new QLineEdit(page);
+    nameWidget(m_proxyHost, "proxyHost");
+    m_proxyHost->setPlaceholderText(QStringLiteral("例如 127.0.0.1"));
+    form->addRow(QStringLiteral("代理主机"), m_proxyHost);
+    m_proxyPort = new QSpinBox(page);
+    nameWidget(m_proxyPort, "proxyPort");
+    m_proxyPort->setRange(0, 65535);
+    m_proxyPort->setSpecialValueText(QStringLiteral("未填"));
+    form->addRow(QStringLiteral("代理端口"), m_proxyPort);
+    QFormLayout *formLayout = form;
+    const auto syncProxyRows = [this, formLayout](const QString &mode) {
+        const bool manual = mode == QLatin1String("manual");
+        formLayout->setRowVisible(m_proxyHost, manual);
+        formLayout->setRowVisible(m_proxyPort, manual);
+    };
+    QObject::connect(m_proxyMode, &QComboBox::currentTextChanged, page, syncProxyRows);
+    syncProxyRows(m_proxyMode->currentText());
+
+    // v2.52：加速前缀（GitHub 镜像）。套在 github.com 类 URL 前，空 = 关闭。
+    m_mirror = new QLineEdit(page);
+    nameWidget(m_mirror, "mirrorPrefix");
+    m_mirror->setPlaceholderText(QStringLiteral("例如 https://ghfast.top/（空 = 关闭）"));
+    form->addRow(QStringLiteral("GitHub 加速前缀"), m_mirror);
 
     m_concurrent = new QSpinBox(page);
     nameWidget(m_concurrent, "concurrent");
@@ -523,7 +543,9 @@ void NetworkTab::load(SettingsStore &store)
     const NetworkOptions opt = store.network().read();
     m_offline->setChecked(opt.offline);
     m_proxyMode->setCurrentText(opt.proxyMode);
-    m_mirror->setCurrentText(opt.mirror);
+    m_proxyHost->setText(opt.proxyHost);
+    m_proxyPort->setValue(opt.proxyPort < 0 ? 0 : opt.proxyPort);
+    m_mirror->setText(opt.mirrorPrefix);
     m_concurrent->setValue(opt.concurrent);
     m_keepPacks->setValue(opt.keepPacksDays);
 }
@@ -533,7 +555,9 @@ void NetworkTab::save(SettingsStore &store) const
     NetworkOptions opt = store.network().read();
     opt.offline = m_offline->isChecked();
     opt.proxyMode = m_proxyMode->currentText();
-    opt.mirror = m_mirror->currentText();
+    opt.proxyHost = m_proxyHost->text().trimmed();
+    opt.proxyPort = m_proxyPort->value();
+    opt.mirrorPrefix = m_mirror->text().trimmed();
     opt.concurrent = m_concurrent->value();
     opt.keepPacksDays = m_keepPacks->value();
     store.network().write(opt);

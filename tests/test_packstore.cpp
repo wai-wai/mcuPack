@@ -52,7 +52,10 @@ QString packPath()
     return QStringLiteral("E:/work/mcuPlugin/tests/data/packs/mini-f1.pack");
 }
 
-// 本地 HTTP 夹具：按路径回 200 + 正文，够 PackDownloader 用
+// 本地 HTTP 夹具：按路径回 200 + 正文，够 PackDownloader 用。
+// v2.52 扩展：/bad* 路径回 404（降级链换源用）；honorRange=true 时按 Range 头回
+// 206 分片（双连接用）；lieAboutRange=true 时声明 Accept-Ranges 却对 Range 请求
+// 回 200 全量（模拟「服务器造假」→ 分片长度对不上 → 下载器应退回单连接）。
 class LocalHttpServer
 {
 public:
@@ -69,8 +72,10 @@ public:
 
     QByteArray pidxBody;      // /pack/index.pidx
     QByteArray packBody;      // /pack/Keil.STM32F1xx_DFP.2.4.0.pack
-    QByteArray bigBody;       // /pack/big.bin（大小上限用）
+    QByteArray bigBody;       // /pack/big.bin（大小上限 / 双连接用）
     int requests = 0;
+    bool honorRange = false;      // true = Range 请求回 206 分片
+    bool lieAboutRange = false;   // true = 声明 Accept-Ranges 但回 200 全量
 
 private:
     void accept()
@@ -88,8 +93,31 @@ private:
         buf += s->readAll();
         if (!buf.contains("\r\n\r\n"))
             return;
-        const QString req = QString::fromLatin1(buf.left(buf.indexOf("\r\n")));
-        const QString path = req.section(QLatin1Char(' '), 1, 1);   // "GET /x HTTP/1.1"
+        const QByteArray head = buf.left(buf.indexOf("\r\n\r\n"));
+        const QString reqLine = QString::fromLatin1(head.left(head.indexOf("\r\n")));
+        const QString path = reqLine.section(QLatin1Char(' '), 1, 1);   // "GET /x HTTP/1.1"
+
+        // 头区找 Range: bytes=a-b / bytes=a-
+        QByteArray rangeHeader;
+        const QList<QByteArray> lines = head.split('\n');
+        for (const QByteArray &line : lines) {
+            if (line.startsWith("Range:"))
+                rangeHeader = line.mid(6).trimmed();
+        }
+
+        // 非法 Range（ab < 0 或 ab >= 总长）当无 Range 处理
+        qint64 from = -1, to = -1;
+        bool hasValidRange = false;
+        if (rangeHeader.startsWith("bytes=")) {
+            const QString spec = QString::fromLatin1(rangeHeader.mid(6));
+            const int dash = spec.indexOf(QLatin1Char('-'));
+            if (dash > 0) {
+                from = spec.left(dash).toLongLong();
+                to = dash + 1 < spec.size() ? spec.mid(dash + 1).toLongLong() : -1;
+                hasValidRange = from >= 0;
+            }
+        }
+
         buf.clear();
         ++requests;
 
@@ -100,15 +128,36 @@ private:
             body = packBody;
         else if (path.contains(QStringLiteral("big.bin")))
             body = bigBody;
-        if (body.isEmpty())
-            body = "not found";
 
         QByteArray resp;
-        resp += "HTTP/1.0 200 OK\r\n";
-        resp += "Content-Type: application/octet-stream\r\n";
-        resp += "Content-Length: " + QByteArray::number(body.size()) + "\r\n";
-        resp += "Connection: close\r\n\r\n";
-        resp += body;
+        if (path.startsWith(QStringLiteral("/bad"))) {
+            // 降级链换源用：明确的 404
+            resp += "HTTP/1.0 404 Not Found\r\n";
+            resp += "Content-Length: 0\r\nConnection: close\r\n\r\n";
+        } else if (hasValidRange && honorRange && !lieAboutRange) {
+            // 206 分片：close-ended 用 to，open-ended 到文件尾
+            if (to < 0 || to >= body.size())
+                to = body.size() - 1;
+            const QByteArray slice = body.mid(int(from), int(to - from + 1));
+            resp += "HTTP/1.0 206 Partial Content\r\n";
+            resp += "Accept-Ranges: bytes\r\n";
+            resp += "Content-Range: bytes " + QByteArray::number(from) + "-"
+                    + QByteArray::number(to) + "/" + QByteArray::number(body.size()) + "\r\n";
+            resp += "Content-Type: application/octet-stream\r\n";
+            resp += "Content-Length: " + QByteArray::number(slice.size()) + "\r\n";
+            resp += "Connection: close\r\n\r\n";
+            resp += slice;
+        } else {
+            // 普通全量响应；声明了 Accept-Ranges 的服务器（哪怕说谎）都要带这个头，
+            // 双连接升级判定只认它
+            resp += "HTTP/1.0 200 OK\r\n";
+            if (honorRange || lieAboutRange)
+                resp += "Accept-Ranges: bytes\r\n";
+            resp += "Content-Type: application/octet-stream\r\n";
+            resp += "Content-Length: " + QByteArray::number(body.size()) + "\r\n";
+            resp += "Connection: close\r\n\r\n";
+            resp += body;
+        }
         s->write(resp);
         s->flush();
         s->disconnectFromHost();
@@ -128,6 +177,12 @@ struct DownloadWait
 
     void run(PackDownloader &d, const QUrl &url, const QString &dest, int timeoutMs = 15000)
     {
+        runUrls(d, {url}, dest, timeoutMs);
+    }
+
+    void runUrls(PackDownloader &d, const QVector<QUrl> &urls, const QString &dest,
+                 int timeoutMs = 15000)
+    {
         QObject::connect(&d, &PackDownloader::finished, &loop,
                          [&](const QString &, const QString &e) {
                              error = e;
@@ -136,7 +191,7 @@ struct DownloadWait
                          },
                          Qt::QueuedConnection);
         QTimer::singleShot(timeoutMs, &loop, &QEventLoop::quit);
-        d.download(url, dest);
+        d.downloadUrls(urls, dest);
         loop.exec();
     }
 };
@@ -186,6 +241,10 @@ private slots:
     void downloaderRejectsOffline();
     void downloadsOverLocalHttp();
     void enforcesSizeCap();
+    void candidateUrlsRewritesGithubOnly();
+    void fallbackChainTriesNextSource();
+    void dualRangeMergesParts();
+    void dualRangeFallsBackWhenServerLies();
     void installFromLocalFile();
     void installRejectsBadPacks();
     void storeTaskOnlineClosesLoop();
@@ -313,6 +372,118 @@ void TestPackStore::enforcesSizeCap()
     QVERIFY2(wait.done, "大小上限判定超时");
     QVERIFY2(wait.error.contains(QStringLiteral("上限")), qPrintable(wait.error));
     QVERIFY(!QFileInfo(dest).exists());   // 半截文件不留名
+}
+
+void TestPackStore::candidateUrlsRewritesGithubOnly()
+{
+    // GitHub 类 URL：官方在前、加速前缀改写在后
+    const QUrl official(QStringLiteral(
+        "https://github.com/xpack-dev-tools/arm-none-eabi-gcc-xpack/releases/"
+        "download/v12.3.0-1.1/xpack-arm-none-eabi-gcc-12.3.0-1.1-win32-x64.zip"));
+    const QVector<QUrl> urls = PackDownloader::candidateUrls(official, QStringLiteral("https://ghfast.top/"));
+    QCOMPARE(urls.size(), 2);
+    QCOMPARE(urls.at(0), official);
+    QVERIFY(urls.at(1).toString().startsWith(QStringLiteral("https://ghfast.top/https://github.com/")));
+
+    // 非 GitHub 域不套前缀；空前缀不加候选；非 https 前缀不合法（回环例外留给本地夹具）
+    QCOMPARE(PackDownloader::candidateUrls(QUrl(QStringLiteral("https://www.keil.com/pack/index.pidx")),
+                                           QStringLiteral("https://ghfast.top/"))
+                 .size(),
+             1);
+    QCOMPARE(PackDownloader::candidateUrls(official, QString()).size(), 1);
+    QCOMPARE(PackDownloader::candidateUrls(official, QStringLiteral("http://ghfast.top/")).size(), 1);
+}
+
+void TestPackStore::fallbackChainTriesNextSource()
+{
+    LocalHttpServer server;
+    server.packBody = QByteArray("real-payload");
+
+    // 两个坏源（404）→ 第三个好源：应换源成功
+    PackDownloader d({});
+    const QString dest = QDir::temp().filePath(QStringLiteral("mcupack-test-chain.pack"));
+    QFile::remove(dest);
+    DownloadWait wait;
+    wait.runUrls(d, {server.url(QStringLiteral("/bad/a.pack")),
+                     server.url(QStringLiteral("/bad2/a.pack")),
+                     server.url(QStringLiteral("/ok/x.pack"))},
+                 dest);
+    QVERIFY2(wait.done, qPrintable(QStringLiteral("降级链超时：") + wait.error));
+    QVERIFY2(wait.error.isEmpty(), qPrintable(wait.error));
+    QFile f(dest);
+    QVERIFY(f.open(QIODevice::ReadOnly));
+    QCOMPARE(f.readAll(), QByteArray("real-payload"));
+    f.close();
+    QCOMPARE(server.requests, 3);   // 一源一请求：404 不重试，直接换下一源
+
+    // 全部失败：错误串拼出各源原因（用「；」分隔）
+    const QString dest2 = QDir::temp().filePath(QStringLiteral("mcupack-test-chain2.pack"));
+    QFile::remove(dest2);
+    DownloadWait wait2;
+    wait2.runUrls(d, {server.url(QStringLiteral("/bad/a.pack")),
+                      server.url(QStringLiteral("/bad2/a.pack"))},
+                  dest2);
+    QVERIFY2(wait2.done, "全部源失败必须返回");
+    QVERIFY2(!wait2.error.isEmpty(), "全部源失败必须报错");
+    QVERIFY2(wait2.error.contains(QStringLiteral("；")), qPrintable(wait2.error));
+}
+
+void TestPackStore::dualRangeMergesParts()
+{
+    LocalHttpServer server;
+    server.honorRange = true;
+    QByteArray payload(64 * 1024, 0);
+    for (int i = 0; i < payload.size(); ++i)
+        payload[i] = char(i % 251);
+    server.bigBody = payload;
+
+    PackDownloader::Options opts;
+    opts.dualMinBytes = 10000;   // 夹具小文件也能触发双连接
+    PackDownloader d(opts);
+    const QString dest = QDir::temp().filePath(QStringLiteral("mcupack-test-dual.bin"));
+    QFile::remove(dest);
+    DownloadWait wait;
+    wait.runUrls(d, {server.url(QStringLiteral("/pack/big.bin"))}, dest);
+    QVERIFY2(wait.done, qPrintable(QStringLiteral("双连接下载超时：") + wait.error));
+    QVERIFY2(wait.error.isEmpty(), qPrintable(wait.error));
+
+    QFile f(dest);
+    QVERIFY(f.open(QIODevice::ReadOnly));
+    QCOMPARE(f.readAll(), payload);
+    f.close();
+    QVERIFY(server.requests >= 3);   // 1 次首块探测 + 2 个分片
+    QVERIFY(!QFileInfo::exists(dest + QStringLiteral(".part0")));   // 分片不残留
+    QVERIFY(!QFileInfo::exists(dest + QStringLiteral(".part1")));
+}
+
+void TestPackStore::dualRangeFallsBackWhenServerLies()
+{
+    // 服务器声明 Accept-Ranges 但对 Range 请求回 200 全量：分片长度对不上，
+    // 下载器必须整体退回单连接且不计为最终失败
+    LocalHttpServer server;
+    server.honorRange = true;
+    server.lieAboutRange = true;
+    QByteArray payload(64 * 1024, 0);
+    for (int i = 0; i < payload.size(); ++i)
+        payload[i] = char(255 - i % 251);
+    server.bigBody = payload;
+
+    PackDownloader::Options opts;
+    opts.dualMinBytes = 10000;
+    PackDownloader d(opts);
+    const QString dest = QDir::temp().filePath(QStringLiteral("mcupack-test-lie.bin"));
+    QFile::remove(dest);
+    DownloadWait wait;
+    wait.runUrls(d, {server.url(QStringLiteral("/pack/big.bin"))}, dest);
+    QVERIFY2(wait.done, qPrintable(QStringLiteral("退回单连接超时：") + wait.error));
+    QVERIFY2(wait.error.isEmpty(), qPrintable(wait.error));
+
+    QFile f(dest);
+    QVERIFY(f.open(QIODevice::ReadOnly));
+    QCOMPARE(f.readAll(), payload);
+    f.close();
+    QVERIFY(!QFileInfo::exists(dest + QStringLiteral(".part0")));
+    QVERIFY(!QFileInfo::exists(dest + QStringLiteral(".part1")));
 }
 
 void TestPackStore::installFromLocalFile()

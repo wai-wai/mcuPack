@@ -111,11 +111,27 @@ if (_qt6_core_inc_store)
 endif ()
 add_test(NAME packstore COMMAND test_packstore)
 
+# §6.8.7 M69-②：工具链下载中心（release JSON 解析 / 版本抓取 / aria2 纯函数与路径解析）。
+# aria2 真进程用例在 aria2c.exe 缺席时 QSKIP——插件默认不捆绑 GPL 组件。
+add_executable(test_toolcenter test_toolcenter.cpp)
+target_link_libraries(test_toolcenter PRIVATE mcupack_app Qt6::Test Qt6::Core Qt6::Network)
+# QZipWriter 同样需要 Qt6Core 私有头（与 test_packstore 同法推算）
+get_target_property(_qt6_core_includes_tool Qt6::Core INTERFACE_INCLUDE_DIRECTORIES)
+foreach (_inc IN LISTS _qt6_core_includes_tool)
+  if (_inc MATCHES "QtCore$")
+    set(_qt6_core_inc_tool "${_inc}")
+  endif ()
+endforeach ()
+if (_qt6_core_inc_tool)
+  target_include_directories(test_toolcenter PRIVATE "${_qt6_core_inc_tool}/${Qt6_VERSION}")
+endif ()
+add_test(NAME toolcenter COMMAND test_toolcenter)
+
 if (MSVC)
   foreach (tgt test_domain test_generator test_settings test_pack_locator test_debugserver
                test_probedetector test_locator test_usecases test_renderer test_core_profile
                test_layering test_settings_ui test_partition_page test_project_page
-               test_packstore)
+               test_packstore test_toolcenter)
     target_compile_options(${tgt} PRIVATE /utf-8 /W3 /permissive-)
   endforeach ()
 endif ()

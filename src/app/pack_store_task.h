@@ -26,7 +26,15 @@ public:
         QString packsRoot;       // 安装根目录（packs/<vendor>/<pack>/<version>/ 的根）
         qint64 expectedSize = -1; // 索引声明大小；-1 = 未知（本地文件安装）
         bool offline = false;    // NetworkOptions.offline
-        QString proxyMode = QStringLiteral("system");   // none → 不走代理
+        QString proxyMode = QStringLiteral("system");   // system / none / manual
+        QString proxyHost;       // manual 时生效（v2.52）
+        int proxyPort = 0;       // manual 时生效（v2.52）
+        QString mirrorPrefix;    // GitHub 类 URL 的加速前缀；空 = 关闭（v2.52）
+        qint64 sizeCapBytes = 0; // 下载大小上限；0 = 默认 2 GB
+        // aria2 引擎（§6.8.6）：expectedSize ≥ 50 MB 且 aria2c 可解析时启用；
+        // aria2 失败自动回退 QtDownloader，用户只看到「下载失败」
+        QString aria2Path;
+        QString toolsRoot;
     };
 
     explicit PackStoreTask(Request request, QObject *parent = nullptr);

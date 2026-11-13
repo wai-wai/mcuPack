@@ -147,6 +147,8 @@ bool PackStoreDialog::refreshIndex(bool force)
     const App::NetworkOptions net = m_settings.network().read();
     opts.offline = net.offline;
     opts.proxyMode = net.proxyMode;
+    opts.proxyHost = net.proxyHost;
+    opts.proxyPort = net.proxyPort;
     Infra::PackDownloader downloader(opts);
     QEventLoop loop;
     QString downloadError;
@@ -270,6 +272,11 @@ void PackStoreDialog::startTask(const QString &url, const QString &localFile, qi
     const App::NetworkOptions net = m_settings.network().read();
     req.offline = net.offline;
     req.proxyMode = net.proxyMode;
+    req.proxyHost = net.proxyHost;
+    req.proxyPort = net.proxyPort;
+    req.mirrorPrefix = net.mirrorPrefix;
+    req.aria2Path = m_settings.env().read().aria2Path;
+    req.toolsRoot = m_settings.env().read().toolsRoot;
 
     m_task = new App::PackStoreTask(req, this);
     connect(m_task, &App::PackStoreTask::statusText, m_status, &QLabel::setText);

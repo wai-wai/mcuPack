@@ -52,6 +52,8 @@ constexpr const char *kDebugTimeout     = "debug/timeoutSec";
 
 constexpr const char *kOffline          = "net/offlineMode";
 constexpr const char *kProxyMode        = "net/proxyMode";
+constexpr const char *kProxyHost        = "net/proxyHost";
+constexpr const char *kProxyPort        = "net/proxyPort";
 constexpr const char *kMirror           = "net/mirror";
 constexpr const char *kConcurrent       = "net/concurrent";
 constexpr const char *kKeepPacksDays    = "net/keepPacksDays";
@@ -350,7 +352,16 @@ NetworkOptions NetworkSettings::read() const
     NetworkOptions opt;
     opt.offline = flag(kOffline, false);
     opt.proxyMode = str(kProxyMode, QStringLiteral("system"));
-    opt.mirror = str(kMirror, QStringLiteral("auto"));
+    opt.proxyHost = str(kProxyHost, QString());
+    opt.proxyPort = number(kProxyPort, 0);
+    // v2.52：net/mirror 从策略枚举占位改为存加速前缀；老值一律当「关闭」归零，
+    // 不能把 "auto" 之类当 URL 前缀拼出去。
+    const QString mirror = str(kMirror, QString());
+    const bool legacyMirror =
+        mirror.isEmpty()
+        || mirror == QLatin1String("auto") || mirror == QLatin1String("official")
+        || mirror == QLatin1String("github-mirror") || mirror == QLatin1String("manual");
+    opt.mirrorPrefix = legacyMirror ? QString() : mirror;
     const int concurrent = number(kConcurrent, 4);
     opt.concurrent = (concurrent < 1 || concurrent > 16) ? 4 : concurrent;
     const int keep = number(kKeepPacksDays, 30);
@@ -364,7 +375,9 @@ void NetworkSettings::write(const NetworkOptions &opt)
     const NetworkOptions def;   // 默认实例：判定「这个字段用户动过没有」
     putIfNotDefault(kOffline, opt.offline, def.offline);
     putIfNotDefault(kProxyMode, opt.proxyMode, def.proxyMode);
-    putIfNotDefault(kMirror, opt.mirror, def.mirror);
+    putIfNotDefault(kProxyHost, opt.proxyHost, def.proxyHost);
+    putIfNotDefault(kProxyPort, opt.proxyPort, def.proxyPort);
+    putIfNotDefault(kMirror, opt.mirrorPrefix, def.mirrorPrefix);
     putIfNotDefault(kConcurrent, opt.concurrent, def.concurrent);
     putIfNotDefault(kKeepPacksDays, opt.keepPacksDays, def.keepPacksDays);
 }

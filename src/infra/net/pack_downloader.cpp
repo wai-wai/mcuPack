@@ -11,6 +11,7 @@
 #include <QNetworkRequest>
 #include <QSaveFile>
 #include <QUrl>
+#include <utility>
 
 namespace McuPack::Infra {
 
@@ -24,6 +25,24 @@ bool isLoopbackHost(const QUrl &url)
     QHostAddress addr;
     return addr.setAddress(host) && addr.isLoopback();
 }
+
+// §6.8.2 ②：加速前缀只对 GitHub 类域名生效（§6.8.4 的工具链资产都落在这两个域）
+bool isGithubHost(const QUrl &url)
+{
+    const QString host = url.host().toLower();
+    return host == QLatin1String("github.com")
+        || host == QLatin1String("objects.githubusercontent.com");
+}
+
+bool isUsablePrefix(const QUrl &prefix)
+{
+    if (!prefix.isValid() || prefix.host().isEmpty())
+        return false;
+    // 前缀本身必须 https（回环 http 留给单测夹具，与 isUrlAllowed 同一口径）
+    if (prefix.scheme() == QLatin1String("https"))
+        return true;
+    return prefix.scheme() == QLatin1String("http") && isLoopbackHost(prefix);
+}
 } // namespace
 
 bool PackDownloader::isUrlAllowed(const QUrl &url)
@@ -33,6 +52,24 @@ bool PackDownloader::isUrlAllowed(const QUrl &url)
     return url.scheme() == QLatin1String("http") && isLoopbackHost(url);
 }
 
+QVector<QUrl> PackDownloader::candidateUrls(const QUrl &official, const QString &prefix)
+{
+    QVector<QUrl> urls;
+    if (official.isValid() && !official.host().isEmpty())
+        urls.push_back(official);
+    const QUrl prefixUrl(prefix.trimmed());
+    if (!prefix.trimmed().isEmpty() && isUsablePrefix(prefixUrl) && isGithubHost(official)) {
+        // 改写规则：前缀整串拼在原 URL 前（业界镜像前缀通用格式，
+        // 如 "https://ghfast.top/https://github.com/xpack-dev-tools/..."）
+        const QUrl rewritten(prefix.trimmed() + official.toString());
+        if (rewritten.isValid() && isUrlAllowed(rewritten)
+            && rewritten.toString() != official.toString()) {
+            urls.push_back(rewritten);
+        }
+    }
+    return urls;
+}
+
 // ---------------------------------------------------------------- 生命周期
 
 PackDownloader::PackDownloader(Options options, QObject *parent)
@@ -40,21 +77,36 @@ PackDownloader::PackDownloader(Options options, QObject *parent)
     , m_options(std::move(options))
 {
     m_nam = new QNetworkAccessManager(this);
-    // none → 显式 NoProxy；system（默认）→ 不做任何设置，QNAM 自动读系统代理；
-    // manual 的完整代理表单留 M69-②（当前设置里没有 host/port 字段）。
-    if (m_options.proxyMode == QLatin1String("none"))
+    // 代理映射（M69-②）：none → 显式 NoProxy；manual + host/port → HttpProxy；
+    // system（默认）与其余情况不做任何设置，QNAM 自动读系统代理。
+    if (m_options.proxyMode == QLatin1String("none")) {
         m_nam->setProxy(QNetworkProxy(QNetworkProxy::NoProxy));
+    } else if (m_options.proxyMode == QLatin1String("manual")
+               && !m_options.proxyHost.isEmpty() && m_options.proxyPort > 0) {
+        m_nam->setProxy(QNetworkProxy(QNetworkProxy::HttpProxy, m_options.proxyHost,
+                                      quint16(m_options.proxyPort)));
+    }
 }
 
 PackDownloader::~PackDownloader()
 {
     if (m_reply)
         m_reply->deleteLater();
+    for (Part &p : m_parts) {
+        if (p.reply)
+            p.reply->deleteLater();
+        delete p.file;
+    }
 }
 
 // ---------------------------------------------------------------- 启动
 
 void PackDownloader::download(const QUrl &url, const QString &destPath)
+{
+    downloadUrls({url}, destPath);
+}
+
+void PackDownloader::downloadUrls(const QVector<QUrl> &urls, const QString &destPath)
 {
     if (m_running) {
         emit finished(destPath, QStringLiteral("已有下载在进行中"));
@@ -64,8 +116,14 @@ void PackDownloader::download(const QUrl &url, const QString &destPath)
         emit finished(destPath, QStringLiteral("当前处于离线模式（设置 → 网络与下载）,请关闭离线模式或改用本地文件安装"));
         return;
     }
-    if (!isUrlAllowed(url)) {
-        emit finished(destPath, QStringLiteral("出于安全考虑只允许 https 下载（%1）").arg(url.toString()));
+    for (const QUrl &u : urls) {
+        if (!isUrlAllowed(u)) {
+            emit finished(destPath, QStringLiteral("出于安全考虑只允许 https 下载（%1）").arg(u.toString()));
+            return;
+        }
+    }
+    if (urls.isEmpty()) {
+        emit finished(destPath, QStringLiteral("没有可用的下载地址"));
         return;
     }
     if (destPath.isEmpty()) {
@@ -73,19 +131,34 @@ void PackDownloader::download(const QUrl &url, const QString &destPath)
         return;
     }
 
-    m_url = url;
+    m_urls = urls;
     m_destPath = destPath;
-    m_received = 0;
-    m_attempt = 0;
+    m_urlIndex = 0;
+    m_sourceErrors.clear();
     m_cancelRequested = false;
     m_sizeCapHit = false;
     m_running = true;
+    startSource();
+}
+
+void PackDownloader::startSource()
+{
+    m_url = m_urls.at(m_urlIndex);
+    m_attempt = 0;
+    m_upgradeChecked = false;
+    m_dual = false;
     startAttempt();
 }
 
 void PackDownloader::startAttempt()
 {
     ++m_attempt;
+    m_dual = false;
+    singleAttempt();
+}
+
+void PackDownloader::singleAttempt()
+{
     QNetworkRequest req(m_url);
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                      QNetworkRequest::NoLessSafeRedirectPolicy);   // https 不经手降级
@@ -100,24 +173,47 @@ void PackDownloader::startAttempt()
                 emit progress(rec, total);
             });
     connect(m_reply, &QNetworkReply::readyRead, this, [this]() {
+        // 首个数据块到达时做一次「升级双连接」判定：声明支持 Range 且够大才拆
+        if (!m_upgradeChecked && m_reply) {
+            m_upgradeChecked = true;
+            const QVariant len = m_reply->header(QNetworkRequest::ContentLengthHeader);
+            const qint64 total = len.isValid() ? len.toLongLong() : -1;
+            if (maybeUpgradeToDual(m_reply, total)) {
+                m_upgrading = true;          // 让 abort 触发的 finished 走换道分支
+                m_dualTotal = total;
+                m_reply->abort();
+                return;
+            }
+        }
         // 大小上限在数据落地前把关；total 是服务器声明的，可能造假
         if (m_received + m_reply->bytesAvailable() > m_options.maxBytes) {
             m_sizeCapHit = true;
             m_reply->abort();
         }
     });
-    connect(m_reply, &QNetworkReply::finished, this, &PackDownloader::onReplyFinished);
+    connect(m_reply, &QNetworkReply::finished, this, &PackDownloader::onSingleFinished);
 }
 
-// ---------------------------------------------------------------- 收尾
+// ---------------------------------------------------------------- 单连接收尾
 
-void PackDownloader::onReplyFinished()
+void PackDownloader::onSingleFinished()
 {
     QNetworkReply *reply = m_reply;
     m_reply = nullptr;
     if (!reply)
         return;
     reply->deleteLater();
+
+    // 首块判定要升级双连接：这次 finished 是 abort 造成的，换道而不是报错
+    if (m_upgrading) {
+        m_upgrading = false;
+        if (m_cancelRequested) {
+            settle(QStringLiteral("已取消"));
+            return;
+        }
+        startDual(m_dualTotal);
+        return;
+    }
 
     if (m_cancelRequested) {
         settle(QStringLiteral("已取消"));
@@ -130,25 +226,27 @@ void PackDownloader::onReplyFinished()
     }
 
     if (reply->error() != QNetworkReply::NoError) {
-        // 网络/代理类错误按次数重试；内容类（403/404 等，枚举从 UnknownContentError 起）
-        // 不重试。OperationCanceledError 只可能来自 setTransferTimeout（传输超时）——
-        // 用户取消在上面 m_cancelRequested 分支已经截住了。
+        // 网络/代理类错误按次数重试；内容类（403/404 等，枚举自 ContentAccessDeniedError
+        // 起）不重试——换源或报错都比重试同一坏 URL 快。OperationCanceledError 只可能
+        // 来自 setTransferTimeout（传输超时）——用户取消在上面 m_cancelRequested 分支
+        // 已经截住了。
         const bool retryable =
             reply->error() == QNetworkReply::TimeoutError
             || reply->error() == QNetworkReply::OperationCanceledError
-            || (reply->error() < QNetworkReply::UnknownContentError
-                && reply->error() != QNetworkReply::InsecureRedirectError);
+            || reply->error() < QNetworkReply::ContentAccessDenied;
         if (retryable && m_attempt < m_options.retries) {
             startAttempt();
             return;
         }
-        settle(QStringLiteral("下载失败：%1").arg(reply->errorString()));
+        if (!tryNextSource(QStringLiteral("下载失败：%1").arg(reply->errorString())))
+            return;   // settle 已在 tryNextSource 里完成
         return;
     }
 
     const QByteArray data = reply->readAll();
     if (data.isEmpty()) {
-        settle(QStringLiteral("下载内容为空"));
+        if (!tryNextSource(QStringLiteral("下载内容为空")))
+            return;
         return;
     }
     if (m_options.maxBytes > 0 && data.size() > m_options.maxBytes) {
@@ -164,6 +262,215 @@ void PackDownloader::onReplyFinished()
     settle(QString());
 }
 
+// ---------------------------------------------------------------- 降级链
+
+bool PackDownloader::tryNextSource(const QString &reason)
+{
+    m_sourceErrors.push_back(
+        QStringLiteral("[%1] %2").arg(m_url.host(), reason));
+    ++m_urlIndex;
+    if (m_urlIndex < m_urls.size()) {
+        startSource();
+        return true;
+    }
+    // 全角分号不是 Latin-1 字符，不能用 QLatin1String 包（会变成三个 Latin-1 字节）
+    settle(m_sourceErrors.join(QStringLiteral("；")));
+    return false;
+}
+
+// ---------------------------------------------------------------- 双连接 Range（M69-②）
+
+bool PackDownloader::maybeUpgradeToDual(QNetworkReply *reply, qint64 total)
+{
+    if (m_options.dualMinBytes <= 0 || m_cancelRequested)
+        return false;
+    if (total < m_options.dualMinBytes || total > m_options.maxBytes)
+        return false;
+    if (!reply->hasRawHeader("Accept-Ranges"))
+        return false;
+    if (reply->rawHeader("Accept-Ranges") != "bytes")
+        return false;
+    return true;
+}
+
+void PackDownloader::startDual(qint64 total)
+{
+    const qint64 mid = total / 2;
+    m_dual = true;
+    m_dualTotal = total;
+    m_parts[0] = {};
+    m_parts[1] = {};
+    m_parts[0].expected = mid;
+    m_parts[1].expected = total - mid;
+
+    // 分片文件：dest.part0 / dest.part1；打不开就退回单连接（不算最终失败）
+    for (int i = 0; i < 2; ++i) {
+        auto *file = new QSaveFile(QStringLiteral("%1.part%2").arg(m_destPath).arg(i), this);
+        if (!file->open(QIODevice::WriteOnly)) {
+            delete file;
+            cleanupDualParts();
+            retrySingleAfterDual();
+            return;
+        }
+        m_parts[i].file = file;
+    }
+
+    const QByteArray ranges[2] = {
+        "bytes=0-" + QByteArray::number(mid - 1),
+        "bytes=" + QByteArray::number(mid) + "-"
+    };
+    for (int i = 0; i < 2; ++i) {
+        QNetworkRequest req(m_url);
+        req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                         QNetworkRequest::NoLessSafeRedirectPolicy);
+        req.setTransferTimeout(m_options.timeoutMs);
+        req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("mcuPlugin"));
+        req.setRawHeader("Range", ranges[i]);
+        m_parts[i].reply = m_nam->get(req);
+        connectPart(m_parts[i], i == 0 ? 0 : mid);
+    }
+}
+
+void PackDownloader::connectPart(Part &part, qint64 offset)
+{
+    QNetworkReply *reply = part.reply;
+    // 计数只用 readyRead（实际从 reply 读出、写进分片文件的字节）：
+    // downloadProgress 与 readyRead 会对同一批字节各记一次，混用必然超账。
+    connect(reply, &QNetworkReply::readyRead, this, [this, &part, offset]() {
+        if (!part.reply)
+            return;
+        const qint64 incoming = part.reply->bytesAvailable();
+        // 上限按全文件累计把关（两分片之和）
+        if (m_parts[0].received + m_parts[1].received + incoming > m_options.maxBytes) {
+            m_sizeCapHit = true;
+            part.reply->abort();
+            return;
+        }
+        part.received += incoming;
+        emit progress(offset + part.received, m_dualTotal);
+        if (part.file && part.file->write(part.reply->readAll()) < 0)
+            abortDual(QStringLiteral("无法写入分片文件"));
+    });
+    const int index = &part == &m_parts[0] ? 0 : 1;
+    connect(reply, &QNetworkReply::finished, this, [this, index] { onPartFinished(index); });
+}
+
+void PackDownloader::onPartFinished(int index)
+{
+    if (!m_dual)
+        return;   // 另一半失败时已整体拆除，残留的 finished 直接忽略
+    Part &part = m_parts[index];
+    QNetworkReply *reply = part.reply;
+    part.reply = nullptr;
+    if (reply)
+        reply->deleteLater();
+
+    if (m_cancelRequested) {
+        cleanupDualParts();
+        m_dual = false;
+        settle(QStringLiteral("已取消"));
+        return;
+    }
+    if (m_sizeCapHit) {
+        cleanupDualParts();
+        m_dual = false;
+        settle(QStringLiteral("下载超过大小上限（%1 MB）").arg(m_options.maxBytes >> 20));
+        return;
+    }
+    if (reply && reply->error() != QNetworkReply::NoError) {
+        // 任一半失败 → 整体退回单连接重走（§6.8.7：不计为最终失败，也不再二次升级）
+        abortDual(reply->errorString());
+        retrySingleAfterDual();
+        return;
+    }
+    if (part.file && !part.file->commit()) {
+        abortDual(QStringLiteral("分片落盘失败"));
+        retrySingleAfterDual();
+        return;
+    }
+    delete part.file;
+    part.file = nullptr;
+
+    // 两半都齐了才合并
+    if (m_parts[0].reply || m_parts[1].reply)
+        return;
+    if (m_parts[0].received != m_parts[0].expected
+        || m_parts[1].received != m_parts[1].expected) {
+        // 声明长度对不上（服务器造假/中途截断）→ 单连接重走
+        cleanupDualParts();
+        retrySingleAfterDual();
+        return;
+    }
+    if (!mergeParts()) {
+        cleanupDualParts();
+        retrySingleAfterDual();
+        return;
+    }
+    m_dual = false;
+    settle(QString());
+}
+
+void PackDownloader::retrySingleAfterDual()
+{
+    m_dual = false;
+    m_upgradeChecked = true;   // 双连接这条路走不通，别再升级
+    m_attempt = 0;             // §6.8.7：退回单连接不算最终失败，重给满额重试
+    singleAttempt();
+}
+
+void PackDownloader::abortDual(const QString &reason)
+{
+    m_dual = false;   // 先摘旗：另一半的 finished 会被 onPartFinished 忽略
+    for (Part &p : m_parts) {
+        if (p.reply) {
+            p.reply->abort();
+            p.reply->deleteLater();
+            p.reply = nullptr;
+        }
+    }
+    cleanupDualParts();
+    m_sourceErrors.push_back(QStringLiteral("[%1] %2").arg(m_url.host(), reason));
+}
+
+void PackDownloader::cleanupDualParts()
+{
+    for (Part &p : m_parts) {
+        delete p.file;
+        p.file = nullptr;
+    }
+    QFile::remove(m_destPath + QStringLiteral(".part0"));
+    QFile::remove(m_destPath + QStringLiteral(".part1"));
+}
+
+bool PackDownloader::mergeParts()
+{
+    QSaveFile out(m_destPath);
+    if (!out.open(QIODevice::WriteOnly))
+        return false;
+    for (int i = 0; i < 2; ++i) {
+        QFile in(QStringLiteral("%1.part%2").arg(m_destPath).arg(i));
+        if (!in.open(QIODevice::ReadOnly)) {
+            out.cancelWriting();
+            return false;
+        }
+        constexpr qint64 kChunk = 1LL << 20;
+        while (!in.atEnd()) {
+            const QByteArray block = in.read(kChunk);
+            if (block.isEmpty() || out.write(block) != block.size()) {
+                out.cancelWriting();
+                return false;
+            }
+        }
+    }
+    if (!out.commit())
+        return false;
+    QFile::remove(m_destPath + QStringLiteral(".part0"));
+    QFile::remove(m_destPath + QStringLiteral(".part1"));
+    return true;
+}
+
+// ---------------------------------------------------------------- 收尾
+
 void PackDownloader::settle(const QString &error)
 {
     m_running = false;
@@ -175,6 +482,10 @@ void PackDownloader::cancel()
     m_cancelRequested = true;
     if (m_reply)
         m_reply->abort();
+    for (Part &p : m_parts) {
+        if (p.reply)
+            p.reply->abort();
+    }
 }
 
 } // namespace McuPack::Infra

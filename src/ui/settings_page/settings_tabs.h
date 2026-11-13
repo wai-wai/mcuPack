@@ -137,7 +137,9 @@ protected:
 private:
     QCheckBox *m_offline = nullptr;
     QComboBox *m_proxyMode = nullptr;
-    QComboBox *m_mirror = nullptr;
+    QLineEdit *m_proxyHost = nullptr;
+    QSpinBox *m_proxyPort = nullptr;
+    QLineEdit *m_mirror = nullptr;      // v2.52：加速前缀（GitHub 镜像），空 = 关闭
     QSpinBox *m_concurrent = nullptr;
     QSpinBox *m_keepPacks = nullptr;
 };

@@ -1,0 +1,414 @@
+// Copyright (C) 2026 mcuPlugin project
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "aria2_downloader.h"
+
+#include "pack_downloader.h"
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QHostAddress>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QProcess>
+#include <QRandomGenerator>
+#include <QRegularExpression>
+#include <QStandardPaths>
+#include <QTcpServer>
+#include <QTimer>
+#include <QUrl>
+
+namespace McuPack::Infra {
+
+namespace {
+// JSON-RPC 回环端点（aria2 RPC 固定路径）
+constexpr auto kRpcUrl = "http://127.0.0.1:%1/jsonrpc";
+
+QNetworkRequest rpcRequest(int port)
+{
+    QNetworkRequest req(QUrl(QString::fromLatin1(kRpcUrl).arg(port)));
+    req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+    req.setTransferTimeout(5000);
+    return req;
+}
+
+QString tokenParam(const QString &secret)
+{
+    return QStringLiteral("token:%1").arg(secret);
+}
+
+// 找一个空闲回环端口：bind :0 → 读回端口号 → 释放（aria2 起来前有小概率被抢，可接受）
+int findFreePort()
+{
+    QTcpServer probe;
+    if (!probe.listen(QHostAddress::LocalHost))
+        return 0;
+    const int port = probe.serverPort();
+    probe.close();
+    return port;
+}
+} // namespace
+
+bool Aria2Downloader::isUrlAllowed(const QUrl &url)
+{
+    return PackDownloader::isUrlAllowed(url);
+}
+
+QString Aria2Downloader::resolveAria2Executable(const QString &explicitPath, const QString &toolsRoot)
+{
+    if (!explicitPath.isEmpty()) {
+        const QFileInfo fi(explicitPath);
+        if (fi.isFile() && fi.isExecutable())
+            return fi.absoluteFilePath();
+        return QString();
+    }
+    // §6.8.6 约定路径：tools/sdk/aria2/aria2c.exe
+    if (!toolsRoot.isEmpty()) {
+        const QString conventional =
+            QDir(toolsRoot).filePath(QStringLiteral("sdk/aria2/aria2c.exe"));
+        const QFileInfo fi(conventional);
+        if (fi.isFile() && fi.isExecutable())
+            return fi.absoluteFilePath();
+    }
+    return QStandardPaths::findExecutable(QStringLiteral("aria2c"));
+}
+
+bool Aria2Downloader::parseCliProgress(const QString &summaryLine, qint64 *received, qint64 *total)
+{
+    // aria2c 控制台摘要：[#a1b2c3 5.0MiB/20MiB(25%) CN:4 DL:2.1MiB ETA:8s]
+    static const QRegularExpression rx(
+        QStringLiteral("([0-9]+(?:\\.[0-9]+)?)([KMGT]?i?B)/([0-9]+(?:\\.[0-9]+)?)([KMGT]?i?B)\\("));
+    const QRegularExpressionMatch m = rx.match(summaryLine);
+    if (!m.hasMatch())
+        return false;
+
+    auto unitBytes = [](const QString &unit) -> qint64 {
+        if (unit.startsWith(QLatin1Char('K'))) return 1024LL;
+        if (unit.startsWith(QLatin1Char('M'))) return 1024LL * 1024;
+        if (unit.startsWith(QLatin1Char('G'))) return 1024LL * 1024 * 1024;
+        if (unit.startsWith(QLatin1Char('T'))) return 1024LL * 1024 * 1024 * 1024;
+        return 1LL;
+    };
+    const double got = m.captured(1).toDouble() * unitBytes(m.captured(2));
+    const double all = m.captured(3).toDouble() * unitBytes(m.captured(4));
+    if (all <= 0)
+        return false;
+    if (received)
+        *received = qint64(got);
+    if (total)
+        *total = qint64(all);
+    return true;
+}
+
+// ---------------------------------------------------------------- 生命周期
+
+Aria2Downloader::Aria2Downloader(Options options, QObject *parent)
+    : QObject(parent)
+    , m_options(std::move(options))
+{
+}
+
+Aria2Downloader::~Aria2Downloader()
+{
+    stopProcess();
+}
+
+void Aria2Downloader::download(const QVector<QUrl> &urls, const QString &destPath)
+{
+    if (m_running) {
+        emit finished(destPath, QStringLiteral("已有下载在进行中"));
+        return;
+    }
+    for (const QUrl &u : urls) {
+        if (!isUrlAllowed(u)) {
+            emit finished(destPath,
+                          QStringLiteral("出于安全考虑只允许 https 下载（%1）").arg(u.toString()));
+            return;
+        }
+    }
+    if (urls.isEmpty() || destPath.isEmpty()) {
+        emit finished(destPath, QStringLiteral("没有可用的下载地址或目标路径为空"));
+        return;
+    }
+
+    m_urls = urls;
+    m_destPath = destPath;
+    m_gid.clear();
+    m_rpcTries = 0;
+    m_pollTries = 0;
+    m_cancelRequested = false;
+    m_cliMode = false;
+    m_done = false;
+    m_running = true;
+    m_nam = new QNetworkAccessManager(this);
+    startRpc(urls, destPath);
+}
+
+void Aria2Downloader::cancel()
+{
+    m_cancelRequested = true;
+    stopProcess();
+    if (m_running && !m_done) {
+        m_done = true;
+        m_running = false;
+        emit finished(m_destPath, QStringLiteral("已取消"));
+    }
+}
+
+void Aria2Downloader::stopProcess()
+{
+    if (!m_proc)
+        return;
+    QProcess *proc = m_proc;
+    m_proc = nullptr;
+    proc->disconnect(this);
+    if (proc->state() != QProcess::NotRunning) {
+        proc->terminate();
+        if (!proc->waitForFinished(2000))
+            proc->kill();
+    }
+    proc->deleteLater();
+}
+
+// ---------------------------------------------------------------- RPC 模式
+
+void Aria2Downloader::startRpc(const QVector<QUrl> &urls, const QString &destPath)
+{
+    const QString exe = resolveAria2Executable(m_options.aria2Path, m_options.toolsRoot);
+    if (exe.isEmpty()) {
+        startCli(urls, destPath);
+        return;
+    }
+
+    m_port = findFreePort();
+    if (m_port == 0) {
+        startCli(urls, destPath);
+        return;
+    }
+    m_secret = QString::number(QRandomGenerator::system()->generate64(), 16);
+
+    m_proc = new QProcess(this);
+    QStringList args;
+    args << QStringLiteral("--enable-rpc")
+         << QStringLiteral("--rpc-listen-port=%1").arg(m_port)
+         << QStringLiteral("--rpc-secret=%1").arg(m_secret)
+         << QStringLiteral("--rpc-max-request-size=1M")
+         << QStringLiteral("--dir=%1").arg(QFileInfo(destPath).absolutePath())
+         << QStringLiteral("--continue=true")
+         << QStringLiteral("--max-connection-per-server=%1").arg(m_options.connections)
+         << QStringLiteral("--split=%1").arg(m_options.connections)
+         << QStringLiteral("--console-log-level=warn");
+    if (m_options.proxyPort > 0 && !m_options.proxyHost.isEmpty())
+        args << QStringLiteral("--all-proxy=http://%1:%2").arg(m_options.proxyHost)
+                                                                  .arg(m_options.proxyPort);
+    // 不加 --rpc-allow-origin-all / --rpc-listen-all：只绑回环（§6.8.6 规范 5）
+    m_proc->start(exe, args);
+
+    connect(m_proc, &QProcess::errorOccurred, this, [this](QProcess::ProcessError) {
+        if (!m_running || m_done || m_cliMode)
+            return;
+        if (m_gid.isEmpty())
+            rpcFailed(QStringLiteral("aria2c 进程启动失败"));   // RPC 未就绪 → 转 CLI
+        else if (m_proc && m_proc->state() == QProcess::NotRunning)
+            rpcFailed(QStringLiteral("aria2c 进程退出"));
+    });
+    connect(m_proc, &QProcess::finished, this, [this](int, QProcess::ExitStatus) {
+        if (m_running && !m_done && !m_cliMode && m_gid.isEmpty())
+            rpcFailed(QStringLiteral("aria2c 进程提前退出"));
+    });
+
+    // RPC 就绪探测：addUri 一次提交全部 URL（多源同一文件，§6.8.6 规范 1）
+    QJsonArray uriList;
+    for (const QUrl &u : urls)
+        uriList.append(u.toString());
+    QJsonObject outOpt;
+    outOpt.insert(QStringLiteral("out"), QFileInfo(destPath).fileName());
+    QJsonArray params;
+    params.append(tokenParam(m_secret));
+    params.append(uriList);
+    params.append(outOpt);
+    rpcCall(QStringLiteral("aria2.addUri"), params);
+}
+
+void Aria2Downloader::rpcCall(const QString &method, const QJsonArray &params)
+{
+    QJsonObject body;
+    body.insert(QStringLiteral("jsonrpc"), QStringLiteral("2.0"));
+    body.insert(QStringLiteral("id"), QStringLiteral("mcupack"));
+    body.insert(QStringLiteral("method"), method);
+    body.insert(QStringLiteral("params"), params);
+
+    QNetworkReply *reply = m_nam->post(rpcRequest(m_port), QJsonDocument(body).toJson());
+    connect(reply, &QNetworkReply::finished, this, [this, reply, method] {
+        reply->deleteLater();
+        if (m_done || !m_running)
+            return;
+        if (reply->error() != QNetworkReply::NoError) {
+            if (m_gid.isEmpty() && method == QLatin1String("aria2.addUri")) {
+                // 进程还没起来：间隔重试，超限（约 8s）转 CLI
+                if (++m_rpcTries < 25) {
+                    QTimer::singleShot(300, this, [this] {
+                        // 重新发起 addUri（参数原样重建）
+                        QJsonArray uriList;
+                        for (const QUrl &u : m_urls)
+                            uriList.append(u.toString());
+                        QJsonObject outOpt;
+                        outOpt.insert(QStringLiteral("out"), QFileInfo(m_destPath).fileName());
+                        QJsonArray p;
+                        p.append(tokenParam(m_secret));
+                        p.append(uriList);
+                        p.append(outOpt);
+                        rpcCall(QStringLiteral("aria2.addUri"), p);
+                    });
+                } else {
+                    rpcFailed(QStringLiteral("aria2 RPC 无响应"));
+                }
+            } else if (!m_gid.isEmpty() && method == QLatin1String("aria2.tellStatus")) {
+                if (++m_pollTries > 10)
+                    rpcFailed(QStringLiteral("aria2 RPC 轮询失败"));
+            }
+            return;
+        }
+
+        const QJsonObject resp = QJsonDocument::fromJson(reply->readAll()).object();
+        if (resp.contains(QStringLiteral("error"))) {
+            const QString msg = resp.value(QStringLiteral("error")).toObject()
+                                    .value(QStringLiteral("message")).toString();
+            if (!m_gid.isEmpty()) {
+                rpcFailed(msg.isEmpty() ? QStringLiteral("aria2 RPC 错误") : msg);
+            } else {
+                rpcFailed(msg.isEmpty() ? QStringLiteral("aria2 RPC 拒绝请求") : msg);
+            }
+            return;
+        }
+
+        if (method == QLatin1String("aria2.addUri")) {
+            m_gid = resp.value(QStringLiteral("result")).toString();
+            if (m_gid.isEmpty()) {
+                rpcFailed(QStringLiteral("aria2 未返回 gid"));
+                return;
+            }
+            // 就绪 → 开始轮询
+            QTimer *timer = new QTimer(this);
+            connect(timer, &QTimer::timeout, this, &Aria2Downloader::pollStatus);
+            timer->start(500);
+            return;
+        }
+        if (method == QLatin1String("aria2.tellStatus")) {
+            // aria2 的长度字段以字符串返回
+            const QJsonObject st = resp.value(QStringLiteral("result")).toObject();
+            const QString status = st.value(QStringLiteral("status")).toString();
+            const qint64 total = st.value(QStringLiteral("totalLength")).toString().toLongLong();
+            const qint64 done = st.value(QStringLiteral("completedLength")).toString().toLongLong();
+            m_pollTries = 0;
+            if (total > 0)
+                emit progress(done, total);
+            if (status == QLatin1String("complete")) {
+                stopProcess();
+                const QFileInfo fi(m_destPath);
+                if (m_options.maxBytes > 0 && fi.size() > m_options.maxBytes) {
+                    QFile::remove(m_destPath);
+                    finish(QStringLiteral("下载超过大小上限（%1 MB）").arg(m_options.maxBytes >> 20));
+                } else {
+                    finish(QString());
+                }
+            } else if (status == QLatin1String("error") || status == QLatin1String("removed")) {
+                const QString msg = st.value(QStringLiteral("errorMessage")).toString();
+                QFile::remove(m_destPath);
+                rpcFailed(msg.isEmpty() ? QStringLiteral("下载失败") : msg);
+            }
+        }
+    });
+}
+
+void Aria2Downloader::pollStatus()
+{
+    if (m_done || !m_running || m_gid.isEmpty())
+        return;
+    QJsonArray p;
+    p.append(tokenParam(m_secret));
+    p.append(m_gid);
+    rpcCall(QStringLiteral("aria2.tellStatus"), p);
+}
+
+void Aria2Downloader::rpcFailed(const QString &why)
+{
+    if (m_done || !m_running)
+        return;
+    if (m_cliMode) {
+        // CLI 也失败：不再有退路（调用方回退 QtDownloader）
+        stopProcess();
+        m_done = true;
+        m_running = false;
+        emit finished(m_destPath, why);
+        return;
+    }
+    stopProcess();
+    startCli(m_urls, m_destPath);   // 规范 2：RPC 起不来退化 CLI
+}
+
+// ---------------------------------------------------------------- CLI 模式
+
+void Aria2Downloader::startCli(const QVector<QUrl> &urls, const QString &destPath)
+{
+    m_cliMode = true;
+    const QString exe = resolveAria2Executable(m_options.aria2Path, m_options.toolsRoot);
+    if (exe.isEmpty()) {
+        m_done = true;
+        m_running = false;
+        emit finished(destPath, QStringLiteral("找不到 aria2c.exe（设置 → 环境与路径 可指定，或放 tools/sdk/aria2/）"));
+        return;
+    }
+
+    m_proc = new QProcess(this);
+    QStringList args;
+    args << QStringLiteral("-x%1").arg(m_options.connections)
+         << QStringLiteral("-s%1").arg(m_options.connections)
+         << QStringLiteral("-c")
+         << QStringLiteral("--dir=%1").arg(QFileInfo(destPath).absolutePath())
+         << QStringLiteral("-o%1").arg(QFileInfo(destPath).fileName())
+         << QStringLiteral("--summary-interval=1")
+         << QStringLiteral("--console-log-level=warn");
+    if (m_options.proxyPort > 0 && !m_options.proxyHost.isEmpty())
+        args << QStringLiteral("--all-proxy=http://%1:%2").arg(m_options.proxyHost)
+                                                                  .arg(m_options.proxyPort);
+    for (const QUrl &u : urls)
+        args << u.toString();   // URL 一律独立参数（§6.8.6 规范 4）
+    m_proc->start(exe, args);
+
+    connect(m_proc, &QProcess::readyReadStandardOutput, this, [this] {
+        const QString out = QString::fromLocal8Bit(m_proc->readAllStandardOutput());
+        for (const QString &line : out.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+            qint64 rec = 0, total = 0;
+            if (parseCliProgress(line, &rec, &total))
+                emit progress(rec, total);
+        }
+    });
+    connect(m_proc, &QProcess::finished, this, [this](int code, QProcess::ExitStatus) {
+        if (m_done || !m_running)
+            return;
+        m_done = true;
+        m_running = false;
+        const QFileInfo fi(m_destPath);
+        if (code == 0 && fi.isFile() && fi.size() > 0) {
+            emit finished(m_destPath, QString());
+        } else {
+            // 规范 3：不报「下载器故障」，只给一条可读的下载失败
+            emit finished(m_destPath, QStringLiteral("下载失败（aria2c 退出码 %1）").arg(code));
+        }
+    });
+}
+
+void Aria2Downloader::finish(const QString &error)
+{
+    m_done = true;
+    m_running = false;
+    emit finished(m_destPath, error);
+}
+
+} // namespace McuPack::Infra

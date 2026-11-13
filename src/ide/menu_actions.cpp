@@ -11,6 +11,7 @@
 #include "pack_parse_task.h"
 #include "settings_store.h"
 #include "thread_stop.h"
+#include "tool_center_dialog.h"
 
 #include "wizard_factory/wizard_factory_adapter.h"
 
@@ -87,6 +88,16 @@ void MenuActions::registerActions()
     parsePack.setContext(Core::Context(Core::Constants::C_GLOBAL));
     parsePack.addToContainer(menuId);
     parsePack.addOnTriggered(this, [this] { parseSelectedPack(); });
+
+    // §6.8.4 M69-②：工具链下载中心（不捆绑、在线取官方最新版，离线降级手动模式）
+    Core::ActionBuilder toolCenter(this, "McuPack.ToolCenter");
+    toolCenter.setText(Tr::tr("工具链下载中心…"));
+    toolCenter.setContext(Core::Context(Core::Constants::C_GLOBAL));
+    toolCenter.addToContainer(menuId);
+    toolCenter.addOnTriggered(this, [this] {
+        ToolCenterDialog dialog(m_settings, Core::ICore::dialogParent());
+        dialog.exec();
+    });
 }
 
 void MenuActions::runSelfCheck()

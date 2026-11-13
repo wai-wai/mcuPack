@@ -75,8 +75,14 @@ struct DebugOptions
 struct NetworkOptions
 {
     bool offline = false;
-    QString proxyMode = QStringLiteral("system");
-    QString mirror = QStringLiteral("auto");
+    QString proxyMode = QStringLiteral("system");   // system / none / manual
+    QString proxyHost;                              // manual 时生效
+    int proxyPort = 0;                              // manual 时生效（0 = 未填，回落系统代理）
+    // 加速前缀（v2.52 M69-②）：套在 GitHub 类 URL（github.com / objects.githubusercontent.com）
+    // 前的镜像前缀，如 "https://ghfast.top/"；空 = 关闭。
+    // 历史说明：该键曾存策略枚举（auto/official/github-mirror/manual），v2.52 改存前缀，
+    // 老值在 read() 里一律归零（= 关闭），不会误当 URL 用。
+    QString mirrorPrefix;
     int concurrent = 4;
     int keepPacksDays = 30;
 };
