@@ -47,6 +47,12 @@ add_library(mcupack_infra STATIC
   infra/pack/pack_archive.cpp
   infra/pack/pack_locator.h
   infra/pack/pack_locator.cpp
+  # v2.51 M69-①：pidx 索引解析与本地缓存（§6.8.7）
+  infra/pack/pack_index.h
+  infra/pack/pack_index.cpp
+  # v2.51 M69-①：Qt 原生下载器（https-only / 大小上限 / 超时重试）
+  infra/net/pack_downloader.h
+  infra/net/pack_downloader.cpp
   infra/toolchain_probe.h
   infra/toolchain_probe.cpp
   infra/debugserver/debug_server_supervisor.h
@@ -87,6 +93,11 @@ add_library(mcupack_app STATIC
   app/environment_check_task.cpp
   app/pack_scan_task.h
   app/pack_scan_task.cpp
+  # v2.51 M69-①：商店安装任务（下载→校验→落库）
+  app/pack_store_task.h
+  app/pack_store_task.cpp
+  app/installed_packs.h
+  app/installed_packs.cpp
   app/probe_scan_task.h
   app/probe_scan_task.cpp
   app/pack_parse_task.h
@@ -119,6 +130,9 @@ add_library(mcupack_app STATIC
   app/use_cases/render_project.cpp
   app/use_cases/scan_devices.h
   app/use_cases/scan_devices.cpp
+  # v2.51 M69-①：pack 安装用例（校验链 + 解压落库 + 登记）
+  app/use_cases/install_pack.h
+  app/use_cases/install_pack.cpp
   # v2.39 P2：包 → 芯片系列 的聚合与过滤（纯函数，可单测）
   app/use_cases/chip_catalog.h
   app/use_cases/chip_catalog.cpp
@@ -141,6 +155,9 @@ add_library(mcupack_ui STATIC
   ui/settings_page/mcupack_settings_widget.cpp
   ui/settings_page/settings_tabs.h
   ui/settings_page/settings_tabs.cpp
+  # v2.51 M69-①：Pack 商店（在线下载与落库的最小闭环）
+  ui/pack_store_dialog.h
+  ui/pack_store_dialog.cpp
   ui/wizard/project_page.h
   ui/wizard/project_page.cpp
   ui/wizard/pack_device_page.h

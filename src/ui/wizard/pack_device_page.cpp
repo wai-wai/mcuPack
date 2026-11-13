@@ -6,6 +6,7 @@
 #include "chip_catalog_task.h"
 #include "core_profile.h"
 #include "pack_scan_task.h"
+#include "pack_store_dialog.h"
 #include "settings_store.h"
 
 #include <QComboBox>
@@ -13,6 +14,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QPushButton>
 #include <QSplitter>
 #include <QTextBrowser>
 #include <QThread>
@@ -22,6 +24,7 @@ namespace McuPack::Ui {
 
 PackDevicePage::PackDevicePage(App::SettingsStore &settings, QWidget *parent)
     : QWizardPage(parent)
+    , m_settings(settings)
 {
     setTitle(tr("P2 · 芯片与器件"));
     setSubTitle(tr("按厂家·系列选芯片，或直接搜索器件名/订购型号；非芯片包自动过滤。"));
@@ -52,6 +55,9 @@ PackDevicePage::PackDevicePage(App::SettingsStore &settings, QWidget *parent)
     QHBoxLayout *seriesRow = new QHBoxLayout;
     seriesRow->addWidget(new QLabel(tr("芯片系列："), this));
     seriesRow->addWidget(m_seriesCombo, 1);
+    m_storeBtn = new QPushButton(tr("在线下载…"), this);
+    m_storeBtn->setToolTip(tr("打开 Pack 商店：从 Keil 官方索引下载安装 pack，装完自动重扫"));
+    seriesRow->addWidget(m_storeBtn);
 
     QVBoxLayout *root = new QVBoxLayout(this);
     root->addLayout(seriesRow);
@@ -62,6 +68,12 @@ PackDevicePage::PackDevicePage(App::SettingsStore &settings, QWidget *parent)
     connect(m_seriesCombo, &QComboBox::currentIndexChanged, this, [this] { fillDevices(); });
     connect(m_search, &QLineEdit::textChanged, this, [this] { fillDevices(); });
     connect(m_devices, &QListWidget::currentRowChanged, this, [this] { showFacts(); });
+    // v2.51 M69-①：商店装完 pack → 重扫本页（pack 根目录多了新版本目录）
+    connect(m_storeBtn, &QPushButton::clicked, this, [this] {
+        PackStoreDialog dialog(m_settings, this);
+        connect(&dialog, &PackStoreDialog::packsChanged, this, [this] { startScan(); });
+        dialog.exec();
+    });
 
     m_roots = settings.env().packRoots();
 

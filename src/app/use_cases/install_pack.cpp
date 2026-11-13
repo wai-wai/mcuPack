@@ -1,0 +1,123 @@
+// Copyright (C) 2026 mcuPlugin project
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "install_pack.h"
+
+#include "installed_packs.h"
+#include "pack/pack_archive.h"
+#include "pdsc_reader.h"
+
+#include <QCryptographicHash>
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+
+namespace McuPack::App {
+
+using McuPack::Domain::DeviceIndex;
+using McuPack::Domain::PdscReader;
+using McuPack::Infra::PackArchive;
+
+InstallPackOutcome installPackFromFile(const QString &packFile, const QString &packsRoot,
+                                       qint64 expectedSize,
+                                       const std::function<void(const QString &)> &status)
+{
+    InstallPackOutcome out;
+    const auto fail = [&out](const QString &msg) {
+        out.error = msg;
+        return out;
+    };
+
+    const QFileInfo fi(packFile);
+    if (!fi.isFile())
+        return fail(QStringLiteral("pack 文件不存在：%1").arg(packFile));
+
+    // ---- 校验链 ①：文件大小与索引声明一致（手动 URL / 本地文件无声明则跳过）----
+    const qint64 actualSize = fi.size();
+    if (expectedSize >= 0 && actualSize != expectedSize) {
+        return fail(QStringLiteral("文件大小不符：实际 %1 字节，索引声明 %2 字节（下载可能不完整）")
+                        .arg(actualSize)
+                        .arg(expectedSize));
+    }
+
+    // ---- 校验链 ②：zip 可打开 ----
+    if (status)
+        status(QStringLiteral("正在打开 pack…"));
+    PackArchive archive(packFile);
+    if (!archive.isOpen())
+        return fail(QStringLiteral("无法打开 pack（不是有效的 zip 包？）：%1")
+                        .arg(archive.errorString()));
+
+    // ---- 校验链 ③：根目录找得到 .pdsc ----
+    const QString pdscEntry = archive.findPdsc();
+    if (pdscEntry.isEmpty())
+        return fail(QStringLiteral("pack 里没有找到 .pdsc 描述文件，无法入库"));
+
+    // ---- 校验链 ④：pdsc 可解析（顺带拿到 vendor/pack/version 三个落库事实）----
+    if (status)
+        status(QStringLiteral("正在解析 %1…").arg(pdscEntry));
+    QString parseError;
+    const QByteArray pdscBytes = archive.read(pdscEntry);
+    if (pdscBytes.isEmpty())
+        return fail(QStringLiteral("读取 %1 失败：%2").arg(pdscEntry, archive.lastError()));
+    const DeviceIndex index = PdscReader::parse(pdscBytes, &parseError);
+    if (!parseError.isEmpty() || index.vendor.isEmpty() || index.packName.isEmpty()
+        || index.packVersion.isEmpty()) {
+        return fail(parseError.isEmpty()
+                        ? QStringLiteral("pdsc 缺少 vendor/pack/version，无法确定落库位置")
+                        : parseError);
+    }
+    out.vendor = index.vendor;
+    out.pack = index.packName;
+    out.version = index.packVersion;
+
+    // ---- 落库位置与重复安装拦截（版本目录并存，不覆盖）----
+    const QDir root(packsRoot);
+    const QString installDir = root.filePath(
+        QStringLiteral("%1/%2/%3").arg(index.vendor, index.packName, index.packVersion));
+    if (QFileInfo::exists(installDir))
+        return fail(QStringLiteral("该版本已安装：%1").arg(installDir));
+
+    // ---- 解压全部条目（extractEntry 自带 M5 zip-slip 防护）----
+    if (status)
+        status(QStringLiteral("正在解压到 %1…").arg(installDir));
+    const QStringList entries = archive.filePaths();
+    QDir().mkpath(installDir);
+    for (const QString &entry : entries) {
+        QString extractError;
+        if (!archive.extractEntry(entry, installDir, &extractError)) {
+            return fail(QStringLiteral("解压 %1 失败：%2").arg(entry, extractError));
+        }
+    }
+
+    // ---- 校验链 ⑤：sha256（装完才算，记进已装索引）----
+    if (status)
+        status(QStringLiteral("正在计算 sha256…"));
+    QFile packIo(packFile);
+    if (!packIo.open(QIODevice::ReadOnly))
+        return fail(QStringLiteral("无法读回 pack 计算 sha256：%1").arg(packFile));
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    constexpr qint64 kChunk = 1LL << 20;
+    while (!packIo.atEnd())
+        hash.addData(packIo.read(kChunk));
+    out.sha256 = QString::fromLatin1(hash.result().toHex());
+    out.installDir = QDir(installDir).absolutePath();
+
+    // ---- 登记已装索引 ----
+    InstalledPackRecord record;
+    record.vendor = out.vendor;
+    record.pack = out.pack;
+    record.version = out.version;
+    record.sha256 = out.sha256;
+    record.installedAt = QDateTime::currentDateTime().toString(Qt::ISODate);
+    record.url = QStringLiteral("file://%1").arg(QDir::fromNativeSeparators(fi.absoluteFilePath()));
+    QString regError;
+    if (!InstalledPacks::upsert(packsRoot, record, &regError)) {
+        // 目录已落库但登记失败：如实报告，下次装同版本会触发"已安装"而非坏状态
+        return fail(regError);
+    }
+    return out;
+}
+
+} // namespace McuPack::App

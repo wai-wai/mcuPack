@@ -1,0 +1,51 @@
+// Copyright (C) 2026 mcuPlugin project
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// §6.8.7 M69-①：商店安装任务（在线下载 / 本地文件 → 校验 → 落库），离开 UI 线程。
+// 模式仿 PackScanTask（QThread 子类，run() 里干活，析构 wait）。
+//
+// 在线下载走 PackDownloader（异步信号），所以 run() 里起 QEventLoop 等 finished；
+// 本地文件直接进用例。两条路最终都汇到 installPackFromFile 用例。
+
+#pragma once
+
+#include <QThread>
+#include <QString>
+
+namespace McuPack::App {
+
+class PackStoreTask : public QThread
+{
+    Q_OBJECT
+
+public:
+    struct Request
+    {
+        QString url;             // 在线安装（优先）；空 = 只认 localFile
+        QString localFile;       // 本地 .pack 兜底（§6.8.1 优先级 3）
+        QString packsRoot;       // 安装根目录（packs/<vendor>/<pack>/<version>/ 的根）
+        qint64 expectedSize = -1; // 索引声明大小；-1 = 未知（本地文件安装）
+        bool offline = false;    // NetworkOptions.offline
+        QString proxyMode = QStringLiteral("system");   // none → 不走代理
+    };
+
+    explicit PackStoreTask(Request request, QObject *parent = nullptr);
+    ~PackStoreTask() override;
+
+    void run() override;
+
+    // 只在 finished 之后由主线程调用
+    QString error() const { return m_error; }
+    QString installDir() const { return m_installDir; }   // 装好的版本目录
+
+signals:
+    void statusText(const QString &text);                 // 阶段进度（人话）
+    void downloadProgress(qint64 received, qint64 total);
+
+private:
+    Request m_request;
+    QString m_error;
+    QString m_installDir;
+};
+
+} // namespace McuPack::App

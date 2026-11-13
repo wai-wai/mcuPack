@@ -18,6 +18,7 @@ class QComboBox;
 class QLabel;
 class QLineEdit;
 class QListWidget;
+class QPushButton;
 class QTextBrowser;
 
 namespace McuPack::App {
@@ -27,6 +28,7 @@ class ChipCatalogTask;
 }
 
 namespace McuPack::Ui {
+class PackStoreDialog;
 
 class PackDevicePage : public QWizardPage
 {
@@ -54,6 +56,7 @@ private:
     void refreshState();
 
     QStringList m_roots;
+    App::SettingsStore &m_settings;   // v2.51：Pack 商店要读网络设置
     QVector<Infra::PackEntry> m_packs;
     App::ChipCatalog m_catalog;
 
@@ -62,6 +65,7 @@ private:
     QListWidget *m_devices = nullptr;
     QTextBrowser *m_facts = nullptr;
     QLabel *m_status = nullptr;
+    QPushButton *m_storeBtn = nullptr;   // v2.51 M69-①：在线下载（Pack 商店）入口
     App::PackScanTask *m_task = nullptr;
     App::ChipCatalogTask *m_catalogTask = nullptr;
     // 指向 m_catalog 内的条目：m_catalog 在 fillSeries 后不再变，指针稳定
