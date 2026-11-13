@@ -206,7 +206,9 @@ if ($Test) {
                 try {
                     & $CMake --preset debug *> (Join-Path $BuildDir ('xc-cfg-' + $tpl.id + '.log'))
                     if ($LASTEXITCODE -ne 0) { throw ("真编译 configure 失败 [" + $tpl.id + "]（见 build\xc-cfg-" + $tpl.id + ".log）") }
-                    & $CMake --build --preset debug *> (Join-Path $BuildDir ('xc-build-' + $tpl.id + '.log'))
+                    # 限并行 2：HAL 大文件多文件并发编译在内存紧张的机器上会 cc1.exe OOM
+                    #（v2.53 实测 hal-peri-f4 连续两轮 out of memory；编译门要的是确定性）
+                    & $CMake --build --preset debug --parallel 2 *> (Join-Path $BuildDir ('xc-build-' + $tpl.id + '.log'))
                     if ($LASTEXITCODE -ne 0) { throw ("真编译失败 [" + $tpl.id + "]（见 build\xc-build-" + $tpl.id + ".log）") }
                 } finally { Pop-Location }
 

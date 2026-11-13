@@ -72,6 +72,11 @@ InstallPackOutcome installPackFromFile(const QString &packFile, const QString &p
     out.pack = index.packName;
     out.version = index.packVersion;
 
+    // v2.53：无 <device> 的 pdsc 是合法的驱动/中间件包（mdwpack 类，商店里存在）。
+    // 照常落库，但带 warning 让调用方提示——不静默。
+    if (index.devices.isEmpty())
+        out.warning = QStringLiteral("该包不含器件描述（驱动/中间件包），已安装但不会出现在器件向导的器件列表里");
+
     // ---- 落库位置与重复安装拦截（版本目录并存，不覆盖）----
     const QDir root(packsRoot);
     const QString installDir = root.filePath(

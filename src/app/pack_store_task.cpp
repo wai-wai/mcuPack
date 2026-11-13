@@ -4,6 +4,7 @@
 #include "pack_store_task.h"
 
 #include "net/aria2_downloader.h"
+#include "net/download_engine.h"
 #include "net/pack_downloader.h"
 #include "thread_stop.h"
 #include "use_cases/install_pack.h"
@@ -15,11 +16,6 @@
 #include <QUrl>
 
 namespace McuPack::App {
-
-namespace {
-// §6.8.6：包 > 50 MB 才切 aria2（Cube 类大资产）；小包 Qt 原生省一个进程
-constexpr qint64 kAria2Threshold = 50LL << 20;
-} // namespace
 
 PackStoreTask::PackStoreTask(Request request, QObject *parent)
     : QThread(parent)
@@ -59,13 +55,15 @@ void PackStoreTask::run()
         // run() 里的事件循环同样等不到。ctx 生于本线程、活在本线程，投递才落对地方。
         QObject ctx;
 
-        // ---- 引擎选择（§6.8.6）：大包 + aria2c 在位 → aria2（RPC→CLI），失败回退 Qt ----
-        if (m_request.expectedSize >= kAria2Threshold
-            && !Infra::Aria2Downloader::resolveAria2Executable(m_request.aria2Path,
-                                                               m_request.toolsRoot)
-                    .isEmpty()) {
+        // ---- 引擎选择（§6.8.6，v2.53 收口为统一入口）：大包 + aria2c 在位 →
+        // aria2（RPC→CLI），失败回退 Qt；候选 URL 改写也在入口里一并返回 ----
+        const Infra::DownloadEngineChoice engine = Infra::chooseDownloadEngine(
+            QUrl(m_request.url), m_request.mirrorPrefix, m_request.expectedSize,
+            m_request.aria2Path, m_request.toolsRoot);
+
+        if (engine.engine == Infra::DownloadEngine::Aria2) {
             Infra::Aria2Downloader::Options aopts;
-            aopts.aria2Path = m_request.aria2Path;
+            aopts.aria2Path = engine.aria2Executable;   // 已解析的在位路径
             aopts.toolsRoot = m_request.toolsRoot;
             aopts.proxyHost = m_request.proxyHost;
             aopts.proxyPort = m_request.proxyPort;
@@ -82,9 +80,7 @@ void PackStoreTask::run()
                                  loop.quit();
                              },
                              Qt::QueuedConnection);
-            aria2.download(
-                Infra::PackDownloader::candidateUrls(QUrl(m_request.url), m_request.mirrorPrefix),
-                packFile);
+            aria2.download(engine.urls, packFile);
             loop.exec();
             if (aria2Error.isEmpty()) {
                 // aria2 成功：直接进安装，不再走 Qt
@@ -92,6 +88,7 @@ void PackStoreTask::run()
                                               m_request.expectedSize,
                                               [this](const QString &text) { emit statusText(text); });
                 m_error = ok.error;
+                m_warning = ok.warning;
                 m_installDir = ok.installDir;
                 QFile::remove(packFile);
                 return;
@@ -113,10 +110,8 @@ void PackStoreTask::run()
                          Qt::QueuedConnection);
 
         emit statusText(QStringLiteral("正在下载 %1…").arg(m_request.url));
-        // §6.8.2 降级链：官方 URL 优先，GitHub 类源再追加加速前缀候选
-        downloader.downloadUrls(
-            Infra::PackDownloader::candidateUrls(QUrl(m_request.url), m_request.mirrorPrefix),
-            packFile);
+        // §6.8.2 降级链候选已由引擎选择入口一并改写（官方 + 加速前缀）
+        downloader.downloadUrls(engine.urls, packFile);
         loop.exec();
 
         if (!downloadError.isEmpty()) {
@@ -134,6 +129,7 @@ void PackStoreTask::run()
     auto outcome = installPackFromFile(packFile, m_request.packsRoot, m_request.expectedSize,
                                        [this](const QString &text) { emit statusText(text); });
     m_error = outcome.error;
+    m_warning = outcome.warning;
     m_installDir = outcome.installDir;
 
     // 下载缓存不留在磁盘上（§6.8.7：校验失败拒绝入库并删除缓存）

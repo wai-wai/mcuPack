@@ -109,7 +109,7 @@ void PackLocator::ensureScanned()
             entry.vendor = index.vendor.isEmpty() ? QString() : index.vendor;
             entry.deviceCount = index.count();
             if (entry.deviceCount == 0)
-                entry.error = QStringLiteral("pdsc 内没有解析到任何 <device>");
+                entry.error = QStringLiteral("该包不含器件描述（驱动/中间件包）");   // v2.53 人话
 
             CachedIndex ci;
             ci.size = QFileInfo(path).size();

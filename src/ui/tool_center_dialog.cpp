@@ -4,6 +4,7 @@
 #include "tool_center_dialog.h"
 
 #include "net/aria2_downloader.h"
+#include "net/download_engine.h"
 #include "net/pack_downloader.h"
 #include "pack/pack_archive.h"
 #include "settings_store.h"
@@ -226,16 +227,17 @@ QString ToolCenterDialog::downloadFile(const QUrl &url, const QString &destPath,
     const App::NetworkOptions net = m_store->network().read();
     if (net.offline)
         return tr("离线模式不联网下载");
+    const App::EnvironmentOptions env = m_store->env().read();
 
-    const QVector<QUrl> candidates = Infra::PackDownloader::candidateUrls(url, net.mirrorPrefix);
+    // v2.53：引擎选择（§6.8.6）走统一入口——≥50MB 且 aria2c 在位 → aria2，
+    // 失败静默回退 Qt 原生；候选 URL 改写（加速前缀）也在入口里一并返回
+    const Infra::DownloadEngineChoice engine = Infra::chooseDownloadEngine(
+        url, net.mirrorPrefix, expectedSize, env.aria2Path, env.toolsRoot);
 
-    // §6.8.6：包 ≥ 50 MB 且 aria2c 在位 → aria2；失败静默回退 Qt 原生
-    if (expectedSize >= (50LL << 20)
-        && !Infra::Aria2Downloader::resolveAria2Executable(
-               m_store->env().read().aria2Path, m_store->env().read().toolsRoot).isEmpty()) {
+    if (engine.engine == Infra::DownloadEngine::Aria2) {
         Infra::Aria2Downloader::Options aopts;
-        aopts.aria2Path = m_store->env().read().aria2Path;
-        aopts.toolsRoot = m_store->env().read().toolsRoot;
+        aopts.aria2Path = engine.aria2Executable;   // 已解析的在位路径
+        aopts.toolsRoot = env.toolsRoot;
         aopts.proxyHost = net.proxyHost;
         aopts.proxyPort = net.proxyPort;
         Infra::Aria2Downloader aria2(aopts);
@@ -252,7 +254,7 @@ QString ToolCenterDialog::downloadFile(const QUrl &url, const QString &destPath,
                              loop.quit();
                          },
                          Qt::QueuedConnection);
-        aria2.download(candidates, destPath);
+        aria2.download(engine.urls, destPath);
         loop.exec();
         if (error.isEmpty())
             return QString();
@@ -278,7 +280,7 @@ QString ToolCenterDialog::downloadFile(const QUrl &url, const QString &destPath,
                          loop.quit();
                      },
                      Qt::QueuedConnection);
-    downloader.downloadUrls(candidates, destPath);
+    downloader.downloadUrls(engine.urls, destPath);
     loop.exec();
     return error;
 }

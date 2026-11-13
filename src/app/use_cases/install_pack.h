@@ -25,6 +25,7 @@ namespace McuPack::App {
 struct InstallPackOutcome
 {
     QString error;         // 空 = 成功
+    QString warning;       // 空 = 无警告（v2.53：无器件描述的驱动/中间件包装上了也提示）
     QString vendor;        // 来自 pdsc（安装落库目录也用它）
     QString pack;
     QString version;

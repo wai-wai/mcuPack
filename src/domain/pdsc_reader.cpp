@@ -273,8 +273,8 @@ DeviceIndex PdscReader::parse(const QByteArray &xml, QString *error, const Limit
             d.packVersion = index.packVersion;
     }
 
-    if (index.devices.isEmpty() && error)
-        *error = QStringLiteral("pdsc 内没有解析到任何 <device>");
+    // v2.53：devices 为空不再是错误——无 <device> 的 pdsc 是合法的驱动/中间件包
+    // （mdwpack 类）；是否可装、如何提示由调用方（安装用例 / 扫描 / 向导）决定。
     return index;
 }
 

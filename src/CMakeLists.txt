@@ -56,6 +56,9 @@ add_library(mcupack_infra STATIC
   # v2.52 M69-②：aria2 引擎（RPC→CLI，调用规范 §6.8.6）
   infra/net/aria2_downloader.h
   infra/net/aria2_downloader.cpp
+  # v2.53 M69-②尾款：引擎选择唯一入口（纯函数）
+  infra/net/download_engine.h
+  infra/net/download_engine.cpp
   infra/toolchain_probe.h
   infra/toolchain_probe.cpp
   infra/debugserver/debug_server_supervisor.h

@@ -44,6 +44,7 @@ public:
 
     // 只在 finished 之后由主线程调用
     QString error() const { return m_error; }
+    QString warning() const { return m_warning; }         // v2.53：无器件描述等非致命提示
     QString installDir() const { return m_installDir; }   // 装好的版本目录
 
 signals:
@@ -53,6 +54,7 @@ signals:
 private:
     Request m_request;
     QString m_error;
+    QString m_warning;
     QString m_installDir;
 };
 

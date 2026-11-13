@@ -137,7 +137,9 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
     QString parseError;
     const Domain::DeviceIndex idx = Domain::PdscReader::parse(pack.read(pdscEntry), &parseError);
     if (idx.count() == 0) {
-        res.message = QStringLiteral("pdsc 解析失败：%1").arg(parseError);
+        res.message = parseError.isEmpty()
+            ? QStringLiteral("该 pack 不含器件描述（驱动/中间件包），无法生成工程")   // v2.53 人话
+            : QStringLiteral("pdsc 解析失败：%1").arg(parseError);
         return res;
     }
     const ResolvedDevice resolved = DeviceResolver::resolve(idx, req.deviceName);

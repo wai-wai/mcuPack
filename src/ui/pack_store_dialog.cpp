@@ -290,6 +290,7 @@ void PackStoreDialog::startTask(const QString &url, const QString &localFile, qi
     });
     connect(m_task, &QThread::finished, this, [this] {
         const QString err = m_task->error();
+        const QString warn = m_task->warning();
         const QString dir = m_task->installDir();
         m_task->deleteLater();
         m_task = nullptr;
@@ -300,7 +301,11 @@ void PackStoreDialog::startTask(const QString &url, const QString &localFile, qi
         }
         m_installed = App::InstalledPacks::load(m_packsRoot);
         fillTree();
-        m_status->setText(tr("安装完成：%1。向导立即可选。").arg(dir));
+        // v2.53：无器件描述的驱动/中间件包也能装上，但要带出提示（不静默）
+        if (!warn.isEmpty())
+            m_status->setText(tr("安装完成：%1（%2）").arg(dir, warn));
+        else
+            m_status->setText(tr("安装完成：%1。向导立即可选。").arg(dir));
         emit packsChanged();
     });
     setBusy(true);

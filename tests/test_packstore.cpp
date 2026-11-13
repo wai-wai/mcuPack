@@ -8,6 +8,7 @@
 // 地址放行 http，真实流量仍然 https-only）——同进程无外部依赖。
 
 #include "installed_packs.h"
+#include "net/download_engine.h"
 #include "net/pack_downloader.h"
 #include "pack/pack_archive.h"
 #include "pack/pack_index.h"
@@ -31,10 +32,12 @@ using McuPack::App::InstalledPackRecord;
 using McuPack::App::InstalledPacks;
 using McuPack::App::PackStoreTask;
 using McuPack::App::installPackFromFile;
+using McuPack::Infra::DownloadEngine;
 using McuPack::Infra::PackDownloader;
 using McuPack::Infra::PackIndexCache;
 using McuPack::Infra::PackIndexEntry;
 using McuPack::Infra::PackIndexParser;
+using McuPack::Infra::chooseDownloadEngine;
 
 namespace {
 
@@ -247,6 +250,8 @@ private slots:
     void dualRangeFallsBackWhenServerLies();
     void installFromLocalFile();
     void installRejectsBadPacks();
+    void installDevicelessPackWarns();
+    void chooseEngineBySizeAndAria2();
     void storeTaskOnlineClosesLoop();
     void storeTaskOfflineRejected();
 };
@@ -570,6 +575,92 @@ void TestPackStore::installRejectsBadPacks()
 
     // 全部失败分支都没入库
     QVERIFY(InstalledPacks::load(root.path()).isEmpty());
+}
+
+void TestPackStore::installDevicelessPackWarns()
+{
+    // v2.53：无 <devices> 段的 pdsc 是合法的驱动/中间件包（mdwpack 类）——
+    // 安装应成功但带人话 warning，不静默也不报「解析失败」
+    QTemporaryDir root;
+    QVERIFY(root.isValid());
+
+    const QByteArray pdsc =
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+        "<package schemaVersion=\"1.0\">\n"
+        "  <vendor>Arm</vendor>\n"
+        "  <name>CMSIS-Driver</name>\n"
+        "  <release version=\"2.6.1\"/>\n"
+        "</package>\n";
+    const QByteArray zipBytes = makeBadZip(QStringLiteral("ARM.CMSIS-Driver.pdsc"), pdsc);
+    const QString pack = QDir(root.path()).filePath(QStringLiteral("mdw.pack"));
+    {
+        QFile f(pack);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(zipBytes);
+    }
+
+    QTemporaryDir packs;
+    QVERIFY(packs.isValid());
+    const auto outcome = installPackFromFile(pack, packs.path(), -1);
+    QVERIFY2(outcome.error.isEmpty(), qPrintable(outcome.error));
+    QVERIFY2(outcome.warning.contains(QStringLiteral("不含器件描述")),
+             qPrintable(outcome.warning));
+    QCOMPARE(outcome.vendor, QStringLiteral("Arm"));
+    QCOMPARE(outcome.pack, QStringLiteral("Arm.CMSIS-Driver"));   // 拼回 vendor. 前缀
+    QCOMPARE(outcome.version, QStringLiteral("2.6.1"));
+    QVERIFY(QFileInfo(outcome.installDir).isDir());
+
+    // 照常登记已装索引
+    const auto records = InstalledPacks::load(packs.path());
+    QCOMPARE(records.size(), 1);
+    QCOMPARE(records.at(0).pack, QStringLiteral("Arm.CMSIS-Driver"));
+}
+
+void TestPackStore::chooseEngineBySizeAndAria2()
+{
+    // v2.53：引擎选择唯一入口的纯函数用例（不联网、不起进程）
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString fakeAria2 = QDir(tmp.path()).filePath(QStringLiteral("aria2c.exe"));
+    {
+        QFile f(fakeAria2);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("MZ");   // 内容无关，只要文件在位（选择器只探存在性）
+    }
+    const QUrl official(QStringLiteral("https://github.com/x/y/releases/download/v1/t.zip"));
+
+    // 小包 → Qt（aria2 在位也轮不到；URL 无 GitHub 加速 → 单候选原样）
+    const auto small = chooseDownloadEngine(official, QString(), 1024, fakeAria2, tmp.path());
+    QCOMPARE(small.engine, DownloadEngine::QtDownloader);
+    QCOMPARE(small.urls.size(), 1);
+    QCOMPARE(small.urls.first(), official);
+    QVERIFY(small.aria2Executable.isEmpty());
+
+    // 大包 + aria2 在位 → Aria2，附解析出的可执行路径
+    const auto big = chooseDownloadEngine(official, QString(), 60LL << 20, fakeAria2, tmp.path());
+    QCOMPARE(big.engine, DownloadEngine::Aria2);
+    QCOMPARE(big.aria2Executable, fakeAria2);
+
+    // 大包 + 显式路径不存在（显式路径短路：不落到 PATH 探测）→ Qt
+    const auto noAria2 = chooseDownloadEngine(
+        official, QString(), 60LL << 20, QDir(tmp.path()).filePath(QStringLiteral("missing.exe")),
+        QString());
+    QCOMPARE(noAria2.engine, DownloadEngine::QtDownloader);
+
+    // 未知大小（-1）→ 一律 Qt（aria2 判定需要知道包有多大）
+    const auto unknown = chooseDownloadEngine(official, QString(), -1, fakeAria2, tmp.path());
+    QCOMPARE(unknown.engine, DownloadEngine::QtDownloader);
+
+    // 阈值可覆盖：1MB 包在 512KB 阈值下也算大包
+    const auto custom = chooseDownloadEngine(official, QString(), 1LL << 20, fakeAria2,
+                                             tmp.path(), 512LL << 10);
+    QCOMPARE(custom.engine, DownloadEngine::Aria2);
+
+    // 加速前缀改写随 urls 一并返回（GitHub 类 URL：官方 + 前缀两个候选）
+    const auto prefixed = chooseDownloadEngine(official, QStringLiteral("https://mirror.example/"),
+                                               1024, fakeAria2, tmp.path());
+    QVERIFY2(prefixed.urls.size() >= 2, "github 类 URL 应产出官方+前缀两个候选");
+    QCOMPARE(prefixed.urls.first(), official);
 }
 
 void TestPackStore::storeTaskOnlineClosesLoop()

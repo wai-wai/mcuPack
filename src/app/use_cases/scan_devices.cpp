@@ -74,6 +74,11 @@ DeviceIndexOutcome loadDeviceIndex(const QString &packPath)
         out.error = parseError;
         return out;
     }
+    if (out.index.devices.isEmpty()) {
+        // v2.53：无 <device> 的 pdsc 是合法的驱动/中间件包，向导选到它要给人话
+        out.error = QStringLiteral("该包不含器件描述（驱动/中间件包），无法选择器件");
+        return out;
+    }
 
     out.deviceCount = out.index.count();
     out.ok = true;
