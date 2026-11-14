@@ -35,4 +35,8 @@ private slots:
     void supervisorReportsReadyThenReaps();
     void supervisorFailsWhenServerStaysSilent();
     void stopIsIdempotent();
+
+    // v2.56 M70-③：OTA 烧镜像到指定地址的方言拼装
+    void flashImageDialectsPerBackend();
+    void jlinkCommanderResolverPrefersExplicitDir();
 };

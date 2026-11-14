@@ -3,8 +3,11 @@
 
 #include "executable_locator.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
+#include <QProcessEnvironment>
+#include <QStandardPaths>
 
 namespace McuPack::App {
 
@@ -53,6 +56,31 @@ ExecutableLocation locateExecutable(const QString &buildDir, const QString &proj
 
     // ③ 都没构建：报"期望路径"（按新规则就是 .elf），让用户知道 Build 之后会出现什么
     return {withElf, QStringLiteral("expected"), false};
+}
+
+// v2.56：mcupack_debug 的位置解析，Run 配置（mcurunconfiguration）与 OTA 对话框共用
+QString locateDebugTool()
+{
+    const QString fromEnv = QProcessEnvironment::systemEnvironment()
+                                .value(QStringLiteral("MCUPACK_DEBUG_TOOL"));
+    if (!fromEnv.isEmpty() && QFileInfo::exists(fromEnv))
+        return fromEnv;
+
+    const QString beside = QCoreApplication::applicationDirPath()
+                           + QStringLiteral("/mcupack_debug.exe");
+    if (QFileInfo::exists(beside))
+        return beside;
+
+    return QStandardPaths::findExecutable(QStringLiteral("mcupack_debug"));
+}
+
+QString resolveArmGdbExecutable(const QString &gccDir)
+{
+    // 优先带 Python 的构建（M40d）；xPack 的 gdb.exe 不带 Python，IDE 链路会报不支持
+    const QString py3 = joined(gccDir, QStringLiteral("bin/arm-none-eabi-gdb-py3.exe"));
+    if (QFileInfo::exists(py3))
+        return py3;
+    return joined(gccDir, QStringLiteral("bin/arm-none-eabi-gdb.exe"));
 }
 
 } // namespace McuPack::App

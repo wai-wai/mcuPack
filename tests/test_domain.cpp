@@ -10,6 +10,7 @@
 #include "ld_script_builder.h"
 #include "partitions.h"
 #include "pdsc_reader.h"
+#include "rt_table.h"
 #include "svd_interrupts.h"
 
 #include <QTest>
@@ -1167,6 +1168,119 @@ void DomainTests::pdscRejectsOversizedInput()
     const DeviceIndex idx = PdscReader::parse(xml, &err, limits);
     QCOMPARE(idx.count(), 0);
     QVERIFY2(err.contains(QStringLiteral("体积超限")), qPrintable(err));
+}
+
+// ── v2.56 M70-③：运行期表记录（OTA 第一期纯函数）────────────────────────────────
+
+void DomainTests::rtCrc32MatchesKnownVector()
+{
+    // 标准校验向量："123456789" 的 CRC-32（poly 0xEDB88320 反射）= 0xCBF43926
+    const QByteArray data("123456789");
+    QCOMPARE(rtCrc32(reinterpret_cast<const quint8 *>(data.constData()),
+                     quint32(data.size())),
+             0xCBF43926u);
+    // 与拼记录用的覆盖段自洽：空串 = 0
+    QCOMPARE(rtCrc32(reinterpret_cast<const quint8 *>(""), 0u), 0u);
+}
+
+void DomainTests::rtRecordLayoutIsLittleEndian()
+{
+    const QByteArray rec = assembleRtRecord(7u, QStringLiteral("OTA_B"));
+    QCOMPARE(rec.size(), 40);
+    // magic 0x4D505452（"MPTR" 的 u32 常量）小端落内存：52 54 50 4D
+    QCOMPARE(quint8(rec[0]), quint8(0x52));
+    QCOMPARE(quint8(rec[1]), quint8(0x54));
+    QCOMPARE(quint8(rec[2]), quint8(0x50));
+    QCOMPARE(quint8(rec[3]), quint8(0x4D));
+    // seq=7 小端在偏移 8
+    QCOMPARE(quint8(rec[8]), quint8(7));
+    QCOMPARE(quint8(rec[9]), quint8(0));
+    // active 名在偏移 12，NUL 结尾、其余补 0
+    QVERIFY(rec.mid(12, 6) == QByteArray("OTA_B\0", 6));
+    QCOMPARE(quint8(rec[18]), quint8(0));
+    QCOMPARE(quint8(rec[35]), quint8(0));
+    // crc 在偏移 36，等于前 36 字节的 rtCrc32
+    const quint32 expect = rtCrc32(reinterpret_cast<const quint8 *>(rec.constData()), 36);
+    const quint32 got = quint32(quint8(rec[36])) | (quint32(quint8(rec[37])) << 8)
+                        | (quint32(quint8(rec[38])) << 16) | (quint32(quint8(rec[39])) << 24);
+    QCOMPARE(got, expect);
+    // 超长名截到 23 字符（active[24] 留 NUL）
+    const QByteArray longRec = assembleRtRecord(1u, QStringLiteral("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"));
+    QCOMPARE(longRec.size(), 40);
+    QCOMPARE(longRec.mid(12, 24).indexOf(char(0)), 23);
+}
+
+void DomainTests::rtRecordDecodeGatesThreeChecks()
+{
+    const QByteArray good = assembleRtRecord(3u, QStringLiteral("OTA_A"));
+    const auto view = decodeRtRecord(good);
+    QVERIFY(view.has_value());
+    QCOMPARE(view->seq, 3u);
+    QCOMPARE(view->active, QStringLiteral("OTA_A"));
+
+    // 短数据：直接拒
+    QVERIFY(!decodeRtRecord(good.left(30)).has_value());
+    // 空槽（全 0xFF）：magic 不过
+    QByteArray empty(40, char(0xFF));
+    QVERIFY(!decodeRtRecord(empty).has_value());
+    // 版本位篡改：拒
+    QByteArray badVersion = good;
+    badVersion[4] = char(2);
+    QVERIFY(!decodeRtRecord(badVersion).has_value());
+    // 数据位篡改（CRC 不过）：拒——写一半断电/位翻转的槽不可信
+    QByteArray badCrc = good;
+    badCrc[13] = 'X';
+    QVERIFY(!decodeRtRecord(badCrc).has_value());
+}
+
+void DomainTests::rtSlotChoiceHandlesEmptyAndWrap()
+{
+    // 全无效：写槽 0、seq=1（首次更新，boot 回落第一个 App）
+    RtSlotChoice none = chooseRtSlots(false, 0, false, 0);
+    QCOMPARE(none.bestSlot, -1);
+    QCOMPARE(none.writeSlot, 0);
+    QCOMPARE(none.nextSeq, 1u);
+
+    // 只有槽 0 有效：写槽 1，seq+1
+    RtSlotChoice only0 = chooseRtSlots(true, 5u, false, 0);
+    QCOMPARE(only0.bestSlot, 0);
+    QCOMPARE(only0.writeSlot, 1);
+    QCOMPARE(only0.nextSeq, 6u);
+
+    // 双槽取最新（带符号差）
+    RtSlotChoice both = chooseRtSlots(true, 5u, true, 6u);
+    QCOMPARE(both.bestSlot, 1);
+    QCOMPARE(both.writeSlot, 0);
+    QCOMPARE(both.nextSeq, 7u);
+
+    // seq 回绕（带符号差）：0xFFFFFFFE 与 5 —— 5 在 8 步之后（FFFE→FF→0…5），槽 1 更新
+    RtSlotChoice wrap = chooseRtSlots(true, 0xFFFFFFFEu, true, 5u);
+    QCOMPARE(wrap.bestSlot, 1);
+    QCOMPARE(wrap.writeSlot, 0);
+    QCOMPARE(wrap.nextSeq, 6u);
+    // 回绕边界：0xFFFFFFFF 与 0 —— 0 是新写的那个（差值 +1）
+    RtSlotChoice edge = chooseRtSlots(true, 0xFFFFFFFFu, true, 0u);
+    QCOMPARE(edge.bestSlot, 1);
+    QCOMPARE(edge.writeSlot, 0);
+    QCOMPARE(edge.nextSeq, 1u);
+}
+
+void DomainTests::rtSlotSizeFollowsDensityLetter()
+{
+    // F1 高密度（HD，尺寸位 E）→ 2KB 页
+    QCOMPARE(rtSlotSize(QStringLiteral("STM32F103ZET6")), 2048u);
+    QCOMPARE(rtSlotSize(QStringLiteral("stm32f103vet6")), 2048u);
+    // 互联型（CL，子家族 05/07）→ 2KB
+    QCOMPARE(rtSlotSize(QStringLiteral("STM32F107VCT6")), 2048u);
+    QCOMPARE(rtSlotSize(QStringLiteral("STM32F105RCT6")), 2048u);
+    // 超大密度（XL，尺寸位 G）→ 2KB
+    QCOMPARE(rtSlotSize(QStringLiteral("STM32F103ZGT6")), 2048u);
+    // 中/低密度 F1 → 1KB
+    QCOMPARE(rtSlotSize(QStringLiteral("STM32F103C8T6")), 1024u);
+    QCOMPARE(rtSlotSize(QStringLiteral("STM32F103RBT6")), 1024u);
+    // 非 F1 家族一律 1KB
+    QCOMPARE(rtSlotSize(QStringLiteral("STM32F407ZGT6")), 1024u);
+    QCOMPARE(rtSlotSize(QString()), 1024u);
 }
 
 QTEST_MAIN(DomainTests)

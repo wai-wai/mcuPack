@@ -8,6 +8,7 @@
 
 #include "environment_check.h"
 #include "environment_check_task.h"
+#include "ota_update_dialog.h"
 #include "pack_parse_task.h"
 #include "settings_store.h"
 #include "thread_stop.h"
@@ -21,6 +22,9 @@
 #include <coreplugin/actionmanager/actionmanager.h>
 #include <coreplugin/coreconstants.h>
 #include <coreplugin/icore.h>
+
+#include <projectexplorer/project.h>
+#include <projectexplorer/projecttree.h>
 
 #include <utils/id.h>
 
@@ -107,6 +111,20 @@ void MenuActions::registerActions()
     packUpdates.setContext(Core::Context(Core::Constants::C_GLOBAL));
     packUpdates.addToContainer(menuId);
     packUpdates.addOnTriggered(this, [this] { checkPackUpdates(); });
+
+    // §6.4.5 尾定盘（v2.56 M70-③）：OTA 第一期——经调试探针的 A/B 槽更新
+    Core::ActionBuilder otaUpdate(this, "McuPack.OtaUpdate");
+    otaUpdate.setText(Tr::tr("OTA：更新备用槽…"));
+    otaUpdate.setContext(Core::Context(Core::Constants::C_GLOBAL));
+    otaUpdate.addToContainer(menuId);
+    otaUpdate.addOnTriggered(this, [] {
+        // 工程目录预填当前工程；没开工程就留空，对话框里自己浏览
+        QString projectDir;
+        if (const ProjectExplorer::Project *project = ProjectExplorer::ProjectTree::currentProject())
+            projectDir = project->projectDirectory().toFSPathString();
+        OtaUpdateDialog dialog(projectDir, Core::ICore::dialogParent());
+        dialog.exec();
+    });
 }
 
 void MenuActions::runSelfCheck()

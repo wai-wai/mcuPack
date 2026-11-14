@@ -1,0 +1,58 @@
+// Copyright (C) 2026 mcuPlugin project
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// M70-③（v2.56）：运行期活动镜像表的记录拼装/解码与槽选择——OTA 第一期的纯函数田。
+//
+// 与生成器渲染的 src/partition_store.c（M68-③，v2.50）逐字对齐：
+//   记录 40 字节 = magic(4,LE) + version(4,LE) + seq(4,LE) + active[24] + crc(4,LE)，
+//   CRC-32 覆盖前 36 字节（反射 poly 0xEDB88320，初值/终值 0xFFFFFFFF）。
+//   读 = 双槽过 magic+version+CRC 三关、seq 带符号差取最新；
+//   写 = 永远只写「最旧」槽（最新槽^1，全无效写槽 0、seq=1）——写一半断电只伤旧槽。
+// 这里不认识任何器件寄存器（防断电不变量在生成物侧把关），只做字节与判定。
+
+#pragma once
+
+#include <QByteArray>
+#include <QString>
+#include <optional>
+
+namespace McuPack::Domain {
+
+// 与 partitions.h 的 MCUPACK_RT_MAGIC（"MPTR"）/ VERSION / 记录几何一致
+constexpr quint32 RtMagic = 0x4D505452u;
+constexpr quint32 RtVersion = 1u;
+constexpr int RtRecordSize = 40;   // 4+4+4+24+4
+constexpr int RtCrcLen = 36;       // crc 字段之前的全部字节
+
+// CRC-32（反射 poly 0xEDB88320，无表逐位）——与 partition_store.c 的 rt_crc32 同源同值
+quint32 rtCrc32(const quint8 *data, quint32 len);
+
+// 拼一条 40 字节记录：active 名按分区名惯例（大写、NUL 结尾、最多 23 字符），
+// 超长截断——与生成物侧的拷贝循环同语义。
+QByteArray assembleRtRecord(quint32 seq, const QString &activeName);
+
+struct RtRecordView
+{
+    quint32 seq = 0;
+    QString active;
+};
+
+// 解码一个槽（≥40 字节，只看前 40）：magic/version/CRC 任一关不过返回 nullopt
+std::optional<RtRecordView> decodeRtRecord(const QByteArray &slotBytes);
+
+struct RtSlotChoice
+{
+    int bestSlot = -1;     // 最新有效槽；全无效 -1
+    int writeSlot = 0;     // 要写的槽 = best^1；全无效 0
+    quint32 nextSeq = 1;   // best 有效 = best.seq+1；否则 1
+};
+
+// 双槽仲裁（seq 用 int32_t 带符号差比较，回绕时分得出新旧——与 rt_best_slot 同式）
+RtSlotChoice chooseRtSlots(bool slot0Valid, quint32 seq0, bool slot1Valid, quint32 seq1);
+
+// 槽距 = 擦除单元，与生成器 partitions.h 的 #if 同条件：
+// F1 高密度/互联/XL 页 2KB（子家族 05/07 = CL 连接型；尺寸位 C/D/E = HD；G = XL），
+// 其余家族（含 F4 等）1KB。认不出按 1KB（宁小勿大——多擦无害，判错 2KB 会擦穿）。
+quint32 rtSlotSize(const QString &deviceName);
+
+} // namespace McuPack::Domain

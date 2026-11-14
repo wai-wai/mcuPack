@@ -36,4 +36,15 @@ ExecutableLocation locateExecutable(const QString &buildDir,
                                     const QString &projectName,
                                     const QString &targetFilePath = QString());
 
+// mcupack_debug.exe 的位置（v2.56 从 Run 配置的私有 helper 提成公共——OTA 对话框
+// 也走同一条命令）：① 环境变量 MCUPACK_DEBUG_TOOL；② IDE bin（-Install 时就挨着）；
+// ③ PATH。找不到返回空，调用方报人话。
+QString locateDebugTool();
+
+// arm-none-eabi-gdb 的位置：gcc 同套装原则（§7.1 铁律 1）。优先带 Python 的构建
+//（M40d，IDE 调试链路要 Python 脚本支持；xPack 的 arm-none-eabi-gdb.exe 是不带
+// Python 的构建），没有现成 py3 版本退回普通 gdb——CLI 链路不挑。只拼路径，
+// 存在性由调用方验。
+QString resolveArmGdbExecutable(const QString &gccDir);
+
 } // namespace McuPack::App

@@ -21,6 +21,9 @@ add_library(mcupack_domain STATIC
   domain/ld_script_builder.cpp
   domain/partitions.h
   domain/partitions.cpp
+  # v2.56 M70-③：运行期表记录拼装/解码与槽选择（OTA 第一期纯函数）
+  domain/rt_table.h
+  domain/rt_table.cpp
   domain/toolchain_profile.h
   domain/toolchain_profile.cpp
   # M58：内核/系列档案（时钟树、GPIO、printf 串口方案从生成器搬进档案）
@@ -145,6 +148,9 @@ add_library(mcupack_app STATIC
   # v2.54 M70-①：已装 pack 更新提示（本地 installed.json × 缓存索引 对账，不碰网络）
   app/use_cases/check_pack_updates.h
   app/use_cases/check_pack_updates.cpp
+  # v2.56 M70-③：OTA 槽判定（分区表解析 + 运行期表仲裁）
+  app/use_cases/ota_slots.h
+  app/use_cases/ota_slots.cpp
   # v2.39 P2：包 → 芯片系列 的聚合与过滤（纯函数，可单测）
   app/use_cases/chip_catalog.h
   app/use_cases/chip_catalog.cpp
@@ -176,6 +182,9 @@ add_library(mcupack_ui STATIC
   # v2.54 M70-①：已装 pack 更新提示（仅提示 + 打开商店，不自动更新）
   ui/pack_updates_dialog.h
   ui/pack_updates_dialog.cpp
+  # v2.56 M70-③：OTA 第一期（更新备用槽）对话框
+  ui/ota_update_dialog.h
+  ui/ota_update_dialog.cpp
   ui/wizard/project_page.h
   ui/wizard/project_page.cpp
   ui/wizard/pack_device_page.h

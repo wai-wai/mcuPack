@@ -3,6 +3,7 @@
 
 #include "kit_setup/mcu_kit_setup.h"
 
+#include "executable_locator.h"
 #include "setup_log.h"
 
 #include <cmakeprojectmanager/cmakebuildconfiguration.h>
@@ -296,12 +297,10 @@ void adoptPresetBuildConfigurations(Target *target, const Utils::FilePath &proje
 
 } // namespace
 
+// v2.56：实现提成 App::resolveArmGdbExecutable（OTA 对话框共用同一份 gdb 口径）
 QString McuKitSetup::resolveArmGdb(const QString &gccDir)
 {
-    const QString py3 = gccDir + QStringLiteral("/bin/arm-none-eabi-gdb-py3.exe");
-    if (QFileInfo::exists(py3))
-        return py3;
-    return gccDir + QStringLiteral("/bin/arm-none-eabi-gdb.exe");
+    return App::resolveArmGdbExecutable(gccDir);
 }
 
 void McuKitSetup::healDebuggerAspect(Kit *kit, const QString &gdbExe)

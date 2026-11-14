@@ -216,10 +216,12 @@ QStringList debugServerExecutableNames(DebugBackend backend)
     return {QStringLiteral("pyocd.exe"), QStringLiteral("pyocd")};
 }
 
-QString resolveDebugServerExecutable(DebugBackend backend, const QString &explicitDir,
-                                     const QString &toolRoot)
+// 显式目录 → <toolRoot>/sdk/<subdir>[→ /bin] → SEGGER 根 → PATH 的通用位置解析。
+// resolveDebugServerExecutable 与 resolveJlinkCommanderExecutable（M70-③）共用，
+// 保证"GDB server 找得到、commander 找不到"这类口径漂移不会发生。
+static QString resolveExecutableByNames(const QStringList &names, const QString &explicitDir,
+                                        const QString &toolRoot, const QString &sdkSubdir)
 {
-    const QStringList names = debugServerExecutableNames(backend);
     if (!explicitDir.isEmpty()) {
         for (const QString &name : names) {
             const QString path = QDir(explicitDir).filePath(name);
@@ -228,7 +230,7 @@ QString resolveDebugServerExecutable(DebugBackend backend, const QString &explic
         }
     }
     if (!toolRoot.isEmpty()) {
-        const QString sdkDir = toolRoot + QStringLiteral("/sdk/") + debugBackendName(backend);
+        const QString sdkDir = toolRoot + QStringLiteral("/sdk/") + sdkSubdir;
         for (const QString &name : names) {
             QString path = sdkDir + QLatin1Char('/') + name;
             if (QFileInfo::exists(path))
@@ -262,6 +264,89 @@ QString resolveDebugServerExecutable(DebugBackend backend, const QString &explic
             return inPath;
     }
     return {};
+}
+
+QString resolveDebugServerExecutable(DebugBackend backend, const QString &explicitDir,
+                                     const QString &toolRoot)
+{
+    return resolveExecutableByNames(debugServerExecutableNames(backend), explicitDir,
+                                    toolRoot, debugBackendName(backend));
+}
+
+// ── v2.56 M70-③：OTA 烧镜像方言（§6.4.5 尾定盘）──────────────────────────────────
+QStringList buildPyocdFlashArguments(const QString &targetName, const QString &packPath,
+                                     const QString &probeUid, const QString &binPath,
+                                     quint32 address)
+{
+    QStringList args{QStringLiteral("flash"), QStringLiteral("--target"), targetName};
+    if (!packPath.isEmpty())
+        args << QStringLiteral("--pack") << packPath;
+    if (!probeUid.isEmpty())
+        args << QStringLiteral("--uid") << probeUid;
+    args << QStringLiteral("--address")
+         << QStringLiteral("0x%1").arg(address, 8, 16, QLatin1Char('0'))
+         << binPath;
+    return args;
+}
+
+QStringList buildOpenocdFlashArguments(const QString &deviceName, const QString &probeKind,
+                                       const QString &probeUid, const QString &binPath,
+                                       quint32 address, QString *error)
+{
+    const auto fail = [error](const QString &msg) {
+        if (error)
+            *error = msg;
+        return QStringList();
+    };
+    const QString iface = openocdInterfaceConfig(probeKind);
+    if (iface.isEmpty())
+        return fail(QStringLiteral("认不出的探针类型（%1），无法选 OpenOCD interface 配置")
+                        .arg(probeKind));
+    const QString target = openocdTargetConfig(deviceName);
+    if (target.isEmpty())
+        return fail(QStringLiteral("认不出的器件家族（%1），没有对应的 OpenOCD target 配置")
+                        .arg(deviceName));
+    const QString addr = QStringLiteral("0x%1").arg(address, 8, 16, QLatin1Char('0'));
+    QStringList args{QStringLiteral("-f"), iface};
+    if (!probeUid.isEmpty())
+        args << QStringLiteral("-c") << QStringLiteral("adapter serial %1").arg(probeUid);
+    args << QStringLiteral("-f") << target
+         << QStringLiteral("-c") << QStringLiteral("init")
+         << QStringLiteral("-c") << QStringLiteral("reset halt")
+         << QStringLiteral("-c") << QStringLiteral("flash write_image erase %1 %2").arg(binPath, addr)
+         << QStringLiteral("-c") << QStringLiteral("verify_image %1 %2").arg(binPath, addr)
+         << QStringLiteral("-c") << QStringLiteral("shutdown");
+    return args;
+}
+
+QStringList buildJlinkFlashCommands(const QString &binPath, quint32 address)
+{
+    const QString addr = QStringLiteral("0x%1").arg(address, 8, 16, QLatin1Char('0'));
+    return {QStringLiteral("loadfile %1,%2").arg(binPath, addr),
+            QStringLiteral("verifybin %1,%2").arg(binPath, addr),
+            QStringLiteral("exit")};
+}
+
+QStringList buildJlinkCommanderArguments(const QString &deviceName, const QString &commandFile)
+{
+    // commander 脚本执行失败也要退出码可判：-ExitOnError 1（J-Link commander 自带选项）
+    return {QStringLiteral("-device"), deviceName,
+            QStringLiteral("-if"), QStringLiteral("SWD"),
+            QStringLiteral("-speed"), QStringLiteral("4000"),
+            QStringLiteral("-autoconnect"), QStringLiteral("1"),
+            QStringLiteral("-ExitOnError"), QStringLiteral("1"),
+            QStringLiteral("-CommandFile"), commandFile};
+}
+
+QStringList jlinkCommanderExecutableNames()
+{
+    return {QStringLiteral("JLink.exe"), QStringLiteral("JLinkExe")};
+}
+
+QString resolveJlinkCommanderExecutable(const QString &explicitDir, const QString &toolRoot)
+{
+    return resolveExecutableByNames(jlinkCommanderExecutableNames(), explicitDir, toolRoot,
+                                    QStringLiteral("jlink"));
 }
 
 QString normalizeConnectMode(const QString &mode)

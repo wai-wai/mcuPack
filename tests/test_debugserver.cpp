@@ -31,6 +31,12 @@ using McuPack::Infra::parseListeningPort;
 using McuPack::Infra::pickFreeTcpPort;
 using McuPack::Infra::resolveDebugServerExecutable;
 using McuPack::Infra::splitCompleteLines;
+using McuPack::Infra::buildJlinkCommanderArguments;
+using McuPack::Infra::buildJlinkFlashCommands;
+using McuPack::Infra::buildOpenocdFlashArguments;
+using McuPack::Infra::buildPyocdFlashArguments;
+using McuPack::Infra::jlinkCommanderExecutableNames;
+using McuPack::Infra::resolveJlinkCommanderExecutable;
 
 namespace {
 
@@ -569,6 +575,82 @@ void TestDebugServer::stopIsIdempotent()
     sup.stop();
     QCOMPARE(stoppedSpy.count(), 0);   // 没有进程就不该发 stopped
     QVERIFY(!sup.isRunning());
+}
+
+// ── v2.56 M70-③：OTA 烧镜像方言（§6.4.5 尾定盘）─────────────────────────────────
+
+void TestDebugServer::flashImageDialectsPerBackend()
+{
+    const QString bin = QStringLiteral("E:/proj/build/stm32f103ze_app.bin");
+    const quint32 addr = 0x08040000u;
+
+    // pyOCD：pyocd flash --target --pack --uid --address <bin>
+    const QStringList pyocd = buildPyocdFlashArguments(
+        QStringLiteral("STM32F103ZE"), QStringLiteral("E:/packs/f1.pack"),
+        QStringLiteral("A1B2C3"), bin, addr);
+    QCOMPARE(pyocd, (QStringList{QStringLiteral("flash"), QStringLiteral("--target"),
+                                  QStringLiteral("STM32F103ZE"), QStringLiteral("--pack"),
+                                  QStringLiteral("E:/packs/f1.pack"), QStringLiteral("--uid"),
+                                  QStringLiteral("A1B2C3"), QStringLiteral("--address"),
+                                  QStringLiteral("0x08040000"), bin}));
+    // 无 pack / 无 uid 时对应参数整对缺席（不是空串占位）
+    const QStringList bare = buildPyocdFlashArguments(
+        QStringLiteral("STM32F103ZE"), QString(), QString(), bin, addr);
+    QVERIFY(!bare.contains(QStringLiteral("--pack")));
+    QVERIFY(!bare.contains(QStringLiteral("--uid")));
+    QVERIFY(bare.last() == bin);
+
+    // OpenOCD：单进程脚本 init/reset halt/flash write_image erase/verify_image/shutdown
+    QString error;
+    const QStringList ocd = buildOpenocdFlashArguments(
+        QStringLiteral("STM32F103ZE"), QStringLiteral("cmsis-dap"), QString(), bin, addr, &error);
+    QVERIFY(ocd.contains(QStringLiteral("-f")));
+    QVERIFY(ocd.contains(QStringLiteral("target/stm32f1x.cfg")));
+    QVERIFY(ocd.contains(QStringLiteral("flash write_image erase E:/proj/build/stm32f103ze_app.bin 0x08040000")));
+    QVERIFY(ocd.contains(QStringLiteral("verify_image E:/proj/build/stm32f103ze_app.bin 0x08040000")));
+    QVERIFY(ocd.last() == QStringLiteral("shutdown"));
+    QVERIFY(error.isEmpty());
+    // 带探针序列号 → adapter serial 进 -c；认不出的器件 → 空表 + 人话
+    const QStringList ocdUid = buildOpenocdFlashArguments(
+        QStringLiteral("STM32F103ZE"), QStringLiteral("cmsis-dap"),
+        QStringLiteral("SN123"), bin, addr, &error);
+    QVERIFY(ocdUid.contains(QStringLiteral("adapter serial SN123")));
+    QString error2;
+    QVERIFY(buildOpenocdFlashArguments(QStringLiteral("STM32XXX"), QStringLiteral("cmsis-dap"),
+                                              QString(), bin, addr, &error2).isEmpty());
+    QVERIFY(!error2.isEmpty());
+    QString error3;
+    QVERIFY(buildOpenocdFlashArguments(QStringLiteral("STM32F103ZE"), QStringLiteral("what-probe"),
+                                              QString(), bin, addr, &error3).isEmpty());
+    QVERIFY(!error3.isEmpty());
+
+    // J-Link commander：脚本三行 + 命令行 -device/-if/-speed/-autoconnect/-CommandFile
+    const QStringList cmds = buildJlinkFlashCommands(bin, addr);
+    QCOMPARE(cmds.size(), 3);
+    QCOMPARE(cmds[0], QStringLiteral("loadfile E:/proj/build/stm32f103ze_app.bin,0x08040000"));
+    QCOMPARE(cmds[1], QStringLiteral("verifybin E:/proj/build/stm32f103ze_app.bin,0x08040000"));
+    QCOMPARE(cmds[2], QStringLiteral("exit"));
+    const QStringList jargs = buildJlinkCommanderArguments(QStringLiteral("STM32F103ZE"),
+                                                                  QStringLiteral("C:/temp/x.jlink"));
+    QVERIFY(jargs.contains(QStringLiteral("-device")));
+    QVERIFY(jargs.contains(QStringLiteral("STM32F103ZE")));
+    QVERIFY(jargs.contains(QStringLiteral("-CommandFile")));
+    QVERIFY(jargs.contains(QStringLiteral("C:/temp/x.jlink")));
+}
+
+void TestDebugServer::jlinkCommanderResolverPrefersExplicitDir()
+{
+    // 显式目录里有 JLink.exe → 直接用它；目录里没有 → 回落到 SEGGER 根/PATH（这台机器
+    // 上可能真装着 J-Link，所以这里只断言"非空即显式命中"这一半）
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString exe = dir.filePath(QStringLiteral("JLink.exe"));
+    QFile(exe).open(QIODevice::WriteOnly);
+    QCOMPARE(resolveJlinkCommanderExecutable(dir.path(), QString()), exe);
+    // 名单就两个名字（Windows/Linux 各一），别让 GDB server 的名单混进来
+    QVERIFY(jlinkCommanderExecutableNames().contains(QStringLiteral("JLink.exe")));
+    QVERIFY(jlinkCommanderExecutableNames().contains(QStringLiteral("JLinkExe")));
+    QCOMPARE(jlinkCommanderExecutableNames().size(), 2);
 }
 
 QTEST_GUILESS_MAIN(TestDebugServer)

@@ -9,9 +9,11 @@
 
 #include "use_cases/create_project.h"
 #include "use_cases/chip_catalog.h"
+#include "use_cases/ota_slots.h"
 #include "use_cases/render_project.h"
 #include "use_cases/run_selfcheck.h"
 #include "pack_report.h"
+#include "rt_table.h"
 #include "use_cases/scan_devices.h"
 
 #include <QCoreApplication>
@@ -75,6 +77,9 @@ private slots:
     void packSummaryListsCounts();
     void packSummaryReportsErrorAlone();
     void chipCatalogGroupsFiltersAndDedupes();
+    // v2.56 M70-③：OTA 槽判定
+    void otaParsesGeneratedPartitionTable();
+    void otaResolvesSlotsByRuntimeTable();
 };
 
 void TestUseCases::createProjectReportsEntryFile()
@@ -403,5 +408,116 @@ void TestUseCases::chipCatalogGroupsFiltersAndDedupes()
     QCOMPARE(catalog.deviceCount(), 3);
 }
 
-QTEST_GUILESS_MAIN(TestUseCases)
+// ── v2.56 M70-③：OTA 槽判定 ──────────────────────────────────────────────────────
+
+void TestUseCases::otaParsesGeneratedPartitionTable()
+{
+    // 生成物 src/partitions.c 的固定格式（project_renderer 渲染出来的样子）
+    const QString src = QStringLiteral(
+        "const mcupack_partition_t mcupack_partition_table[] = {\n"
+        "    { MCUPACK_PARTITION_MAGIC, \"BOOT\", MCUPACK_PARTITION_KIND_BOOT, 0x08000000u, 0x4000u },\n"
+        "    { MCUPACK_PARTITION_MAGIC, \"OTA_A\", MCUPACK_PARTITION_KIND_APP, 0x08004000u, 0x3C000u },\n"
+        "    { MCUPACK_PARTITION_MAGIC, \"OTA_B\", MCUPACK_PARTITION_KIND_APP, 0x08040000u, 0x3C000u },\n"
+        "    { MCUPACK_PARTITION_MAGIC, \"PARAM\", MCUPACK_PARTITION_KIND_PARAM, 0x0807C000u, 0x4000u },\n"
+        "};\n");
+    QString error;
+    const QVector<App::OtaPartition> parts = App::parseGeneratedPartitionTable(src, &error);
+    QCOMPARE(parts.size(), 4);
+    QCOMPARE(parts[0].name, QStringLiteral("BOOT"));
+    QCOMPARE(parts[0].kind, App::OtaPartitionKindBoot);
+    QCOMPARE(parts[1].name, QStringLiteral("OTA_A"));
+    QCOMPARE(parts[1].kind, App::OtaPartitionKindApp);
+    QCOMPARE(parts[1].start, quint32(0x08004000));
+    QCOMPARE(parts[1].size, quint32(0x3C000));
+    QCOMPARE(parts[3].kind, App::OtaPartitionKindParam);
+    QVERIFY(error.isEmpty());
+
+    // 认不出格式：报人话（用户手改过/选错目录）
+    QString error2;
+    QVERIFY(App::parseGeneratedPartitionTable(QStringLiteral("int main(){}"), &error2).isEmpty());
+    QVERIFY(!error2.isEmpty());
+}
+
+void TestUseCases::otaResolvesSlotsByRuntimeTable()
+{
+    using App::OtaPartition;
+    QVector<App::OtaPartition> parts{
+        {QStringLiteral("BOOT"), App::OtaPartitionKindBoot, 0x08000000u, 0x4000u},
+        {QStringLiteral("OTA_A"), App::OtaPartitionKindApp, 0x08004000u, 0x3C000u},
+        {QStringLiteral("OTA_B"), App::OtaPartitionKindApp, 0x08040000u, 0x3C000u},
+        {QStringLiteral("PARAM"), App::OtaPartitionKindParam, 0x0807C000u, 0x4000u}};
+
+    // 无表（全空）：回落第一个 App 活动、第二个备用，写槽 0、seq=1
+    {
+        QString error;
+        const auto plan = App::resolveOtaSlots(parts, QStringLiteral("STM32F103ZET6"),
+                                               QByteArray(), QByteArray(), &error);
+        QVERIFY(plan.has_value());
+        QCOMPARE(plan->activeName, QStringLiteral("OTA_A"));
+        QCOMPARE(plan->backupName, QStringLiteral("OTA_B"));
+        QCOMPARE(plan->backupBase, quint32(0x08040000));
+        QCOMPARE(plan->writeSlot, 0);
+        QCOMPARE(plan->writeAddress, quint32(0x0807C000));
+        QCOMPARE(plan->nextSeq, 1u);
+        QVERIFY(!plan->fromTable);
+    }
+    // 表有效（槽 1 更新、active=OTA_A）：备用 OTA_B、写最旧槽（槽 0）、seq+1
+    {
+        QString error;
+        const QByteArray rec0 = Domain::assembleRtRecord(4u, QStringLiteral("OTA_B"));
+        const QByteArray rec1 = Domain::assembleRtRecord(5u, QStringLiteral("OTA_A"));
+        const auto plan = App::resolveOtaSlots(parts, QStringLiteral("STM32F103ZET6"),
+                                               rec0, rec1, &error);
+        QVERIFY(plan.has_value());
+        QCOMPARE(plan->activeName, QStringLiteral("OTA_A"));
+        QCOMPARE(plan->backupName, QStringLiteral("OTA_B"));
+        QCOMPARE(plan->writeSlot, 0);
+        QCOMPARE(plan->writeAddress, quint32(0x0807C000));
+        QCOMPARE(plan->nextSeq, 6u);
+        QVERIFY(plan->fromTable);
+    }
+    // 表有效（槽 0 更新、active=OTA_B）：备用 OTA_A、写槽 1
+    {
+        QString error;
+        const QByteArray rec0 = Domain::assembleRtRecord(6u, QStringLiteral("OTA_B"));
+        const QByteArray rec1 = Domain::assembleRtRecord(5u, QStringLiteral("OTA_A"));
+        const auto plan = App::resolveOtaSlots(parts, QStringLiteral("STM32F103ZET6"),
+                                               rec0, rec1, &error);
+        QVERIFY(plan.has_value());
+        QCOMPARE(plan->activeName, QStringLiteral("OTA_B"));
+        QCOMPARE(plan->backupName, QStringLiteral("OTA_A"));
+        QCOMPARE(plan->writeSlot, 1);
+        QCOMPARE(plan->writeAddress, quint32(0x0807C800));   // 0x0807C000 + 2048
+        QCOMPARE(plan->nextSeq, 7u);
+    }
+    // 表里 active 名认不出（被改过）：回落第一个 App，防呆不报错
+    {
+        QString error;
+        const QByteArray rec = Domain::assembleRtRecord(9u, QStringLiteral("GHOST"));
+        const auto plan = App::resolveOtaSlots(parts, QStringLiteral("STM32F103ZET6"),
+                                               rec, QByteArray(), &error);
+        QVERIFY(plan.has_value());
+        QCOMPARE(plan->activeName, QStringLiteral("OTA_A"));
+    }
+    // 单 App：人话拒绝
+    {
+        QVector<App::OtaPartition> single = parts.mid(0, 2);
+        single.append(parts[3]);
+        QString error;
+        QVERIFY(!App::resolveOtaSlots(single, QStringLiteral("STM32F103ZET6"),
+                                      QByteArray(), QByteArray(), &error).has_value());
+        QVERIFY(error.contains(QStringLiteral("未启用双分区")));
+    }
+    // 无参数区：人话拒绝
+    {
+        QVector<App::OtaPartition> noParam{parts[0], parts[1], parts[2]};
+        QString error;
+        QVERIFY(!App::resolveOtaSlots(noParam, QStringLiteral("STM32F103ZET6"),
+                                      QByteArray(), QByteArray(), &error).has_value());
+        QVERIFY(error.contains(QStringLiteral("参数分区")));
+    }
+}
+
 #include "test_usecases.moc"
+
+QTEST_GUILESS_MAIN(TestUseCases)

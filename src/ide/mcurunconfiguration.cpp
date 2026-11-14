@@ -41,19 +41,10 @@ QString projectJsonPath(const ProjectExplorer::BuildConfiguration *bc)
 // mcupack_debug.exe 的三种来路，按"最不容易出错"的顺序：
 // ① 环境变量（自己指定，排障用）；② IDE bin（-Install 时会拷过去，正好是
 // applicationDirPath()）；③ PATH。都不在就让 disabledReason 说清楚，别等 F5 才炸。
+// v2.56：实现提成 App::locateDebugTool()（OTA 对话框共用同一份）。
 QString findDebugTool()
 {
-    const QString fromEnv = QProcessEnvironment::systemEnvironment()
-                                .value(QStringLiteral("MCUPACK_DEBUG_TOOL"));
-    if (!fromEnv.isEmpty() && QFileInfo::exists(fromEnv))
-        return fromEnv;
-
-    const QString beside = QCoreApplication::applicationDirPath()
-                           + QStringLiteral("/mcupack_debug.exe");
-    if (QFileInfo::exists(beside))
-        return beside;
-
-    return QStandardPaths::findExecutable(QStringLiteral("mcupack_debug"));
+    return App::locateDebugTool();
 }
 
 } // namespace

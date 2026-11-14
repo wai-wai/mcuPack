@@ -62,6 +62,30 @@ QStringList debugServerExecutableNames(DebugBackend backend);
 QString resolveDebugServerExecutable(DebugBackend backend, const QString &explicitDir,
                                      const QString &toolRoot);
 
+// ── v2.56 M70-③：OTA 第一期——探针烧镜像到指定地址（§6.4.5 尾定盘）──────────────
+// bin 一律按槽基址落位（地址由调用方给，不信任 bin 内地址）；各后端单进程直写：
+//   pyOCD  → pyocd flash --address（不动 gdbserver）
+//   OpenOCD→ 单进程脚本 init/reset halt/flash write_image erase/verify_image/shutdown
+//   J-Link → commander（JLink.exe，不是 GDB server）-CommandFile：loadfile/verifybin
+
+QStringList buildPyocdFlashArguments(const QString &targetName, const QString &packPath,
+                                     const QString &probeUid, const QString &binPath,
+                                     quint32 address);
+
+// error 非空时返回空列表（器件家族/探针类型认不出，不拼一条必失败的命令行）
+QStringList buildOpenocdFlashArguments(const QString &deviceName, const QString &probeKind,
+                                       const QString &probeUid, const QString &binPath,
+                                       quint32 address, QString *error = nullptr);
+
+// J-Link commander 脚本行（调用方落成临时命令文件再交给 buildJlinkCommanderArguments）
+QStringList buildJlinkFlashCommands(const QString &binPath, quint32 address);
+QStringList buildJlinkCommanderArguments(const QString &deviceName, const QString &commandFile);
+
+// J-Link commander 可执行文件名（JLinkGDBServerCL 的兄弟：JLink.exe / JLinkExe）
+QStringList jlinkCommanderExecutableNames();
+// 与 resolveDebugServerExecutable 同口径：显式目录 → <toolRoot>/sdk/jlink → SEGGER 根 → PATH
+QString resolveJlinkCommanderExecutable(const QString &explicitDir, const QString &toolRoot);
+
 struct DebugServerPlan
 {
     DebugBackend backend = DebugBackend::PyOcd;

@@ -41,4 +41,10 @@ private slots:
     void pdscRejectsTooDeepNesting();
     void pdscRejectsTooManyElements();
     void pdscRejectsOversizedInput();
+    // v2.56 M70-③：运行期表记录拼装/解码与槽选择（OTA 第一期纯函数）
+    void rtCrc32MatchesKnownVector();
+    void rtRecordLayoutIsLittleEndian();
+    void rtRecordDecodeGatesThreeChecks();
+    void rtSlotChoiceHandlesEmptyAndWrap();
+    void rtSlotSizeFollowsDensityLetter();
 };
