@@ -113,8 +113,10 @@ bool PackStoreDialog::refreshIndex(bool force)
             return true;
         }
         if (offline) {
-            m_status->setText(tr("当前处于离线模式，显示的是缓存索引（可能过期）。"
-                                 "仍可「手动 URL…」或「从本地文件安装…」。"));
+            // v2.55 M70-②：过期不再只说「可能过期」，直接报缓存多老（不阻塞展示）
+            m_status->setText(tr("当前处于离线模式：缓存索引更新于 %1。"
+                                 "仍可「手动 URL…」或「从本地文件安装…」。")
+                                  .arg(Infra::formatCacheAge(cache.ageMs())));
             return false;
         }
         // 过期缓存 + 在线：继续往下重下更新
@@ -148,8 +150,10 @@ bool PackStoreDialog::refreshIndex(bool force)
     setBusy(false);
 
     if (!downloadError.isEmpty()) {
-        m_status->setText(tr("索引下载失败：%1。仍可「手动 URL…」或「从本地文件安装…」。")
-                              .arg(downloadError));
+        // v2.55 M70-②：重下失败时树上还是过期缓存——把这点说清楚，不让用户误当最新
+        m_status->setText(tr("索引下载失败：%1。当前显示的是更新于 %2 的缓存索引，"
+                             "仍可「手动 URL…」或「从本地文件安装…」。")
+                              .arg(downloadError, Infra::formatCacheAge(cache.ageMs())));
         return false;
     }
     if (!cache.load(&m_entries, &error)) {

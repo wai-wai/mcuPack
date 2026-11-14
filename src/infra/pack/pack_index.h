@@ -62,6 +62,9 @@ public:
     bool exists() const;
     bool isFresh(qint64 maxAgeMs = kFreshMs) const;   // 按 mtime；不存在 = 不新鲜
 
+    // 缓存距今的毫秒数（v2.55 M70-②：过期提示用）；文件不存在 = -1，mtime 在未来 = 0
+    qint64 ageMs() const;
+
     // 读缓存并解析；文件不存在 / 解析失败都返回 false 并置 error
     bool load(QVector<PackIndexEntry> *entries, QString *error) const;
 
@@ -71,5 +74,9 @@ public:
 private:
     QString m_packsRoot;
 };
+
+// 「X 分钟前 / X 小时前 / X 天前」人话时长（v2.55 M70-②：状态栏过期提示）；
+// 纯函数，<1 小时按分钟、<24 小时按小时、其余按天（向下取整，最小 1 分钟）
+QString formatCacheAge(qint64 ageMs);
 
 } // namespace McuPack::Infra

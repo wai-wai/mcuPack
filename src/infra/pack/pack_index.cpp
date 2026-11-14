@@ -113,6 +113,28 @@ bool PackIndexCache::isFresh(qint64 maxAgeMs) const
     return age >= 0 && age < maxAgeMs;
 }
 
+qint64 PackIndexCache::ageMs() const
+{
+    const QFileInfo fi(filePath());
+    if (!fi.isFile())
+        return -1;
+    const qint64 age = fi.lastModified().msecsTo(QDateTime::currentDateTime());
+    return age < 0 ? 0 : age;
+}
+
+QString formatCacheAge(qint64 ageMs)
+{
+    if (ageMs < 0)
+        return QStringLiteral("未知时间");
+    const qint64 minutes = qMax<qint64>(1, ageMs / 60000);
+    if (minutes < 60)
+        return QStringLiteral("%1 分钟前").arg(minutes);
+    const qint64 hours = minutes / 60;
+    if (hours < 24)
+        return QStringLiteral("%1 小时前").arg(hours);
+    return QStringLiteral("%1 天前").arg(hours / 24);
+}
+
 bool PackIndexCache::load(QVector<PackIndexEntry> *entries, QString *error) const
 {
     QFile f(filePath());

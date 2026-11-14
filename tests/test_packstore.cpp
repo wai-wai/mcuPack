@@ -41,6 +41,7 @@ using McuPack::Infra::PackIndexCache;
 using McuPack::Infra::PackIndexEntry;
 using McuPack::Infra::PackIndexParser;
 using McuPack::Infra::chooseDownloadEngine;
+using McuPack::Infra::formatCacheAge;
 
 namespace {
 
@@ -243,6 +244,8 @@ class TestPackStore : public QObject
 private slots:
     void parsesPidx();
     void cachesIndexWithFreshness();
+    void formatCacheAgeSpeaksHuman();
+    void cacheAgeMsFollowsMtime();
     void downloaderRejectsNonHttps();
     void downloaderRejectsOffline();
     void downloadsOverLocalHttp();
@@ -316,6 +319,43 @@ void TestPackStore::cachesIndexWithFreshness()
     error.clear();
     QVERIFY(!cache.load(&entries, &error));
     QVERIFY2(!error.isEmpty(), "坏缓存必须报错");
+}
+
+// v2.55 M70-②：状态栏过期提示的人话时长（纯函数边界）
+void TestPackStore::formatCacheAgeSpeaksHuman()
+{
+    QCOMPARE(formatCacheAge(-1), QStringLiteral("未知时间"));
+    QCOMPARE(formatCacheAge(0), QStringLiteral("1 分钟前"));          // 最小 1 分钟
+    QCOMPARE(formatCacheAge(30LL * 60000), QStringLiteral("30 分钟前"));
+    QCOMPARE(formatCacheAge(59LL * 60000), QStringLiteral("59 分钟前"));
+    QCOMPARE(formatCacheAge(60LL * 60000), QStringLiteral("1 小时前"));
+    QCOMPARE(formatCacheAge(5LL * 3600000), QStringLiteral("5 小时前"));
+    QCOMPARE(formatCacheAge(23LL * 3600000 + 59 * 60000), QStringLiteral("23 小时前"));
+    QCOMPARE(formatCacheAge(25LL * 3600000), QStringLiteral("1 天前"));
+    QCOMPARE(formatCacheAge(72LL * 3600000), QStringLiteral("3 天前"));
+}
+
+// v2.55 M70-②：ageMs 语义——不存在 = -1；刚保存 ≈ 0；拨老 25h 后 > 24h 且不新鲜
+void TestPackStore::cacheAgeMsFollowsMtime()
+{
+    QTemporaryDir root;
+    QVERIFY(root.isValid());
+    PackIndexCache cache(root.path());
+    QCOMPARE(cache.ageMs(), -1LL);
+
+    QString error;
+    QVERIFY2(cache.save(makePidx("http://x/"), &error), qPrintable(error));
+    const qint64 fresh = cache.ageMs();
+    QVERIFY2(fresh >= 0 && fresh < 60000, "刚保存的缓存 age 应在 1 分钟内");
+
+    // Windows 上 setFileTime 需要写句柄（v2.51 实测坑）
+    QFile f(cache.filePath());
+    QVERIFY(f.open(QIODevice::ReadWrite));
+    QVERIFY(f.setFileTime(QDateTime::currentDateTime().addSecs(-25 * 3600),
+                          QFileDevice::FileModificationTime));
+    f.close();
+    QVERIFY2(cache.ageMs() > 24LL * 3600000, "拨老 25h 后 age 必须超过 24h");
+    QVERIFY(!cache.isFresh());
 }
 
 void TestPackStore::downloaderRejectsNonHttps()
