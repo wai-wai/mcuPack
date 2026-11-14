@@ -397,8 +397,16 @@ QString anchorSoftStart(const QString &ldPath)
     const QRegularExpressionMatch m = re.match(ld);
     if (!m.hasMatch() || m.captured(1).compare(QLatin1String("BOOT"), Qt::CaseInsensitive) == 0)
         return {};
-    return QStringLiteral("set $sp = *(unsigned int *)__MCUPACK_ACTIVE_BASE\n"
-                          "set $pc = *(unsigned int *)(__MCUPACK_ACTIVE_BASE + 4)\n");
+    // 生成代码里 __MCUPACK_ACTIVE_BASE 是 extern uint32_t 对象（system_clock.c
+    // 的 VTOR 用 & 取址，链接脚本符号"非变量"）——gdb 里写符号名取到的是"内容"
+    // （恰为向量表第 0 字 = 初始 SP），必须先 &sym 取地址再解引用；否则双重
+    // 解引用读到 RAM 末尾外（真机复现：Cannot access memory at 0x20010000），
+    // 注入静默失效，板子经 boot 旧表跑去别的槽——app_a"能进 main"只是表恰
+    // 好指向它的假象，app_b 一戳就穿（真机复现 + gdb 逐符号验证）。
+    // $base 为 gdb convenience 变量，+4 即字节步进（无指针缩放）。
+    return QStringLiteral("set $base = (unsigned int)&__MCUPACK_ACTIVE_BASE\n"
+                          "set $sp = *(unsigned int *)$base\n"
+                          "set $pc = *(unsigned int *)($base + 4)\n");
 }
 
 namespace {
@@ -576,12 +584,15 @@ QtTaskTree::Group mcuDebugRecipe(ProjectExplorer::RunControl *rc)
             ? rc->target()->project()->projectDirectory().toFSPathString()
             : QString();
     const QString softStart = softStartCommands(projectDirForSoftStart, mcuRc->buildKey());
-    // 诊断一行：下次 F5 在"应用程序输出"直接给出判定依据（buildKey/镜像/软启动）
-    rc->postMessage(McuPack::Tr::tr("调试目标 buildKey=%1，镜像=%2，软启动=%3")
-                        .arg(bk.isEmpty() ? QStringLiteral("<空>") : bk, loc.path,
-                             softStart.isEmpty() ? McuPack::Tr::tr("不注入（复位直达）")
-                                                 : McuPack::Tr::tr("注入 SP/PC")),
-                    Utils::LogMessageFormat);
+    // 诊断一行：postMessage 必须等 RunControl 起来才有听众——创建期发的整行
+    // 会被丢弃（真机实测输出窗看不到），延迟 3 秒等会话起完再发；会话中途
+    // 结束时 rc 已析构，singleShot 以 rc 为接收者自动失效。
+    const QString diagLine =
+        McuPack::Tr::tr("调试目标 buildKey=%1，镜像=%2，软启动=%3")
+            .arg(bk.isEmpty() ? QStringLiteral("<空>") : bk, loc.path,
+                 softStart.isEmpty() ? McuPack::Tr::tr("不注入（复位直达）")
+                                     : McuPack::Tr::tr("注入 SP/PC"));
+    QTimer::singleShot(3000, rc, [rc, diagLine] { rc->postMessage(diagLine, Utils::LogMessageFormat); });
     if (!softStart.isEmpty())
         afterConnect += QLatin1Char('\n') + softStart;
     afterConnect += QStringLiteral("\nset {unsigned int}0xE000EDFC = 0x01000000"
