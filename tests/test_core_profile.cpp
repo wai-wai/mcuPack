@@ -211,6 +211,9 @@ void TestCoreProfile::cm3f1ClockTreePreservesM56()
     QCOMPARE(clock.count(QStringLiteral("0x20000u")), 2);   // PLLRDY + SWS 两处限时
     QVERIFY(clock.contains(QStringLiteral("(RCC->CFGR & ~RCC_CFGR_SW) | RCC_CFGR_SW_HSI")));
     QVERIFY(clock.contains(QStringLiteral("RCC_CFGR_SWS_HSI")));
+    // M48：SystemInit 末尾无条件注入 DBGMCU 冻结位（F1 四位全在 CR）
+    QVERIFY(clock.contains(QStringLiteral("DBGMCU->CR |= DBGMCU_CR_DBG_IWDG_STOP | DBGMCU_CR_DBG_WWDG_STOP;")));
+    QVERIFY(clock.contains(QStringLiteral("DBGMCU->CR |= DBGMCU_CR_DBG_STOP | DBGMCU_CR_DBG_STANDBY;")));
 }
 
 void TestCoreProfile::cm3f1ClockPllMultiplierFromHse()
@@ -244,6 +247,8 @@ void TestCoreProfile::cm3f1ClockPllMultiplierFromHse()
     QVERIFY(!c16.contains(QStringLiteral("RCC->CR |= RCC_CR_PLLON;")));
     QVERIFY(!c16.contains(QStringLiteral("RCC_CFGR_PLLMULL")));
     QVERIFY(c16.contains(QStringLiteral("SystemCoreClock = 8000000u;")));
+    // M48：HSI 回退分支的 SystemInit 同样带冻结行——「无条件注入」的「无条件」
+    QVERIFY(c16.contains(QStringLiteral("DBGMCU->CR |= DBGMCU_CR_DBG_IWDG_STOP | DBGMCU_CR_DBG_WWDG_STOP;")));
 }
 
 void TestCoreProfile::cm3f1SystemHeaderIsDeclarationsOnly()
@@ -358,6 +363,9 @@ void TestCoreProfile::cm4f4ClockPllFromHse()
     QVERIFY(c8.contains(QStringLiteral("FLASH_ACR_LATENCY_5WS")));
     QVERIFY(c8.contains(QStringLiteral("SystemCoreClock = 168000000u;")));
     QCOMPARE(c8.count(QStringLiteral("0x20000u")), 2);   // PLLRDY + SWS 两处限时（M56 结构）
+    // M48：F4 的看门狗冻结位在 APB1FZ（与 F1 的 CR 不同），低功耗位在 CR
+    QVERIFY(c8.contains(QStringLiteral("DBGMCU->APB1FZ |= DBGMCU_APB1_FZ_DBG_IWDG_STOP | DBGMCU_APB1_FZ_DBG_WWDG_STOP;")));
+    QVERIFY(c8.contains(QStringLiteral("DBGMCU->CR |= DBGMCU_CR_DBG_STOP | DBGMCU_CR_DBG_STANDBY;")));
 
     // 12 MHz：M=6 ×N=168 ÷P=2
     const QString c12 = src(12000000u);
@@ -380,6 +388,8 @@ void TestCoreProfile::cm4f4ClockFallbackHsi()
     QVERIFY(!c0.contains(QStringLiteral("RCC->PLLCFGR")));
     QVERIFY(c0.contains(QStringLiteral("SystemCoreClock = 16000000u;")));
     QVERIFY(c0.contains(QStringLiteral("g_mcupack_clock_failed = 0u")));
+    // M48：HSI 回退分支同样带冻结行（无条件注入）
+    QVERIFY(c0.contains(QStringLiteral("DBGMCU->APB1FZ |= DBGMCU_APB1_FZ_DBG_IWDG_STOP | DBGMCU_APB1_FZ_DBG_WWDG_STOP;")));
 
     // SWS 超时回写 HSI 的 M56 结构保留（回退值是 16 MHz 的 HSI）
     const QString c8 = p.systemClockSource(QStringLiteral("stm32f4xx.h"), 8000000u);

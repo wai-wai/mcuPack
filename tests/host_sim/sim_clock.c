@@ -25,6 +25,7 @@
 RCC_TypeDef sim_rcc;
 FLASH_TypeDef sim_flash;
 SCB_TypeDef sim_scb;
+DBGMCU_TypeDef sim_dbgmcu;
 
 extern uint32_t SystemCoreClock;
 extern volatile unsigned char g_mcupack_clock_failed;
@@ -51,6 +52,7 @@ static void reset_state(void)
     sim_rcc.CFGR = 0u;
     sim_flash.ACR = 0u;
     sim_scb.VTOR = 0u;
+    sim_dbgmcu.CR = 0u;
     SystemCoreClock = 0xFFFFFFFFu;
     g_mcupack_clock_failed = 0u;
 }
@@ -87,9 +89,17 @@ int main(void)
     check("vtor-anchor", sim_scb.VTOR == (uint32_t)&__MCUPACK_ACTIVE_BASE,
           "VTOR 应指向 __MCUPACK_ACTIVE_BASE（旧代码写死 FLASH_BASE）");
 
+    /* ---- M48：SystemInit 末尾置 DBGMCU 冻结位（无条件注入，断点停核不喂狗） ---- */
+    {
+        const uint32_t expect = DBGMCU_CR_DBG_IWDG_STOP | DBGMCU_CR_DBG_WWDG_STOP
+                                | DBGMCU_CR_DBG_STOP | DBGMCU_CR_DBG_STANDBY;
+        check("dbg-freeze", (sim_dbgmcu.CR & expect) == expect,
+              "DBGMCU->CR 应置 IWDG/WWDG/STOP/STANDBY 四个冻结位");
+    }
+
     if (g_fails != 0)
         return SIM_ASSERT_FAIL;
 
-    printf("SIM OK: 两条超时分支回退 HSI + 降级标志；VTOR 锚点指向 __MCUPACK_ACTIVE_BASE\n");
+    printf("SIM OK: 两条超时分支回退 HSI + 降级标志；VTOR 锚点指向 __MCUPACK_ACTIVE_BASE；DBGMCU 冻结位已置（M48）\n");
     return SIM_OK;
 }

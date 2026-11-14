@@ -27,12 +27,24 @@ typedef struct {
     volatile uint32_t CPUID, ICSR, VTOR, AIRCR, SCR, CCR;
 } SCB_TypeDef;
 
+/* M48：system_clock.c 的 SystemInit 还要写 DBGMCU 冻结位（数值与 RM0008 一致） */
+typedef struct {
+    volatile uint32_t IDCODE, CR;
+} DBGMCU_TypeDef;
+
 extern RCC_TypeDef sim_rcc;
 extern FLASH_TypeDef sim_flash;
 extern SCB_TypeDef sim_scb;
+extern DBGMCU_TypeDef sim_dbgmcu;
 
 #define FLASH  (&sim_flash)
 #define SCB    (&sim_scb)
+#define DBGMCU (&sim_dbgmcu)
+
+#define DBGMCU_CR_DBG_STOP      (1u << 1)
+#define DBGMCU_CR_DBG_STANDBY   (1u << 2)
+#define DBGMCU_CR_DBG_IWDG_STOP (1u << 8)
+#define DBGMCU_CR_DBG_WWDG_STOP (1u << 9)
 
 #define FLASH_BASE                 0x08000000u
 #define FLASH_ACR_PRFTBE           (1u << 4)

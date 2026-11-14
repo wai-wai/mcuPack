@@ -50,6 +50,11 @@ QString CM3F1Profile::systemClockSource(const QString &deviceHeader, quint32 hse
     out << QStringLiteral("{");
     out << QStringLiteral("    /* 向量表重定位到本镜像基址（分区 APP 也正确，M65 修复） */");
     out << QStringLiteral("    SCB->VTOR = (uint32_t)&__MCUPACK_ACTIVE_BASE;");
+    // M48：调试期外设冻结——DBGMCU 位只在调试器挂上时生效，正常运行零影响；
+    // 不置位的话断点一停 IWDG/WWDG 照跑，几毫秒后复位，现象像"调试器坏了"。
+    out << QStringLiteral("    /* M48：核心 halted 时冻结看门狗与低功耗时钟（仅调试器在位时生效） */");
+    out << QStringLiteral("    DBGMCU->CR |= DBGMCU_CR_DBG_IWDG_STOP | DBGMCU_CR_DBG_WWDG_STOP;");
+    out << QStringLiteral("    DBGMCU->CR |= DBGMCU_CR_DBG_STOP | DBGMCU_CR_DBG_STANDBY;");
     out << QStringLiteral("}");
     out << QString();
     out << QStringLiteral("void SystemCoreClockUpdate(void)");
