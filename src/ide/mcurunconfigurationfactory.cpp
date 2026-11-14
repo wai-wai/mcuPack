@@ -284,8 +284,11 @@ void McuRunConfigurationFactory::cleanupRunConfigurations(ProjectExplorer::Build
                             .arg(mainKey));
     }
     const ProjectExplorer::RunConfiguration *active = bc->activeRunConfiguration();
-    if (mainRc && (!active || active->id() != mcuRunConfigurationId()))
+    const bool activeIsOurs = active && active->id() == mcuRunConfigurationId();
+    if (mainRc && (!activeIsOurs || !m_defaultPinned)) {
         bc->setActiveRunConfiguration(mainRc);
+        m_defaultPinned = true;
+    }
 }
 
 QList<ProjectExplorer::RunConfigurationCreationInfo>

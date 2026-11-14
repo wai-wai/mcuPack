@@ -27,6 +27,9 @@ protected:
 private:
     void watchTargetForActiveRc(ProjectExplorer::Target *target);
     void cleanupRunConfigurations(ProjectExplorer::BuildConfiguration *bc);
+    // 每会话一次：清理把原生 RC 删掉后 QtC 可能重指派活动 RC 到 boot/app_b
+    // （真机踩过：默认选了 boot）——首次清理强制拨回主应用，此后绝不干预
+    bool m_defaultPinned = false;
 };
 
 // 注册"怎么跑"：QtC 的 RunControl 靠 RunWorkerFactory（按 runConfigId 匹配）找执行者，
