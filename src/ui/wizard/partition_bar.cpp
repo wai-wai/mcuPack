@@ -155,6 +155,46 @@ quint32 PartitionBar::clampAddr(quint32 addr) const
     return std::clamp(addr, lo & ~(kAlign - 1), hi & ~(kAlign - 1));
 }
 
+QVector<PartitionBar::Block> PartitionBar::liveBlocks() const
+{
+    QVector<Block> blocks = m_blocks;
+    if (!m_dragging || m_dragRow < 0)
+        return blocks;
+    int idx = -1;
+    for (int i = 0; i < blocks.size(); ++i) {
+        if (blocks.at(i).row == m_dragRow) {
+            idx = i;
+            break;
+        }
+    }
+    if (idx < 0)
+        return blocks;
+
+    Block &b = blocks[idx];
+    if (m_dragStartEdge) {
+        const quint32 end = b.start + b.size;
+        if (m_dragAddr >= end)
+            return blocks;
+        // 左邻接块跟着伸长（与 applyEdgeMove 的粘连联动同一几何共识）
+        if (idx > 0 && blocks.at(idx - 1).start + blocks.at(idx - 1).size == b.start)
+            blocks[idx - 1].size = m_dragAddr - blocks.at(idx - 1).start;
+        b.size = end - m_dragAddr;
+        b.start = m_dragAddr;
+    } else {
+        const quint32 end = b.start + b.size;
+        if (m_dragAddr <= b.start)
+            return blocks;
+        b.size = m_dragAddr - b.start;
+        // 右邻接块跟着缩短、起点粘到边界
+        if (idx + 1 < blocks.size() && blocks.at(idx + 1).start == end) {
+            blocks[idx + 1].size =
+                blocks.at(idx + 1).start + blocks.at(idx + 1).size - m_dragAddr;
+            blocks[idx + 1].start = m_dragAddr;
+        }
+    }
+    return blocks;
+}
+
 void PartitionBar::paintEvent(QPaintEvent * /*event*/)
 {
     QPainter p(this);
@@ -174,8 +214,11 @@ void PartitionBar::paintEvent(QPaintEvent * /*event*/)
     // 底：未划分的空隙
     p.fillRect(barRect, QColor(0xd5, 0xd8, 0xdc));
 
-    for (int i = 0; i < m_blocks.size(); ++i) {
-        const Block &b = m_blocks.at(i);
+    // v2.57：拖动中用活尺寸视图——容量跟手显示，不用等松手回写表格
+    const QVector<Block> view = liveBlocks();
+
+    for (int i = 0; i < view.size(); ++i) {
+        const Block &b = view.at(i);
         const int x0 = xForAddr(b.start);
         const int x1 = xForAddr(b.start + b.size);
         QRect r(x0, barRect.y(), std::max(1, x1 - x0), barRect.height());
@@ -202,6 +245,43 @@ void PartitionBar::paintEvent(QPaintEvent * /*event*/)
     p.setPen(QColor(0x5d, 0x6d, 0x7e));
     p.setBrush(Qt::NoBrush);
     p.drawRect(barRect);
+
+    // v2.57：拖动中的跟手容量牌——被拖块 + 粘连邻居的实时大小。块上的标签在
+    // 窄块时会被省略，这块牌子保证拖动全程都读得到数字。
+    if (m_dragging && m_dragRow >= 0) {
+        int idx = -1;
+        for (int i = 0; i < view.size(); ++i) {
+            if (view.at(i).row == m_dragRow) {
+                idx = i;
+                break;
+            }
+        }
+        if (idx >= 0) {
+            const Block &b = view.at(idx);
+            QString text = tr("%1 %2 KB").arg(b.name).arg(b.size / 1024);
+            // 拖动侧的粘连邻居一起报（和它正在互相挤占容量）
+            const int nb = m_dragStartEdge ? idx - 1 : idx + 1;
+            if (nb >= 0 && nb < view.size()) {
+                const Block &n = view.at(nb);
+                const bool glued = m_dragStartEdge
+                                       ? n.start + n.size == b.start
+                                       : b.start + b.size == n.start;
+                if (glued && n.size > 0)
+                    text += tr("｜%1 %2 KB").arg(n.name).arg(n.size / 1024);
+            }
+
+            const int handleX = xForAddr(m_dragStartEdge ? b.start : b.start + b.size);
+            const QFontMetrics fm(p.font());
+            QRect badge = fm.boundingRect(text).adjusted(-8, -4, 8, 4);
+            badge.moveTo(std::clamp(handleX - badge.width() / 2, barRect.left() + 2,
+                                    barRect.right() - badge.width() - 2),
+                         barRect.top() + 4);
+            p.setPen(Qt::white);
+            p.setBrush(QColor(0x1f, 0x2d, 0x3d, 225));
+            p.drawRect(badge);
+            p.drawText(badge, Qt::AlignCenter, text);
+        }
+    }
 }
 
 void PartitionBar::mousePressEvent(QMouseEvent *event)

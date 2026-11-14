@@ -10,10 +10,13 @@
 #include "wizard/partition_page.h"
 
 #include <QApplication>
+#include <QComboBox>
 #include <QPushButton>
 #include <QLabel>
 #include <QTableWidget>
 #include <QtTest>
+
+#include <algorithm>
 
 using McuPack::Domain::DeviceDescriptor;
 using McuPack::Domain::MemoryRegion;
@@ -56,6 +59,7 @@ private slots:
     void nonEmptyWithoutDeviceIsIncomplete();
     void badHexAddressIsFlagged();
     void edgeDragResizesGluedNeighboursAndWritesBackTable();
+    void liveSizesVisibleDuringDrag();
 };
 
 // 默认（没点任何东西）= 单镜像：空布局且放行 —— 这正是"和没有这一页完全一样"
@@ -250,6 +254,73 @@ void TestPartitionPage::edgeDragResizesGluedNeighboursAndWritesBackTable()
     QCOMPARE(layout.partitions.at(1).start, 0x08006000u);
     QCOMPARE(layout.partitions.at(1).size, 0x76000u);
     QVERIFY(page.isComplete());
+}
+
+// v2.57：拖动中 liveBlocks() 就要给出新容量（不用等松手回写表格）——
+// 真按下并移动后断言被拖块与粘连邻居的活尺寸，松手后确认表格回写契约不变。
+// 像素→地址有 ±1px 整型量化，期望值按同一几何共识复算（对齐 1KB 后比对）。
+void TestPartitionPage::liveSizesVisibleDuringDrag()
+{
+    PartitionPage page;
+    const DeviceDescriptor dev = f103ze();
+    page.setDevice(&dev);
+    page.findChild<QPushButton *>(QStringLiteral("partitionPreset1"))->click();
+    QVERIFY(page.isComplete());
+
+    // v2.57：启动镜像下拉的说明把「BOOT=引导 / App=应用落槽」写进界面
+    auto *active = page.findChild<QComboBox *>(QStringLiteral("partitionActive"));
+    QVERIFY(active);
+    QVERIFY(active->toolTip().contains(QStringLiteral("引导")));
+    QVERIFY(active->toolTip().contains(QStringLiteral("备用槽")));
+
+    page.resize(800, 400);
+    page.show();
+    QTest::qWait(100);
+
+    auto *bar = page.findChild<PartitionBar *>(QStringLiteral("partitionBar"));
+    QVERIFY(bar);
+
+    // 未拖动 = 快照原样
+    const auto before = bar->liveBlocks();
+    QCOMPARE(before.size(), 3);
+    QCOMPARE(before.at(0).size, 0x4000u);
+
+    // 与 partition_bar.cpp 的几何共识：条宽 w、两端留白 8px、线性映射地址
+    const int w = bar->width() - 16;
+    const quint32 base = 0x08000000u;
+    const quint32 total = 0x80000u;
+    auto xForAddr = [w, base, total](quint32 addr) {
+        return 8 + int(quint64(addr - base) * quint64(w) / total);
+    };
+    auto addrForX = [w, base, total](int x) {
+        const int rel = std::clamp(x - 8, 0, w);
+        return base + quint32(quint64(rel) * total / quint64(w));
+    };
+
+    // 按住 BOOT 终点边界拖到 0x08008000 附近：活视图里容量立刻变，不用等松手
+    QTest::mousePress(bar, Qt::LeftButton, Qt::NoModifier,
+                      QPoint(xForAddr(0x08004000u), bar->height() / 2));
+    QTest::mouseMove(bar, QPoint(xForAddr(0x08008000u), bar->height() / 2));
+
+    // clampAddr：1KB 向下对齐 + 几何钳制（此处远离上下限，只有对齐生效）
+    const quint32 want = addrForX(xForAddr(0x08008000u)) & ~1023u;
+    QVERIFY(want > 0x08004000u && want < 0x0807C000u);
+    const auto live = bar->liveBlocks();
+    QCOMPARE(live.at(0).start, base);
+    QCOMPARE(live.at(0).size, want - base);              // BOOT 活尺寸跟手
+    QCOMPARE(live.at(1).start, want);                    // APP 起点粘连边界
+    QCOMPARE(live.at(1).start + live.at(1).size, 0x0807C000u);   // APP 终点不变
+    QCOMPARE(live.at(2).start, 0x0807C000u);             // PARAM 不被波及
+    QCOMPARE(live.at(2).size, 0x4000u);
+
+    QTest::mouseRelease(bar, Qt::LeftButton, Qt::NoModifier,
+                        QPoint(xForAddr(0x08008000u), bar->height() / 2));
+
+    // 松手后回写表格（既有契约），liveBlocks 回到快照态且已是新事实
+    const auto layout = page.partitionLayout();
+    QCOMPARE(layout.partitions.at(0).size, want - base);
+    QCOMPARE(layout.partitions.at(1).start, want);
+    QCOMPARE(bar->liveBlocks().at(0).size, want - base);
 }
 
 int main(int argc, char *argv[])

@@ -39,6 +39,12 @@ public:
     void setCodeRange(quint32 base, quint32 size);
     void setBlocks(const QVector<Block> &blocks);
 
+    // v2.57：拖动中的活尺寸视图——按当前拖动边界实时推算被拖块与邻接块的
+    // start/size（邻接粘连联动，与 clampAddr / PartitionPage::applyEdgeMove
+    // 同一几何共识）；非拖动状态原样返回快照。paint 用它让容量跟手显示，
+    // 测试用它断言「拖动中就能看到新容量，不用等松手回写表格」。
+    QVector<Block> liveBlocks() const;
+
     // 拖动条的对齐/最小粒度：1 KB——表格大小列是 KB 整数旋钮，这是回写链路上
     // 更粗的那一档（PartitionLayoutValidator 本身允许 512B，但 512 边界经 KB 取整
     // 会漂移半个分格）；对齐共识以两者更粗者为准。

@@ -65,7 +65,11 @@ PartitionPage::PartitionPage(QWidget *parent)
 
     m_active = new QComboBox(this);
     m_active->setObjectName(QStringLiteral("partitionActive"));
-    m_active->setToolTip(tr("全部代码段（.text/.rodata/拷贝表）落到启动镜像分区"));
+    m_active->setToolTip(tr(
+        "本工程生成的代码（.text/.rodata/拷贝表）落到启动镜像分区：\n"
+        "· 选 BOOT：本工程是引导——生成跳转样板 + 运行期表查询，负责把 App 带起来；\n"
+        "· 选 App（如 OTA_A）：本工程是应用——代码落到该槽，OTA「更新备用槽」烧的就是这份 bin；\n"
+        "· 单镜像工程只有一项，怎么选都一样。"));
 
     // v2.48 M64-④：RAM 覆写（Keil Target → IRAM1 手改对标）。空 = 取 pack 默认；
     // 只允许缩小（给 boot 共享 RAM 留口），放大由生成器忽略并记 warning。
