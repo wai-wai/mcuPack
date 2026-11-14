@@ -283,7 +283,7 @@ QStringList buildPyocdFlashArguments(const QString &targetName, const QString &p
         args << QStringLiteral("--pack") << packPath;
     if (!probeUid.isEmpty())
         args << QStringLiteral("--uid") << probeUid;
-    args << QStringLiteral("--address")
+    args << QStringLiteral("-a")
          << QStringLiteral("0x%1").arg(address, 8, 16, QLatin1Char('0'))
          << binPath;
     return args;

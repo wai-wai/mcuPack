@@ -584,14 +584,14 @@ void TestDebugServer::flashImageDialectsPerBackend()
     const QString bin = QStringLiteral("E:/proj/build/stm32f103ze_app.bin");
     const quint32 addr = 0x08040000u;
 
-    // pyOCD：pyocd flash --target --pack --uid --address <bin>
+    // pyOCD：pyocd flash --target --pack --uid -a <bin>（实测：地址是 -a，没有 --address）
     const QStringList pyocd = buildPyocdFlashArguments(
         QStringLiteral("STM32F103ZE"), QStringLiteral("E:/packs/f1.pack"),
         QStringLiteral("A1B2C3"), bin, addr);
     QCOMPARE(pyocd, (QStringList{QStringLiteral("flash"), QStringLiteral("--target"),
                                   QStringLiteral("STM32F103ZE"), QStringLiteral("--pack"),
                                   QStringLiteral("E:/packs/f1.pack"), QStringLiteral("--uid"),
-                                  QStringLiteral("A1B2C3"), QStringLiteral("--address"),
+                                  QStringLiteral("A1B2C3"), QStringLiteral("-a"),
                                   QStringLiteral("0x08040000"), bin}));
     // 无 pack / 无 uid 时对应参数整对缺席（不是空串占位）
     const QStringList bare = buildPyocdFlashArguments(
