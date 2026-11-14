@@ -1,0 +1,159 @@
+// Copyright (C) 2026 mcuPlugin project
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "adjust_partitions_dialog.h"
+
+#include "wizard/partition_page.h"
+
+#include "devicedescriptor.h"
+#include "partitions.h"
+#include "use_cases/scan_devices.h"
+
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QVBoxLayout>
+
+namespace McuPack::Internal {
+
+using App::AdjustPartitionsFacts;
+using App::OtaPartition;
+using Ui::PartitionPage;
+
+AdjustPartitionsDialog::AdjustPartitionsDialog(const QString &projectDir, QWidget *parent)
+    : QDialog(parent)
+    , m_projectDir(projectDir)
+{
+    setWindowTitle(tr("调整分区（McuPack）"));
+    resize(560, 520);
+
+    auto *intro = new QLabel(this);
+    intro->setWordWrap(true);
+
+    m_page = new PartitionPage(this);
+    m_state = new QLabel(this);
+    m_state->setWordWrap(true);
+    m_state->setObjectName(QStringLiteral("adjustPartitionsState"));
+
+    auto *applyBtn = new QPushButton(tr("应用新布局"), this);
+    applyBtn->setObjectName(QStringLiteral("adjustPartitionsApply"));
+    connect(applyBtn, &QPushButton::clicked, this, &AdjustPartitionsDialog::apply);
+    auto *closeBtn = new QPushButton(tr("关闭"), this);
+    connect(closeBtn, &QPushButton::clicked, this, &QDialog::reject);
+    m_applyBtn = applyBtn;
+
+    auto *root = new QVBoxLayout(this);
+    root->addWidget(intro);
+    root->addWidget(m_page, 1);
+    root->addWidget(m_state);
+    auto *btnRow = new QHBoxLayout;
+    btnRow->addWidget(applyBtn);
+    btnRow->addStretch(1);
+    btnRow->addWidget(closeBtn);
+    root->addLayout(btnRow);
+
+    // ---- 读工程现状 ----
+    m_facts = App::readAdjustPartitionsFacts(m_projectDir);
+    if (!m_facts.ok) {
+        intro->setText(tr("无法打开工程："));
+        m_state->setText(m_facts.error);
+        m_page->setEnabled(false);
+        applyBtn->setEnabled(false);
+        return;
+    }
+
+    const QString shape = m_facts.multiTarget
+        ? tr("多 target 工程（boot/app_a/app_b，重写 5 个生成物：ld/boot.ld、ld/app_a.ld、ld/app_b.ld、src/partitions.h、src/partitions.c）")
+        : tr("单 target 工程（重写 3 个生成物：%1、src/partitions.h、src/partitions.c）")
+              .arg(m_facts.project.ldScript);
+    intro->setText(tr("只调整分区几何（容量/拖动）；分区数量与类型锁死——增删分区或换结构请重新生成工程。\n"
+                      "用户代码（src/boot、src/app、src/user）不会被碰。本次重写：%1").arg(shape));
+
+    // ---- 器件：flash 上界校验与 ld 重建要用 ----
+    const App::DeviceIndexOutcome dev =
+        App::loadDeviceIndex(m_facts.project.devicePackPath);
+    const Domain::DeviceDescriptor *device =
+        dev.ok ? dev.index.find(m_facts.project.deviceName) : nullptr;
+    if (!device) {
+        m_state->setText(tr("打不开器件描述（%1 @ %2）：%3。ld 重建需要它——确认 pack 还在原位，"
+                            "或先在环境诊断里刷新。")
+                             .arg(m_facts.project.deviceName, m_facts.project.devicePack,
+                                  dev.ok ? QStringLiteral("器件不在包里") : dev.error));
+        m_page->setEnabled(false);
+        applyBtn->setEnabled(false);
+        return;
+    }
+
+    // ---- 回填现状：器件 → RAM 存档 → 布局 → 结构锁死 ----
+    m_page->setDevice(device);
+    m_page->setRamPreset(m_facts.project.ramSizeOverride, m_facts.project.useRam2);
+    Domain::PartitionLayout current;
+    current.activeImage = m_facts.activeImage;
+    for (const OtaPartition &p : std::as_const(m_facts.partitions)) {
+        Domain::MemoryPartition mp;
+        mp.name = p.name;
+        mp.kind = p.kind == App::OtaPartitionKindBoot ? Domain::PartitionKind::Boot
+                  : p.kind == App::OtaPartitionKindParam ? Domain::PartitionKind::Param
+                                                         : Domain::PartitionKind::App;
+        mp.start = p.start;
+        mp.size = p.size;
+        current.partitions.append(mp);
+    }
+    m_page->loadLayout(current);
+    m_page->setStructureLocked(true);
+    m_state->setText(tr("当前布局已载入（启动镜像 = %1）。改完点「应用新布局」写回生成物。")
+                         .arg(m_facts.activeImage.isEmpty() ? tr("(未记录)") : m_facts.activeImage));
+}
+
+void AdjustPartitionsDialog::apply()
+{
+    Domain::PartitionLayout layout = m_page->partitionLayout();
+
+    QVector<OtaPartition> newPartitions;
+    for (const auto &p : std::as_const(layout.partitions)) {
+        OtaPartition op;
+        op.name = p.name;
+        op.kind = p.kind == Domain::PartitionKind::Boot ? App::OtaPartitionKindBoot
+                  : p.kind == Domain::PartitionKind::Param ? App::OtaPartitionKindParam
+                                                           : App::OtaPartitionKindApp;
+        op.start = p.start;
+        op.size = p.size;
+        newPartitions.append(op);
+    }
+
+    // 器件再取一次（apply 距构造可能隔了很久）
+    const App::DeviceIndexOutcome dev = App::loadDeviceIndex(m_facts.project.devicePackPath);
+    const Domain::DeviceDescriptor *device =
+        dev.ok ? dev.index.find(m_facts.project.deviceName) : nullptr;
+    if (!device) {
+        QMessageBox::warning(this, tr("调整分区"),
+                             tr("打不开器件描述：%1").arg(dev.ok ? tr("器件不在包里") : dev.error));
+        return;
+    }
+
+    QString error;
+    const auto plan = App::computeAdjustPartitionsFiles(m_facts, *device, newPartitions, &error);
+    if (!plan) {
+        QMessageBox::warning(this, tr("调整分区"), error);
+        return;
+    }
+
+    if (!App::applyAdjustPartitions(m_projectDir, plan->files, &error)) {
+        QMessageBox::critical(this, tr("调整分区"), error);
+        return;
+    }
+
+    QStringList names;
+    for (const auto &f : plan->files)
+        names << f.relativePath;
+    QMessageBox::information(
+        this, tr("调整分区"),
+        tr("已更新 %1 个文件：\n%2\n\n分区几何是编译期事实：重新构建后 boot 与两个 App 全部重烧才一致，"
+           "flash 里的旧镜像不会自动搬家。")
+            .arg(plan->files.size())
+            .arg(names.join(QLatin1String("\n"))));
+    accept();
+}
+
+} // namespace McuPack::Internal

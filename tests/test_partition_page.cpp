@@ -6,11 +6,13 @@
 // 预设真点、表格真改，断言布局还原与 isComplete 联动。
 // 控件树建在 offscreen 平台上（本机无 GUI 会话，见 test_settings_ui.cpp 的说明）。
 
+#include "partitions.h"
 #include "wizard/partition_bar.h"
 #include "wizard/partition_page.h"
 
 #include <QApplication>
 #include <QComboBox>
+#include <QLineEdit>
 #include <QPushButton>
 #include <QSpinBox>
 #include <QLabel>
@@ -21,6 +23,8 @@
 
 using McuPack::Domain::DeviceDescriptor;
 using McuPack::Domain::MemoryRegion;
+using McuPack::Domain::PartitionKind;
+using McuPack::Domain::PartitionLayout;
 using McuPack::Ui::PartitionBar;
 using McuPack::Ui::PartitionPage;
 
@@ -61,6 +65,7 @@ private slots:
     void badHexAddressIsFlagged();
     void edgeDragResizesGluedNeighboursAndWritesBackTable();
     void liveSizesVisibleDuringDrag();
+    void loadLayoutRoundTripsAndLocksStructure();
 };
 
 // 默认（没点任何东西）= 单镜像：空布局且放行 —— 这正是"和没有这一页完全一样"
@@ -347,6 +352,65 @@ void TestPartitionPage::liveSizesVisibleDuringDrag()
     QCOMPARE(layout.partitions.at(0).size, want - base);
     QCOMPARE(layout.partitions.at(1).start, want);
     QCOMPARE(bar->liveBlocks().at(0).size, want - base);
+}
+
+// v2.61 ⑦「调整分区」：现状布局回填原样出去 + 结构锁死后只能改几何
+void TestPartitionPage::loadLayoutRoundTripsAndLocksStructure()
+{
+    PartitionPage page;
+    const DeviceDescriptor dev = f103ze();
+    page.setDevice(&dev);
+
+    PartitionLayout layout;
+    layout.activeImage = QStringLiteral("OTA_A");
+    const auto mk = [](const char *name, PartitionKind kind, quint32 start, quint32 size) {
+        McuPack::Domain::MemoryPartition p;
+        p.name = QLatin1String(name);
+        p.kind = kind;
+        p.start = start;
+        p.size = size;
+        return p;
+    };
+    layout.partitions << mk("BOOT", PartitionKind::Boot, 0x08000000u, 0x8000u)
+                      << mk("OTA_A", PartitionKind::App, 0x08008000u, 0x38000u)
+                      << mk("PARAM", PartitionKind::Param, 0x0807C000u, 0x4000u);
+    page.loadLayout(layout);
+    page.setRamPreset(64 * 1024, true);
+
+    // 回填 = 现状：名字/几何/启动镜像一个不差（对话框的全部事实来源）
+    const auto round = page.partitionLayout();
+    QCOMPARE(round.partitions.size(), 3);
+    QCOMPARE(round.partitions.at(0).name, QStringLiteral("BOOT"));
+    QCOMPARE(round.partitions.at(0).start, 0x08000000u);
+    QCOMPARE(round.partitions.at(0).size, 0x8000u);
+    QCOMPARE(round.partitions.at(1).start, 0x08008000u);
+    QCOMPARE(round.partitions.at(1).size, 0x38000u);
+    QCOMPARE(round.partitions.at(2).kind, PartitionKind::Param);
+    QCOMPARE(round.activeImage, QStringLiteral("OTA_A"));
+    QVERIFY(page.isComplete());
+
+    // RAM 存档预填（对话框只读展示，ld 重建参数以 mcu_project.json 为准）
+    QCOMPARE(page.findChild<QLineEdit *>(QStringLiteral("partitionRamKb"))->text(),
+             QStringLiteral("64"));
+
+    // 结构锁死：增删/预设隐藏、启动镜像禁用、名字列不可编辑——几何照常可动
+    page.setStructureLocked(true);
+    QVERIFY(!page.findChild<QPushButton *>(QStringLiteral("partitionAdd"))->isVisible());
+    QVERIFY(!page.findChild<QPushButton *>(QStringLiteral("partitionRemove"))->isVisible());
+    QVERIFY(!page.findChild<QPushButton *>(QStringLiteral("partitionPreset1"))->isVisible());
+    QVERIFY(!page.findChild<QComboBox *>(QStringLiteral("partitionActive"))->isEnabled());
+    auto *table = page.findChild<QTableWidget *>();
+    QVERIFY(table);
+    QVERIFY(!(table->item(0, 0)->flags() & Qt::ItemIsEditable));
+
+    // 锁死状态下几何仍然联动：BOOT 起点 0x08000000、容量改 16K，OTA_A 顺移
+    page.applyEdgeMove(0, false, 0x08004000u);
+    const auto moved = page.partitionLayout();
+    QCOMPARE(moved.partitions.at(0).size, 0x4000u);
+    QCOMPARE(moved.partitions.at(1).start, 0x08004000u);
+    QCOMPARE(moved.partitions.at(1).size, 0x3C000u);
+    QCOMPARE(moved.activeImage, QStringLiteral("OTA_A"));
+    QVERIFY(page.isComplete());
 }
 
 int main(int argc, char *argv[])

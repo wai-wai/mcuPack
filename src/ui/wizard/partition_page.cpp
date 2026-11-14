@@ -348,6 +348,50 @@ void PartitionPage::setActiveImage(const QString &name)
     m_active->setCurrentIndex(idx);
 }
 
+void PartitionPage::loadLayout(const Domain::PartitionLayout &layout)
+{
+    {
+        const QSignalBlocker blocker(m_table);
+        m_table->clearContents();
+        m_table->setRowCount(0);
+    }
+    // 页面的数据模型是 KB 粒度（大小旋钮、预设、collectLayout 都是 KB）——
+    // 生成工程经校验器的 512 对齐 + 预设/旋钮只产整 KB，这里整除安全
+    for (const auto &p : layout.partitions)
+        addRow(p.name, p.kind, p.start, p.size / 1024u);
+    if (!layout.activeImage.isEmpty())
+        setActiveImage(layout.activeImage);
+    refreshState();
+}
+
+void PartitionPage::setStructureLocked(bool locked)
+{
+    m_add->setVisible(!locked);
+    m_remove->setVisible(!locked);
+    for (QPushButton *btn : std::as_const(m_presets))
+        btn->setVisible(!locked);
+    m_active->setEnabled(!locked);
+    // setFlags 会触发 itemChanged → 页面 refreshState 把启动镜像下拉重新启用——
+    // 锁定/解锁的整批改动期间屏蔽表格信号，一次锁到底
+    const QSignalBlocker tableBlocker(m_table);
+    for (int r = 0; r < m_table->rowCount(); ++r) {
+        if (auto *item = m_table->item(r, 0)) {
+            item->setFlags(locked ? (item->flags() & ~Qt::ItemIsEditable)
+                                  : (item->flags() | Qt::ItemIsEditable));
+        }
+        if (auto *w = m_table->cellWidget(r, 1))
+            w->setEnabled(!locked);
+    }
+}
+
+void PartitionPage::setRamPreset(quint32 ramSizeOverrideBytes, bool useRam2)
+{
+    if (ramSizeOverrideBytes > 0)
+        m_ramKb->setText(QString::number(ramSizeOverrideBytes / 1024u));
+    if (useRam2 && m_ram2Enabled->isEnabled())
+        m_ram2Enabled->setChecked(true);
+}
+
 bool PartitionPage::collectLayout(Domain::PartitionLayout *out, QString *error) const
 {
     out->partitions.clear();

@@ -417,8 +417,15 @@ QString mainSource(const Domain::ICoreProfile &profile, const QString &deviceHea
     out << QString();
     out << QStringLiteral("    for (;;) {");
     if (hasLed) {
+        // v2.61 ⑥：多 target 工程 app_a/app_b 共用这份 main.c，tick 带槽名才分得清
+        // 跑的是哪个槽。槽名由 CMakeLists 的 MCUPACK_SLOT_NAME 编译定义注入（每
+        // target 一条）；#else 兜底——host_sim 的 cl 直编与本文件不挂 define。
         out << QStringLiteral("        led_toggle();");
+        out << QStringLiteral("#ifdef MCUPACK_SLOT_NAME");
+        out << QStringLiteral("        printf(\"[\" MCUPACK_SLOT_NAME \"] tick\\r\\n\");");
+        out << QStringLiteral("#else");
         out << QStringLiteral("        printf(\"[mcupack] tick\\r\\n\");");
+        out << QStringLiteral("#endif");
     }
     out << QStringLiteral("        delay(SystemCoreClock / 32u);");
     out << QStringLiteral("    }");
@@ -481,7 +488,12 @@ QStringList delayLoopLines(bool hasLed)
     QStringList loop;
     if (hasLed) {
         loop << QStringLiteral("        led_toggle();");
+        // v2.61 ⑥：与 reg 模板同口径——槽名由 MCUPACK_SLOT_NAME 编译定义注入
+        loop << QStringLiteral("#ifdef MCUPACK_SLOT_NAME");
+        loop << QStringLiteral("        printf(\"[\" MCUPACK_SLOT_NAME \"] tick\\r\\n\");");
+        loop << QStringLiteral("#else");
         loop << QStringLiteral("        printf(\"[mcupack] tick\\r\\n\");");
+        loop << QStringLiteral("#endif");
     }
     loop << QStringLiteral("        delay(SystemCoreClock / 32u);");
     return loop;
@@ -492,7 +504,12 @@ QStringList halLoopLines(bool hasLed)
     QStringList loop;
     if (hasLed) {
         loop << QStringLiteral("        led_toggle();");
+        // v2.61 ⑥：与 reg 模板同口径——槽名由 MCUPACK_SLOT_NAME 编译定义注入
+        loop << QStringLiteral("#ifdef MCUPACK_SLOT_NAME");
+        loop << QStringLiteral("        printf(\"[\" MCUPACK_SLOT_NAME \"] tick\\r\\n\");");
+        loop << QStringLiteral("#else");
         loop << QStringLiteral("        printf(\"[mcupack] tick\\r\\n\");");
+        loop << QStringLiteral("#endif");
     }
     loop << QStringLiteral("        HAL_Delay(200u);");
     return loop;
@@ -1462,7 +1479,8 @@ QString partitionFlashF1Source(const QString &deviceHeader)
 }
 
 QString cmakeListsSource(const QString &projectName, const QStringList &defines,
-                         const QStringList &extraSources, const QStringList &extraIncludeDirs)
+                         const QStringList &extraSources, const QStringList &extraIncludeDirs,
+                         const QString &slotName)
 {
     QStringList out;
     out << QStringLiteral("# 由 McuPack 生成，请勿手改（重新生成会覆盖）");
@@ -1509,10 +1527,14 @@ QString cmakeListsSource(const QString &projectName, const QStringList &defines,
     out << QStringLiteral(")");
     // 器件头靠宏分派（stm32f10x.h 的 STM32F10X_HD）：宏必须来自 pdsc 的 compile@define，
     // 漏了就会报 "Please select first the target STM32F10x device"（实测）
-    if (!defines.isEmpty()) {
+    // v2.61 ⑥：分区工程再带上启动镜像槽名（main.c 的 tick 打印用，#ifdef 兜底）
+    QStringList allDefines = defines;
+    if (!slotName.isEmpty())
+        allDefines << QStringLiteral("MCUPACK_SLOT_NAME=\\\"%1\\\"").arg(slotName);
+    if (!allDefines.isEmpty()) {
         out << QString();
         out << QStringLiteral("target_compile_definitions(${PROJECT_NAME} PRIVATE");
-        for (const QString &d : defines)
+        for (const QString &d : allDefines)
             out << QStringLiteral("    %1").arg(d);
         out << QStringLiteral(")");
     }
@@ -1536,7 +1558,8 @@ QString cmakeListsSource(const QString &projectName, const QStringList &defines,
 QString cmakeListsMultiTargetSource(const QString &projectName, const QStringList &defines,
                                     const QStringList &extraIncludeDirs,
                                     const QStringList &bootExtraSources,
-                                    const QStringList &appExtraSources)
+                                    const QStringList &appExtraSources,
+                                    const QStringList &slotNames)
 {
     QStringList out;
     out << QStringLiteral("# 由 McuPack 生成，请勿手改（重新生成会覆盖）");
@@ -1564,6 +1587,10 @@ QString cmakeListsMultiTargetSource(const QString &projectName, const QStringLis
     for (const QString &t : { QStringLiteral("boot"), QStringLiteral("app_a"),
                               QStringLiteral("app_b") }) {
         const bool isBoot = t == QLatin1String("boot");
+        // v2.61 ⑥：每 target 一条槽名编译定义（boot→BOOT 分区名、app_a/app_b→两个
+        // App 分区名）——同一份 src/app/main.c 编进两个槽，tick 打印带槽名才分得清
+        const int slotIndex = isBoot ? 0 : (t == QLatin1String("app_a") ? 1 : 2);
+        const QString slotName = slotNames.value(slotIndex);
         out << QStringLiteral("add_executable(%1").arg(t);
         if (isBoot) {
             out << QStringLiteral("    src/boot/main.c");
@@ -1588,6 +1615,12 @@ QString cmakeListsMultiTargetSource(const QString &projectName, const QStringLis
             out << QStringLiteral("set_target_properties(%1 PROPERTIES SUFFIX \".elf\")").arg(t);
         out << QStringLiteral("target_link_options(%1 PRIVATE -T \"${CMAKE_CURRENT_SOURCE_DIR}/ld/%1.ld\")")
                 .arg(t);
+        if (!slotName.isEmpty()) {
+            // CMake 的带引号宏惯用法（\\\" 进 CMake 字面量）：gcc 收到 -DNAME="值"，
+            // 宏值带引号，main.c 里 "[" MCUPACK_SLOT_NAME "]" 才是合法字符串拼接
+            out << QStringLiteral("target_compile_definitions(%1 PRIVATE MCUPACK_SLOT_NAME=\\\"%2\\\")")
+                    .arg(t, slotName);
+        }
         out << QString();
     }
     out << QStringLiteral("foreach(t boot app_a app_b)");

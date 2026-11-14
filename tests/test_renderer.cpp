@@ -41,6 +41,8 @@ private slots:
     void halMainDefinesSysTickHandler();
     void regMainDelayFollowsCoreClock();
     void halConfTrimsModuleSwitches();
+    void cmakeCarriesSlotDefine();
+    void mainTickGuardsSlotName();
 };
 
 void TestRenderer::cmakeListsCarriesElfSuffix()
@@ -378,6 +380,53 @@ void TestRenderer::halConfTrimsModuleSwitches()
     QVERIFY(conf.contains(QStringLiteral("#define HAL_UART_MODULE_ENABLED")));
     // 注释态那行包含 "#define HAL_ADC_MODULE_ENABLED" 子串，所以要带行首断言
     QVERIFY(!conf.contains(QStringLiteral("\n#define HAL_ADC_MODULE_ENABLED")));
+}
+
+// v2.61 ⑥：tick 带槽名——槽名由 CMakeLists 的 MCUPACK_SLOT_NAME 编译定义注入
+void TestRenderer::cmakeCarriesSlotDefine()
+{
+    // 单 target 分区工程：启动镜像槽名进编译定义（带引号宏的 CMake 惯用法）
+    const QString single = ProjectRenderer::cmakeListsSource(
+        QStringLiteral("p"), {}, {}, {}, QStringLiteral("OTA_A"));
+    QVERIFY(single.contains(QStringLiteral("MCUPACK_SLOT_NAME=\\\"OTA_A\\\"")));
+    // 非分区工程不带定义（main.c 的 #else 兜底接住）
+    const QString plain = ProjectRenderer::cmakeListsSource(QStringLiteral("p"), {});
+    QVERIFY(!plain.contains(QStringLiteral("MCUPACK_SLOT_NAME")));
+
+    // 多 target：boot/app_a/app_b 各一条，各指各的分区真名
+    const QStringList slotNames = {QStringLiteral("BOOT"), QStringLiteral("OTA_A"),
+                                   QStringLiteral("OTA_B")};
+    const QString multi = ProjectRenderer::cmakeListsMultiTargetSource(
+        QStringLiteral("p"), {}, {}, {}, {}, slotNames);
+    QVERIFY(multi.contains(QStringLiteral(
+        "target_compile_definitions(boot PRIVATE MCUPACK_SLOT_NAME=\\\"BOOT\\\")")));
+    QVERIFY(multi.contains(QStringLiteral(
+        "target_compile_definitions(app_a PRIVATE MCUPACK_SLOT_NAME=\\\"OTA_A\\\")")));
+    QVERIFY(multi.contains(QStringLiteral(
+        "target_compile_definitions(app_b PRIVATE MCUPACK_SLOT_NAME=\\\"OTA_B\\\")")));
+    // app_a 的定义不能跑进 boot 段（每 target 私有，串了就是 app_a 打 boot 的名）
+    QVERIFY(multi.indexOf(QStringLiteral("MCUPACK_SLOT_NAME=\\\"BOOT\\\""))
+            < multi.indexOf(QStringLiteral("add_executable(app_a")));
+}
+
+void TestRenderer::mainTickGuardsSlotName()
+{
+    GenerationRequest req;
+    req.ledPort = QStringLiteral("A");
+    req.ledPin = 5;
+    const Domain::CM3F1Profile profile;
+    // reg 模板：#ifdef 槽名 + #else 兜底（host_sim 的 cl 直编不挂 define）
+    const QString mainC = ProjectRenderer::mainSource(
+        profile, QStringLiteral("stm32f10x.h"), QStringLiteral("STM32F103ZE"), req);
+    QVERIFY(mainC.contains(QStringLiteral("#ifdef MCUPACK_SLOT_NAME")));
+    QVERIFY(mainC.contains(QStringLiteral("printf(\"[\" MCUPACK_SLOT_NAME \"] tick\\r\\n\");")));
+    QVERIFY(mainC.contains(QStringLiteral("#else")));
+    QVERIFY(mainC.contains(QStringLiteral("printf(\"[mcupack] tick\\r\\n\");")));
+    QVERIFY(mainC.contains(QStringLiteral("#endif")));
+    // HAL 模板同口径（loopLines 公共段走 halLoopLines）
+    const QString hal = ProjectRenderer::halMainSource(
+        profile, QStringLiteral("stm32f10x.h"), QStringLiteral("STM32F103ZE"), req);
+    QVERIFY(hal.contains(QStringLiteral("printf(\"[\" MCUPACK_SLOT_NAME \"] tick\\r\\n\");")));
 }
 
 QTEST_GUILESS_MAIN(TestRenderer)

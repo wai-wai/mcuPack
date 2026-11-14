@@ -106,18 +106,24 @@ QString partitionFlashF1Source(const QString &deviceHeader);
 // Reset 向量 → VTOR → 换栈跳转。
 QString bootMainSource(const QString &deviceHeader);
 
+// slotName：分区工程的启动镜像分区名——进 MCUPACK_SLOT_NAME 编译定义，
+// main.c 的 tick 打印带槽名（v2.61 ⑥）；非分区工程传空（tick 走 #ifdef 兜底）。
 QString cmakeListsSource(const QString &projectName, const QStringList &defines,
                          const QStringList &extraSources = {},
-                         const QStringList &extraIncludeDirs = {});
+                         const QStringList &extraIncludeDirs = {},
+                         const QString &slotName = {});
 
 // M70-④：boot+app 单工程多 target（布局含 BOOT + 恰两个 App 分区时启用）。
 // 三目标 boot / app_a / app_b：boot 链 BOOT 分区（跳转样板 + 运行期表三件套），
 // app_a / app_b 是同一份 app 源码各链一次（每 App 分区一份链接脚本）。
 // 用户只改 src/boot/ 与 src/app/ 两个源码目录（glob 自动收编）。
+// slotNames：{boot, app_a, app_b} 各自的分区名——每 target 一条
+// MCUPACK_SLOT_NAME 编译定义（v2.61 ⑥，同代码双槽串口一眼分槽）。
 QString cmakeListsMultiTargetSource(const QString &projectName, const QStringList &defines,
                                     const QStringList &extraIncludeDirs,
                                     const QStringList &bootExtraSources,
-                                    const QStringList &appExtraSources);
+                                    const QStringList &appExtraSources,
+                                    const QStringList &slotNames = {});
 
 // preset 的内核开关（-mcpu/-mfpu/-mfloat-abi/-mthumb）来自档案的 ProcessorProfile，
 // 不再写死 cortex-m3（M58 / D27）。

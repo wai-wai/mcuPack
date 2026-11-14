@@ -151,6 +151,9 @@ add_library(mcupack_app STATIC
   # v2.56 M70-③：OTA 槽判定（分区表解析 + 运行期表仲裁）
   app/use_cases/ota_slots.h
   app/use_cases/ota_slots.cpp
+  # v2.61 M70-⑤ 收尾：已有工程「调整分区」（读现状 + 只重写生成物，用户代码零接触）
+  app/use_cases/adjust_partitions.h
+  app/use_cases/adjust_partitions.cpp
   # v2.39 P2：包 → 芯片系列 的聚合与过滤（纯函数，可单测）
   app/use_cases/chip_catalog.h
   app/use_cases/chip_catalog.cpp
@@ -185,6 +188,9 @@ add_library(mcupack_ui STATIC
   # v2.56 M70-③：OTA 第一期（更新备用槽）对话框
   ui/ota_update_dialog.h
   ui/ota_update_dialog.cpp
+  # v2.61 M70-⑤ 收尾：已有工程「调整分区」对话框（复用 PartitionPage，结构锁死）
+  ui/adjust_partitions_dialog.h
+  ui/adjust_partitions_dialog.cpp
   ui/wizard/project_page.h
   ui/wizard/project_page.cpp
   ui/wizard/pack_device_page.h

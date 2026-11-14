@@ -18,6 +18,7 @@
 #include "header_irqs.h"
 #include "ld_script_builder.h"
 #include "mcu_project_file.h"
+#include "partitions.h"
 #include "pdsc_reader.h"
 #include "project_renderer.h"
 #include "svd_interrupts.h"
@@ -779,15 +780,26 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
         files.append({QStringLiteral("ld/app_a.ld"), appALd});
         files.append({QStringLiteral("ld/app_b.ld"), appBLd});
         mainPath = QStringLiteral("src/app/main.c");
+        // v2.61 ⑥：每 target 一条槽名编译定义（regionName 归一大写，与分区表/宏
+        // 里的名字同形；用布局真名，不假设叫 OTA_A/OTA_B）
+        QStringList slotNames;
+        slotNames << Domain::PartitionLayoutValidator::regionName(bootName)
+                  << Domain::PartitionLayoutValidator::regionName(appNames.at(0))
+                  << Domain::PartitionLayoutValidator::regionName(appNames.at(1));
         cmakeLists = ProjectRenderer::cmakeListsMultiTargetSource(
-            projectName, defines, extraIncludeDirs, bootExtraSources, extraSources);
+            projectName, defines, extraIncludeDirs, bootExtraSources, extraSources, slotNames);
         // boot 的 main 单独落 src/boot/main.c
         files.append({QStringLiteral("src/boot/main.c"),
                       ProjectRenderer::bootMainSource(headerName)});
     } else {
         files.append({QStringLiteral("ld/") + ldName, ld});
+        // v2.61 ⑥：分区工程的启动镜像槽名进编译定义（main.c 的 tick 打印带槽名）
+        const QString slotName = req.partitions.isEmpty()
+                                     ? QString()
+                                     : Domain::PartitionLayoutValidator::regionName(
+                                           req.partitions.activeImage);
         cmakeLists = ProjectRenderer::cmakeListsSource(projectName, defines, extraSources,
-                                                       extraIncludeDirs);
+                                                       extraIncludeDirs, slotName);
     }
 
     files.append({QStringLiteral("src/startup.c"), ProjectRenderer::startupSources(vectors, dev->name)});

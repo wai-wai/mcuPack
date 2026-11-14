@@ -63,6 +63,10 @@ struct McuProject
     quint32 hseHz = 0;
     int interruptCount = 0;
 
+    // v2.61 ⑦「调整分区」：ld 重建参数（生成器 M64-④⑤ 落档，此前只写不读）
+    quint32 ramSizeOverride = 0;  // KB，0 = pack 默认
+    bool useRam2 = false;
+
     QString printfUart;
     QString ledPort;
     int ledPin = -1;

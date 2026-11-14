@@ -92,6 +92,9 @@ McuProject McuProject::parse(const QByteArray &json)
     p.ldScript = toSlash(link.value(QStringLiteral("script")).toString());
     p.stackSize = toU32(link.value(QStringLiteral("stackSize")));
     p.heapSize = toU32(link.value(QStringLiteral("heapSize")));
+    // v2.61 ⑦：调整分区重挂 ld 要用（旧工程没这两键 → 默认值，与生成端语义一致）
+    p.ramSizeOverride = toU32(link.value(QStringLiteral("ramSizeOverride")));
+    p.useRam2 = link.value(QStringLiteral("useRam2")).toBool();
 
     const QJsonObject rt = root.value(QStringLiteral("runtime")).toObject();
     p.hseHz = toU32(rt.value(QStringLiteral("hseHz")));

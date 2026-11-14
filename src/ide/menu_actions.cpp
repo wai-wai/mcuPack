@@ -8,6 +8,7 @@
 
 #include "environment_check.h"
 #include "environment_check_task.h"
+#include "adjust_partitions_dialog.h"
 #include "ota_update_dialog.h"
 #include "pack_parse_task.h"
 #include "settings_store.h"
@@ -123,6 +124,24 @@ void MenuActions::registerActions()
         if (const ProjectExplorer::Project *project = ProjectExplorer::ProjectTree::currentProject())
             projectDir = project->projectDirectory().toFSPathString();
         OtaUpdateDialog dialog(projectDir, Core::ICore::dialogParent());
+        dialog.exec();
+    });
+
+    // §6.4.5 M70-⑤ 收尾（v2.61 ⑦）：已有工程可视化调整分区几何（只重写生成物，
+    // 用户代码零接触；结构变化引导重新生成）
+    Core::ActionBuilder adjustPartitions(this, "McuPack.AdjustPartitions");
+    adjustPartitions.setText(Tr::tr("调整分区…"));
+    adjustPartitions.setContext(Core::Context(Core::Constants::C_GLOBAL));
+    adjustPartitions.addToContainer(menuId);
+    adjustPartitions.addOnTriggered(this, [] {
+        const ProjectExplorer::Project *project = ProjectExplorer::ProjectTree::currentProject();
+        if (!project) {
+            QMessageBox::information(Core::ICore::dialogParent(), Tr::tr("调整分区"),
+                                     Tr::tr("先打开一个 McuPack 工程（生成过的工程目录里有 mcupack/mcu_project.json）。"));
+            return;
+        }
+        AdjustPartitionsDialog dialog(project->projectDirectory().toFSPathString(),
+                                      Core::ICore::dialogParent());
         dialog.exec();
     });
 }

@@ -550,10 +550,15 @@ void GeneratorTests::generateWithPartitionsEmitsHeaderAndLayoutLd()
     QVERIFY(ld.contains(QStringLiteral("KEEP(*(.partition_table))")));
     const QString cm = readFile(tmp.path() + QStringLiteral("/CMakeLists.txt"));
     QVERIFY(cm.contains(QStringLiteral("src/partitions.c")));
+    // v2.61 ⑥：单 target 分区工程的启动镜像槽名进编译定义（main.c tick 带槽名）
+    QVERIFY(cm.contains(QStringLiteral("MCUPACK_SLOT_NAME=\\\"APP\\\"")));
 
     // 启动镜像 = APP：main.c 是常规骨架，不是 boot 跳转样板
     const QString mainC = readFile(tmp.path() + QStringLiteral("/src/user/main.c"));
     QVERIFY(!mainC.contains(QStringLiteral("__set_MSP")));
+    // v2.61 ⑥：main.c 的 tick #ifdef 槽名 + #else 兜底
+    QVERIFY(mainC.contains(QStringLiteral("#ifdef MCUPACK_SLOT_NAME")));
+    QVERIFY(mainC.contains(QStringLiteral("printf(\"[mcupack] tick\\r\\n\");")));
 }
 
 // M68-②：启动镜像 = Boot 分区时，main.c 换成 boot 跳转样板（其余文件/门禁不变）
@@ -703,6 +708,13 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
         QVERIFY(cm.contains(QStringLiteral("-T \"${CMAKE_CURRENT_SOURCE_DIR}/ld/boot.ld\"")));
         QVERIFY(cm.contains(QStringLiteral("-T \"${CMAKE_CURRENT_SOURCE_DIR}/ld/app_a.ld\"")));
         QVERIFY(cm.contains(QStringLiteral("-T \"${CMAKE_CURRENT_SOURCE_DIR}/ld/app_b.ld\"")));
+        // v2.61 ⑥：每 target 一条槽名编译定义（regionName 归一大写，与分区表同形）
+        QVERIFY(cm.contains(QStringLiteral(
+            "target_compile_definitions(boot PRIVATE MCUPACK_SLOT_NAME=\\\"BOOT\\\")")));
+        QVERIFY(cm.contains(QStringLiteral(
+            "target_compile_definitions(app_a PRIVATE MCUPACK_SLOT_NAME=\\\"OTA_A\\\")")));
+        QVERIFY(cm.contains(QStringLiteral(
+            "target_compile_definitions(app_b PRIVATE MCUPACK_SLOT_NAME=\\\"OTA_B\\\")")));
         QVERIFY(!cm.contains(QStringLiteral("src/user/main.c")));
         QVERIFY(QFileInfo::exists(tmp.path() + QStringLiteral("/ld/boot.ld")));
         QVERIFY(QFileInfo::exists(tmp.path() + QStringLiteral("/ld/app_a.ld")));

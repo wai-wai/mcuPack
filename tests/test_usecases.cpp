@@ -1,4 +1,4 @@
-// Copyright (C) 2026 mcuPlugin project
+﻿// Copyright (C) 2026 mcuPlugin project
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // §5.2 用例层（v2.30）。
@@ -9,6 +9,7 @@
 
 #include "use_cases/create_project.h"
 #include "use_cases/chip_catalog.h"
+#include "use_cases/adjust_partitions.h"
 #include "use_cases/ota_slots.h"
 #include "use_cases/render_project.h"
 #include "use_cases/run_selfcheck.h"
@@ -80,6 +81,8 @@ private slots:
     // v2.56 M70-③：OTA 槽判定
     void otaParsesGeneratedPartitionTable();
     void otaResolvesSlotsByRuntimeTable();
+    void adjustPartitionsReadsFactsAndComputesFiles();
+    void adjustPartitionsRejectsStructureAndBadGeometry();
 };
 
 void TestUseCases::createProjectReportsEntryFile()
@@ -516,6 +519,168 @@ void TestUseCases::otaResolvesSlotsByRuntimeTable()
                                       QByteArray(), QByteArray(), &error).has_value());
         QVERIFY(error.contains(QStringLiteral("参数分区")));
     }
+}
+
+// ── v2.61 ⑦：调整分区（已有工程改几何，只重写生成物） ─────────────────────────────
+
+namespace {
+
+// 造一个最小 McuPack 工程：mcu_project.json + 分区生成物（+ 可选 ld/boot.ld）
+// 现状布局固定 4 分区：BOOT/OTA_A/OTA_B/PARAM（F103ZE 512K）
+void makeProjectTree(const QString &root, bool multiTarget, QVector<App::OtaPartition> *out)
+{
+    const QString packPath = miniPack();
+    QDir().mkpath(root + QStringLiteral("/mcupack"));
+    QDir().mkpath(root + QStringLiteral("/src"));
+    QDir().mkpath(root + QStringLiteral("/ld"));
+    {
+        QFile f(root + QStringLiteral("/mcupack/mcu_project.json"));
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+        f.write(QStringLiteral(R"({
+  "schema": "mcupack/1",
+  "projectName": "adjtest",
+  "device": { "name": "STM32F103ZE", "pack": "Keil.STM32F1xx_DFP", "packPath": "%1", "svd": "" },
+  "link": { "script": "ld/adjtest.ld", "stackSize": 1024, "heapSize": 512,
+            "ramSizeOverride": 0, "useRam2": false }
+})").arg(packPath).toUtf8());
+    }
+    {
+        QFile f(root + QStringLiteral("/src/partitions.c"));
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+        f.write(QStringLiteral(
+            "const mcupack_partition_t mcupack_partition_table[] = {\n"
+            "    { MCUPACK_PARTITION_MAGIC, \"BOOT\", MCUPACK_PARTITION_KIND_BOOT, 0x08000000u, 0x4000u },\n"
+            "    { MCUPACK_PARTITION_MAGIC, \"OTA_A\", MCUPACK_PARTITION_KIND_APP, 0x08004000u, 0x3C000u },\n"
+            "    { MCUPACK_PARTITION_MAGIC, \"OTA_B\", MCUPACK_PARTITION_KIND_APP, 0x08040000u, 0x3C000u },\n"
+            "    { MCUPACK_PARTITION_MAGIC, \"PARAM\", MCUPACK_PARTITION_KIND_PARAM, 0x0807C000u, 0x4000u },\n"
+            "};\n").toUtf8());
+    }
+    {
+        QFile f(root + QStringLiteral("/src/partitions.h"));
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+        f.write("#define MCUPACK_ACTIVE_IMAGE_OTA_A 1\n");
+    }
+    if (multiTarget) {
+        QFile f(root + QStringLiteral("/ld/boot.ld"));
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+        f.write("/* fake boot ld */\n");
+    }
+    *out = {{QStringLiteral("BOOT"), App::OtaPartitionKindBoot, 0x08000000u, 0x4000u},
+            {QStringLiteral("OTA_A"), App::OtaPartitionKindApp, 0x08004000u, 0x3C000u},
+            {QStringLiteral("OTA_B"), App::OtaPartitionKindApp, 0x08040000u, 0x3C000u},
+            {QStringLiteral("PARAM"), App::OtaPartitionKindParam, 0x0807C000u, 0x4000u}};
+}
+
+// 新几何：BOOT 32K、OTA_A 224K、OTA_B 240K、PARAM 16K（总量不变，512 对齐不重叠）
+QVector<App::OtaPartition> resizedParts(const QVector<App::OtaPartition> &old)
+{
+    QVector<App::OtaPartition> next = old;
+    next[0].size = 0x8000u;
+    next[1].start = 0x08008000u;
+    next[1].size = 0x38000u;
+    return next;
+}
+
+} // namespace
+
+void TestUseCases::adjustPartitionsReadsFactsAndComputesFiles()
+{
+    QTemporaryDir root;
+    QVERIFY(root.isValid());
+    const QString dir = root.path();
+
+    // 单 target：facts 还原现状（布局 + 启动镜像 + 多 target 判定）
+    QVector<App::OtaPartition> parts;
+    makeProjectTree(dir, false, &parts);
+    const App::AdjustPartitionsFacts facts = App::readAdjustPartitionsFacts(dir);
+    QVERIFY(facts.ok);
+    QVERIFY(!facts.multiTarget);
+    QCOMPARE(facts.activeImage, QStringLiteral("OTA_A"));
+    QCOMPARE(facts.partitions.size(), 4);
+    QCOMPARE(facts.project.stackSize, quint32(1024));
+    QCOMPARE(facts.project.ldScript, QStringLiteral("ld/adjtest.ld"));
+
+    // compute：单 target 重写三件（ld 沿用 link.script 名 + partitions.h/.c），
+    // 内容随新几何变，用户代码路径不进清单
+    const App::DeviceIndexOutcome dev = App::loadDeviceIndex(miniPack());
+    const Domain::DeviceDescriptor *device = dev.index.find(QStringLiteral("STM32F103ZE"));
+    QVERIFY(device != nullptr);
+    QString error;
+    const auto plan = App::computeAdjustPartitionsFiles(facts, *device, resizedParts(parts), &error);
+    QVERIFY(plan.has_value());
+    QCOMPARE(plan->files.size(), 3);
+    QCOMPARE(plan->files[0].relativePath, QStringLiteral("ld/adjtest.ld"));
+    QCOMPARE(plan->files[1].relativePath, QStringLiteral("src/partitions.h"));
+    QCOMPARE(plan->files[2].relativePath, QStringLiteral("src/partitions.c"));
+    QVERIFY(plan->files[0].text.contains(QStringLiteral("__BOOT_SIZE = 0x00008000")));
+    QVERIFY(plan->files[0].text.contains(QStringLiteral("__OTA_A_BASE = 0x08008000")));
+    QVERIFY(plan->files[1].text.contains(QStringLiteral("MCUPACK_REGION_BOOT_SIZE 0x00008000")));
+    QVERIFY(plan->files[1].text.contains(QStringLiteral("MCUPACK_ACTIVE_IMAGE_OTA_A 1")));
+    QVERIFY(error.isEmpty());
+
+    // 多 target：补 ld/boot.ld 即切形态——重写五件，锚点各指各的分区
+    {
+        QFile f(dir + QStringLiteral("/ld/boot.ld"));
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+        f.write("/* fake boot ld */\n");
+    }
+    const App::AdjustPartitionsFacts multi = App::readAdjustPartitionsFacts(dir);
+    QVERIFY(multi.ok);
+    QVERIFY(multi.multiTarget);
+    const auto multiPlan = App::computeAdjustPartitionsFiles(multi, *device,
+                                                             resizedParts(parts), &error);
+    QVERIFY(multiPlan.has_value());
+    QCOMPARE(multiPlan->files.size(), 5);
+    QCOMPARE(multiPlan->files[0].relativePath, QStringLiteral("ld/boot.ld"));
+    QCOMPARE(multiPlan->files[1].relativePath, QStringLiteral("ld/app_a.ld"));
+    QCOMPARE(multiPlan->files[2].relativePath, QStringLiteral("ld/app_b.ld"));
+    QVERIFY(multiPlan->files[0].text.contains(QStringLiteral("__MCUPACK_ACTIVE_BASE = __BOOT_BASE")));
+    QVERIFY(multiPlan->files[1].text.contains(QStringLiteral("__MCUPACK_ACTIVE_BASE = __OTA_A_BASE")));
+    QVERIFY(multiPlan->files[2].text.contains(QStringLiteral("__MCUPACK_ACTIVE_BASE = __OTA_B_BASE")));
+
+    // apply：落盘后文件真的变（BOOT 尺寸 0x4000 → 0x8000）
+    QVERIFY(App::applyAdjustPartitions(dir, multiPlan->files, &error));
+    QFile written(dir + QStringLiteral("/src/partitions.h"));
+    QVERIFY(written.open(QIODevice::ReadOnly));
+    const QString h = QString::fromUtf8(written.readAll());
+    QVERIFY(h.contains(QStringLiteral("MCUPACK_REGION_BOOT_SIZE 0x00008000")));
+}
+
+void TestUseCases::adjustPartitionsRejectsStructureAndBadGeometry()
+{
+    QTemporaryDir root;
+    QVERIFY(root.isValid());
+    const QString dir = root.path();
+    QVector<App::OtaPartition> parts;
+    makeProjectTree(dir, false, &parts);
+    const App::DeviceIndexOutcome dev = App::loadDeviceIndex(miniPack());
+    const Domain::DeviceDescriptor *device = dev.index.find(QStringLiteral("STM32F103ZE"));
+    QVERIFY(device != nullptr);
+    const App::AdjustPartitionsFacts facts = App::readAdjustPartitionsFacts(dir);
+    QVERIFY(facts.ok);
+
+    // 分区数量变了 → 人话拒绝（结构变化要重新生成工程）
+    QString error;
+    QVERIFY(!App::computeAdjustPartitionsFiles(facts, *device, parts.mid(0, 3), &error).has_value());
+    QVERIFY(error.contains(QStringLiteral("数量")));
+
+    // 名字/类型变了 → 人话拒绝
+    QVector<App::OtaPartition> renamed = parts;
+    renamed[2].name = QStringLiteral("OTA_C");
+    QVERIFY(!App::computeAdjustPartitionsFiles(facts, *device, renamed, &error).has_value());
+    QVERIFY(error.contains(QStringLiteral("名字/类型")));
+
+    // 几何非法（OTA_A 起始撞进 BOOT）→ 校验器拦
+    QVector<App::OtaPartition> overlapped = parts;
+    overlapped[1].start = 0x08001000u;
+    QVERIFY(!App::computeAdjustPartitionsFiles(facts, *device, overlapped, &error).has_value());
+    QVERIFY(error.contains(QStringLiteral("不合法")));
+
+    // 非 McuPack 工程 → facts 人话
+    QTemporaryDir empty;
+    const App::AdjustPartitionsFacts none = App::readAdjustPartitionsFacts(empty.path());
+    QVERIFY(!none.ok);
+    QVERIFY(none.error.contains(QStringLiteral("McuPack")));
 }
 
 #include "test_usecases.moc"
