@@ -159,8 +159,14 @@ if ($Test) {
                    partitions = @('BOOT:boot:0x08000000:0x4000', 'APP:app:0x08004000:0x78000', 'PARAM:param:0x0807C000:0x4000'); active = 'BOOT' },
                 # v2.50 M68-③：运行期分区表真编译——双 App + 参数区（boot 跳转样板带
                 # rt_load/按名找 App + partition_store 双槽冗余 + F1 内置 Flash 驱动）
-                @{ id = 'm68-rt-f1'; base = 'reg'; pack = $RealPack; cube = $null; peri = $null; dev = 'STM32F103ZE'; elf = 'stm32f103ze.elf'; syshdr = 'system_stm32f10x.h';
-                   partitions = @('BOOT:boot:0x08000000:0x4000', 'OTA_A:app:0x08004000:0x3C000', 'OTA_B:app:0x08040000:0x3C000', 'PARAM:param:0x0807C000:0x4000'); active = 'BOOT' }
+                @{ id = 'm68-rt-f1'; base = 'reg'; pack = $RealPack; cube = $null; peri = $null; dev = 'STM32F103ZE'; elf = 'boot.elf'; syshdr = 'system_stm32f10x.h';
+                   partitions = @('BOOT:boot:0x08000000:0x4000', 'OTA_A:app:0x08004000:0x3C000', 'OTA_B:app:0x08040000:0x3C000', 'PARAM:param:0x0807C000:0x4000'); active = 'BOOT';
+                   multiElf = @('boot.elf', 'stm32f103ze.elf', 'app_b.elf'); multiBin = @('boot.bin', 'stm32f103ze.bin', 'app_b.bin') },
+                # v2.58 M70-④：多 target 真编译——boot+双 App+param 一次生成三目标
+                #（boot/app_a/app_b 各链各的 ld），断言三 elf 三 bin 全产出
+                @{ id = 'm70-multi-f1'; base = 'reg'; pack = $RealPack; cube = $null; peri = $null; dev = 'STM32F103ZE'; elf = 'boot.elf'; syshdr = 'system_stm32f10x.h';
+                   partitions = @('BOOT:boot:0x08000000:0x4000', 'OTA_A:app:0x08004000:0x3C000', 'OTA_B:app:0x08040000:0x3C000', 'PARAM:param:0x0807C000:0x4000'); active = 'BOOT';
+                   multiElf = @('boot.elf', 'stm32f103ze.elf', 'app_b.elf'); multiBin = @('boot.bin', 'stm32f103ze.bin', 'app_b.bin') }
             )
             $env:Path = (Join-Path (Split-Path $Ninja -Parent) '') + ';' + $GccDir + '\bin;' + (Join-Path $QtRoot 'bin') + ';' + $env:Path
             foreach ($tpl in $Templates) {
@@ -214,6 +220,13 @@ if ($Test) {
 
                 $XcElf = Join-Path $XcOut ('build\debug\' + $tpl.elf)
                 if (-not (Test-Path -LiteralPath $XcElf)) { throw ("真编译没有产出 .elf [" + $tpl.id + "]：" + $XcElf + "（后缀由 target 属性给定，见生成器 cmakeListsSource）") }
+                # M70-④：多 target 组合额外断言三个 elf + 三个 bin 全产出
+                if ($tpl.multiElf) {
+                    foreach ($e in @($tpl.multiElf) + @($tpl.multiBin)) {
+                        $p = Join-Path $XcOut ('build\debug\' + $e)
+                        if (-not (Test-Path -LiteralPath $p)) { throw ("多 target 缺产物 [" + $tpl.id + "]：" + $p) }
+                    }
+                }
                 $XcSize = (Get-Item -LiteralPath $XcElf).Length
                 Write-Host ('[test] 真编译 OK [' + $tpl.id + ']  ' + [math]::Round($XcSize / 1KB, 1) + ' KB  ' + $XcElf) -ForegroundColor Green
             }

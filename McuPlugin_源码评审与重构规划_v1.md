@@ -1,0 +1,580 @@
+# McuPack（Qt Creator MCU 插件）源码评审与重构规划 v1
+
+- 评审日期：2026-11-14
+- 评审对象：`E:\work\mcuPlugin`（src / tests / CMakeLists / README）
+- 评审方式：只读通读 + 结构度量 + 逐条代码定位；**未修改任何既有文件**
+- 行号口径：以本次评审快照为准，后续代码移动会使行号漂移，定位时请以函数名/关键字为准
+- 本文性质：**规划文件**，描述问题与后续动作，不代表已经实施
+
+---
+
+## 0. 一页纸结论
+
+1. **工程质量明显高于同类个人项目**：domain 可脱机、分层有可执行护栏（`test_layering`）、生成写入是事务性的（暂存 + 备份 + 回滚，`file_writer.cpp:145-228`）、SVD/PDSC 自研解析、几乎每条调试命令都有"真机实测"注释。这些是资产，重构时必须保住。
+2. **当前最大风险不是崩溃，而是"半接线"**：最近四个特性只接通了一半链路——
+   - M70-④ 多 target（`boot/app_a/app_b`）在 Run/Debug 侧完全接不上（`buildKey` 仍写 `projectName`）；
+   - M63-① "复位运行"在 CLI 里必然超时失败（`-batch` + `continue`），F5 里干脆没读这个设置；
+   - M63-② "调试会话超时"在 F5 里没读；
+   - M64 "重新生成回显"需要的字段，`McuProject::parse` 根本没解析。
+   用户看到的是"开关点了没反应"，比报错更难排查。
+3. **真正的"上帝类"不是类，是函数**：`ProjectGenerator::render` 单函数 **943 行**；`project_renderer.cpp` 1750 行 26 个自由函数；`debug_probe/main.cpp` 的 `main` 459 行。现有 `noGodClasses` 只扫 `.h` 的 public 方法数，**结构上看不见这些问题**（见 §5）。
+4. **同一套策略存在两份实现**：IDE 的 F5 脚本（`mcurunconfigurationfactory.cpp`）与 CLI（`debug_probe/main.cpp` + `debug_server_supervisor.cpp`）各自拼命令，顺序已经分叉（F5 是 load 后复位，CLI 是复位后 load），改一条要改两处。
+5. **调试能力与主流工具差 3~5 个身位**：无 attach-without-flash、无速率可配、无 SWO/ITM/RTT、无 live watch、无 RTOS 感知、无多探针/多核；外设视图用 watch 数组模拟（`*(unsigned(*)[N])`）而非原生寄存器通道。
+6. **项目管理能力与 CubeMX / PlatformIO 差一个范式**：JSON 是**只写不读**的单向生成器，没有"再生成 / 差异预览 / 用户代码保护区"，`--force` 是全量覆盖；工程 schema 固定 `mcupack/1`，没有升级路径。
+7. **验证体系的结构性缺口**：`tests/CMakeLists.txt` 里 **没有 `mcupack_ide` 测试目标**（3680 行最易碎的 QtC 适配层零自动化）；生成器测试用**逐字节字符串全等**（`test_generator.cpp` 102KB），任何模板重构都会大面积变红；无 CI、无 clang-tidy、无 ASan、编译只有 `/W3`。
+8. **结论**：不建议"大重写"。建议按 **护栏先行 → 真 bug → 拆上帝函数 → 能力对齐 → 产品化** 五段推进，每段都可独立验收、可回滚。
+
+---
+
+## 1. 评审范围与度量
+
+### 1.1 代码规模（`src/` 下 `.cpp/.h`，不含空行）
+
+| 层 | 行数 | 职责 | 主要风险 |
+|---|---:|---|---|
+| app (+h) | 7578 | 用例、生成器、渲染器、工程文件、设置 | 生成器巨函数、单向配置 |
+| ui (+h) | 4751 | 向导页、设置页、工具中心 | 页面里夹业务规则 |
+| infra (+h) | 3884 | 进程/文件/网络/pack/探针适配 | 阻塞调用、编码、杀进程策略 |
+| ide (+h) | 3680 | QtC 集成（kit、RC、dock、工具条） | 零测试、全局单例 |
+| domain (+h) | 2703 | ld/分区/时钟/内核档案/PDSC 索引 | 校验粒度不足 |
+| tools | 1320 | 5 个 CLI | 与 IDE 双实现 |
+| 根 | 180 | 插件入口 | 保持"只做装配" |
+| **合计** | **24096** | | |
+
+### 1.2 函数长度分布（括号配对实测）
+
+- **>40 行的函数 88 个，合计 8743 行，占全部源码 36%。**
+- 前 10 名：
+
+| 行数 | 位置 | 函数 |
+|---:|---|---|
+| 943 | `app/project_generator.cpp:104` | `ProjectGenerator::render` |
+| 459 | `tools/debug_probe/main.cpp:249` | `main` |
+| 264 | `ide/mcurunconfigurationfactory.cpp:272` | `mcuDebugRecipe`（内含 110 行 Python 字符串） |
+| 249 | `app/template_catalog.cpp:141` | `TemplateCatalog::peripheralCatalog`（数据表写成 switch） |
+| 230 | `tools/gen_probe/main.cpp:34` | `main` |
+| 208 | `app/environment_check.cpp:118` | `EnvironmentCheck::run` |
+| 189 | `domain/pdsc_reader.cpp:91` | `PdscReader::parse` |
+| 176 | `tools/pdsc_probe/main.cpp:21` | `main` |
+| 165 | `ui/wizard/template_page.cpp:32` | 构造函数（建控件 + 建数据 + 连信号） |
+| 136 | `ui/ota_update_dialog.cpp:236` | `onProcessFinished` |
+
+### 1.3 测试分布
+
+| 目标 | 覆盖对象 | 备注 |
+|---|---|---|
+| `test_domain` / `test_renderer` / `test_core_profile` | domain 与生成文本 | 大量逐字节断言 |
+| `test_generator` / `test_usecases` / `test_settings` | app 编排 | 102KB 字符串全等 |
+| `test_debugserver` / `test_packstore` / `test_toolcenter` / `test_probedetector` | infra（含本地 HTTP 夹具） | `probedetector` 末尾一例真跑本机 pyOCD；`toolcenter` 的 aria2 用例缺 exe 时 SKIP |
+| `test_settings_ui` / `test_partition_page` / `test_project_page` | ui（offscreen 真控件） | 好实践 |
+| **无** | **ide 层** | `tests/CMakeLists.txt` 无 `mcupack_ide` 目标 |
+
+### 1.4 已有护栏（应保留）
+
+- `test_layering`：分层 include 纪律、页面不碰 `QSettings`、插件入口只装配、公有方法 ≤12。
+- `file_writer`：暂存 → 备份 → 提交 → 失败回滚，且回滚会核对文件身份（`file_writer.cpp:106-141`）。
+- `pack_archive::extractEntry`：解压路径 zip-slip 校验（`pack_archive.cpp:249-250`）。
+- `PartitionLayoutValidator`：溢出安全的区间包含判断（`partitions.cpp:77-78`）。
+- `pack_downloader` / `aria2_downloader`：https-only（回环例外）、重定向不降级。
+- preset 接管：解决 QtC 默认 BC 落到 NMake 生成器的坑（`mcu_kit_setup.cpp:258-273`）——这是"照着 QtC 源码踩出来的"知识，极有价值，务必保留并文档化。
+
+### 1.5 逐模块评审要点
+
+> "证据"只写本次实际读到的代码；无法确证的写"待确认"，不当作结论。
+
+| 模块 | 证据 | 结论 / 观察 |
+|---|---|---|
+| **框架：QtC 耦合面** | 耦合集中在 `ide/kit_setup/mcu_kit_setup.cpp`（468 行）、`ide/mcurunconfiguration*.cpp`（781 行）、`ide/wizard_factory/wizard_factory_adapter.cpp`（~200 行） | 三处都是**非稳定 API**（`CMakeBuildConfiguration` 手搓、`RunConfiguration` buildKey、`WizardFactory`）。它们承载了"让 QtC 认这个工程"的全部知识，却**零自动化测试** → 升级 QtC 时风险最高。应把"知识"抽成可断言的纯函数（preset→args、project→buildKey、产物定位），适配只剩调用。 |
+| **框架：分层纪律** | `test_layering` 的 include 规则 + `src/CMakeLists.txt` 的库划分 | 分层是"测试守出来的"，不是靠自觉——这点很难得。但它只守 include，不守"调用方向"（例如 ui 仍可直接 `QProcess` 起进程而不违反 include 规则）。 |
+| **app：生成器** | A9/A10/A18；`render` 943 行 | 生成器是"业务核心"，却是**最不像纯函数**的一块：有进程、有文件、有探测。拆分优先级最高。 |
+| **app：工程文件** | `mcu_project_file.cpp` 只读 7 个字段；`updateDebug` 读改写 | 写回只碰 `debug` 段（这点是对的，保护了用户字段），但整体仍是"半文档"：字段写得比读得多。 |
+| **app：设置** | `settings_groups.cpp` 的键常量 + `settings_tabs.cpp` 的控件名 | 有"默认值推导/脏检查"的良好设计；但"机器级"与"工程级"边界靠注释维持（B4）。 |
+| **domain** | ld/分区/时钟/内核档案；PDSC/SVD 解析 | 最干净的一层。主要问题是**校验粒度**（A12）与**家族知识回流渲染器**（A20）。 |
+| **infra：进程** | `debug_server_supervisor`、`toolchain_probe`、`probe_detector` | 全部 `waitForFinished` 同步模型；在 GUI 线程调用即冻结（A5/A9）。需要一个"异步进程 + 取消"的统一封装。 |
+| **infra：网络** | `pack_downloader`（https-only、重定向不降级）、`aria2_downloader`（URL 作 QProcess 参数） | 传输层谨慎；但**下载的可执行文件没有校验和**，且允许镜像前缀（如 `ghfast.top`）——TLS 在镜像处终止，镜像即可投毒。建议：release JSON 带 sha256 校验、镜像默认为空、启用镜像时显式告警。 |
+| **infra：pack** | 事务安装、zip-slip 防护、外部解压回退 | 质量好。**未见多 pack 共存/升级策略**（待确认）——这是"器件库"长期可维护性的关键。 |
+| **ui：向导** | `template_page` 165 行构造函数、`summary_page` 133 行、`partition_bar` 拖拽 | 页面普遍"构造函数即业务"：建控件 + 读设置 + 建数据 + 连信号。可读，但难测；分区页有真控件测试，是榜样。 |
+| **ui：设置页** | 532 行 / 5 个 tab + offscreen 测试 | 有测试覆盖字段映射，属于"少数被守住的 UI"。风险是键名两处维护（`settings_groups` 与控件命名）。 |
+| **ui：工具中心** | `tool_catalog.cpp` + `tool_center_dialog.cpp` + aria2 用例 | 功能完整；安全性见上（无校验和）。 |
+| **ui：OTA** | `ota_update_dialog.cpp`（`onProcessFinished` 136 行） | 复用 `mcupack_debug` 是对的；但 UI 里再拼一参数，等于第三份"调试/烧录参数口径"（B1 的第三个副本）。 |
+| **ide：调试体验** | 自制浮窗工具条 + 自制外设窗（`debug_toolbar.cpp`、`peripherals_panel.cpp`） | 视觉与布局自由度换来高维护成本：窗口几何、焦点、主题、会话生命周期都要自己管。QtC 原生 dock 已能覆盖大部分需求，建议评估"只在原生 dock 做不到时才自绘"。 |
+| **tools：CLI** | 5 个 `main`（合计 1320 行，其中 4 个 >118 行） | CLI 是"第二套实现"而不是"调用用例"，所以会持续与 IDE 分叉（B1）。目标：CLI 只做参数解析 + 调用 `app` 用例，退出码由 `Error.code` 映射。 |
+
+---
+
+## 2. 缺陷清单 A：确定性 Bug（有明确现象与触发路径）
+
+> 分级：P0 = 功能不可用/数据错误；P1 = 常见场景失败或明显伤体验；P2 = 边界/可维护性。
+> 每条都给出"现象 → 根因（定位）→ 修复方向 → 验证方式"。
+
+### A1 · P0 · 多 target 工程（M70-④）在 IDE 里无法 Run/Debug
+
+- **现象**：分区工程按 `boot/app_a/app_b` 生成并构建成功后，Run/Debug 按钮仍提示"还没构建产物（`<build>/<projectName>.elf`）；先 Build 一次"；即使强行启动，`--elf` 指向的路径也不存在。
+- **根因**：
+  - `ide/mcurunconfigurationfactory.cpp:229`：`info.buildKey = data.projectName`，注释（:227）断言"生成器就是这么给 target 起名的"——这只在单 target 成立；
+  - `app/project_renderer.cpp:1564-1581`：多 target 分支的 target 名是字面量 `boot` / `app_a` / `app_b`，**不存在名为 `${PROJECT_NAME}` 的 target**；
+  - `ide/mcurunconfiguration.cpp:253-256`、`303-307`：产物解析退化为 `buildDir/projectName.elf`，多 target 下永远不存在。
+- **修复方向**（择一）：
+  1. RC 增加"构建目标"aspect（`boot/app_a/app_b`），`buildKey` 取该值，`locateExecutable` 只信该 target 的 `BuildTargetInfo`；
+  2. 生成器在多 target 时额外产出 `<projectName>.elf`（如 `add_custom_target` 依赖 `app_a` 并 POST_BUILD 拷贝），让旧口径继续可用。
+  方案 1 更正确，方案 2 成本更低但会制造"两份产物"。
+- **验证**：M70-④ 工程 —— 改 `app_a` 一行 → Build → F5 → gdb 载入 `app_a.elf`、断点停在 `src/app/main.c`；再验证 `boot` 与 `app_b` 互不串味。
+
+### A2 · P0 · CLI 的"复位运行（纯烧录）"必然超时失败
+
+- **现象**：`mcupack_debug --run`（J-Link / pyOCD）打印 `continue 没命中断点？` 并返回 3；只有 OpenOCD（`monitor reset run`）成功。
+- **根因**：
+  - `infra/debugserver/debug_server_supervisor.cpp:71-82`：J-Link/pyOCD 的"复位运行"序列以 `continue` 结尾；
+  - 同文件 `484-522`：gdb 用 `-batch` 启动；`continue` 在 batch 里不会返回（目标持续运行）；
+  - `tools/debug_probe/main.cpp:677-689`：`waitForFinished(timeoutSec)` 超时 → kill → `return 3`；
+  - `tools/debug_probe/main.cpp:696-700` 的"run 成功"分支因此**不可达**（死代码）。
+- **修复方向**：
+  - 判据从"gdb 退出"改为"load/verify 成功"：解析 gdb 输出中的 `Loading section` / `Transfer rate` / `Error`；
+  - 复位运行不要用阻塞式 `continue`：J-Link 用 `monitor reset 0` + `monitor go`；pyOCD 用 `monitor reset` 后 `detach`（目标保持运行）；
+  - 统一在 `DebugScript` 里声明"终止条件"，而不是靠进程退出。
+- **验证**：三后端 `--run` 均返回 0，且目标持续运行（串口/DWT 计数确认）；`--run` 与默认"停 main"两条路径各有回归测试（可用 QEMU 夹具）。
+
+### A3 · P1 · F5 忽略工程里的三项调试设置（设置项"说谎"）
+
+- **现象**：Run 页"下载后 / 复位类型 / 调试会话超时"、Settings"调试时冻结看门狗"，在 F5（主路径）下无效或只生成一句注释。
+- **根因**：
+  - `ide/mcurunconfigurationfactory.cpp:272-535`：未读 `data.debug.timeoutSec`；未读 `runAfterFlash`；`request.freezeWatchdog` 传下去后只变成 note（`debug_server_supervisor.cpp:405-406`"本版未接线"）；
+  - UI 侧确实暴露了这些开关：`ide/mcurunconfiguration.cpp:125-130`、`ui/settings_page/settings_tabs.cpp:442-455`；
+  - 只有 CLI 读了 `--timeout` / `--run`（`mcurunconfiguration.cpp:267`、`280-281`）。
+- **修复方向**：逐项决定"接线 / 改名 / 下线"，
+  - `timeoutSec` → 语义改为"单条调试命令超时"，映射 `set remotetimeout N`（与现有硬编码 30 对齐并去掉硬编码）；
+  - `runAfterFlash` → F5 不设 `breakOnMain`，afterConnect 末尾按后端走 `monitor go` / `detach`；
+  - `freezeWatchdog` → J-Link 用 `monitor` 侧能力、OpenOCD 用 `-c "cortex_m maskisr auto"` 或 `stm32l4x.cfg` 的选项；做不到就**从 UI 移除**并写进"不支持矩阵"。
+- **验证**：改任一开关 → F5 行为随之变化；UI 上不再存在"点了没用"的控件。
+
+### A4 · P1 · 调试服务器日志按本地代码页解码，UTF-8 输出乱码
+
+- **现象**：中文路径 / pyOCD 的中文错误行在日志里变成乱码，用户复制日志求助时信息丢失。
+- **根因**：`debug_server_supervisor.cpp:458-463` 显式设 `PYTHONIOENCODING=utf-8`，但 `:721` 用 `QString::fromLocal8Bit` 解码（zh-CN Windows 为 GBK）。
+- **修复方向**：`fromUtf8`；保留原始字节到"诊断包"（可选）；若担心个别后端用 GBK，做 BOM/UTF-8 严格试解码 + 回退，并把"用了哪个解码器"写进日志。
+- **验证**：中文用户名 + 中文工程路径下跑 pyOCD，日志无乱码。
+
+### A5 · P1 · 停止调试时在 GUI 线程同步杀进程，最长可冻结 6 秒
+
+- **现象**：点"停止"或关闭工程时界面卡顿；拔掉探针后更明显。
+- **根因**：`debug_server_supervisor.cpp:665-705`：`QProcess::execute(taskkill …)`（同步等待子进程）→ `waitForFinished(3000)` → `terminate` + `2000` → `kill` + `1000`。`finishFailure`（`:750-773`）同构。
+- **修复方向**：
+  - 先 `terminate`，200 ms 后仍未退再异步 `taskkill /T`，全程用定时器推进，`stop()` 立即返回；
+  - 进程回收交给"孤儿回收"路径（已有 `thread_stop` 的思路可复用）；
+  - 在 UI 上给出"正在回收调试服务器…"的非阻塞状态。
+- **验证**：断开探针 → 停止调试，主线程不出现 >100 ms 的空档（可用 `QElapsedTimer` 打点断言）。
+
+### A6 · P1 · 烧录命令里的路径未转义（含空格即失败）
+
+- **现象**：工程路径含空格（`D:/My Projects/...`）时，OpenOCD/J-Link 的烧录/校验命令解析失败，报错指向"探针/器件"。
+- **根因**：`debug_server_supervisor.cpp:316`：`flash write_image erase %1 %2`；`:325`：`loadfile %1,%2`——路径直接拼进 Tcl/Commander 命令行。
+- **现状的"绕过"**：向导直接**禁止空格与中文路径**（`ui/wizard/project_page.cpp:36-43` 把非 ASCII 判为 blocking，`:69-72` 对空格只告警）。这是"用限制用户输入规避未转义参数"，属于系统性坏味道。
+- **修复方向**：Tcl 侧用花括号包裹并转义 `}`（`{path}`），J-Link 侧按 Commander 语法加引号；同时把向导的限制降级为"提示"，用真实用例（含空格/中文的临时目录）守住。
+- **验证**：单元测试构造含空格/中文路径，断言 argv 与 Tcl 行正确；真机烧录一次。
+
+### A7 · P1 · 断点监视脚本用 `exec(open(r'%1'))` 拼路径
+
+- **现象**：用户名或路径含单引号（`O'Brien`）时，断点监视脚本加载失败，表现为"运行中加断点不生效"，且没有任何提示。
+- **根因**：`ide/mcurunconfigurationfactory.cpp` 的 `afterConnect` 中，Python 单行命令直接内插脚本路径；同时该脚本（`kBreakpointArmScript`，约 110 行 Python）以裸字符串常量嵌在 C++ 里。
+- **修复方向**：脚本改为资源文件（`:/mcupack/bp_watch.py`）随插件发布；注入方式改为 `-ex "python …"` 多行或 `source`；路径做 Python 字符串转义并校验存在性，失败时 `postMessage` 明确提示。
+- **额外收益**：脚本可被 Python 单测覆盖（当前完全裸奔）。
+
+### A8 · P1 · 断点监视器在运行中每 300 ms 轮询并主动 interrupt 目标
+
+- **现象**：目标全速运行时新增/删除/禁用断点，会看到目标"闪停一下"；若用户在自动续跑的 0.5 s 窗口内手动暂停，会被脚本自动 `continue` 顶掉（脚本注释自认"可接受边角"）。
+- **根因**：`kBreakpointArmScript` 用 `threading.Timer(0.3)` 轮询 `info breakpoints`，签名变化即 `gdb.execute("interrupt")`，在 stop 事件里重建断点后 `threading.Timer(0.5, continue)`（该 Timer **不是** daemon，会话结束时可能拖住解释器）。
+- **修复方向**：
+  - 只在"新增断点"时排队，不在禁用/删除时打扰运行；
+  - 用 gdb 的 `set breakpoint pending on` + 在下一个自然停点统一重建，避免主动 interrupt；
+  - 把"自动续跑"变成显式策略（默认关），并在输出窗口告知用户"已为你暂停以插入断点"。
+- **验证**：运行中连续增删 5 个断点，目标不被中断；手动暂停后不被自动续跑。
+
+### A9 · P1 · `render()` 内部同步探测工具链，向导可能卡死数十秒
+
+- **现象**：杀毒软件扫描 `arm-none-eabi-gcc` 时，点"完成"后向导长时间无响应。
+- **根因**：`app/project_generator.cpp:104`（943 行函数）内部 `:367` 调 `Infra::ToolchainProbe::probe(..., 10000)`；`infra/toolchain_probe.cpp:38-66` 每次 `runCapture` 都是 `waitForStarted` + `waitForFinished`，且最多连调 4 次（`-dumpfullversion` → `-dumpversion` → `--version` → `-dumpmachine`）→ **理论上限约 80 s**。
+- **对照**：项目里已经有线程化封装 `app/toolchain_probe_task.cpp:24`（15000 ms），生成器却绕过了它。
+- **修复方向**：`render` 变纯函数（只吃 `GenerationRequest` + 已算好的 `ToolchainReport`）；探测在 `ToolchainProbeTask` 里做，向导用异步任务 + 进度条；`render` 加"无 I/O、无 QProcess"的源码级断言测试。
+- **验证**：`render` 在 10 ms 内返回（测试断言）；向导不再冻结。
+
+### A10 · P1 · 用户自定义 `defines` / `include` 未校验，直接拼进 CMakeLists（可注入）
+
+- **现象**：`userDefines` 填 `FOO=1) message(FATAL_ERROR "x")`、或含换行的值，会让生成的 `CMakeLists.txt` 变成任意 CMake 脚本；`extraIncludeDirs` 含 `;` / `#` 也会破坏语法。
+- **根因**：`app/project_generator.cpp:416-417` 只 `trimmed()` 就入列；`app/project_renderer.cpp:1598-1603`（多 target）/`1500` 附近（单 target）原样写入 `target_compile_definitions`；include 目录只判断绝对/相对（`project_renderer.cpp:1590-1595`）。
+- **对照**：PDSC 里的 defines 有白名单校验（生成器注释明确"审核问题 10"），**用户输入反而没有**。
+- **修复方向**：统一 `Domain::sanitizeDefine` / `sanitizeIncludeDir`：define 只允许 `^[A-Za-z_]\w*(=[\w./+-]*)?$`；目录拒绝控制字符与 CMake 元字符，统一 `file(TO_CMAKE_PATH)`；`extraLinkFlags` 加长度与字符白名单（它最终经 preset 进 shell）。
+- **验证**：注入用例断言"拒绝并给出可读错误"，而不是生成后再发现。
+
+### A11 · P1 · 分区拖拽可拖出重叠/越界，只靠生成期兜底
+
+- **现象**：两个分区之间有缝隙时，把左边界往左拖可以跨过前一个分区；松手后表格写入重叠区间，点"生成"才报"分区重叠"。UI 上看起来一直是合法的。
+- **根因**：`ui/wizard/partition_bar.cpp:122-156` `clampAddr` 只在"邻接"时用邻居边界（`prev.start+prev.size == b.start` / `next.start == b.start+b.size`），有缝隙时退回 `m_base` / `m_base+m_total`；`liveBlocks`（`:158-196`）照同一几何渲染，于是重叠被"画出来但不拦"。
+- **修复方向**：硬限一律取邻居边界（不论是否邻接）；对齐粒度由器件 flash 页大小驱动（见 A12）；拖动中越界直接钳住，不产生非法中间态。
+- **验证**：随机拖动 100 次的 property 测试：结果恒满足"互不重叠 + 在代码区内 + 页对齐"。
+
+### A12 · P1 · 分区只校验 512 字节对齐，没有 Flash 页/扇区粒度校验（会静默擦掉邻居）
+
+- **现象**：参数区设成 1 KB、紧邻 app 区时，生成结果是"合法"的；运行期 `mcupack_partition_flash_erase` 按页擦除，会把 app 的首页一起擦掉——数据丢失且无报错。
+- **根因**：
+  - `domain/partitions.cpp:11` `kAlign = 512`，`:68` 只查 512；
+  - 生成的 F1 驱动 `app/project_renderer.cpp:1421-1439` 按 `RT_PAGE_SIZE` 整页擦（`:1394-1398` 由器件宏决定 1 KB/2 KB）；
+  - 驱动还**无条件返回 0**：擦除/编程都不检查 `FLASH->SR` 的 `PGERR/WRPRTERR`（`:1433-1435`、`:1454-1459`），写保护或未擦除时"保存成功"但内容是错的。
+- **修复方向**：
+  1. validator 增加"分区起止必须按器件页大小对齐"（页大小从家族档案/PDSC 取，不写死）；
+  2. 生成的驱动读取 `SR` 错误位并返回负值，`partition_store` 把失败向上暴露给应用/串口；
+  3. UI 拖动按页吸附，并在参数区小于一页时直接给红字。
+- **验证**：构造 1 KB 参数区用例 → 生成阶段即被拒；修好驱动后，模拟写保护返回非 0。
+
+### A13 · P1 · 外设面板是全局单例 + 裸指针排队队列
+
+- **现象**：第二个调试会话（另一工程）打开时，前一个会话的外设寄存器行会被新的十六进制/十进制切换误伤；面板重建时排队项可能悬空。
+- **根因**：
+  - `ide/peripherals_panel.cpp:166` `QPointer<PeripheralsPanel> s_currentPanel` 全局唯一，`panelTrackedINames()`（`:866-869`）与 `applyGlobalValueFormat`（`:871-897`）都依赖它；
+  - `:858` `QSet<QTreeWidgetItem *> m_pendingWatch` 保存裸指针，`syncValues`（`:813-838`）在停点后才解引用。
+- **修复方向**：面板按会话创建（`RunControl` 作用域），格式动作从"当前引擎"取面板而不是取全局；排队队列改存 `iname` 字符串或 `QPointer`。
+- **验证**：两个工程同时调试（两套 elf），切换 hex 只影响当前会话。
+
+### A14 · P1 · 建 kit 时不校验 C++ 编译器是否存在
+
+- **现象**：只有 `arm-none-eabi-gcc` 没有 `g++` 的工具链目录，会注册出一个"半残"kit；QtC 随后判 kit 无效，用户看到莫名其妙的"编译器不支持"。
+- **根因**：`ide/kit_setup/mcu_kit_setup.cpp:345` 只判 `cc.exists()`（与 `cmake.isEmpty()`），随后 `:353-358` 无条件注册 `cxx`。
+- **修复方向**：`if (!cc.exists() || !cxx.exists() || cmake.isEmpty()) return nullptr;` 并把缺哪个打进 `SetupLog`。
+- **验证**：删掉 g++ 的夹具目录 → 明确报"缺 g++"，不建 kit。
+
+### A15 · P1 · 接管构建配置会删除全部既有 BC
+
+- **现象**：用户调过的构建步骤、环境变量、额外参数，会在"打开工程自动修复"或向导 attach 后蒸发。
+- **根因**：`ide/kit_setup/mcu_kit_setup.cpp:230-232`：先 `removeBuildConfiguration` 全部，再按 preset 重建。
+- **修复方向**：diff 式接管——按 preset 名匹配已有 BC，只补缺字段（构建步骤、环境、binaryDir），不重建；确有需要删除时，走用户确认 + `.user` 备份。
+- **验证**：手工给 BC 加一个自定义构建步骤 → 重新打开工程 → 步骤仍在。
+
+### A16 · P2 · 接管流程在"工程一直解析中"时无限轮询
+
+- **现象**：CMake configure 卡住（网络/杀软/坏 cache）时，插件每 200 ms 打一次日志并重试，永不放弃。
+- **根因**：`ide/kit_setup/mcu_kit_setup.cpp:425-437`，`isParsing()` 为真就 `singleShot(200)` 自重入，无总时限。
+- **修复方向**：总时限 + 放弃日志（"解析超过 N 秒，停止接管，请手动 Configure"）；或改监听 `Project::parsingFinished`。
+
+### A17 · P2 · `attachWhenOpened` 泄漏一个无父 QObject
+
+- **根因**：`ide/kit_setup/mcu_kit_setup.cpp:477-482`：`new QObject` 无 parent，目标工程若一直不打开就一直常驻。
+- **修复方向**：挂到 `Core::ICore::instance()` 或把 `ProjectTree` 当 context 并用 `QMetaObject::Connection` 管理，超时后 `deleteLater`。
+
+### A18 · P1 · "重新生成回显"是空承诺（JSON 只写不读）
+
+- **现象**：生成器注释写着"v2.48 M64-④⑤：留档（重新生成回显用）"（`app/project_generator.cpp:1002`），但 `McuProject::parse`（`app/mcu_project_file.cpp:40-123`）不解析 `link.ramSizeOverride`、`link.useRam2`、`toolchain.warnLevel`、`toolchain.useNano`、`userDefines`、`extraIncludeDirs`、`extraLinkFlags`、`peripherals`。
+- **影响**：要么"回显"从未生效（文档撒谎），要么下一次生成必然丢用户勾选。
+- **修复方向**：实现 `McuProject → GenerationRequest` 的完整映射并加 round-trip 测试（生成 → 解析 → 再生成，字节等价）；或删除误导性注释，明示"JSON 仅作留档"。
+- **验证**：`generator_roundtrip` 测试：勾 3 个外设 + 2 个 define + 自定义链接参数 → 二次生成内容一致。
+
+### A19 · P2 · `toU32` 把非法值静默变 0
+
+- **根因**：`app/mcu_project_file.cpp:16-20`：`d <= 0 ? 0 : (quint32)d`。`stackSize: -1` → 0，链接脚本栈为 0，运行期 HardFault 极难定位。
+- **修复方向**：带范围校验的读取（stack 512..RAM/4、heap 0..RAM/2、hse 0 或 4M..32M），越界给 `error` 而不是 0。
+
+### A20 · P2 · 渲染器仍按家族硬编码（与 M58 的目标相冲突）
+
+- **根因**：`app/project_renderer.cpp:628-629`（LL）、`:757`（HAL）：`const bool isF4 = fam.key == "f4"` 决定 GPIO 时钟总线/初始化签名。
+- **影响**：加 F7/H5/G0 时又要改渲染器，M58"渲染器不认识系列"的契约名存实亡。
+- **修复方向**：下沉到 `ICoreProfile`：`gpioClockBus()`、`llUsartInitArgs()`、`halGpioInitShape()`。
+
+---
+
+## 3. 缺陷清单 B：逻辑缺陷与设计债务（不是崩溃，是会持续制造 bug 的结构）
+
+| ID | 问题 | 证据 | 后果 | 方向 |
+|---|---|---|---|---|
+| B1 | F5 与 CLI 两套脚本实现，顺序已分叉 | `ide/mcurunconfigurationfactory.cpp:387-420`（load→compare→reset）vs `infra/debugserver/debug_server_supervisor.cpp:484-522`（reset→erase→load） | 同一设置两条路径行为不同；修 bug 要改两处 | 抽 `DebugScript`（命令序列 + 成功判据 + 失败判据）纯数据，两端共用一份 |
+| B2 | 错误模型三套并存：`QString *error`、`Utils::Result`、`emit failed(QString)` | 遍布 app/infra/ide | UI 无法区分"用户可改 / 环境缺件 / 探针没插"，只能原样打印 | 统一 `Error{code, message, hint, detail}`，UI 按 code 给"下一步"按钮 |
+| B3 | 全局可变态：`s_currentPanel`、静态 QAction（`hexDecValueAction`）、`SetupLog` 静态文件、`appendWindowLog` 每行 flush | `peripherals_panel.cpp:166,170-184`；`peripherals_panel.cpp:137` | 多会话/多窗口行为不确定；日志无轮转、无限增长 | 会话作用域对象 + 依赖注入；日志统一进 QtC `LogSink`，带级别与轮转 |
+| B4 | 配置真相分散在 5 处：QSettings、`mcu_project.json`、RC aspects、`CMakePresets.json`、`.user` | A3 已经发生分叉 | 同一开关两个值，谁生效说不清 | 定义"归属矩阵"：工程级只进 JSON，机器级只进 QSettings，RC 只做工程级视图；加一致性测试 |
+| B5 | ide 层 3680 行零自动化测试 | `tests/CMakeLists.txt` 无 `mcupack_ide` | QtC API 升级、会话生命周期全靠手测 | 把"纯逻辑"下沉到 app（命令拼装、产物定位、状态机），ide 只留薄适配 + offscreen smoke |
+| B6 | 生成器测试用逐字节全等 | `tests/test_generator.cpp` 102KB | 任何模板重构都大面积变红，测试反过来锁死架构 | 语义断言为主（解析 CMake target/define、ld 段、向量表条数、JSON 字段），保留 5~10 个 golden 做发布验收 |
+| B7 | 没有 CI / 静态分析 / 警告即错误 | `src/CMakeLists.txt:306-314` 只有 `/W3`；无 `.github`；无 clang-tidy/ASan | 回归靠人肉；跨平台编译错误发现晚 | CI：build + ctest + clang-tidy diff gate + 生成工程 smoke build |
+| B8 | 文档单体：README 441KB，混需求/决策/变更/排障 | 根目录 | 新人无法定位"哪条是约束、哪条是历史" | 拆 `docs/adr`（一决策一页）、`docs/guides`、`docs/plan`、`CHANGELOG`；README 只留 3 屏 |
+| B9 | i18n 半套：`SKIP_TRANSLATION` 与 `tr()` + 中文字面量混用 | `src/CMakeLists.txt:291`；大量 `QStringLiteral("中文")` | 要么永远不能翻译，要么翻译后一半中文一半英文 | 明确决策：不做 i18n 就禁 `tr()`（lint）；做就全量 `.ts` |
+| B10 | 生成器无再生成 / 差异预览 / 用户代码保护区，`--force` 全量覆盖 | `app/project_generator.cpp:1075`；`infra/fs/file_writer.cpp:199-215` | 用户改过的 `CMakeLists`/`main.c` 被静默替换（事务性很好，但语义是破坏性的） | 生成文件加 `USER CODE BEGIN/END` 保护区；再生成前给 diff 预览；只替换保护区外 |
+| B11 | 用"限制输入"规避"未转义参数" | `ui/wizard/project_page.cpp:36-43` 禁非 ASCII；`:69` 空格只告警 | 中文用户被挡在门外；而根因（A6）仍在 | 修 argv/Tcl 转义，向导改为提示 |
+| B12 | 生成器把"数据"写成代码（249 行 switch） | `app/template_catalog.cpp:141-389` | 加一个外设要改 C++、重编译、重发版 | 数据移到 JSON/资源，加 schema 校验 |
+
+---
+
+## 4. 上帝类 / 上帝函数
+
+### 4.1 清单
+
+| 单元 | 规模 | 承担的职责 | 判定 |
+|---|---|---|---|
+| `ProjectGenerator::render` | **943 行** | 参数校验、pack 解析、向量表推导、ld 生成、工具链探测、vendor 文件搬运、CMake/preset/README 渲染、JSON 起草 | 典型"上帝函数"，且**有副作用**（起进程） |
+| `project_renderer.cpp` | 1750 行 / 26 函数 | 8 类源文件模板（startup/syscalls/main ×3/partitions/partition_store/flash/cmake/presets/readme） | "上帝模块"：模板与业务规则混在一起 |
+| `debug_probe/main.cpp::main` | 459 行 | 参数解析、探针枚举、server 起停、gdb 拼装、烧录、读内存、退出码 | 上帝函数 + CLI/IDE 双实现的一半 |
+| `mcuDebugRecipe` | 264 行 | 产物定位、server 计划、擦除策略、QEMU 兜底、gdb afterConnect、DWT 注入、断点监视注入 | 一个函数里塞了 6 个决策点 |
+| `PeripheralsPanel` | ~700 行类 | SVD 清单、明细表、watch 挂载/卸载、独立窗口管理、自愈轮询、值镜像、格式切换 | **真正的上帝类**（5 个职责、13 个成员、20+ 私有方法） |
+| `TemplateCatalog::peripheralCatalog` | 249 行 | 外设/HAL 模块映射数据表 | 数据不是代码 |
+| `PdscReader::parse` | 189 行 | XML 状态机 + 限额 + 家族选择 + 错误恢复 | 可拆为 tokenizer/selector |
+| `EnvironmentCheck::run` | 208 行 | 10+ 项环境检查 | 每项一个 `ICheck` |
+
+### 4.2 为什么现有护栏没拦住
+
+`tests/test_layering.cpp:301-324` 的 `noGodClasses` 规则是：**扫 `*.h`**（`:133`），按 `class ... {` 切块（`:118`），数 `public:` 段里的 `\w+(`（`:164-190`），超过 12 就失败。
+
+四个结构性盲点：
+
+1. **只看头文件** → 类体写在 `.cpp` 的（`PeripheralsPanel` 就全是私有实现）完全不可见；
+2. **只数公有方法** → 私有方法 20 个、成员 12 个、单类 700 行都不计；
+3. **完全不看自由函数** → `render` 943 行、`project_renderer` 1750 行永远"合格"；
+4. **不看文件/函数长度、复杂度、依赖数** → 上帝模块、长函数、扇出过大都不报警。
+
+也就是说：这条护栏测的是"对外 API 面积"，不是"内聚性"。它会让代码**朝着"少公开、多私有、全塞进 .cpp"的方向优化**——恰好是上帝类的形成路径。
+
+### 4.3 建议的新度量（可执行）
+
+| 规则 | 阈值 | 豁免方式 |
+|---|---|---|
+| 单函数行数 | ≤120 | `baseline.json` 白名单，只许减不许增 |
+| 单文件行数 | ≤800（模板/数据文件 ≤300） | 同上 |
+| 单类：公有方法 ≤12（保留）+ **私有方法 ≤25 + 成员 ≤12 + 类实现 ≤400 行** | — | 白名单 |
+| 函数内 `if/for/while/&&/\\|\\|` 计数（粗复杂度） | ≤25 | 白名单 |
+| ui/ide 内禁止直接 `QProcess` / `QFile` 读写 | 0 | 无（必须经 app/infra） |
+| `render` 及同层纯函数内禁止 I/O | 0 | 无 |
+| 生成文本测试中"语义断言"占比 | ≥80% | 分阶段提升 |
+
+实现方式：把规则写进 `test_layering`（纯 Qt Core，不链接业务库），白名单文件随重构逐步清空；CI 里跑，diff 只增不减即失败。
+
+---
+
+## 5. 与主流调试器对比
+
+对标对象：**pyOCD / OpenOCD / J-Link GDB Server / SEGGER Ozone / Keil MDK / STM32CubeIDE / VS Code Cortex-Debug / probe-rs**。
+
+| 能力 | McuPack 现状（证据） | 主流做法 | 差距判定 |
+|---|---|---|---|
+| 后端抽象 | 3 后端硬编码在 `buildDebugServerPlan` 的 switch + 一堆 `debug*Commands(backend)` 自由函数 | 每后端一个 adapter（Cortex-Debug 的 `servertype` + `serverArgs`） | 可维护性差，加第 4 个后端要改 6 处 |
+| 连接/就绪判定 | 正则抓 `listening ... port`（`debug_server_supervisor.cpp:525-539`）；自定义命令行才真连（`debug_probe/main.cpp:481-498`） | 统一"真连一次 + 重试窗口" | 建议统一为 TCP 探测，日志解析只作诊断 |
+| 适配器速率 | J-Link 写死 `-speed 4000`（`:414-416`）；OpenOCD 不设 `adapter speed` | Keil/JLink/Ozone 均可配；长线/低速探针必需 | **功能缺口**（长排线/劣质杜邦线场景直接连不上） |
+| 连接模式（under reset / attach） | 仅 pyOCD `--connect`；J-Link/OpenOCD 只输出"不支持"的 note（`:418-420`、`:448-450`） | Keil "Connect under Reset"、CubeIDE "Attach under reset" | 缺口 |
+| attach 到已运行目标（不烧录） | **无**：F5 恒 `load`；`--no-load` 只在 CLI | Keil "Attach"、CubeIDE "Attach to running target"、Ozone "Attach" | **缺口，且是日常高频需求** |
+| 复位语义 | `monitor reset 0` / `reset halt` 两个方言 + 复位类型映射（`:38-65`） | Keil/IAR 的 Reset 配置矩阵（Core/Periph/Reset pin） | 中等（已有雏形，缺 UI 闭环） |
+| SWO / ITM / RTT | **无**（只有 DWT CYCCNT 测运行时间） | Cortex-Debug `swoConfig`、OpenOCD `itm`、J-Link RTT、Ozone 时间线 | **缺口，printf 调试只能占 UART** |
+| 半主机 semihosting | **无**（printf 走 UART 轮询） | pyOCD `-S`、OpenOCD `arm semihosting enable`、J-Link `monitor semihosting` | 缺口（可低成本补） |
+| live watch（运行中刷新） | **反向实现**：运行中勾选外设先排队，停点才挂（`peripherals_panel.cpp:598-620`） | Keil "Periodic Window Update"、Ozone "Live Watch"、Cortex-Debug `liveWatch` | 缺口 |
+| 外设寄存器视图 | 自研 SVD 面板，靠 watch 的"人工数组" `*(volatile unsigned(*)[N])addr` 取值 | QtC 调试器自带 SVD 外设视图；Keil/IAR 原生 SVD | 重复造轮子 + 取巧通道；建议评估复用 QtC 原生视图 |
+| RTOS 感知 | 无 | J-Link `-RTOS`、Cortex-Debug `rtos: FreeRTOS`、Keil RTX 视图 | 缺口（若目标用户跑 FreeRTOS 会是硬伤） |
+| 多探针 / 多核 | 单 `DebugServerSupervisor`、全局单例面板、单 RC | J-Link 多实例、Cortex-Debug 多核 launch 配置 | 缺口 |
+| 远程/外部 server | 仅 `localhost`；`--server` 只在 CLI | Cortex-Debug `servertype: external`、Ozone 远程 | 缺口（CI/HIL 场景需要） |
+| 烧录算法来源 | 依赖 gdbserver 自带 flash 算法（J-Link 自家库 / OpenOCD cfg / pyOCD pack） | 同上，主流也如此 | 无差距 |
+| 烧录校验 | `compare-sections` | Keil "Verify"、CubeProgrammer verify | 已对齐 |
+| 崩溃/异常定位 | 仅 `info registers pc` + `bt`（CLI） | Fault 解码（CFSR/HFSR/MMFAR/BFAR）、HardFault 栈回溯 | 缺口（对 MCU 调试很实用） |
+| 会话超时 | CLI 有，F5 无（A3） | 统一 | 已列 A3 |
+
+**结论**：底座（server 起停、端口顺延、load/verify、复位方言）是够用的；缺的是"日常调试三件套"——**attach、SWO/RTT、live watch**，以及"工程化"——**速率可配、错误码化、多会话**。
+
+---
+
+## 6. 与项目管理工具对比
+
+对标：**STM32CubeMX/CubeIDE（.ioc）**、**PlatformIO（platformio.ini）**、**Keil MDK（.uvprojx + RTE）**、**IAR EWARM**、**CMake Presets + CMake Tools**。
+
+| 维度 | McuPack 现状 | 对标做法 | 差距 |
+|---|---|---|---|
+| 工程真相源 | `mcupack/mcu_project.json`（生成器写、程序基本不读，A18） | `.ioc` 双向往返；`platformio.ini` 声明式，构建文件由工具生成 | **单向生成**是最大范式差距 |
+| 再生成 | 无；`--force` 全量覆盖（`file_writer.cpp:199-215`） | CubeMX 再生成保留 `USER CODE` 区；PIO 每次重建构建文件 | 用户改过的文件会被静默替换 |
+| 用户代码保护区 | 无 | CubeMX `/* USER CODE BEGIN */ … END */` | 缺口 |
+| 差异预览 | 无 | CubeMX 生成前提示"将覆盖 N 个文件" | 缺口 |
+| 器件库 | CMSIS-Pack（PDSC 索引 + pack 读取），自研 | CubeMX 自有 DB；PIO board manifest；Keil Pack | 方向正确，但**无 pack 升级/多 pack 共存策略** |
+| 板级抽象 | 无（LED 口/脚、UART 实例都是自由输入） | CubeMX pinout；PIO `board`；Zephyr devicetree | 缺口（重复配置、易错） |
+| 依赖/组件管理 | 无（vendor 源码一次性拷贝） | PIO lib registry；Keil RTE；CubeMX middleware | 缺口（HAL 无法升级） |
+| 构建变体 | debug / release 两个 preset | PIO `[env:...]` 任意多环境；CMake multi-config | 中等 |
+| 工程升级 | `schema = "mcupack/1"` 固定，旧工程只能"重生成"（`mcu_project_file.cpp:58-61`） | CubeMX/CubeIDE 有迁移向导 | 缺口，且会随版本累积成支持负担 |
+| 多工程/方案 | 无 | Keil 多 project 方案；PIO workspace | 缺口（低优先） |
+| 文件增删 | `file(GLOB src/user/*.c)` + `CONFIGURE_DEPENDS`（好设计） | PIO 自动扫 `src/` | 已对齐，保留 |
+| 预览/dry-run | CLI 有 dry-run（`debug_probe` 注释提到），生成器无 | `cmake --preset ... --dry-run` 概念 | 生成器应加 `--dry-run`/`--diff` |
+| 产物可视化 | `size` 打印 | Keil map 分析、PIO `pio run -t size`、bloaty | 可后置 |
+
+---
+
+## 7. 目标架构（不重写，只切缝）
+
+```
+tools/ (CLI)  ─────────────┐
+                           ▼
+ui/ (Qt Widgets 页面) ──► app/ (用例 + 渲染器 + 工程文件 + 设置)  ◄── ide/ (QtC 薄适配)
+                           │
+                           ▼
+                        infra/ (进程/文件/网络/pack/探针)  ◄──► domain/ (规则与数据)
+```
+
+关键切割点（按收益排序）：
+
+1. **`GeneratePipeline`**：`Validate → ResolveDevice → BuildLayout → RenderFiles → ProbeToolchain(async) → Commit`。
+   `render` 拆成 7 个 renderer（`cmake` / `presets` / `startup` / `main_reg` / `main_spl` / `main_ll` / `main_hal` / `partitions` / `readme`），每个 ≤150 行、纯函数、无 I/O；重复片段（UART 初始化、LED、delay）提成 helper。
+2. **`DebugScript` 值对象**：`{ commands, successMarkers, failMarkers, terminateOn }`，由每后端 `IDebugBackend` 生成；IDE 与 CLI 消费同一份。附带"三后端脚本快照测试"（纯字符串/结构断言）。
+3. **`IDebugBackend`**：`buildPlan()` / `resetCommands(type)` / `eraseCommands()` / `runCommands()` / `decodeOutput()` / `parseReady()`。新增后端只写一个类。
+4. **`Error` 类型**：`code` 枚举（用户可改 / 环境缺件 / 探针 / 网络 / 内部），UI 按 code 出"下一步"。
+5. **`SessionScope`**：外设面板、工具条、日志句柄都挂在 `RunControl` 作用域；删掉 `s_currentPanel` 这类全局。
+6. **`ProjectDocument`**：`read()/write()/applyTo(request)` 三件套，补齐 A18，并引入 `schemaVersion` + 迁移表。
+
+---
+
+## 8. 路线图（五个阶段，均可独立交付/回滚）
+
+> 原则：**先让护栏变严（用白名单锁住现状），再修 bug，再拆结构**。反过来做，拆完没有护栏接得住。
+> 每阶段结束都要能出包、能跑 `ctest`、能真机 F5。
+
+### M0 · 护栏先行（约 3~4 人日）
+
+- [ ] `test_layering` 加 §4.3 的新规则，生成 `baseline.json`（当前 88 个长函数、2 个巨模块入白名单）
+- [ ] 加"生成测试语义断言比例"检查（只告警，不阻塞）
+- [ ] CI：`cmake --build` + `ctest` + `clang-tidy`（只对 diff 文件，`readability-function-size`/`bugprone-*`）
+- [ ] `ctest -R layering` 进 pre-commit（可选）
+
+**验收**：CI 在 PR 上跑通；故意写一个 200 行函数 → 红；白名单里的条目数只能减。
+
+### M1 · P0/P1 真 Bug（约 6~8 人日）
+
+按依赖排序，每条都带回归测试：
+
+1. A1 多 target 的 Run/Debug（最先，因为它是"新功能完全不可用"）
+2. A2 `--run` 判据（三后端）+ 顺带 A18 的 CLI 侧一致性
+3. A3 三项设置：接线或下线（**禁止留"点了没用"的控件**）
+4. A4 日志解码
+5. A5 停止调试非阻塞
+6. A6 路径转义 + 把向导的非 ASCII 拦截降级为提示
+7. A9 `render` 去阻塞（依赖 M0 的"纯函数"断言）
+8. A10 defines/include 校验
+9. A12 分区页对齐 + 生成驱动错误位检查
+10. A14/A15/A11/A13（可并行，改动面小）
+
+**验收**：新增 10 条以上回归用例；三后端真机各跑一遍 F5/停止/重连；含空格/中文路径工程能生成+烧录。
+
+### M2 · 拆上帝（约 8~10 人日）
+
+- [ ] `render` 943 → `GeneratePipeline` + 7 个 renderer（**输出逐字节不变**，用 golden 守）
+- [ ] 断点监视 Python 移出 C++（资源文件）+ Python 单测 + A7/A8
+- [ ] `DebugScript` 抽取，IDE/CLI 收敛到一份；删除 `debug_probe` 里重复的拼装
+- [ ] `PeripheralsPanel` 拆为：`PeripheralListModel`（数据）/`PeripheralDetailView` / `PeripheralWatchBridge`（watch 通道）/`PeripheralWindowManager`（独立窗）
+- [ ] `TemplateCatalog` 数据外置为 JSON + schema
+- [ ] `debug_probe/main` 拆成 `MainFlow` / `ReadMemoryFlow` / `ArgumentParser`
+
+**验收**：`test_generator` 的 golden 全等通过（证明重构没改行为）；长函数白名单减少 ≥40%；ide 层首次有 offscreen smoke（RC 构建、命令拼装、面板生命周期）。
+
+### M3 · 能力对齐（选 3 项，约 10~15 人日）
+
+按"性价比 + 用户痛点"排序建议：
+
+1. **attach（不烧录）**：RC 增加"启动方式：下载并停 main / 下载并运行 / 仅连接" —— 直接复用现有 afterConnect 的分支，成本最低、收益最高。
+2. **适配器速率可配**：J-Link `-speed`、OpenOCD `adapter speed`、pyOCD `--frequency`；写进 `mcu_project.json` 的 `debug.speedKhz`。
+3. **live watch 的最小版**：停点外增加"手动刷新观察"（`-var-update` 在 halted 状态触发一次），替代"运行中排队"。
+4. （可选）SWO/ITM 或 RTT：需要 pack/器件侧支持，建议单独立项。
+5. （可选）Fault 解码视图：CFSR/HFSR/MMFAR/BFAR + 栈回溯，纯解析，成本可控。
+
+**验收**：每项有"真机 + QEMU"两条路径的验收记录；不支持的后端在 UI 上明确置灰（不是静默忽略）。
+
+### M4 · 项目管理产品化（约 10~15 人日）
+
+1. **再生成**：`ProjectDocument.applyTo(request)` + `--diff` 预览 + `USER CODE BEGIN/END` 保护区。
+2. **工程升级**：`schemaVersion` + 迁移表（`mcupack/1 → 2`），旧工程打开时提示"可升级/保持只读"。
+3. **板级预设**：内置若干常见板（LED/UART/时钟），减少自由输入错误（对齐 CubeMX pinout 的思路，但只做"预设"不做全功能 pinout）。
+4. **构建变体**：`release-size`（`-Os` + `--specs=nano.specs`）与 `debug` 并列，preset 自动带 `size`。
+
+**验收**：手改 `CMakeLists` 后在保护区外的改动被明确报告并保留；旧工程能平滑升级。
+
+---
+
+## 9. 新护栏细则（可直接落成测试）
+
+### 9.1 `test_layering` 增补
+
+```text
+[新增] 函数长度：按括号配对统计，>120 行 → 失败（白名单除外）
+[新增] 文件长度：.cpp >800 → 失败；renderer/data 目录 >300 → 失败
+[新增] 类内聚：私有方法 >25 / 成员 >12 / 类实现 >400 行 → 失败
+[新增] ui/、ide/ 禁止出现 QProcess、QFile、QSettings 直接使用（经 app/infra）
+[新增] app/render/* 禁止出现 QProcess / QFile / QDir(创建) / QTemporaryFile
+[新增] i18n 决策落地后二选一：不做 → 禁止 tr()；做 → 禁止裸中文 UI 字面量（白名单过渡）
+[保留] 分层 include、页面不碰 QSettings、插件入口只装配、公有方法 ≤12
+```
+
+### 9.2 生成物检查（不需要编译）
+
+- 解析生成的 `CMakeLists.txt`：target 名、`target_compile_definitions` 条目、include 目录、`SUFFIX`、`add_custom_command` 数量。
+- 解析 `.ld`：段名/地址/长度、`__MCUPACK_ACTIVE_BASE`、栈顶符号。
+- 解析 `startup.c`：向量表条数 == `interruptCount`，`weak` 别名数量。
+- JSON：字段齐全 + 类型 + 范围（替代 A18/A19 的手工核）。
+
+### 9.3 真机/HIL 冒烟（可夜间跑）
+
+- QEMU（已有 `tests/host_sim`）跑：烧录→停 main→单步→继续→停止。
+- 真机（可选 CI runner）：F103ZE + ST-Link，跑 pyOCD/J-Link/OpenOCD 三后端 × {停 main, 复位运行} 六格。
+
+### 9.4 性能预算
+
+- 向导"完成"到"文件落盘" < 200 ms（不含异步探测）。
+- 停止调试返回 < 50 ms（进程回收在后台）。
+- 外设面板停点刷新 < 30 ms（当前 50 ms 合并定时器，够用）。
+
+---
+
+## 10. 风险与回滚
+
+| 风险 | 说明 | 对策 |
+|---|---|---|
+| 重构改变生成文本 | 用户会看到 diff 噪音，历史工程与新工程不一致 | M2 强制"逐字节不变"golden；文本变化必须走单独 PR 并写 CHANGELOG |
+| QtC API 变动 | ide 层强依赖 `CMakeBuildConfiguration` 等非稳定 API | ide 层保持薄壳 + 每个 API 调用点写"为什么这么调"（已有惯例，继续）；加版本兼容宏 |
+| 删除全局单例引发连锁 | `s_currentPanel` 被格式动作依赖 | 先加"会话作用域包装"再删全局，分两次提交 |
+| `--force` 语义变化 | 用户习惯"全量覆盖" | 新增 `--regenerate` 新模式，`--force` 保留旧语义并在 UI 明确区分 |
+| 真机不可用 | 评审环境无探针 | 所有验收都要有"QEMU 可复现"的替代断言，避免"只能真机验" |
+
+---
+
+## 附录 A · 问题索引（按文件）
+
+| 文件 | 相关问题 |
+|---|---|
+| `src/app/project_generator.cpp` | A9(:367)、A10(:416-417)、A18(:1002)、render 943 行(:104) |
+| `src/app/project_renderer.cpp` | A10(:1598-1603)、A12(:1394-1459)、A20(:628,757)、多 target(:1564-1581) |
+| `src/app/mcu_project_file.cpp` | A18(:40-123)、A19(:16-20) |
+| `src/app/template_catalog.cpp` | B12(:141-389) |
+| `src/domain/partitions.cpp` | A12(:11,:68,:87) |
+| `src/infra/debugserver/debug_server_supervisor.cpp` | A2(:71-82,484-522)、A4(:458-463,721)、A5(:665-705,750-773)、A6(:316,:325)、A3(:405-406) |
+| `src/infra/debugserver/debug_server_supervisor.cpp:145-178` | OpenOCD 家族映射不全：H 只认 H7（缺 H5）、`openocdFlashDriver` 缺 G0/G4/H5/U5 等（`openocdTargetConfig`/`openocdFlashDriver` 只覆盖部分系列） |
+| `src/ide/mcurunconfigurationfactory.cpp` | A1(:229)、A3(:272-535)、A7/A8(Python 脚本) |
+| `src/ide/mcurunconfiguration.cpp` | A1(:253-256,303-307)、A3(:267,280-281) |
+| `src/ide/kit_setup/mcu_kit_setup.cpp` | A14(:345)、A15(:230-232)、A16(:425-437)、A17(:477-482) |
+| `src/ide/peripherals_panel.cpp` | A13(:166,858,866-897)、上帝类(:188-862) |
+| `src/ui/wizard/partition_bar.cpp` | A11(:122-156,158-196) |
+| `src/ui/wizard/project_page.cpp` | A6 的"绕过"(:36-43,:69)、B11 |
+| `src/tools/debug_probe/main.cpp` | A2(:677-700)、B1、main 459 行(:249) |
+| `tests/test_layering.cpp` | §4.2 盲点(:118,:133,:164-190,:301-324) |
+| `tests/CMakeLists.txt` | B5（无 ide 目标） |
+| `src/CMakeLists.txt` | B7(:306-314)、B9(:291) |
+
+## 附录 B · 新增文件建议（本阶段不落地）
+
+```text
+src/app/render/                  # render 拆分（M2）
+src/app/debug_script.{h,cpp}     # DebugScript + IDebugBackend（M2）
+src/domain/error.{h,cpp}         # 统一错误码（M1/M2）
+src/app/project_document.{h,cpp} # read/write/applyTo + schemaVersion（M4）
+src/resources/bp_watch.py        # 断点监视脚本（M2）
+src/resources/peripheral_catalog.json  # 外设/HAL 映射数据（M2）
+tests/test_ide_smoke.cpp         # ide 薄壳 offscreen smoke（M2）
+tests/data/golden/               # 生成物 golden（M2）
+docs/adr/ docs/plan/ docs/guides # 文档拆分（M4）
+```
+
+---
+
+## 附录 C · 评审中确认的"不要动"的好设计
+
+1. `file_writer` 的事务写入与"文件身份核对"回滚 —— 是同类工具里少见的严谨。
+2. `test_layering` 的方向（用测试守架构）—— 只需升级度量，不要废掉。
+3. preset 接管绕过 QtC 的 NMake 陷阱 —— 请把这套知识写进 ADR，否则下一个维护者会再踩一遍。
+4. `file(GLOB ... CONFIGURE_DEPENDS)` 的用户源码目录 —— 让"加文件不用改构建"成立。
+5. `pack_archive` 的 zip-slip 防护与"外部解压工具回退"策略。
+6. 调试命令里大量"真机实测"注释 —— 这是本项目最贵的资产，重构时**连同注释一起搬**。
+
+---
+
+## 附录 D · 一句话执行建议
+
+如果只能做三件事：**修 A1（多 target 的 F5）**、**把 A3 的"假开关"全部接线或下线**、**给 `render` 加"无 I/O"断言并异步化探测**。这三件做完，用户可感知的"说了不算"问题基本清零，再谈重构与对标。

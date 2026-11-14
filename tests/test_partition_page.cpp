@@ -135,6 +135,17 @@ void TestPartitionPage::otaPresetSplitsRemainderIntoTwoApps()
     QCOMPARE(layout.partitions.at(2).start, 0x08042000u);
     QCOMPARE(layout.partitions.at(2).size, 0x3E000u);
 
+    // M70-④：BOOT + 恰两 App = 多 target——「启动镜像」下拉禁用（产物无歧义），
+    // 状态行写明三产物与 src/boot、src/app 两个用户代码目录
+    auto *active2 = page.findChild<QComboBox *>(QStringLiteral("partitionActive"));
+    QVERIFY(active2);
+    QVERIFY(!active2->isEnabled());
+    auto *state2 = page.findChild<QLabel *>(QStringLiteral("partitionState"));
+    QVERIFY(state2);
+    QVERIFY(state2->text().contains(QStringLiteral("多 target")));
+    QVERIFY(state2->text().contains(QStringLiteral("boot.elf")));
+    QVERIFY(state2->text().contains(QStringLiteral("src/app")));
+
     QVERIFY(page.isComplete());
 }
 

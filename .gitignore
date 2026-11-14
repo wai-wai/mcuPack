@@ -34,3 +34,6 @@ build-t.log
 # 系统
 Thumbs.db
 desktop.ini
+
+# 用户提供的实跑参考工程（第三方，不入库）
+参考/

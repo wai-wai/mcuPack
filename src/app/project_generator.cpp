@@ -660,8 +660,23 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
         }
     }
 
+    // M70-④：布局含 BOOT + 恰好两个 App 分区 → 单工程多 target（boot/app_a/app_b），
+    // 用户只改 src/boot/ 与 src/app/ 两套源码目录；启动镜像下拉的语义被三目标取代。
+    bool multiTarget = false;
+    if (!req.partitions.isEmpty()) {
+        int bootCount = 0;
+        int appCount = 0;
+        for (const auto &p : req.partitions.partitions) {
+            if (p.kind == Domain::PartitionKind::Boot)
+                ++bootCount;
+            else if (p.kind == Domain::PartitionKind::App)
+                ++appCount;
+        }
+        multiTarget = bootCount >= 1 && appCount == 2;
+    }
+
     QString mainSrc;
-    if (bootActive) {
+    if (bootActive && !multiTarget) {
         mainSrc = ProjectRenderer::bootMainSource(headerName);
     } else {
     switch (req.kind) {
@@ -689,10 +704,17 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
     // M68-②：分区工程额外带 src/partitions.c（.partition_table 常量定义）——
     // 必须在 CMakeLists 渲染前进 extraSources，显式列表才收得到；
     // 同时把 src/ 加进头目录（partitions.h 被 boot 跳转样板/用户代码直接 include）
+    QStringList bootExtraSources;
     if (!req.partitions.isEmpty()) {
-        extraSources << QStringLiteral("src/partitions.c");
         if (!extraIncludeDirs.contains(QStringLiteral("src")))
             extraIncludeDirs << QStringLiteral("src");
+        if (multiTarget) {
+            // M70-④：分区三件套只归 boot 目标（app 不查表不写表）；
+            // vendor 源（hal_msp 等）留在 extraSources 归 app 目标
+            bootExtraSources << QStringLiteral("src/partitions.c");
+        } else {
+            extraSources << QStringLiteral("src/partitions.c");
+        }
         // M68-③：有参数区就带运行期活动镜像表的读/写实现；F1 家族再加内置
         // Flash 驱动（页擦 + 半字编程，强符号覆盖 weak 钩子）——其它家族
         // save 返回 -1，load 纯读不受影响。
@@ -704,9 +726,15 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
             }
         }
         if (hasParam) {
-            extraSources << QStringLiteral("src/partition_store.c");
-            if (family.key == QStringLiteral("f1"))
-                extraSources << QStringLiteral("src/partition_flash_f1.c");
+            if (multiTarget) {
+                bootExtraSources << QStringLiteral("src/partition_store.c");
+                if (family.key == QStringLiteral("f1"))
+                    bootExtraSources << QStringLiteral("src/partition_flash_f1.c");
+            } else {
+                extraSources << QStringLiteral("src/partition_store.c");
+                if (family.key == QStringLiteral("f1"))
+                    extraSources << QStringLiteral("src/partition_flash_f1.c");
+            }
         }
     }
 
@@ -714,24 +742,71 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
     GenerationRequest presetReq = req;
     presetReq.warnLevel = warnLevel;
 
-    QVector<Infra::TextFile> files{
-        {QStringLiteral("ld/") + ldName, ld},
-        {QStringLiteral("src/startup.c"), ProjectRenderer::startupSources(vectors, dev->name)},
-        {QStringLiteral("src/system_clock.c"), coreProfile->systemClockSource(runtimeHeader, req.hseHz)},
-        {QStringLiteral("src/syscalls.c"),
-         ProjectRenderer::syscallsSource(*coreProfile, runtimeHeader, req.printfUart, &res.warnings)},
-        {QStringLiteral("src/user/main.c"), mainSrc},
-        {QStringLiteral("CMakeLists.txt"),
-         ProjectRenderer::cmakeListsSource(projectName, defines, extraSources, extraIncludeDirs)},
-        {QStringLiteral("CMakePresets.json"),
-         ProjectRenderer::presetsSource(projectName, presetReq, coreCpu,
-                                        coreProfile->processor(), useNano, useNosys)},
-        {QStringLiteral("README.md"),
-         ProjectRenderer::readmeSource(projectName, dev->name,
-                                      dev->packName + QLatin1Char('@') + dev->packVersion,
-                                      spec.displayName, peripheralCount,
-                                      spec.kind == TemplateKind::Reg)}
-    };
+    // M70-④：多 target 的 ld 三份——每 target 一份，ACTIVE anchor 各指各的分区
+    //（system_clock 的 __MCUPACK_ACTIVE_BASE 随链接脚本自动落到正确基址，源码不用动）
+    QVector<Infra::TextFile> files;
+    QString mainPath = QStringLiteral("src/user/main.c");
+    QString cmakeLists;
+    if (multiTarget) {
+        auto layoutFor = [&req](const QString &active) {
+            Domain::PartitionLayout l = req.partitions;
+            l.activeImage = active;
+            return l;
+        };
+        QString bootName;
+        QVector<QString> appNames;
+        for (const auto &p : req.partitions.partitions) {
+            if (p.kind == Domain::PartitionKind::Boot && bootName.isEmpty())
+                bootName = p.name;
+            else if (p.kind == Domain::PartitionKind::App)
+                appNames.append(p.name);
+        }
+        QString ldError;
+        const QString bootLd = Domain::LdScriptBuilder::buildForLayout(
+            *dev, layoutFor(bootName), &ldError, req.stackSize, req.heapSize,
+            ramSizeOverride, useRam2);
+        const QString appALd = Domain::LdScriptBuilder::buildForLayout(
+            *dev, layoutFor(appNames.at(0)), &ldError, req.stackSize, req.heapSize,
+            ramSizeOverride, useRam2);
+        const QString appBLd = Domain::LdScriptBuilder::buildForLayout(
+            *dev, layoutFor(appNames.at(1)), &ldError, req.stackSize, req.heapSize,
+            ramSizeOverride, useRam2);
+        if (bootLd.isEmpty() || appALd.isEmpty() || appBLd.isEmpty()) {
+            res.message = QStringLiteral("生成链接脚本失败：%1").arg(ldError);
+            return res;
+        }
+        files.append({QStringLiteral("ld/boot.ld"), bootLd});
+        files.append({QStringLiteral("ld/app_a.ld"), appALd});
+        files.append({QStringLiteral("ld/app_b.ld"), appBLd});
+        mainPath = QStringLiteral("src/app/main.c");
+        cmakeLists = ProjectRenderer::cmakeListsMultiTargetSource(
+            projectName, defines, extraIncludeDirs, bootExtraSources, extraSources);
+        // boot 的 main 单独落 src/boot/main.c
+        files.append({QStringLiteral("src/boot/main.c"),
+                      ProjectRenderer::bootMainSource(headerName)});
+    } else {
+        files.append({QStringLiteral("ld/") + ldName, ld});
+        cmakeLists = ProjectRenderer::cmakeListsSource(projectName, defines, extraSources,
+                                                       extraIncludeDirs);
+    }
+
+    files.append({QStringLiteral("src/startup.c"), ProjectRenderer::startupSources(vectors, dev->name)});
+    files.append({QStringLiteral("src/system_clock.c"),
+                  coreProfile->systemClockSource(runtimeHeader, req.hseHz)});
+    files.append({QStringLiteral("src/syscalls.c"),
+                  ProjectRenderer::syscallsSource(*coreProfile, runtimeHeader, req.printfUart,
+                                                  &res.warnings)});
+    files.append({mainPath, mainSrc});
+    files.append({QStringLiteral("CMakeLists.txt"), cmakeLists});
+    files.append({QStringLiteral("CMakePresets.json"),
+                  ProjectRenderer::presetsSource(projectName, presetReq, coreCpu,
+                                                 coreProfile->processor(), useNano, useNosys,
+                                                 multiTarget ? QString() : ldName)});
+    files.append({QStringLiteral("README.md"),
+                  ProjectRenderer::readmeSource(projectName, dev->name,
+                                                dev->packName + QLatin1Char('@') + dev->packVersion,
+                                                spec.displayName, peripheralCount,
+                                                spec.kind == TemplateKind::Reg)});
     files += vendorFiles;
     if (!req.partitions.isEmpty()) {
         files.append({QStringLiteral("src/partitions.h"),
@@ -917,7 +992,11 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
     tool[QStringLiteral("capabilities")] = QJsonArray::fromStringList(tcReport.capabilities);
     root[QStringLiteral("toolchain")] = tool;
     QJsonObject ldObj;
-    ldObj[QStringLiteral("script")] = QStringLiteral("ld/%1").arg(ldName);
+    // M70-④：多 target 无单一 script——留档给 boot.ld（三份 ld 都在 ld/ 下，
+    // 各 target 由 CMakeLists 的 target_link_options 各挂各的）
+    ldObj[QStringLiteral("script")] = QStringLiteral("ld/%1").arg(multiTarget
+                                                                      ? QStringLiteral("boot.ld")
+                                                                      : ldName);
     ldObj[QStringLiteral("stackSize")] = static_cast<double>(req.stackSize);
     ldObj[QStringLiteral("heapSize")] = static_cast<double>(req.heapSize);
     // v2.48 M64-④⑤：留档（重新生成回显用）

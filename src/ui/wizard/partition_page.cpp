@@ -553,15 +553,36 @@ void PartitionPage::refreshState()
     }
 
     quint32 total = 0;
-    for (const auto &p : std::as_const(layout.partitions))
+    int bootCount = 0;
+    int appCount = 0;
+    for (const auto &p : std::as_const(layout.partitions)) {
         total += p.size;
+        if (p.kind == Domain::PartitionKind::Boot)
+            ++bootCount;
+        else if (p.kind == Domain::PartitionKind::App)
+            ++appCount;
+    }
+    // M70-④：BOOT + 恰两个 App → 单工程多 target（boot/app_a/app_b），产物无歧义，
+    // 「启动镜像」下拉的语义被三目标取代——禁用并在状态行说明
+    const bool multiTarget = bootCount >= 1 && appCount == 2;
+    m_active->setEnabled(!multiTarget);
     m_layoutOk = true;
-    m_state->setText(tr("🟢 %1 个分区共 %2 KB / 代码区 %3 KB；启动镜像 %4。"
-                        "生成时链接脚本按分区改写，并额外产出 src/partitions.h。")
-                         .arg(layout.partitions.size())
-                         .arg(total / 1024)
-                         .arg(m_device.codeSizeBytes() / 1024)
-                         .arg(layout.activeImage));
+    if (multiTarget) {
+        m_state->setText(tr("🟢 %1 个分区共 %2 KB / 代码区 %3 KB；多 target：boot.elf /"
+                            " app_a.elf / app_b.elf 一次编出（应用源码同时链两个 App 槽，"
+                            "产物无歧义，启动镜像不用选）。用户代码只放 src/boot/ 与"
+                            " src/app/ 两个目录。")
+                             .arg(layout.partitions.size())
+                             .arg(total / 1024)
+                             .arg(m_device.codeSizeBytes() / 1024));
+    } else {
+        m_state->setText(tr("🟢 %1 个分区共 %2 KB / 代码区 %3 KB；启动镜像 %4。"
+                            "生成时链接脚本按分区改写，并额外产出 src/partitions.h。")
+                             .arg(layout.partitions.size())
+                             .arg(total / 1024)
+                             .arg(m_device.codeSizeBytes() / 1024)
+                             .arg(layout.activeImage));
+    }
     m_state->setStyleSheet(QStringLiteral("color:#1e8449;"));
     emit completeChanged();
 }

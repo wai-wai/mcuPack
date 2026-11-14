@@ -67,12 +67,14 @@ void TestRenderer::presetsToggleNanoAndNosys()
     req.gccDir = QStringLiteral("C:/gcc");
     const Domain::CM3F1Profile profile;
     const QString off = ProjectRenderer::presetsSource(
-        QStringLiteral("p"), req, QStringLiteral("cortex-m3"), profile.processor(), false, false);
+        QStringLiteral("p"), req, QStringLiteral("cortex-m3"), profile.processor(), false, false,
+        QStringLiteral("p"));
     QVERIFY(off.contains(QStringLiteral("\"MCU_USE_NANO\": \"OFF\"")));
     QVERIFY(off.contains(QStringLiteral("\"MCU_USE_NOSYS\": \"OFF\"")));
 
     const QString on = ProjectRenderer::presetsSource(
-        QStringLiteral("p"), req, QStringLiteral("cortex-m3"), profile.processor(), true, true);
+        QStringLiteral("p"), req, QStringLiteral("cortex-m3"), profile.processor(), true, true,
+        QStringLiteral("p"));
     QVERIFY(on.contains(QStringLiteral("\"MCU_USE_NANO\": \"ON\"")));
     QVERIFY(on.contains(QStringLiteral("\"MCU_USE_NOSYS\": \"ON\"")));
 }
@@ -84,12 +86,14 @@ void TestRenderer::presetsOmitNinjaWhenNotGiven()
     req.gccDir = QStringLiteral("C:/gcc");
     const Domain::CM3F1Profile profile;
     QVERIFY(!ProjectRenderer::presetsSource(QStringLiteral("p"), req, QStringLiteral("cortex-m3"),
-                                            profile.processor(), true, true)
+                                            profile.processor(), true, true,
+                                            QStringLiteral("p"))
                  .contains(QStringLiteral("CMAKE_MAKE_PROGRAM")));
 
     req.ninjaPath = QStringLiteral("D:/Qt/Tools/Ninja/ninja.exe");
     QVERIFY(ProjectRenderer::presetsSource(QStringLiteral("p"), req, QStringLiteral("cortex-m3"),
-                                           profile.processor(), true, true)
+                                           profile.processor(), true, true,
+                                           QStringLiteral("p"))
                 .contains(QStringLiteral("CMAKE_MAKE_PROGRAM")));
 }
 
@@ -188,7 +192,8 @@ void TestRenderer::presetsEscapeUserStrings()
     req.optLevelDebug = QStringLiteral("-Og");
     const Domain::CM3F1Profile profile;
     const QString presets = ProjectRenderer::presetsSource(
-        QStringLiteral("we\"ird"), req, QStringLiteral("cortex-m3"), profile.processor(), true, true);
+        QStringLiteral("we\"ird"), req, QStringLiteral("cortex-m3"), profile.processor(), true,
+        true, QStringLiteral("we\"ird.ld"));
     QVERIFY(presets.contains(QStringLiteral("\"displayName\": \"we\\\"ird (Debug)\"")));
     QVERIFY(presets.contains(QStringLiteral("\"displayName\": \"we\\\"ird (Release)\"")));
     QVERIFY(presets.contains(QStringLiteral("\"MCU_GCC_DIR\": \"C:/my gcc\"")));

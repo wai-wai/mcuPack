@@ -4,7 +4,7 @@ Qt Creator 20.0.2 的 CMSIS-Pack 单片机插件（工程名 `McuPack`）。
 
 目标：在 Qt Creator 里"选芯片 → 一键生成工程 → 一键编译 → 一键烧录/调试"，不捆绑工具链、不依赖 Keil，Packs 走在线商店按需下载。
 
-## 当前状态（2026-11-13）
+## 当前状态（2026-11-14）
 
 | 模块 | 状态 |
 |---|---|
@@ -22,6 +22,7 @@ Qt Creator 20.0.2 的 CMSIS-Pack 单片机插件（工程名 `McuPack`）。
 | **环境诊断 `EnvironmentCheck`** | ✅ 13 项分级（Error 阻断 / Warn 只提示），工具链三项来自 `ToolchainProbe`，工具菜单与设置页共用；**M61 起在 worker 线程跑**（GUI 只取设置快照，弹窗在 `finished` 之后） |
 | **工具根自动探测** | ✅ 设置项 → 环境变量 `MCUPACK_TOOLS_ROOT` → 扫常见位置（含 `sdk/gcc-*` 即命中） |
 | 单测基线（Qt Test + ctest） | ✅ **14 个用例组、244 例全部通过、0 skip**（domain 28 / generator 61 / settings 16 / pack_locator 10 / debugserver 18 / probedetector 19 / locator 9 / renderer 14 / **core_profile 19** / usecases 17 / settings_ui 7 / layering 10 / partition_page 8 / project_page 8；计数取 Qt Test 的 `Totals` 行，含 init/cleanup）；`debugserver` 18 例里**只有 2 例真起 `cmd` 假 server**（ready+回收 / 静默超时+回收），其余是纯函数与幂等断言；`core_profile` 覆盖 CM3-F1 与 CM4-F4 两个真档案 + 假档案（零改动换内核）；夹具已入库 `tests/data/`；`PackArchive`/`PdscReader` 三道上限各有判红用例；`settings_ui` 用 offscreen 平台**真建控件树**（真 setValue / 真 apply → 读 `SettingsStore` 断言字段落地），`layering` 扫源码断言分层并做过反向验证（注入一条 coreplugin include 立刻红），其中的 `noGodClasses()` 还断言「任何类公有方法 ≤ 12」（反向验证：给 `LogOptions` 注入 13 个假方法立刻红）；`tests/host_sim -Clock` 真跑时钟失败分支 |
+| **boot+app 多 target 生成（v2.58 M70-④）** | ✅ 分区布局含 BOOT+双 App → 单工程三目标 boot/app_a/app_b（各链各的 ld，app_a 输出名=工程名接上 F5）；boot 跳转前全量清理（SysTick/NVIC/RCC 外设时钟/时钟树回 HSI + FAULTMASK/CONTROL/PRIMASK 复位态）——与实跑参考工程序列对齐；用户代码只放 src/boot/ 与 src/app/ 两个目录 |
 | 产物路径 | ✅ `.elf` 后缀由 `set_target_properties` 给定（工具链文件里设 `CMAKE_EXECUTABLE_SUFFIX` 会被 CMake 清掉）；Run 配置先问 `BuildTargetInfo::targetFilePath`，拿不到再退化试 `.elf`/无后缀。证据：`build stm32f103ze.elf:`（ninja）+ FileAPI `artifacts:["stm32f103ze.elf"]` |
 | 用例层（§5.2） | ✅ `app/use_cases/`：`createProject`（含"哪个文件算工程"的规则）、`scanDevicePacks` / `loadDeviceIndex`、`runSelfCheck`（结论措辞与分级只在一处）。向导工厂、两个 pack 线程壳、菜单诊断、设置页诊断全部改成调它们，不是"建了没人用" |
 | 生成器拆分（v2.31） | ✅ `project_generator.cpp` 1001 行按职责切开：编排 339（`app/project_generator`）、渲染 719（`app/project_renderer`，纯函数，输入输出全是值）、写盘 44（`infra/fs/file_writer`）。新增 `test_renderer` 6 例直接断言单文件内容（preset 的 MCU_USE_NANO、CMakeLists 的 ELF 后缀、ledPort 为空时不生成点灯代码），不再需要生成整个工程 |

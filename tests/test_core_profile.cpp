@@ -462,7 +462,8 @@ void TestCoreProfile::presetsConsumeProcessorProfile()
     GenerationRequest req;
     req.gccDir = QStringLiteral("C:/gcc");
     const QString presets = ProjectRenderer::presetsSource(
-        QStringLiteral("p"), req, QStringLiteral("cortex-m4"), fake.processor(), true, true);
+        QStringLiteral("p"), req, QStringLiteral("cortex-m4"), fake.processor(), true, true,
+        QStringLiteral("p"));
     QVERIFY(presets.contains(QStringLiteral("\"MCU_CPU\": \"cortex-m4\"")));
     QVERIFY(presets.contains(QStringLiteral("\"MCU_FPU\": \"fpufv4-sp-d16\"")));
     QVERIFY(presets.contains(QStringLiteral("\"MCU_FLOAT_ABI\": \"hard\"")));

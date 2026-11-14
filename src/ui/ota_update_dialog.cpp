@@ -280,6 +280,33 @@ void OtaUpdateDialog::onProcessFinished(int exitCode, QProcess::ExitStatus statu
         }
         m_step = Step::Idle;
         m_updateBtn->setEnabled(true);
+        // M70-④：多 target 工程（boot/app_a/app_b）的镜像按槽名预填——
+        // 生成器把 app_b.bin / app_a.bin 落在 build/debug/，这里能猜中就少敲一步；
+        // 猜不中留空让用户手选（单 target 工程本来就要手选）。
+        if (m_imagePath->text().trimmed().isEmpty()) {
+            const QString base = QDir(m_projectDir->text().trimmed())
+                                     .filePath(QStringLiteral("build/debug"));
+            // 备用槽分区名（如 OTA_B）尾字母 ↔ 镜像名配对：A1 后主应用（app_a）
+            // 输出名=工程名，app_b 固定名——两个候选都探，对不上就退而取第一个
+            // 存在的（让用户核对，别悄悄不填）
+            const QChar slot = m_plan->backupName.right(1).toLower().at(0);
+            const QString projBin = QDir(base).filePath(m_project.projectName
+                                                            + QStringLiteral(".bin"));
+            QString guessed;
+            for (const QString &cand : { projBin,
+                                         QDir(base).filePath(QStringLiteral("app_b.bin")) }) {
+                if (!QFileInfo::exists(cand))
+                    continue;
+                if (cand.endsWith(QStringLiteral("app_b.bin")) == (slot == QLatin1Char('b'))) {
+                    guessed = cand;
+                    break;
+                }
+                if (guessed.isEmpty())
+                    guessed = cand;
+            }
+            if (!guessed.isEmpty())
+                m_imagePath->setText(QDir(base).filePath(guessed));
+        }
         const QString tableState = m_plan->fromTable
             ? tr("运行期表有效（seq=%1）").arg(m_plan->nextSeq - 1)
             : tr("无有效运行期表（首次更新，boot 回落第一个 App）");

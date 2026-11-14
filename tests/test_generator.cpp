@@ -590,6 +590,22 @@ void GeneratorTests::bootActiveProjectReplacesMainWithJump()
     QVERIFY(mainC.contains(QStringLiteral("__set_MSP")));
     QVERIFY(mainC.contains(QStringLiteral("boot_fail")));
 
+    // M70-④⑨：跳转前清硬件——停 SysTick / NVIC 全关 / RCC 外设时钟全清 / 时钟树回复位，
+    // PRIMASK 恢复复位态；清理必须发生在换栈之前
+    QVERIFY(mainC.contains(QStringLiteral("boot_deinit();")));
+    QVERIFY(mainC.contains(QStringLiteral("SysTick->CTRL = 0u;")));
+    QVERIFY(mainC.contains(QStringLiteral("NVIC->ICER[i] = 0xFFFFFFFFu;")));
+    QVERIFY(mainC.contains(QStringLiteral("RCC->APB1ENR = 0u;")));
+    QVERIFY(mainC.contains(QStringLiteral("RCC->APB2ENR = 0u;")));
+    QVERIFY(mainC.contains(QStringLiteral("RCC->AHBENR  = 0u;")));
+    QVERIFY(mainC.contains(QStringLiteral("RCC->CFGR = 0u;")));
+    QVERIFY(mainC.contains(QStringLiteral("RCC->CR |= RCC_CR_HSION;")));   // 实跑序列：先开 HSI
+    QVERIFY(mainC.contains(QStringLiteral("__set_FAULTMASK(0);")));        // 故障掩码复位态
+    QVERIFY(mainC.contains(QStringLiteral("__set_CONTROL(0);")));          // 切回 MSP
+    QVERIFY(mainC.contains(QStringLiteral("__enable_irq()")));
+    QVERIFY(mainC.indexOf(QStringLiteral("boot_deinit();"))
+            < mainC.indexOf(QStringLiteral("__set_MSP(sp);")));
+
     // 分区头给出表类型与表符号（boot/app 共享同一份事实）
     const QString ph = readFile(tmp.path() + QStringLiteral("/src/partitions.h"));
     QVERIFY(ph.contains(QStringLiteral("mcupack_partition_table_t")));
@@ -666,12 +682,44 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
         QVERIFY(cm.contains(QStringLiteral("src/partition_store.c")));
         QVERIFY(cm.contains(QStringLiteral("src/partition_flash_f1.c")));
 
-        // boot 跳转样板：运行期表指定的 App 优先，回落第一个 App
-        const QString mainC = readFile(tmp.path() + QStringLiteral("/src/user/main.c"));
+        // boot 跳转样板：运行期表指定的 App 优先，回落第一个 App。
+        // M70-④：boot+双 App 布局触发多 target——样板落 src/boot/main.c
+        const QString mainC = readFile(tmp.path() + QStringLiteral("/src/boot/main.c"));
         QVERIFY(mainC.contains(QStringLiteral("#ifdef MCUPACK_RT_BASE")));
         QVERIFY(mainC.contains(QStringLiteral("mcupack_rt_load(&rt)")));
         QVERIFY(mainC.contains(QStringLiteral("wanted = rt.active;")));
         QVERIFY(mainC.contains(QStringLiteral("if (app == 0)")));
+
+        // M70-④ 多 target：三目标 CMakeLists + 三份 ld + preset 不挂全局 MCU_LD_SCRIPT
+        QVERIFY(cm.contains(QStringLiteral("add_executable(boot")));
+        QVERIFY(cm.contains(QStringLiteral("add_executable(app_a")));
+        QVERIFY(cm.contains(QStringLiteral("add_executable(app_b")));
+        QVERIFY(cm.contains(QStringLiteral("src/boot/main.c")));
+        QVERIFY(cm.contains(QStringLiteral("src/app/main.c")));
+        // A1：app_a（主应用）输出名=工程名（req.projectName 空 → 器件名小写），
+        // F5 的 buildKey/产物定位零适配接上
+        QVERIFY(cm.contains(QStringLiteral("OUTPUT_NAME \"%1\"")
+                                .arg(QStringLiteral("stm32f103ze"))));
+        QVERIFY(cm.contains(QStringLiteral("-T \"${CMAKE_CURRENT_SOURCE_DIR}/ld/boot.ld\"")));
+        QVERIFY(cm.contains(QStringLiteral("-T \"${CMAKE_CURRENT_SOURCE_DIR}/ld/app_a.ld\"")));
+        QVERIFY(cm.contains(QStringLiteral("-T \"${CMAKE_CURRENT_SOURCE_DIR}/ld/app_b.ld\"")));
+        QVERIFY(!cm.contains(QStringLiteral("src/user/main.c")));
+        QVERIFY(QFileInfo::exists(tmp.path() + QStringLiteral("/ld/boot.ld")));
+        QVERIFY(QFileInfo::exists(tmp.path() + QStringLiteral("/ld/app_a.ld")));
+        QVERIFY(QFileInfo::exists(tmp.path() + QStringLiteral("/ld/app_b.ld")));
+        QVERIFY(QFileInfo::exists(tmp.path() + QStringLiteral("/src/app/main.c")));
+        const QString ldA = readFile(tmp.path() + QStringLiteral("/ld/app_a.ld"));
+        QVERIFY(ldA.contains(QStringLiteral("__MCUPACK_ACTIVE_BASE = __OTA_A_BASE;")));
+        const QString ldB = readFile(tmp.path() + QStringLiteral("/ld/app_b.ld"));
+        QVERIFY(ldB.contains(QStringLiteral("__MCUPACK_ACTIVE_BASE = __OTA_B_BASE;")));
+        const QString presets = readFile(tmp.path() + QStringLiteral("/CMakePresets.json"));
+        QVERIFY(!presets.contains(QStringLiteral("MCU_LD_SCRIPT")));
+        // 分区三件套只归 boot 目标；vendor 源归 app 目标（这里 reg 模板无 vendor，间接验）
+        const int bootSeg = cm.indexOf(QStringLiteral("add_executable(boot"));
+        const int appSeg = cm.indexOf(QStringLiteral("add_executable(app_a"));
+        QVERIFY(cm.indexOf(QStringLiteral("src/partition_store.c")) < appSeg);
+        QVERIFY(cm.indexOf(QStringLiteral("src/app/main.c")) > appSeg);
+        Q_UNUSED(bootSeg);
     }
 
     // 同布局换 F4：store 在（load 纯读可用），F1 驱动不在

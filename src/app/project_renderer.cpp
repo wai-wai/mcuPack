@@ -1121,7 +1121,8 @@ QString partitionsTableSource(const Domain::PartitionLayout &layout)
 }
 
 // M68-②：boot 跳转样板（启动镜像 = Boot 分区时替换常规 main.c）。
-// 关中断 → 分区表找第一个 App → 校验初始 SP / Reset 向量 → VTOR → 换栈跳转。
+// 关中断 → 分区表找活动 App → 校验初始 SP / Reset 向量 → boot_deinit 清硬件
+// （停 SysTick/NVIC 全关/RCC 外设时钟全清/时钟树回复位，M70-④⑨）→ VTOR → 换栈跳转。
 // 双 App 的 active 切换与 CRC 校验随 M68-③ 的运行期分区表落地。
 QString bootMainSource(const QString &deviceHeader)
 {
@@ -1140,6 +1141,50 @@ QString bootMainSource(const QString &deviceHeader)
     out << QStringLiteral("    /* 无 App/向量校验不过：停在 boot。表记录 CRC 已在 rt_load 把关。 */");
     out << QStringLiteral("    for (;;)");
     out << QStringLiteral("        __WFI();");
+    out << QStringLiteral("}");
+    out << QString();
+    out << QStringLiteral("/* M70-④⑨：跳转前把 boot 开过的一切收干净——app 必须拿到「复位等价」状态，");
+    out << QStringLiteral(" * 否则外设时钟/中断使能残留会让 app 一开中断就炸。");
+    out << QStringLiteral(" * 注意寄存器名当前按 F1（§5.6.2 生成器 F1 专用前置声明）；");
+    out << QStringLiteral(" * F4 的 AHB1ENR 差异随 F4 分区支持一起条件化。 */");
+    out << QStringLiteral("static void boot_deinit(void)");
+    out << QStringLiteral("{");
+    out << QStringLiteral("    /* 1. 停系统滴答：不停的话 SysTick 会打进 app 的启动早期 */");
+    out << QStringLiteral("    SysTick->CTRL = 0u;");
+    out << QStringLiteral("    SysTick->LOAD = 0u;");
+    out << QStringLiteral("    SysTick->VAL  = 0u;");
+    out << QString();
+    out << QStringLiteral("    /* 2. NVIC 全 8 组：先关断再清 pending（关了使能 pending 仍会挂着） */");
+    out << QStringLiteral("    for (uint32_t i = 0u; i < 8u; ++i) {");
+    out << QStringLiteral("        NVIC->ICER[i] = 0xFFFFFFFFu;");
+    out << QStringLiteral("        NVIC->ICPR[i] = 0xFFFFFFFFu;");
+    out << QStringLiteral("    }");
+    out << QString();
+    out << QStringLiteral("    /* 3. 外设时钟使能全清：时钟一关，外设寄存器整体回复位态——里面");
+    out << QStringLiteral("     * 挂着的 TXEIE/RXNEIE 等中断使能随寄存器一起消失，");
+    out << QStringLiteral("     * app 重新开时钟时拿到的是干净外设 */");
+    out << QStringLiteral("    RCC->APB1ENR = 0u;");
+    out << QStringLiteral("    RCC->APB2ENR = 0u;");
+    out << QStringLiteral("    RCC->AHBENR  = 0u;");
+    out << QString();
+    out << QStringLiteral("    /* 4. 时钟树回复位态（与实跑验证的参考工程序列对齐）：");
+    out << QStringLiteral("     * 先显式开 HSI 等就绪（不假设 boot 用户代码没关它），切回 HSI 等");
+    out << QStringLiteral("     * SWS 落下，再关 PLL/HSE（PLL 必须在 SW != PLL 时才能关）；");
+    out << QStringLiteral("     * 预分频随 CFGR=0 复位——app 的 SystemInit 按自己的节奏重新配 */");
+    out << QStringLiteral("    RCC->CR |= RCC_CR_HSION;");
+    out << QStringLiteral("    while ((RCC->CR & RCC_CR_HSIRDY) == 0u)");
+    out << QStringLiteral("        ;");
+    out << QStringLiteral("    RCC->CFGR = 0u;");
+    out << QStringLiteral("    while ((RCC->CFGR & RCC_CFGR_SWS) != 0u)");
+    out << QStringLiteral("        ;");
+    out << QStringLiteral("    RCC->CR &= (uint32_t)~(RCC_CR_HSEON | RCC_CR_CSSON | RCC_CR_PLLON);");
+    out << QStringLiteral("    while ((RCC->CR & RCC_CR_HSERDY) != 0u)");
+    out << QStringLiteral("        ;");
+    out << QStringLiteral("    while ((RCC->CR & RCC_CR_PLLRDY) != 0u)");
+    out << QStringLiteral("        ;");
+    out << QString();
+    out << QStringLiteral("    /* 5. Flash 等待周期回 0（HSI 8M 对应零等待），预取保持 */");
+    out << QStringLiteral("    FLASH->ACR = FLASH_ACR_LATENCY_0 | FLASH_ACR_PRFTBE;");
     out << QStringLiteral("}");
     out << QString();
     out << QStringLiteral("int main(void)");
@@ -1192,6 +1237,13 @@ QString bootMainSource(const QString &deviceHeader)
     out << QStringLiteral("    if ((pc & 1u) != 1u || pc < app->start || pc >= app->start + app->size)");
     out << QStringLiteral("        boot_fail();");
     out << QString();
+    out << QStringLiteral("    /* 校验已过：清理硬件 → 换栈换向量表 → 跳。清理必须在换栈前，");
+    out << QStringLiteral("     * 换栈后本函数再用栈就炸了。清理序列见 boot_deinit（序列与实跑验证的");
+    out << QStringLiteral("     * 参考工程对齐：FAULTMASK 清零 + CONTROL=0 切回 MSP + PRIMASK 开）。 */");
+    out << QStringLiteral("    boot_deinit();");
+    out << QStringLiteral("    __set_FAULTMASK(0);  /* 故障掩码复位态：app 自己控制 */");
+    out << QStringLiteral("    __set_CONTROL(0);    /* 用 MSP（boot 里用过 PSP 也能安全切回） */");
+    out << QStringLiteral("    __enable_irq();   /* PRIMASK 恢复复位态：app 启动代码不会替 boot 开中断 */");
     out << QStringLiteral("    __set_MSP(sp);");
     out << QStringLiteral("    SCB->VTOR = app->start;");
     out << QStringLiteral("    __DSB();");
@@ -1476,9 +1528,102 @@ QString cmakeListsSource(const QString &projectName, const QStringList &defines,
     return out.join(kCrLf) + kCrLf;
 }
 
+// M70-④：多 target 顶层 CMakeLists——boot / app_a / app_b 三个可执行目标。
+// 结构与单 target 版同源：生成物显式列表、用户区 glob（CONFIGURE_DEPENDS）、
+// 后缀钉 .elf（target 属性才作数，见单 target 版注释）、objcopy 后处理。
+// 链接脚本不走 preset 的 MCU_LD_SCRIPT（那会把一份 ld 挂到全局链接参数），
+// 每个 target 用 target_link_options 挂自己的 ld/<target>.ld。
+QString cmakeListsMultiTargetSource(const QString &projectName, const QStringList &defines,
+                                    const QStringList &extraIncludeDirs,
+                                    const QStringList &bootExtraSources,
+                                    const QStringList &appExtraSources)
+{
+    QStringList out;
+    out << QStringLiteral("# 由 McuPack 生成，请勿手改（重新生成会覆盖）");
+    out << QStringLiteral("# M70-④ 多 target：boot = 引导（跳转样板 + 运行期表），");
+    out << QStringLiteral("# app_a / app_b = 同一份应用源码各链一次（分别落在两个 App 槽基址）");
+    out << QStringLiteral("cmake_minimum_required(VERSION 3.20)");
+    out << QStringLiteral("project(%1 LANGUAGES C ASM)").arg(projectName);
+    out << QString();
+    out << QStringLiteral("if (NOT CMAKE_TOOLCHAIN_FILE)");
+    out << QStringLiteral("    message(FATAL_ERROR \"请用 cmake --preset debug 构建（preset 里带了工具链文件）\")");
+    out << QStringLiteral("endif ()");
+    out << QString();
+    // 用户代码区：boot 只收 src/boot/*.c，app 收 src/app/*.c（a/b 两个目标共用同一份源码，
+    // CMake 会各自编译成各自的 .o——改一处代码，两个槽的镜像同步更新）
+    out << QStringLiteral("file(GLOB MCU_BOOT_SOURCES CONFIGURE_DEPENDS");
+    out << QStringLiteral("    ${CMAKE_CURRENT_SOURCE_DIR}/src/boot/*.c)");
+    out << QStringLiteral("file(GLOB MCU_APP_SOURCES CONFIGURE_DEPENDS");
+    out << QStringLiteral("    ${CMAKE_CURRENT_SOURCE_DIR}/src/app/*.c)");
+    out << QString();
+    out << QStringLiteral("set(MCU_SHARED_SOURCES");
+    out << QStringLiteral("    src/startup.c");
+    out << QStringLiteral("    src/system_clock.c");
+    out << QStringLiteral("    src/syscalls.c");
+    out << QStringLiteral(")");
+    for (const QString &t : { QStringLiteral("boot"), QStringLiteral("app_a"),
+                              QStringLiteral("app_b") }) {
+        const bool isBoot = t == QLatin1String("boot");
+        out << QStringLiteral("add_executable(%1").arg(t);
+        if (isBoot) {
+            out << QStringLiteral("    src/boot/main.c");
+            for (const QString &src : bootExtraSources)
+                out << QStringLiteral("    %1").arg(src);
+        } else {
+            out << QStringLiteral("    src/app/main.c");
+            for (const QString &src : appExtraSources)
+                out << QStringLiteral("    %1").arg(src);
+        }
+        out << QStringLiteral("    ${MCU_SHARED_SOURCES}");
+        out << QStringLiteral("    ${%1}").arg(isBoot ? QStringLiteral("MCU_BOOT_SOURCES")
+                                                      : QStringLiteral("MCU_APP_SOURCES"));
+        out << QStringLiteral(")");
+        // A1：IDE 侧 Run/Debug 的 buildKey/产物定位按工程名找 <projectName>.elf
+        //（mcurunconfigurationfactory 只认这个口径）——app_a 即主应用，输出名直接用
+        // 工程名，F5 零适配接上；boot/app_b 保持自己的名字（OTA 对话框按 app_b.bin 预填）
+        if (t == QLatin1String("app_a"))
+            out << QStringLiteral("set_target_properties(%1 PROPERTIES SUFFIX \".elf\" OUTPUT_NAME \"%2\")")
+                    .arg(t, projectName);
+        else
+            out << QStringLiteral("set_target_properties(%1 PROPERTIES SUFFIX \".elf\")").arg(t);
+        out << QStringLiteral("target_link_options(%1 PRIVATE -T \"${CMAKE_CURRENT_SOURCE_DIR}/ld/%1.ld\")")
+                .arg(t);
+        out << QString();
+    }
+    out << QStringLiteral("foreach(t boot app_a app_b)");
+    out << QStringLiteral("    target_include_directories(${t} PRIVATE");
+    out << QStringLiteral("        ${CMAKE_CURRENT_SOURCE_DIR}/include");
+    for (const QString &dir : extraIncludeDirs) {
+        const bool absolute = dir.startsWith(QLatin1Char('/'))
+                              || (dir.size() > 1 && dir.at(1) == QLatin1Char(':'));
+        if (absolute)
+            out << QStringLiteral("        %1").arg(dir);
+        else
+            out << QStringLiteral("        ${CMAKE_CURRENT_SOURCE_DIR}/%1").arg(dir);
+    }
+    out << QStringLiteral("    )");
+    if (!defines.isEmpty()) {
+        out << QStringLiteral("    target_compile_definitions(${t} PRIVATE");
+        for (const QString &d : defines)
+            out << QStringLiteral("        %1").arg(d);
+        out << QStringLiteral("    )");
+    }
+    out << QStringLiteral("    add_custom_command(TARGET ${t} POST_BUILD");
+    out << QStringLiteral("        COMMAND ${CMAKE_OBJCOPY} -O ihex $<TARGET_FILE:${t}>");
+    // 基名用 TARGET_FILE_BASE_NAME（跟随 OUTPUT_NAME）：app_a 输出名=工程名（A1），
+    // hex/bin 与 elf 同名；boot/app_b 保持自己的名字
+    out << QStringLiteral("                ${CMAKE_CURRENT_BINARY_DIR}/$<TARGET_FILE_BASE_NAME:${t}>.hex");
+    out << QStringLiteral("        COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:${t}>");
+    out << QStringLiteral("                ${CMAKE_CURRENT_BINARY_DIR}/$<TARGET_FILE_BASE_NAME:${t}>.bin");
+    out << QStringLiteral("        COMMAND ${CMAKE_SIZE} $<TARGET_FILE:${t}>");
+    out << QStringLiteral("        COMMENT \"生成 ${t} 的 hex/bin 并打印 size\")");
+    out << QStringLiteral("endforeach()");
+    return out.join(kCrLf) + kCrLf;
+}
+
 QString presetsSource(const QString &projectName, const GenerationRequest &req,
                       const QString &cpu, const Domain::ProcessorProfile &proc,
-                      bool useNano, bool useNosys)
+                      bool useNano, bool useNosys, const QString &ldScriptName)
 {
     // 审核问题 10：preset 是严格 JSON——用户输入（工程名、路径、cStd、优化档）先转义再拼。
     const QString gcc = jsonEscape(toSlash(req.gccDir));
@@ -1532,9 +1677,19 @@ QString presetsSource(const QString &projectName, const GenerationRequest &req,
     out << warnLine;
     if (!extraLinkLine.isEmpty())
         out << extraLinkLine;
-    out << archCache;
-    out << QStringLiteral("        \"MCU_LD_SCRIPT\": \"${sourceDir}/ld/%1.ld\"").arg(name);
-    out << QStringLiteral("      }");
+    // 多 target（M70-④）不挂全局 MCU_LD_SCRIPT：三个目标各挂各的 ld（CMakeLists 里
+    // target_link_options），preset 挂一份会把 boot.ld 串到 app 的链接参数上。
+    // arch 段每行都带尾逗号——没有 LD_SCRIPT 行时，最后一行的尾逗号要吃掉，
+    // 否则 cacheVariables 是非法 JSON（m68-rt 门抓到过）。
+    if (ldScriptName.isEmpty()) {
+        out << archCache.left(archCache.lastIndexOf(QLatin1Char(',')));
+        out << QStringLiteral("      }");
+    } else {
+        out << archCache;
+        out << QStringLiteral("        \"MCU_LD_SCRIPT\": \"${sourceDir}/ld/%1\"")
+                .arg(jsonEscape(ldScriptName));
+        out << QStringLiteral("      }");
+    }
     out << QStringLiteral("    },");
     out << QStringLiteral("    {");
     out << QStringLiteral("      \"name\": \"release\",");
@@ -1552,9 +1707,15 @@ QString presetsSource(const QString &projectName, const GenerationRequest &req,
     out << warnLine;
     if (!extraLinkLine.isEmpty())
         out << extraLinkLine;
-    out << archCache;
-    out << QStringLiteral("        \"MCU_LD_SCRIPT\": \"${sourceDir}/ld/%1.ld\"").arg(name);
-    out << QStringLiteral("      }");
+    if (ldScriptName.isEmpty()) {
+        out << archCache.left(archCache.lastIndexOf(QLatin1Char(',')));
+        out << QStringLiteral("      }");
+    } else {
+        out << archCache;
+        out << QStringLiteral("        \"MCU_LD_SCRIPT\": \"${sourceDir}/ld/%1\"")
+                .arg(jsonEscape(ldScriptName));
+        out << QStringLiteral("      }");
+    }
     out << QStringLiteral("    }");
     out << QStringLiteral("  ],");
     out << QStringLiteral("  \"buildPresets\": [");

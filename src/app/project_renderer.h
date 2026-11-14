@@ -110,11 +110,22 @@ QString cmakeListsSource(const QString &projectName, const QStringList &defines,
                          const QStringList &extraSources = {},
                          const QStringList &extraIncludeDirs = {});
 
+// M70-④：boot+app 单工程多 target（布局含 BOOT + 恰两个 App 分区时启用）。
+// 三目标 boot / app_a / app_b：boot 链 BOOT 分区（跳转样板 + 运行期表三件套），
+// app_a / app_b 是同一份 app 源码各链一次（每 App 分区一份链接脚本）。
+// 用户只改 src/boot/ 与 src/app/ 两个源码目录（glob 自动收编）。
+QString cmakeListsMultiTargetSource(const QString &projectName, const QStringList &defines,
+                                    const QStringList &extraIncludeDirs,
+                                    const QStringList &bootExtraSources,
+                                    const QStringList &appExtraSources);
+
 // preset 的内核开关（-mcpu/-mfpu/-mfloat-abi/-mthumb）来自档案的 ProcessorProfile，
 // 不再写死 cortex-m3（M58 / D27）。
+// ldScriptName：单 target 传项目名（preset 挂 ld/<name>.ld）；多 target 传空——
+// 三个目标各挂各的 ld，preset 不能把某一份挂到全局链接参数上。
 QString presetsSource(const QString &projectName, const GenerationRequest &req,
                       const QString &cpu, const Domain::ProcessorProfile &proc,
-                      bool useNano, bool useNosys);
+                      bool useNano, bool useNosys, const QString &ldScriptName);
 
 // ledDirectRegister：reg 模板为 true —— README 里说明 LED 直写寄存器是设计使然（v2.46-D）。
 QString readmeSource(const QString &projectName, const QString &device, const QString &pack,
