@@ -10,6 +10,7 @@
 #include "debugserver/debug_server_supervisor.h"
 #include "kit_setup/mcu_kit_setup.h"
 #include "probe/probe_detector.h"
+#include "setup_log.h"
 #include "mcupacktr.h"
 #include "debug_views.h"
 #include "peripherals_panel.h"
@@ -36,6 +37,7 @@
 #include <projectexplorer/buildtargetinfo.h>
 #include <projectexplorer/project.h>
 #include <projectexplorer/projectexplorerconstants.h>
+#include <projectexplorer/projectmanager.h>
 #include <projectexplorer/runcontrol.h>
 #include <projectexplorer/target.h>
 #include <utils/environment.h>
@@ -203,6 +205,87 @@ McuRunConfigurationFactory::McuRunConfigurationFactory()
     // 这里只是让工厂和该工程类型对上号；真正的过滤在 availableCreators 里按文件判。
     // 常量来源：cmakeprojectmanager/cmakeprojectconstants.h 的 CMAKE_PROJECT_ID。
     addSupportedProjectType(Utils::Id::fromString(QStringLiteral("CMakeProjectManager.CMakeProject")));
+
+    // v2.59 M70-⑤-c：盯住每个 target 的 RC 列表变化（watchTargetForActiveRc），
+    // 逐条 cleanupRunConfigurations：MCU 工程里清掉原生 CMake RC 与 stale RC
+    // （用户拍板「不能用的直接不显示」），把活动 RC 钉到主应用（原生 RC 抢默认
+    // 的坑：F5 跑原生 RC 会把 elf 当本地程序，秒退）。只对 MCU 工程动手，且只在
+    // RC 列表变化时清理——用户此后手选谁都绝不干预。
+    connect(ProjectExplorer::ProjectManager::instance(),
+            &ProjectExplorer::ProjectManager::projectAdded, this,
+            [this](ProjectExplorer::Project *project) {
+        for (ProjectExplorer::Target *target : project->targets())
+            watchTargetForActiveRc(target);
+    });
+    // 插件加载晚于会话（重启 QtC）：已打开的工程也要接管
+    for (ProjectExplorer::Project *project : ProjectExplorer::ProjectManager::projects())
+        for (ProjectExplorer::Target *target : project->targets())
+            watchTargetForActiveRc(target);
+}
+
+void McuRunConfigurationFactory::watchTargetForActiveRc(ProjectExplorer::Target *target)
+{
+    connect(target, &ProjectExplorer::Target::addedRunConfiguration, this,
+            [this](ProjectExplorer::RunConfiguration *rc) {
+        if (!rc)
+            return;
+        ProjectExplorer::BuildConfiguration *bc = rc->buildConfiguration();
+        if (!bc || !bc->project())
+            return;
+        // 延迟一拍：addedRunConfiguration 是从 updateDefaultRunConfigurations 的
+        // 调用栈里发出来的，当场改 RC 列表会重入 QtC 迭代（v2.39 删 BC 崩溃同类坑）
+        QTimer::singleShot(0, bc, [this, bc] { cleanupRunConfigurations(bc); });
+    });
+}
+
+// v2.59 M70-⑤-c：MCU 工程的运行配置只留我们自己的（用户拍板「不能用的直接不显示」）：
+// · 原生 CMake RC（QtC 给每个 target 自动建的那条）：把 elf 当本地程序跑，bare-metal
+//   秒退，而 F5 默认恰好选中它（真机踩坑）；
+// · 我们的 stale RC：buildKey 对不上当前有效集合（旧版本升级遗留，永远 "unavailable"）。
+// 有效集合：多 target = app_a/boot/app_b；单 target = 工程名。清完把活动 RC 钉到
+// 主应用；活动 RC 已是我们自己的则尊重现状（含用户手选的 boot/app_b）。
+// 非 MCU 工程一根手指都不动。
+void McuRunConfigurationFactory::cleanupRunConfigurations(ProjectExplorer::BuildConfiguration *bc)
+{
+    const ProjectExplorer::Project *project = bc->project();
+    if (!project)
+        return;
+    const Utils::FilePath json = project->projectDirectory()
+                                     .pathAppended(QStringLiteral("mcupack/mcu_project.json"));
+    if (!json.exists())
+        return;
+    const App::McuProject data = App::McuProject::read(json.toFSPathString());
+    if (!data.valid)
+        return;
+    const QString mainKey = QDir(project->projectDirectory().toFSPathString())
+                                    .exists(QStringLiteral("ld/boot.ld"))
+                                ? QStringLiteral("app_a")
+                                : data.projectName;
+    QStringList validKeys{mainKey};
+    if (mainKey == QLatin1String("app_a"))
+        validKeys << QStringLiteral("boot") << QStringLiteral("app_b");
+
+    QList<ProjectExplorer::RunConfiguration *> doomed;
+    ProjectExplorer::RunConfiguration *mainRc = nullptr;
+    const QList<ProjectExplorer::RunConfiguration *> rcs = bc->runConfigurations();
+    for (ProjectExplorer::RunConfiguration *rc : rcs) {
+        if (rc->id() == mcuRunConfigurationId() && validKeys.contains(rc->buildKey())) {
+            if (rc->buildKey() == mainKey)
+                mainRc = rc;
+        } else {
+            doomed << rc;
+        }
+    }
+    for (ProjectExplorer::RunConfiguration *rc : doomed)
+        bc->removeRunConfiguration(rc);
+    if (!doomed.isEmpty()) {
+        SetupLog::write(QStringLiteral("[rc] 清掉 %1 条不可用运行配置（主应用=%2）")
+                            .arg(doomed.size())
+                            .arg(mainKey));
+    }
+    const ProjectExplorer::RunConfiguration *active = bc->activeRunConfiguration();
+    if (mainRc && (!active || active->id() != mcuRunConfigurationId()))
+        bc->setActiveRunConfiguration(mainRc);
 }
 
 QList<ProjectExplorer::RunConfigurationCreationInfo>
@@ -231,10 +314,12 @@ McuRunConfigurationFactory::availableCreators(ProjectExplorer::BuildConfiguratio
     // v2.59 M70-⑤-c：每个可执行镜像一套运行配置。F5 默认调主应用（app_a，
     // 输出名=工程名）；boot / app_b 走 Run 工具栏下拉切换（QtC 原生惯例，
     // CMake 工程每个 target 一套 RC 就是这么用的）。
-    // buildKey 与 CMake target 同名（QtC 靠它关联构建产物）：boot/app_b 直接
-    // 对上各自的 add_executable；app_a 的 CMake target 名是 "app_a" 但输出名是
-    // 工程名（A1），为兼容旧会话的 RC 匹配（uniqueId=buildKey）与退化定位
-    // （<工程名>.elf），主应用仍沿用工程名当 buildKey。
+    // buildKey 必须 = CMake target 名：QtC 按它关联构建产物（BuildTargetInfo），
+    // 对不上 target 的 RC 会被标 "unavailable"（真机踩过：buildKey=工程名 →
+    // 三个 target 里没有叫工程名的 → 主应用 RC 灰掉）。app_a 的产物名虽是
+    // 工程名（A1），但 file-api artifacts 报的就是 OUTPUT_NAME 后的真实路径
+    // （stmfze555555.elf），BuildTargetInfo 直接命中；退化定位名在 RC 侧做
+    // app_a→工程名映射。旧会话遗留的 buildKey=工程名 RC 会变 stale，删掉即可。
     const auto makeInfo = [this, &bc](const QString &buildKey, const QString &displayName) {
         ProjectExplorer::RunConfigurationCreationInfo info;
         info.factory = this;
@@ -246,7 +331,7 @@ McuRunConfigurationFactory::availableCreators(ProjectExplorer::BuildConfiguratio
     };
     if (QDir(bc->project()->projectDirectory().toFSPathString())
             .exists(QStringLiteral("ld/boot.ld"))) {
-        infos.append(makeInfo(data.projectName, tr("MCU Pack 调试（主应用）")));
+        infos.append(makeInfo(QStringLiteral("app_a"), tr("MCU Pack 调试（主应用）")));
         infos.append(makeInfo(QStringLiteral("boot"), tr("MCU Pack 调试（boot）")));
         infos.append(makeInfo(QStringLiteral("app_b"), tr("MCU Pack 调试（app_b）")));
     } else {
@@ -270,10 +355,10 @@ QString anchorSoftStart(const QString &ldPath);
 
 // ld 文件按 RC 的 buildKey（调试目标）选：多 target 工程三套 RC 各调各的
 // 镜像——boot → ld/boot.ld（anchor=BOOT，anchorSoftStart 返回空，复位直达
-// boot 本身）；app_b → ld/app_b.ld；主应用（buildKey=工程名）→ ld/app_a.ld。
-// mcu_project.json 的 ld.script 在多 target 下指向 boot.ld，读它会误判成
-// "调试 boot"而漏掉软启动。单 target 工程按留档的 ld.script（active 镜像
-// 自己的 ld）。
+// boot 本身）；app_a（主应用）/app_b → 各自的 ld。单 target 工程按留档的
+// ld.script（active 镜像自己的 ld）。
+// 注意 mcu_project.json 的 ld.script 在多 target 下指向 boot.ld，读它会误判
+// 成"调试 boot"而漏掉软启动——所以多 target 必须走 ld 文件直选分支。
 QString softStartCommands(const QString &projectDir, const QString &buildKey)
 {
     if (projectDir.isEmpty())
@@ -361,8 +446,12 @@ QtTaskTree::Group mcuDebugRecipe(ProjectExplorer::RunControl *rc)
             McuPack::Tr::tr("调试：读不到 mcupack/mcu_project.json：%1").arg(data.error));
 
     // 产物路径与 debugCommandLine() 同一套口径：BuildTargetInfo 优先，退化按名字找。
-    // 退化名按 RC 的 buildKey（多 target 时是 boot/app_b/工程名，恰好都是产物基名）
-    const QString exeName = mcuRc->buildKey().isEmpty() ? data.projectName : mcuRc->buildKey();
+    // 退化名：boot/app_b 直接用 buildKey（=产物基名）；主应用 buildKey=app_a
+    // 但产物名=工程名（A1，BuildTargetInfo 命中时用不到退化名）
+    const QString bk = mcuRc->buildKey();
+    const QString exeName = (bk.isEmpty() || bk == QLatin1String("app_a"))
+                                ? data.projectName
+                                : bk;
     const ProjectExplorer::BuildConfiguration *bc = mcuRc->buildConfiguration();
     const App::ExecutableLocation loc = App::locateExecutable(
         bc ? bc->buildDirectory().toFSPathString() : QString(),
@@ -484,6 +573,12 @@ QtTaskTree::Group mcuDebugRecipe(ProjectExplorer::RunControl *rc)
             ? rc->target()->project()->projectDirectory().toFSPathString()
             : QString();
     const QString softStart = softStartCommands(projectDirForSoftStart, mcuRc->buildKey());
+    // 诊断一行：下次 F5 在"应用程序输出"直接给出判定依据（buildKey/镜像/软启动）
+    rc->postMessage(McuPack::Tr::tr("调试目标 buildKey=%1，镜像=%2，软启动=%3")
+                        .arg(bk.isEmpty() ? QStringLiteral("<空>") : bk, loc.path,
+                             softStart.isEmpty() ? McuPack::Tr::tr("不注入（复位直达）")
+                                                 : McuPack::Tr::tr("注入 SP/PC")),
+                    Utils::LogMessageFormat);
     if (!softStart.isEmpty())
         afterConnect += QLatin1Char('\n') + softStart;
     afterConnect += QStringLiteral("\nset {unsigned int}0xE000EDFC = 0x01000000"

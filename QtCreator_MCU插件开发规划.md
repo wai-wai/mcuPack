@@ -743,7 +743,7 @@ project/
 **M70-⑤ 分区页演进（v2.59）定盘——软启动 + 全表联动 + 多 RC 调试目标**（2026-11-14，用户真机现象驱动）：
 - **⑤-a F5 软启动进 app（真机根因闭合）**：用户 stmfze555555 工程 F5 烧录成功但永远进不了 main——`monitor reset` 后 PC 从 boot（0x08000000）起跑，板上 boot 按参数区旧表跳去别的槽，app 槽里的 main 断点永远等不到（线程一直"正在运行"）。处置：复位停住后从 ld 锚点符号 `__MCUPACK_ACTIVE_BASE` 读向量表直接拨 SP/PC（`set $sp/*(__MCUPACK_ACTIVE_BASE)` + `set $pc/*(+4)`）——芯片是干净复位态（时钟没人动过），app 的 SystemInit 自己重配，等价"干净上电进 app"，不依赖 boot/参数区；anchor=BOOT（调 boot 本身）或非分区工程不注入。ld 读取规则：存在 ld/boot.ld（多 target 标志）读 app_a 的 ld，单 target 读 mcu_project.json 的 ld.script。
 - **⑤-b 分区页编辑全表联动重排**：用户需求「拖动后自动计算其他分区容量、上方改容量也要自动算」——新增 `relayoutFrom(changedRow)`：拖边界/改容量旋钮后全表重排，规则=首行 start 不动、非 param 行按表格顺序紧贴前一行 end、param 行贴顶（code->start+code->size-size）；拖动中实时触发（语义正确）。
-- **⑤-c 多 RC 调试目标**（用户提议「默认 F5 调 app，增加选项调 boot/其他 app 分区」，QtC 原生惯例）：多 target 工程（存在 ld/boot.ld）出三套运行配置——主应用（buildKey=工程名，默认 F5）/ boot / app_b，Run 工具栏下拉切换；buildKey=各 CMake target 名（主应用沿用工程名，兼容旧会话 RC 匹配 uniqueId=buildKey 与退化定位）；RC 产物定位与调试 recipe 按 buildKey 定位（BuildTargetInfo 优先、退化 buildDir/<buildKey>.elf）；软启动 ld 按 RC 调试目标选——调 boot 复位直达（anchor=BOOT 不注入），调 app_b 注入 app_b.ld 锚点软启动。
+- **⑤-c 多 RC 调试目标**（用户提议「默认 F5 调 app，增加选项调 boot/其他 app 分区」，QtC 原生惯例）：多 target 工程（存在 ld/boot.ld）出三套运行配置——主应用（buildKey=app_a，默认 F5）/ boot / app_b，Run 工具栏下拉切换；**buildKey 必须 = CMake target 名**（QtC 按它关联 BuildTargetInfo，对不上的 RC 直接标 "unavailable"——真机踩坑：主应用用工程名当 buildKey，三 target 里没有叫工程名的，RC 被灰掉）；app_a 产物名虽是工程名（A1），file-api artifacts 报的就是 OUTPUT_NAME 后真实路径，BuildTargetInfo 直接命中，退化定位名在 RC 侧做 app_a→工程名映射；软启动 ld 按 RC 调试目标选——调 boot 复位直达（anchor=BOOT 不注入），调 app 槽各自 ld 锚点软启动；recipe 加诊断一行（buildKey/镜像/软启动判定）在"应用程序输出"给真机证据。
 
 ### 6.5 Keil armclang 分支（P2）
 

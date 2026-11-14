@@ -23,6 +23,10 @@ public:
 protected:
     QList<ProjectExplorer::RunConfigurationCreationInfo>
     availableCreators(ProjectExplorer::BuildConfiguration *bc) const override;
+
+private:
+    void watchTargetForActiveRc(ProjectExplorer::Target *target);
+    void cleanupRunConfigurations(ProjectExplorer::BuildConfiguration *bc);
 };
 
 // 注册"怎么跑"：QtC 的 RunControl 靠 RunWorkerFactory（按 runConfigId 匹配）找执行者，

@@ -249,10 +249,13 @@ Utils::CommandLine McuRunConfiguration::debugCommandLine() const
         return {};
 
     // 产物路径不猜：先问 CMake 插件的 BuildTargetInfo（它知道真实后缀），
-    // 拿不到再退化成 buildDir/<buildKey>，.elf 与无后缀都试（v2.29）。
-    // v2.59 多 target：buildKey 就是各 RC 调试目标的产物基名（boot/app_b/
-    // 工程名——app_a 的输出名=工程名，A1），单 target 时 buildKey=工程名不变。
-    const QString exeName = buildKey().isEmpty() ? m_data.projectName : buildKey();
+    // 拿不到再退化成 buildDir/<名>，.elf 与无后缀都试（v2.29）。
+    // v2.59 多 target：退化名 boot/app_b 直接用 buildKey（=产物基名）；主应用
+    // buildKey=app_a 但产物名=工程名（A1——BuildTargetInfo 命中时用不到退化名）
+    const QString bk = buildKey();
+    const QString exeName = (bk.isEmpty() || bk == QLatin1String("app_a"))
+                                ? m_data.projectName
+                                : bk;
     const App::ExecutableLocation loc = App::locateExecutable(
         bc->buildDirectory().toFSPathString(), exeName,
         buildTargetInfo().targetFilePath.toFSPathString());
@@ -303,7 +306,11 @@ QString McuRunConfiguration::disabledReason(Utils::Id runMode) const
     if (!bc)
         return tr("没有构建配置");
 
-    const QString exeName = buildKey().isEmpty() ? m_data.projectName : buildKey();
+    // 与 debugCommandLine() 同一套退化名口径（app_a→工程名映射）
+    const QString bk = buildKey();
+    const QString exeName = (bk.isEmpty() || bk == QLatin1String("app_a"))
+                                ? m_data.projectName
+                                : bk;
     const App::ExecutableLocation loc = App::locateExecutable(
         bc->buildDirectory().toFSPathString(), exeName,
         buildTargetInfo().targetFilePath.toFSPathString());
