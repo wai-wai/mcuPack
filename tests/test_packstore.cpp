@@ -13,6 +13,7 @@
 #include "pack/pack_archive.h"
 #include "pack/pack_index.h"
 #include "pack_store_task.h"
+#include "use_cases/check_pack_updates.h"
 #include "use_cases/install_pack.h"
 
 #include <QtCore/private/qzipwriter_p.h>
@@ -31,7 +32,9 @@
 using McuPack::App::InstalledPackRecord;
 using McuPack::App::InstalledPacks;
 using McuPack::App::PackStoreTask;
+using McuPack::App::checkPackUpdates;
 using McuPack::App::installPackFromFile;
+using McuPack::App::isNewerVersion;
 using McuPack::Infra::DownloadEngine;
 using McuPack::Infra::PackDownloader;
 using McuPack::Infra::PackIndexCache;
@@ -252,6 +255,9 @@ private slots:
     void installRejectsBadPacks();
     void installDevicelessPackWarns();
     void chooseEngineBySizeAndAria2();
+    void isNewerVersionComparesNumerically();
+    void checkUpdatesFlagsOutdatedPacks();
+    void checkUpdatesNeedsLocalFacts();
     void storeTaskOnlineClosesLoop();
     void storeTaskOfflineRejected();
 };
@@ -735,6 +741,109 @@ void TestPackStore::storeTaskOfflineRejected()
     QVERIFY2(task.wait(15000), "离线拒绝应立即返回");
     QVERIFY2(task.error().contains(QStringLiteral("离线")), qPrintable(task.error()));
     QVERIFY(InstalledPacks::load(root.path()).isEmpty());
+}
+
+// ---------------------------------------------------------------- v2.54 M70-① 更新提示
+
+void TestPackStore::isNewerVersionComparesNumerically()
+{
+    // 逐段数值比较（不是字典序：2.10 > 2.9）
+    QVERIFY(isNewerVersion(QStringLiteral("2.10.0"), QStringLiteral("2.9.9")));
+    QVERIFY(!isNewerVersion(QStringLiteral("2.9.9"), QStringLiteral("2.10.0")));
+    QVERIFY(isNewerVersion(QStringLiteral("2.4.1"), QStringLiteral("2.4.0")));
+    // 相等不算新；缺段补 0（"2.4" == "2.4.0"）
+    QVERIFY(!isNewerVersion(QStringLiteral("2.4.0"), QStringLiteral("2.4.0")));
+    QVERIFY(!isNewerVersion(QStringLiteral("2.4"), QStringLiteral("2.4.0")));
+    QVERIFY(!isNewerVersion(QStringLiteral("2.4.0"), QStringLiteral("2.4")));
+    QVERIFY(isNewerVersion(QStringLiteral("2.4.0.1"), QStringLiteral("2.4")));
+    // 非数字段不可比 → false（宁可漏报不误报）
+    QVERIFY(!isNewerVersion(QStringLiteral("2.4.0-beta"), QStringLiteral("2.4.0")));
+    QVERIFY(!isNewerVersion(QString(), QStringLiteral("2.4.0")));
+    QVERIFY(!isNewerVersion(QStringLiteral("2.4.0"), QString()));
+}
+
+void TestPackStore::checkUpdatesFlagsOutdatedPacks()
+{
+    QTemporaryDir root;
+    QVERIFY(root.isValid());
+
+    // 索引缓存：STM32F1xx_DFP 2.4.1（有更新）/ CMSIS 5.9.0（已最新）/ Other 1.0.0（没装过）
+    const QByteArray pidx = QStringLiteral(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+        "<pidx schemaVersion=\"1.0\">\n"
+        "  <releases>\n"
+        "    <pdsc url=\"https://www.keil.com/pack/\" vendor=\"Keil\""
+        " name=\"STM32F1xx_DFP\" version=\"2.4.1\" date=\"2024-08-01\"/>\n"
+        "    <pdsc url=\"https://www.keil.com/pack/\" vendor=\"Arm\""
+        " name=\"CMSIS\" version=\"5.9.0\" date=\"2024-07-01\"/>\n"
+        "    <pdsc url=\"https://www.keil.com/pack/\" vendor=\"Keil\""
+        " name=\"Other\" version=\"1.0.0\"/>\n"
+        "  </releases>\n"
+        "</pidx>\n").toUtf8();
+    PackIndexCache cache(root.path());
+    QString error;
+    QVERIFY2(cache.save(pidx, &error), qPrintable(error));
+
+    // 已装：DFP 2.4.0（过期，且并存旧版 2.3.0）+ CMSIS 5.9.0（最新）
+    InstalledPackRecord outdated;
+    outdated.vendor = QStringLiteral("Keil");
+    outdated.pack = QStringLiteral("STM32F1xx_DFP");
+    outdated.version = QStringLiteral("2.4.0");
+    InstalledPackRecord older;
+    older.vendor = QStringLiteral("Keil");
+    older.pack = QStringLiteral("STM32F1xx_DFP");
+    older.version = QStringLiteral("2.3.0");
+    InstalledPackRecord current;
+    current.vendor = QStringLiteral("Arm");
+    current.pack = QStringLiteral("CMSIS");
+    current.version = QStringLiteral("5.9.0");
+    QVERIFY(InstalledPacks::save(root.path(), {outdated, older, current}, &error));
+
+    const McuPack::App::PackUpdatesOutcome out = checkPackUpdates(root.path());
+    QVERIFY2(out.error.isEmpty(), qPrintable(out.error));
+    QCOMPARE(out.installedCount, 3);
+    QCOMPARE(out.updates.size(), 1);   // 已最新不提示；索引没有的 pack（Other）不提示
+    const McuPack::App::PackUpdate &u = out.updates.first();
+    QCOMPARE(u.vendor, QStringLiteral("Keil"));
+    QCOMPARE(u.pack, QStringLiteral("STM32F1xx_DFP"));
+    QCOMPARE(u.installedVersion, QStringLiteral("2.4.0"));   // 已装最高版本，不是 2.3.0
+    QCOMPARE(u.latestVersion, QStringLiteral("2.4.1"));
+    QCOMPARE(u.date, QStringLiteral("2024-08-01"));
+    QVERIFY(u.url.endsWith(QStringLiteral("Keil.STM32F1xx_DFP.2.4.1.pack")));
+}
+
+void TestPackStore::checkUpdatesNeedsLocalFacts()
+{
+    // 无缓存索引 → 报人话（先打开商店刷新），不算崩溃路径
+    QTemporaryDir root;
+    QVERIFY(root.isValid());
+    McuPack::App::PackUpdatesOutcome out = checkPackUpdates(root.path());
+    QVERIFY(out.updates.isEmpty());
+    QVERIFY2(out.error.contains(QStringLiteral("商店")), qPrintable(out.error));
+    QCOMPARE(out.installedCount, 0);
+
+    // 装过 pack 但没缓存 → 同样报人话
+    InstalledPackRecord r;
+    r.vendor = QStringLiteral("Keil");
+    r.pack = QStringLiteral("STM32F1xx_DFP");
+    r.version = QStringLiteral("2.4.0");
+    QString error;
+    QVERIFY(InstalledPacks::save(root.path(), {r}, &error));
+    out = checkPackUpdates(root.path());
+    QVERIFY(out.updates.isEmpty());
+    QVERIFY2(out.error.contains(QStringLiteral("商店")), qPrintable(out.error));
+    QCOMPARE(out.installedCount, 1);
+
+    // 有缓存但没装过任何 pack → 不是错误，零更新（「尚未安装」由 UI 层说）
+    QTemporaryDir root2;
+    QVERIFY(root2.isValid());
+    PackIndexCache cache(root2.path());
+    QVERIFY2(cache.save(makePidx(QStringLiteral("https://www.keil.com/pack/")), &error),
+             qPrintable(error));
+    out = checkPackUpdates(root2.path());
+    QVERIFY2(out.error.isEmpty(), qPrintable(out.error));
+    QVERIFY(out.updates.isEmpty());
+    QCOMPARE(out.installedCount, 0);
 }
 
 QTEST_MAIN(TestPackStore)

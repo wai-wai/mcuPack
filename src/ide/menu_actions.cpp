@@ -12,6 +12,8 @@
 #include "settings_store.h"
 #include "thread_stop.h"
 #include "tool_center_dialog.h"
+#include "pack_updates_dialog.h"
+#include "use_cases/check_pack_updates.h"
 
 #include "wizard_factory/wizard_factory_adapter.h"
 
@@ -98,6 +100,13 @@ void MenuActions::registerActions()
         ToolCenterDialog dialog(m_settings, Core::ICore::dialogParent());
         dialog.exec();
     });
+
+    // §6.8.7 M70-①：已装 pack 更新提示（只对账本地缓存，不碰网络；仅提示不自动装）
+    Core::ActionBuilder packUpdates(this, "McuPack.CheckPackUpdates");
+    packUpdates.setText(Tr::tr("检查 Pack 更新…"));
+    packUpdates.setContext(Core::Context(Core::Constants::C_GLOBAL));
+    packUpdates.addToContainer(menuId);
+    packUpdates.addOnTriggered(this, [this] { checkPackUpdates(); });
 }
 
 void MenuActions::runSelfCheck()
@@ -173,6 +182,30 @@ void MenuActions::parseSelectedPack()
         task->deleteLater();
     });
     task->start();
+}
+
+void MenuActions::checkPackUpdates()
+{
+    // §6.8.7 M70-①：只对账本地两份事实（installed.json × 缓存 index.pidx），
+    // 全程不碰网络——离线可查；无缓存报人话让用户先开商店刷新一次。
+    if (!m_settings)
+        return;
+    const QString packsRoot = App::resolvePacksRoot(*m_settings);
+    const App::PackUpdatesOutcome outcome = App::checkPackUpdates(packsRoot);
+    if (!outcome.error.isEmpty()) {
+        QMessageBox::warning(nullptr, Tr::tr("检查 Pack 更新"), outcome.error);
+        return;
+    }
+    if (outcome.updates.isEmpty()) {
+        const QString text = outcome.installedCount == 0
+                                 ? Tr::tr("尚未安装任何 pack。可在向导的 Pack 页或 Pack 商店里安装。")
+                                 : Tr::tr("已安装 %1 个 pack，商店索引里没有更新的版本。")
+                                       .arg(outcome.installedCount);
+        QMessageBox::information(nullptr, Tr::tr("检查 Pack 更新"), text);
+        return;
+    }
+    PackUpdatesDialog dialog(*m_settings, outcome.updates, Core::ICore::dialogParent());
+    dialog.exec();
 }
 
 } // namespace McuPack::Internal

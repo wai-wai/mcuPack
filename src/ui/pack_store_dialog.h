@@ -40,7 +40,9 @@ class PackStoreDialog : public QDialog
     Q_OBJECT
 
 public:
-    explicit PackStoreDialog(App::SettingsStore &settings, QWidget *parent = nullptr);
+    // initialFilter 非空 = 预设关键字过滤框（v2.54：更新提示的「打开商店」直达目标行）
+    explicit PackStoreDialog(App::SettingsStore &settings, QWidget *parent = nullptr,
+                             const QString &initialFilter = QString());
 
 signals:
     void packsChanged();   // 有 pack 装好了：向导重扫
@@ -54,7 +56,6 @@ private:
     void startTask(const QString &url, const QString &localFile, qint64 expectedSize);
     void setBusy(bool busy);
 
-    QString resolvePacksRoot() const;
     QString statusFor(const QString &vendor, const QString &pack, const QString &version) const;
 
     App::SettingsStore &m_settings;

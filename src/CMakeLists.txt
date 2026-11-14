@@ -142,6 +142,9 @@ add_library(mcupack_app STATIC
   # v2.51 M69-①：pack 安装用例（校验链 + 解压落库 + 登记）
   app/use_cases/install_pack.h
   app/use_cases/install_pack.cpp
+  # v2.54 M70-①：已装 pack 更新提示（本地 installed.json × 缓存索引 对账，不碰网络）
+  app/use_cases/check_pack_updates.h
+  app/use_cases/check_pack_updates.cpp
   # v2.39 P2：包 → 芯片系列 的聚合与过滤（纯函数，可单测）
   app/use_cases/chip_catalog.h
   app/use_cases/chip_catalog.cpp
@@ -170,6 +173,9 @@ add_library(mcupack_ui STATIC
   # v2.52 M69-②：工具链下载中心
   ui/tool_center_dialog.h
   ui/tool_center_dialog.cpp
+  # v2.54 M70-①：已装 pack 更新提示（仅提示 + 打开商店，不自动更新）
+  ui/pack_updates_dialog.h
+  ui/pack_updates_dialog.cpp
   ui/wizard/project_page.h
   ui/wizard/project_page.cpp
   ui/wizard/pack_device_page.h

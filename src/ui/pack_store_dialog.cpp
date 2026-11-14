@@ -3,6 +3,7 @@
 
 #include "pack_store_dialog.h"
 
+#include "use_cases/check_pack_updates.h"
 #include "installed_packs.h"
 #include "net/pack_downloader.h"
 #include "pack_store_task.h"
@@ -32,10 +33,11 @@ namespace {
 const QUrl kKeilIndexUrl(QStringLiteral("https://www.keil.com/pack/index.pidx"));
 } // namespace
 
-PackStoreDialog::PackStoreDialog(App::SettingsStore &settings, QWidget *parent)
+PackStoreDialog::PackStoreDialog(App::SettingsStore &settings, QWidget *parent,
+                                 const QString &initialFilter)
     : QDialog(parent)
     , m_settings(settings)
-    , m_packsRoot(resolvePacksRoot())
+    , m_packsRoot(App::resolvePacksRoot(settings))
 {
     setWindowTitle(tr("Pack 商店"));
     resize(760, 520);
@@ -44,6 +46,8 @@ PackStoreDialog::PackStoreDialog(App::SettingsStore &settings, QWidget *parent)
     m_filter = new QLineEdit(this);
     m_filter->setPlaceholderText(tr("关键字过滤（厂商 / pack 名）"));
     m_filter->setClearButtonEnabled(true);
+    if (!initialFilter.isEmpty())
+        m_filter->setText(initialFilter);
 
     m_tree = new QTreeWidget(this);
     m_tree->setHeaderLabels({tr("厂商"), tr("Pack"), tr("版本"), tr("大小"), tr("日期"),
@@ -90,26 +94,6 @@ PackStoreDialog::PackStoreDialog(App::SettingsStore &settings, QWidget *parent)
 
     setBusy(false);
     refreshIndex(false);   // 打开即用缓存；没有缓存才自动拉一次
-}
-
-QString PackStoreDialog::resolvePacksRoot() const
-{
-    // §6.8.7：第一个存在的 pack 根；都没有则 toolsRoot()/packs 创建
-    const QStringList roots = m_settings.env().packRoots();
-    for (const QString &r : roots) {
-        if (QFileInfo::exists(r))
-            return QDir(r).absolutePath();
-    }
-    QString fallback = roots.isEmpty() ? QString() : roots.first();
-    if (fallback.isEmpty()) {
-        const QString toolsRoot = m_settings.env().toolsRoot();
-        if (!toolsRoot.isEmpty())
-            fallback = QDir(toolsRoot).filePath(QStringLiteral("packs"));
-    }
-    if (fallback.isEmpty())
-        fallback = QDir(QDir::homePath()).filePath(QStringLiteral(".mcupack/packs"));
-    QDir().mkpath(fallback);
-    return QDir(fallback).absolutePath();
 }
 
 // ---------------------------------------------------------------- 索引

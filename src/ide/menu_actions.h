@@ -43,6 +43,7 @@ public:
 private:
     void runSelfCheck();
     void parseSelectedPack();
+    void checkPackUpdates();
 
     App::SettingsStore *m_settings = nullptr;
     QPointer<WizardFactoryAdapter> m_wizard;
