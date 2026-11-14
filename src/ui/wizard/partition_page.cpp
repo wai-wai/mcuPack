@@ -261,7 +261,7 @@ void PartitionPage::addRow(const QString &name, Domain::PartitionKind kind, quin
         const QSignalBlocker blocker(sizeBox);
         sizeBox->setValue(int(sizeKb));
     }
-    connect(sizeBox, &QSpinBox::valueChanged, this, [this](int) { refreshState(); });
+    connect(sizeBox, &QSpinBox::valueChanged, this, [this, row](int) { relayoutFrom(row); });
     m_table->setCellWidget(row, 3, sizeBox);
 }
 
@@ -480,6 +480,67 @@ void PartitionPage::applyEdgeMove(int row, bool startEdge, quint32 addr)
                 nb->setValue(int((rightEnd - addr) / 1024));
         }
     }
+    // 拖完不只落两行：从被拖行起向后紧贴重排（param 贴顶），表格/条/校验一起刷新
+    relayoutFrom(row);
+}
+
+// M70-⑤-b：编辑一处（拖边界/改容量）→ 其余分区自动重排。规则：
+//  - 第一行 start 不动（一般是 0x08000000 的 boot）；
+//  - 非参数行按表格顺序依次紧贴前一行结束（不留缝不留叠）；
+//  - 参数区始终贴代码区顶（与预设布局共识），空间不够时与 app 行重叠——
+//    由 refreshState 的现有校验判红拦住，P6 也会再拦一次。
+void PartitionPage::relayoutFrom(int /*changedRow*/)
+{
+    if (!m_hasDevice)
+        return;
+    const auto *code = m_device.codeMemory();
+    if (!code || code->size == 0)
+        return;
+
+    struct Row {
+        bool param = false;
+        quint32 start = 0;
+        quint32 sizeKb = 0;
+    };
+    QVector<Row> rows;
+    rows.reserve(m_table->rowCount());
+    for (int r = 0; r < m_table->rowCount(); ++r) {
+        Row row;
+        if (const auto *kc = qobject_cast<const QComboBox *>(m_table->cellWidget(r, 1)))
+            row.param = Domain::PartitionKind(kc->currentData().toInt())
+                        == Domain::PartitionKind::Param;
+        if (!m_table->item(r, 2))
+            continue;
+        QString hex = m_table->item(r, 2)->text().trimmed();
+        if (hex.startsWith(QLatin1String("0x"), Qt::CaseInsensitive))
+            hex.remove(0, 2);
+        row.start = hex.toUInt(nullptr, 16);
+        if (const auto *box = qobject_cast<const QSpinBox *>(m_table->cellWidget(r, 3)))
+            row.sizeKb = quint32(box->value());
+        rows << row;
+    }
+    if (rows.isEmpty())
+        return;
+
+    quint32 cursor = rows.at(0).start;
+    for (int r = 0; r < rows.size(); ++r) {
+        if (rows.at(r).param)
+            continue;
+        if (r > 0)
+            rows[r].start = cursor;
+        cursor = rows.at(r).start + rows.at(r).sizeKb * 1024u;
+    }
+    const quint32 top = code->start + code->size;
+    for (int r = 0; r < rows.size(); ++r) {
+        if (rows.at(r).param)
+            rows[r].start = top - rows.at(r).sizeKb * 1024u;
+    }
+
+    for (int r = 0; r < rows.size(); ++r) {
+        if (auto *it = m_table->item(r, 2))
+            it->setText(hexAddr(rows.at(r).start));
+    }
+    updateBar();
     refreshState();
 }
 

@@ -64,6 +64,8 @@ public:
     // 表格是单一数据来源——条上的编辑只回写表格单元格，重绘快照每次都从表格
     // 现状取；合法性仍由 PartitionLayoutValidator 把关。
     void applyEdgeMove(int row, bool startEdge, quint32 addr);
+    // M70-⑤-b：编辑一处后全表联动重排（非参数行紧贴、参数区贴顶）
+    void relayoutFrom(int changedRow);
 
 private:
     void updateBar();

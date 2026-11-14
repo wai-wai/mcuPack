@@ -12,6 +12,7 @@
 #include <QApplication>
 #include <QComboBox>
 #include <QPushButton>
+#include <QSpinBox>
 #include <QLabel>
 #include <QTableWidget>
 #include <QtTest>
@@ -264,6 +265,20 @@ void TestPartitionPage::edgeDragResizesGluedNeighboursAndWritesBackTable()
     QCOMPARE(layout.partitions.at(0).size, 0x6000u);
     QCOMPARE(layout.partitions.at(1).start, 0x08006000u);
     QCOMPARE(layout.partitions.at(1).size, 0x76000u);
+    QVERIFY(page.isComplete());
+
+    // M70-⑤-b：容量旋钮编辑同样联动——APP 缩到 256K，后面没有紧邻行可排，
+    // PARAM 仍贴顶（0x0807C000）不动；表格 start 由 relayoutFrom 全表重排
+    auto *tbl = page.findChild<QTableWidget *>();
+    QVERIFY(tbl);
+    auto *appSize = qobject_cast<QSpinBox *>(tbl->cellWidget(1, 3));
+    QVERIFY(appSize);
+    appSize->setValue(256);
+    layout = page.partitionLayout();
+    QCOMPARE(layout.partitions.at(1).start, 0x08006000u);
+    QCOMPARE(layout.partitions.at(1).size, 256u * 1024u);
+    QCOMPARE(layout.partitions.at(2).start, 0x0807C000u);
+    QCOMPARE(layout.partitions.at(2).size, 0x4000u);
     QVERIFY(page.isComplete());
 }
 

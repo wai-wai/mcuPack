@@ -25,6 +25,12 @@
 #include <coreplugin/modemanager.h>
 #include <utils/qtcsettings.h>
 
+#include <QDir>
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QRegularExpression>
+
 #include <projectexplorer/buildconfiguration.h>
 #include <projectexplorer/buildsystem.h>
 #include <projectexplorer/buildtargetinfo.h>
@@ -222,21 +228,90 @@ McuRunConfigurationFactory::availableCreators(ProjectExplorer::BuildConfiguratio
     if (!data.valid)
         return infos;   // 文件在但读不出来：宁可不出配置，也别出一个点不动的
 
-    ProjectExplorer::RunConfigurationCreationInfo info;
-    info.factory = this;
-    // buildKey 与 CMake target 同名（生成器就是这么给 target 起名的），
-    // Qt Creator 靠它把 Run 配置和构建产物关联起来。
-    info.buildKey = data.projectName;
-    info.displayName = tr("MCU Pack 调试");
-    info.projectFilePath = bc->project()->projectFilePath();
-    info.creationMode = ProjectExplorer::RunConfigurationCreationInfo::AlwaysCreate;
-    infos.append(info);
+    // v2.59 M70-⑤-c：每个可执行镜像一套运行配置。F5 默认调主应用（app_a，
+    // 输出名=工程名）；boot / app_b 走 Run 工具栏下拉切换（QtC 原生惯例，
+    // CMake 工程每个 target 一套 RC 就是这么用的）。
+    // buildKey 与 CMake target 同名（QtC 靠它关联构建产物）：boot/app_b 直接
+    // 对上各自的 add_executable；app_a 的 CMake target 名是 "app_a" 但输出名是
+    // 工程名（A1），为兼容旧会话的 RC 匹配（uniqueId=buildKey）与退化定位
+    // （<工程名>.elf），主应用仍沿用工程名当 buildKey。
+    const auto makeInfo = [this, &bc](const QString &buildKey, const QString &displayName) {
+        ProjectExplorer::RunConfigurationCreationInfo info;
+        info.factory = this;
+        info.buildKey = buildKey;
+        info.displayName = displayName;
+        info.projectFilePath = bc->project()->projectFilePath();
+        info.creationMode = ProjectExplorer::RunConfigurationCreationInfo::AlwaysCreate;
+        return info;
+    };
+    if (QDir(bc->project()->projectDirectory().toFSPathString())
+            .exists(QStringLiteral("ld/boot.ld"))) {
+        infos.append(makeInfo(data.projectName, tr("MCU Pack 调试（主应用）")));
+        infos.append(makeInfo(QStringLiteral("boot"), tr("MCU Pack 调试（boot）")));
+        infos.append(makeInfo(QStringLiteral("app_b"), tr("MCU Pack 调试（app_b）")));
+    } else {
+        infos.append(makeInfo(data.projectName, tr("MCU Pack 调试")));
+    }
     return infos;
 }
 
 } // namespace McuPack::Internal
 
 namespace McuPack::Internal {
+
+// v2.59 M70-⑤-a：分区工程调试 app 镜像的软启动 gdb 命令。
+// 根因（真机复现）：monitor reset 后 PC 从 boot 向量起跑，板上的 boot 按参数区
+// 旧表跳去别的槽——F5 的 main 断点在当前调试镜像的槽里，永远等不到（线程一直
+// "正在运行"）。复位停住后把 SP/PC 从 __MCUPACK_ACTIVE_BASE 指向的向量表直接
+// 拨进 app：此时芯片是干净复位态（时钟没人动过），app 的 SystemInit 自己重配，
+// 等价"干净上电进 app"，不依赖 boot/参数区。anchor=BOOT（调试的就是 boot 本身）
+// 或非分区工程返回空，保持原有复位序列。
+QString anchorSoftStart(const QString &ldPath);
+
+// ld 文件按 RC 的 buildKey（调试目标）选：多 target 工程三套 RC 各调各的
+// 镜像——boot → ld/boot.ld（anchor=BOOT，anchorSoftStart 返回空，复位直达
+// boot 本身）；app_b → ld/app_b.ld；主应用（buildKey=工程名）→ ld/app_a.ld。
+// mcu_project.json 的 ld.script 在多 target 下指向 boot.ld，读它会误判成
+// "调试 boot"而漏掉软启动。单 target 工程按留档的 ld.script（active 镜像
+// 自己的 ld）。
+QString softStartCommands(const QString &projectDir, const QString &buildKey)
+{
+    if (projectDir.isEmpty())
+        return {};
+    QDir dir(projectDir);
+    if (dir.exists(QStringLiteral("ld/boot.ld"))) {
+        const QString ldName = buildKey == QLatin1String("boot")   ? QStringLiteral("boot.ld")
+                               : buildKey == QLatin1String("app_b") ? QStringLiteral("app_b.ld")
+                                                                    : QStringLiteral("app_a.ld");
+        return anchorSoftStart(dir.filePath(QStringLiteral("ld/") + ldName));
+    }
+    QFile meta(dir.filePath(QStringLiteral("mcupack/mcu_project.json")));
+    if (!meta.open(QIODevice::ReadOnly))
+        return {};
+    const QJsonObject root = QJsonDocument::fromJson(meta.readAll()).object();
+    const QString script = root.value(QStringLiteral("ld"))
+                               .toObject()
+                               .value(QStringLiteral("script"))
+                               .toString();
+    if (script.isEmpty())
+        return {};
+    return anchorSoftStart(dir.filePath(script));
+}
+
+QString anchorSoftStart(const QString &ldPath)
+{
+    QFile ldFile(ldPath);
+    if (!ldFile.open(QIODevice::ReadOnly))
+        return {};
+    const QString ld = QString::fromUtf8(ldFile.readAll());
+    const QRegularExpression re(
+        QStringLiteral("__MCUPACK_ACTIVE_BASE\\s*=\\s*__(\\w+)_BASE"));
+    const QRegularExpressionMatch m = re.match(ld);
+    if (!m.hasMatch() || m.captured(1).compare(QLatin1String("BOOT"), Qt::CaseInsensitive) == 0)
+        return {};
+    return QStringLiteral("set $sp = *(unsigned int *)__MCUPACK_ACTIVE_BASE\n"
+                          "set $pc = *(unsigned int *)(__MCUPACK_ACTIVE_BASE + 4)\n");
+}
 
 namespace {
 
@@ -285,11 +360,13 @@ QtTaskTree::Group mcuDebugRecipe(ProjectExplorer::RunControl *rc)
         return rc->errorTask(
             McuPack::Tr::tr("调试：读不到 mcupack/mcu_project.json：%1").arg(data.error));
 
-    // 产物路径与 debugCommandLine() 同一套口径：BuildTargetInfo 优先，退化按名字找
+    // 产物路径与 debugCommandLine() 同一套口径：BuildTargetInfo 优先，退化按名字找。
+    // 退化名按 RC 的 buildKey（多 target 时是 boot/app_b/工程名，恰好都是产物基名）
+    const QString exeName = mcuRc->buildKey().isEmpty() ? data.projectName : mcuRc->buildKey();
     const ProjectExplorer::BuildConfiguration *bc = mcuRc->buildConfiguration();
     const App::ExecutableLocation loc = App::locateExecutable(
         bc ? bc->buildDirectory().toFSPathString() : QString(),
-        data.projectName,
+        exeName,
         mcuRc->buildTargetInfo().targetFilePath.toFSPathString());
     if (!loc.found())
         return rc->errorTask(loc.describe());
@@ -398,8 +475,18 @@ QtTaskTree::Group mcuDebugRecipe(ProjectExplorer::RunControl *rc)
     // 烧录校验（Keil Verify Code Download 对标）：load 完读回比对
     if (data.debug.flashVerify)
         afterConnect += QStringLiteral("compare-sections\n");
-    afterConnect += Infra::debugMonitorResetCommand(request.backend)
-        + QStringLiteral("\nset {unsigned int}0xE000EDFC = 0x01000000"
+    afterConnect += Infra::debugMonitorResetCommand(request.backend);
+    // v2.59：分区工程调试 app 镜像 → 复位停住后软启动进 app（SP/PC 拨向量表），
+    // 绕开板上 boot 的旧参数表；ld 按 RC 调试目标选（boot 不软启动），见
+    // softStartCommands 注释
+    const QString projectDirForSoftStart =
+        rc->target() && rc->target()->project()
+            ? rc->target()->project()->projectDirectory().toFSPathString()
+            : QString();
+    const QString softStart = softStartCommands(projectDirForSoftStart, mcuRc->buildKey());
+    if (!softStart.isEmpty())
+        afterConnect += QLatin1Char('\n') + softStart;
+    afterConnect += QStringLiteral("\nset {unsigned int}0xE000EDFC = 0x01000000"
                          "\nset {unsigned int}0xE0001004 = 0"
                          "\nset {unsigned int}0xE0001000 = 1");
     // pyOCD 运行中下断点不生效的修复：给 gdb 注入看门脚本（commandsAfterConnect
