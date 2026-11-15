@@ -78,6 +78,10 @@ private:
     QCheckBox *m_timestamp = nullptr;
     QTimer *m_flushTimer = nullptr;
     bool m_connected = false;
+    // 拔出/致命错误的信号序列是 errorOccurred → close → stateChanged(false)，三者
+    // 共用一个 QLabel：记住最近一条错误，断开时合并显示，别把错误原因冲掉
+    // （§6.6.12 定盘 5；旧实现只留「[已断开]」，等同用户报的「拔线没提示」）。
+    QString m_pendingError;
     // 上屏攒批缓冲：串口没有消息边界，UTF-8 多字节也可能被拆在两次 readyRead 里。
     // v2.65 起 bytesReceived 只攒这里，30ms debounce 到点才统一切行/上屏。
     QByteArray m_pending;

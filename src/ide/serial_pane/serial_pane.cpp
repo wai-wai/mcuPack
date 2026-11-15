@@ -97,6 +97,7 @@ SerialPaneWidget::SerialPaneWidget(Infra::ISerialLink *link, App::SerialSettings
 
     connect(m_connectButton, &QPushButton::clicked, this, [this] {
         if (m_connected) {
+            m_pendingError.clear();   // 手动断开不继承上一次错误
             m_link->close();
             return;
         }
@@ -120,13 +121,22 @@ SerialPaneWidget::SerialPaneWidget(Infra::ISerialLink *link, App::SerialSettings
     connect(m_link, &Infra::ISerialLink::stateChanged, this, [this](bool open) {
         m_connected = open;
         updateConnectUi();
-        if (open)
+        if (open) {
+            m_pendingError.clear();
             setStatus(tr("[已连接 %1 @%2]")
                           .arg(m_portCombo->currentText()).arg(m_baudCombo->currentData().toInt()));
-        else
+        } else if (!m_pendingError.isEmpty()) {
+            // 拔出探测/ResourceError 的真实序列是 errorOccurred → close → stateChanged(false)。
+            // 三条都落在同一个 QLabel，旧实现让「[已断开]」把错误原因冲掉；这里合并成一行，
+            // 让「为什么断开」与「已断开」同时可见（§6.6.12 定盘 5 的验收要求）。
+            setStatus(tr("[串口错误] %1 · [已断开]").arg(m_pendingError));
+            m_pendingError.clear();
+        } else {
             setStatus(tr("[已断开]"));
+        }
     });
     connect(m_link, &Infra::ISerialLink::errorOccurred, this, [this](const QString &msg) {
+        m_pendingError = msg;
         setStatus(tr("[串口错误] %1").arg(msg));
     });
     connect(m_link, &Infra::ISerialLink::noticeOccurred, this, [this](const QString &msg) {

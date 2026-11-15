@@ -750,6 +750,55 @@ project/
 - **⑦ 「调整分区…」菜单（已有工程改分区几何，用户代码零迁移）**：工具 → MCU Pack → 「调整分区…」。定盘裁定三条：① **范围=只改几何**（容量/基址重排，复用 PartitionPage 拖动 + relayoutFrom 全表联动）——分区**数量与类型锁死**（隐藏增删/预设按钮、禁用启动镜像下拉与名字/类型列）：结构变化=工程形态变化（单 target↔多 target、src/user↔src/app），那种迁移引导重新生成工程，不进本菜单；② **重写范围=只碰「请勿手改」生成物**：多 target 重写 ld/boot.ld + ld/app_a.ld + ld/app_b.ld + src/partitions.h + src/partitions.c 五件，单 target 重写 ld/<link.script> + partitions.h/.c 三件；CMakeLists.txt / CMakePresets.json / mcu_project.json 几何不进去、不动；src/user|boot|app、include/、cmake/ **零接触**——用户代码按角色组织（M70-④ 起）与分区几何解耦，改几何天然无需迁移源码；「代码迁移」的真语义是**用户代码必须原样保留**，不是搬文件；③ **读现状三来源**：布局=parseGeneratedPartitionTable（src/partitions.c，v2.56 已有）、启动镜像=src/partitions.h 的 `MCUPACK_ACTIVE_IMAGE_<名> 1`（单 target 重挂 ld 需要）、多 target 判定=ld/boot.ld 存在；器件（flash 上界校验用）= loadDeviceIndex(device.packPath)→find(deviceName)，pack 不在位报人话；mcu_project.json 的 link 段补读 ramSizeOverride/useRam2（ld 重建参数，McuProject 扩两字段）。校验失败/ld 生成失败**整体放弃不落半个文件**；完成提示必须带「分区几何是编译期事实：重新构建后 boot+app 全部重烧才一致，flash 里的旧镜像不会自动搬家」（v2.50 定盘语义）。测试：test_usecases 新 adjust_partitions 用例（facts 还原/文件集与内容/人话错误路径）、test_partition_page 补 loadLayout + 结构锁用例。
 - **收尾**：真机验收（用户配合）：app_b 调试串口见 `[OTA_B] tick`；调整分区后重编译三 bin 尺寸随新几何变化。
 
+**Trae 需求⑦ 定盘——单 App → Boot+双 App 结构升级（2026-11-15，独立分支 / B 方案）**
+
+需求原文（Trae CN `project_memory.md` 待落地核心需求第 7 条）：「支持单 App 项目后期升级为 Boot+双 App 分区架构，同时自动迁移用户代码，无需用户手动重构项目」。
+
+**与 v2.61 ⑦ 的关系**：上一条定盘明确「结构变化=工程形态变化，那种迁移引导重新生成工程，不进本菜单」「『代码迁移』的真语义是用户代码必须原样保留，不是搬文件」。本需求与之相反，**裁定另开独立分支**：几何调整链（`AdjustPartitionsDialog` / `computeAdjustPartitionsFiles`）一行不改、结构锁不放开；需求⑦ 走新的「结构升级」用例 + 入口。理由：结构升级要重写 `CMakeLists.txt` / `mcu_project.json`、搬 `src/user/ → src/app/`、补 `src/boot/main.c` 与三份 ld，与"只重写三/五件生成物、整体放弃不落半个文件"的原子性承诺不是同一个风险面，混进同一对话框会让原有保证失效。
+
+**现状事实（本轮只读调研）**：①`readAdjustPartitionsFacts` 以「`src/partitions.c` 不存在」直接报错（`adjust_partitions.cpp:66-71`），而单 App 工程恰好没有这个文件——**现有对话框根本打不开**，需求⑦ 没有可复用的入口；②结构锁两道：UI `adjust_partitions_dialog.cpp:105` `setStructureLocked(true)` + 编排层 `adjust_partitions.cpp:105-117` 数量/名字/类型硬校验；③多 target 判定只看 `ld/boot.ld`（`:90`），单 App 走不进三份 ld 分支；④`applyAdjustPartitions` = `writeTextFiles`（`:193`），只有覆盖写，**没有 move / delete**，迁移用户代码必须扩展落盘事务；⑤目录差异：单 target 用户代码 `src/user/`（`project_renderer.cpp:1534-1545`），多 target 是 `src/boot/*.c` + `src/app/*.c` 双 App 共享（`:1623-1658`）。
+
+**本轮落地（只做可离线断言的部分）**：新增 `src/domain/partition_upgrade.{h,cpp}` 纯函数层 + `tests/test_partition_upgrade.cpp`，挂 `mcupack_domain` 与 ctest。三组接口：
+| 接口 | 职责 | 关键裁定 |
+|---|---|---|
+| `classifyStructure` / `structureDisplayName` | 由「有无 `src/partitions.c`」「有无 `ld/boot.ld`」「解析出的分区数」判 `SingleApp / PartitionedSingle / BootDualApp / Unknown` | 事实自相矛盾一律 `Unknown` 并拒绝升级，不在不认识的工程上动手 |
+| `planStructureUpgrade` | 校验并归一化目标布局 | 只接 `SingleApp`/`PartitionedSingle → BootDualApp`；恰好 1 BOOT + 2 App、Param ≤1；名称合法且不区分大小写唯一、512 对齐、不重叠；输出顺序固定 BOOT→App(按基址)→Param，`activeImage` 钉死 BOOT（传入别的留 warning）；失败 `layout` 留空，整体放弃 |
+| `planUserCodeMigration` | 生成 `src/user/<f> → src/app/<f>` 计划 | 目标已存在同名 / 大小写重复 / 路径穿越 → `Conflict`；**任一冲突即整体 ok=false**，绝不覆盖用户文件；输入是文件名清单而非绝对路径，冲突可脱机断言 |
+
+器件 Flash 上界校验仍由 `PartitionLayoutValidator::validate` 在编排层做（需 `DeviceDescriptor`），本层不重复也不越权。**门禁（2026-11-15 实跑）**：`test_partition_upgrade` 8 slot / `Totals: 10 passed`；ctest **18/18** 全绿（含 `layering` 分层纪律）、真交叉编译 18 组全过、`McuPack.dll` 2.70.0。
+
+**第二阶段（同日续）：落盘事务 + 编排用例已落地**。`infra/fs/file_writer` 新增 `applyFileOps`（`FileOpKind::Write/Move/Delete`）：预检全在落盘之前（路径合法性、输出去重、源/目标存在性、junction），新内容先写 staging，**删除用 rename 挪进暂存区**（提交后随暂存目录消失、回滚直接 rename 回来），失败逆序回滚并沿用既有「文件身份核对 + 回滚失败保留恢复目录」。**`writeTextFiles` 一行未改**——生成器与几何调整链已真机验收，不碰。新增 `app/use_cases/upgrade_project_structure.{h,cpp}`：`readUpgradeFacts` 另读单 App 工程现状（不复用会直接报错的 `readAdjustPartitionsFacts`）；`planProjectUpgrade` 串起三组纯函数 + `PartitionLayoutValidator` 器件上界校验，自己用 `LdScriptBuilder::buildForLayout` / `ProjectRenderer::partitionsHeader|partitionsTableSource|bootMainSource` 产出三份 ld、分区表与 boot 样板；`CMakeLists.txt` / `CMakePresets.json` / `mcupack/mcu_project.json` 由调用方（`UpgradeArtifacts`）提供——它们需要完整 `GenerationRequest` 上下文，编排层不重造生成器，但会用 `McuProject::parse` 强制校验 `link.script == ld/boot.ld`。`plan` 只算不写（UI 预览吃它），`apply` 一次性事务落盘。`src/app/`、`src/boot/` 已有文件一律整体拒绝；用户代码只搬不改。测试：`test_file_ops`（5 slot / Totals 7，含执行中途失败回滚）、`test_upgrade_project`（6 slot / Totals 8，临时工程端到端 + 6 类拒绝路径）。**完整门禁（2026-11-15 实跑）**：`build.ps1 -Test -NoSim` 退出码 0 —— 编译 OK（`McuPack.dll` 4045.5 KB / 2.70.0）、ctest **20/20**（含 `layering` 分层纪律）、真交叉编译 18 组全绿；host_sim 由 `-NoSim` 跳过。期间 `serial_pane` 出现过一次偶发红，同环境复跑 10 次（exe 直跑 5 次 + ctest 5 次）全绿，最可能是 `debounceBatchesWithinWindow` 的 `qWait(10)` / 30 ms 攒批窗口这类时序断言，**未改既有测试**，留作独立观察项。
+
+**第三阶段（同日续）：真实生成物拼装 + 独立 UI 入口已落地**。`app/use_cases/build_upgrade_artifacts.{h,cpp}` 解决第二阶段留下的「`UpgradeArtifacts` 由调用方提供」悬空口。**裁定：不重跑 `ProjectGenerator`** —— 它要 pack / `ToolchainProbe` / `TemplateCatalog` 的完整上下文，而且会全量重建 `toolchain`、`generatedAt` 等段，冲掉工程里用户改过的字段；改成「以现有三份生成物为底做最小变换」：①`CMakeLists.txt` 从现有单 target 文本抽出器件宏 / 头目录 / vendor 源（剔除 `src/user/main.*`、生成物三件套、`${MCU_USER_SOURCES}`，剔除单 target 的 `MCUPACK_SLOT_NAME`），交给 **`ProjectRenderer::cmakeListsMultiTargetSource`**（唯一模板来源，不另写一份 CMake）；解析不出多行 `add_executable(${PROJECT_NAME}` 块即整体拒绝，不猜手写工程。②`CMakePresets.json` 只删每个 configurePreset 的 `MCU_LD_SCRIPT` 一个键（多 target 三份 ld 各挂各的，全局挂会把 boot.ld 串进 app 链接参数），其余 cacheVariables 原样。③`mcupack/mcu_project.json` 只把 `link.script` 改成 `ld/boot.ld`，其余字段原样。器件头文件名从 `DeviceDescriptor::compileHeader` 取，不猜型号。
+
+**UI 与菜单**：`ui/upgrade_partitions_dialog.{h,cpp}` + `ide/menu_actions.cpp` 新增 `McuPack.UpgradePartitions`「升级为 Boot + 双 App…」。刻意不复用 `AdjustPartitionsDialog`（那边对无 `src/partitions.c` 的单 App 工程直接禁用）。复用 `PartitionPage`：按器件 `codeMemory()` 以 KB 粒度算出 BOOT 16K + 两 App 平分余数（余数归后槽）作默认目标，`loadLayout` 回填后 `setStructureLocked(true)` —— 这里「结构锁」的含义是**目标结构不可变**（隐藏增删/预设、禁用名字与类型列），几何仍可改，与老菜单「维持现状」的锁不是一回事。落盘前展示 Delete/Move/Write 三组清单与变换说明，`QMessageBox` 二次确认列出「三目标必须全重烧、旧单 App 镜像不会自动搬家」；点「应用升级」时按当前几何**重算一次预览**，不用可能过期的旧清单。
+
+**边界裁定（本阶段不支持参数区）**：编排层当前只生成 `partitions.h/.c` 与三份 ld，不生成运行期表三件套 `partition_store.c` / `partition_flash_f1.c`；若允许 PARAM 分区，拼出的 CMakeLists 会引用不存在的源文件、编译期才炸。`buildUpgradeArtifacts` 对含 Param 的目标**明确拒绝**并给出「需要运行期表请先用生成器新建工程」的可操作提示；Param 支持并入第 4 项（layout 字段 / schema）一起做，不留半成品。**（历史记录：该「明确拒绝」已于下方第四阶段解除，此处保留原裁定以便追溯。）**
+
+**测试**：`test_build_upgrade_artifacts`（5 slot / `Totals: 7 passed`）——用 `cmakeListsSource` 造真实单 target 生成物当输入，断言宏/头目录/vendor 源/槽名全部复原到三目标版、preset 只少 LD 键、JSON 其余段保真；再把真实 artifacts 喂 `planProjectUpgrade` 并 `applyProjectUpgrade` 跑完整落盘（用户代码只搬不改、旧 ld 删除、三份 ld 与 boot main 就位）；另覆盖 Param 拒绝、缺文件 / 坏 JSON / 手写 CMakeLists / 缺 compileHeader 四类拒绝、已升级工程拒绝，全部零落盘。`test_upgrade_dialog`（3 slot / `Totals: 5 passed`）——offscreen 真建控件树，断言预览三组计数（删 1 / 移 2 / 写 9）、`src/app` 已有文件与 pack 缺失时禁用落盘；不点「应用升级」以免二次确认框阻塞自动化（落盘由前一组端到端覆盖）。
+
+**门禁（2026-11-15 实跑）**：`build.ps1 -Test -NoSim` 退出码 0（2m29s）——编译 OK、**ctest 22/22 全绿**（含 `layering` 分层纪律）、**真交叉编译 18 组全 OK**；host_sim 由 `-NoSim` 跳过。末次一句文案微调后又跑了一次增量门禁（`-NoCompile`）重编对齐产物：ctest 复核 22/22、最终 `McuPack.dll` 4215.5 KB / 版本串 **2.70.0**，并在二进制里核到新文案。快速门禁里另有两条既有 AutoMoc warning（`test_debugserver.cpp` / `test_project_page.cpp` 含 `.moc` 但无 `Q_OBJECT`），与本次改动无关。本阶段仍未 `-Install` 部署、未真机验收，IDE 里仍是 Trae 的 2.66.0。
+
+**第四阶段（同日续）：布局回写 + 参数区支持已落地**（取代第三阶段「本阶段不支持参数区」的边界裁定，上文历史记录保留）。
+- **schema 裁定：不升顶层版本号**。`McuProject::parse` 是硬门槛，把 `schema` 写成 `mcupack/2` 会让所有既有读取端（Run 页、调整分区、OTA 槽、已部署的 2.66 IDE 插件）整体拒绝老工程。改为新增**可选** `layout` 段，带自己的子版本 `layout.schema = "mcupack-layout/1"`；老读取端忽略未知段、零回归。`parse` 同时前向兼容 `mcupack/2`（写入端仍只写 `mcupack/1`）。布局的权威事实仍是生成物 `src/partitions.c`（编译期常量表），JSON 里的 `layout` 只是便于回显/校验的镜像，不参与编译。
+- **字段闭环**：新增 `app/project_layout_record.{h,cpp}` 纯函数层 —— `layoutSectionToJson`（写入端唯一来源）、`readLayoutSection`（缺段不算错、段存在则严格校验 schema/字段/32 位整数）、`layoutRecordMatches`（顺序/名字/类型/基址/容量/启动镜像/多 target 标记逐项比对）。**不动 `McuProject` 结构体**，避免牵动所有读取端。`buildUpgradeArtifacts` 写 `layout` 段，`planProjectUpgrade` 校验「待写入 JSON 的布局 == 实际要落盘的 ld/partitions/CMake」，漏写或写错整体拒绝、零落盘。
+- **PARAM 分区**：目标允许 1 个参数区。有 PARAM 时 `buildUpgradeArtifacts` 按 `project_generator.cpp:700-730` 同源口径把 `src/partition_store.c` 挂到 **boot 目标**（F1 家族再加 `src/partition_flash_f1.c`，强符号覆盖 store 的 weak 钩子），app 目标不查表不写表；`upgrade_project_structure` 负责生成这两份源文件并纳入同一事务。家族判定复用 `familyTraitsFor(device.name).key`，器件头文件名取 `DeviceDescriptor::compileHeader`。目标不带 PARAM 时，源工程遗留的这两份孤儿生成物随升级一起删除。
+- **UI 入口**：`UpgradePartitionsDialog` 新增「包含参数区 PARAM」复选框（默认关，与向导「双 App OTA」一致）；勾选后按 `2 × Domain::rtSlotSize(device.name)` 从最后一个 App 尾部切出双槽参数区（F1 高密度 2KB/槽 → 4KB，天然 512 对齐），重算默认几何并自动刷新预览；取消勾选回到无参数区口径。结构锁仍只放行几何改动。
+- **测试**：新增 `test_project_layout_record`（5 slot：往返、老工程缺段、8 类坏段、5 类不一致、顶层 schema 前向兼容）；`test_build_upgrade_artifacts` 把原「拒绝 Param」改为正向端到端（boot 块含运行期表、app 块不含，layout 段四项，落盘后 `MCUPACK_RT_BASE` / `\"PARAM\"` 就位）；`test_upgrade_project` 补带 PARAM 的 11 次写入、孤儿源文件删除、缺/错 layout 段两类拒绝；`test_upgrade_dialog` 补复选框切换 9↔11 写入的预览回归。
+
+**落地进度与剩余项**：
+| # | 状态 | 待办 | 风险 / 约束 |
+|---|---|---|---|
+| 1 | ✅ 已落地 | `applyFileOps`：backup → move → write → delete + 失败回滚 | 现有 `writeTextFiles` 保持不动；删除只接受普通文件，目录不删 |
+| 2 | ✅ 已落地 | `upgrade_project_structure`：读现状 → 三纯函数 → 生成三份 ld / partitions / boot main → 事务落盘 | `CMakeLists`/presets 由调用方给，编排层不重造生成器；`link.script` 必须已是 `ld/boot.ld` |
+| 3 | ✅ 已落地 | `McuPack.UpgradePartitions` 独立菜单 + 对话框（几何可调 / 清单预览 / 二次确认）+ `build_upgrade_artifacts` 真实拼装 | 不重跑生成器、不另写 CMake 模板；`CMakePresets.json` 只删 `MCU_LD_SCRIPT`、`mcu_project.json` 只改 `link.script`；签名见 `test_build_upgrade_artifacts` / `test_upgrade_dialog` |
+| 4 | ✅ 已落地 | 字段回写：`mcu_project.json` 的 layout/activeImage/多 target 标记 + **PARAM 分区支持**（`partition_store.c` / `partition_flash_f1.c` / UI 复选框） | 顶层 schema 保持 `mcupack/1`（只前向兼容读 `/2`），新增可选 `layout` 段带子版本 `mcupack-layout/1`；写入端唯一来源 + 编排层一致性校验闭环；运行期表只挂 boot 目标；目标无 PARAM 时清理源工程遗留孤儿生成物 |
+| 5 | ⬜ 待办 | 真机验收：升级后 `cmake --preset debug` 三 target 全编译、boot 跳转 app_a、串口 `[OTA_A] tick` | 板子当前已刷回用户三分区固件；升级实验须用临时工程，不动 `Documents/stmfze555555` |
+
+**第四阶段门禁（2026-11-15 20:20 实跑）**：`build.ps1 -Test -NoSim` 退出码 0（2m37s）——编译 OK（`McuPack.dll` 4215.5 KB / 版本串 **2.70.0**，二进制里核到 `mcupack-layout/1` 子版本串）、**ctest 23/23 全绿**（新增 `project_layout_record` Passed、`layering` 分层纪律仍绿）、**真交叉编译 18 组全 OK**（20:18 后 `xc-build-*.log` 全刷新）；host_sim 由 `-NoSim` 跳过。四个改动测试实跑 `Totals`：`project_layout_record 7` / `build_upgrade_artifacts 7` / `upgrade_project 10` / `upgrade_dialog 6`。快速门禁首轮两个编译错误（`Domain::PartitionLayout` 缺命名空间限定、`QByteArrayLiteral` 是 const 不能链式 `replace`）已修。日志 `build/gate-20261115-2015.log`（快速）、`build/gate-20261115-2020.log`（完整）。
+
+**未改**：版本号、版本头、`README` 版本指针、v2.61 ⑦ 定盘正文、现有「调整分区…」几何链任何一行代码。第四阶段动了 `mcu_project_file.cpp` 的 schema 判定（**只新增读取端前向兼容 `mcupack/2`，写入端仍写 `mcupack/1`**），`README` 只按实跑同步单测基线组数。IDE 里仍是 Trae 的 2.66.0，本阶段**未 `-Install` 部署、未真机验收**。
+
 **M48 调试期外设冻结（v2.62）定盘——SystemInit 末尾无条件注入 DBGMCU 冻结位**（2026-11-14，用户拍板「继续推进」）：
 - **问题**：固件里使能了 IWDG/WWDG 时，调试断点一停核心，看门狗照跑——几毫秒后复位，现象像「调试器坏了/挂不上」；Stop/Standby 低功耗调试同理。RM0008/RM0090 的 DBGMCU 外设专门提供「核心 halted 时冻结外设」的调试位，置位后只在调试器挂上时生效，正常运行零影响。
 - **裁定：无条件注入，运行配置开关不做**。理由：冻结位语义 = 「调试器在位才有效」，无条件写入即「零配置正确」——不调也不烧 flash、不加一个运行期分支；加开关只会引入「忘了开 → 又一个看门狗复位悬案」，负收益。
@@ -1029,7 +1078,9 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 4. **首版裁定不做**：相对时间戳（连接起点 0s 起算）与运行期切换格式、时间戳着色（QPlainTextEdit 富文本会拖慢追加路径）。
 5. **拔出探测（infra 层，QSerialPortLink）**：连接中启 1s QTimer 轮询 `QSerialPortInfo::availablePorts()`，端口名从名单消失 = 拔出 → `errorOccurred(「串口设备已消失（已拔出）」)` + close（stateChanged(false) 随之）→ 窗格状态行出 `[串口错误] …` + `[已断开]`；close/断开即停表，重连重启。轮询只在连接中跑（未连接零开销）。ResourceError 分支加防重复护栏：端口已 close 后再到的 ResourceError 不再发第二遍错误。
 
-**验收**：`test_serial_pane` 新增 2 例（开戳后行首命中 `HH:mm:ss.zzz ` 正则、showTimestamp 记忆回填）；门禁全绿；真机 = COM5 tick 复测开戳滚动 + 重开 IDE 回填 + **拔 CH340 → 状态行 1s 内出「串口设备已消失（已拔出）」+「已断开」**。
+**验收**：`test_serial_pane` 新增 **1 个 slot**（`timestampPrefixAndMemory`，内含 3 组断言：开戳后行首命中 `HH:mm:ss.zzz ` 正则、关戳历史不带戳、showTimestamp 落档与重建回填），slot 数 9→10；README 单测基线按 Qt Test `Totals` 行记（10 slot + `initTestCase`/`cleanupTestCase` = 12）。收官汇报里的「10 例」是 slot 数，两个数字口径不同、并非漏 2 例。下方复核补强又新增 1 个 slot，现为 **11 slot、Totals 13**，README 已同步。门禁全绿；真机 = COM5 tick 复测开戳滚动 + 重开 IDE 回填 + **拔 CH340 → 状态行约 1s 出「串口设备已消失（已拔出）」+「已断开」**（轮询间隔 1000 ms，不是 ≤1s 的硬保证）。
+
+**2026-11-15 复核补强（不新增版本、不改版本号）**：回查发现拔出链路 `errorOccurred → close → stateChanged(false)` 三条都写同一个 `QLabel`，原实现由最后的 `[已断开]` 覆盖掉错误提示，实际只留「已断开」——与定盘 5 / 上条验收不符，也正是用户报的「拔线没提示」。现改为状态行合并策略：错误文本暂存，断开时输出 `[串口错误] … · [已断开]`；连接成功、手动断开清暂存。`test_serial_pane` 补 `unplugKeepsErrorAndDisconnectInStatus`，用 FakeLink 复刻连续序列并守住「旧错误不带到下一次连接/手动断开」。`QSerialPortLink` 的 1s 轮询本体仍需真 COM 口，无自动化覆盖，由真机验收兜底。
 
 #### 6.6.13 评审 A2 处置：`--run` 复位运行的成败判据（v2.67 定盘，2026-11-15）
 

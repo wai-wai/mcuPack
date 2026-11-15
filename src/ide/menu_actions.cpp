@@ -9,6 +9,7 @@
 #include "environment_check.h"
 #include "environment_check_task.h"
 #include "adjust_partitions_dialog.h"
+#include "upgrade_partitions_dialog.h"
 #include "ota_update_dialog.h"
 #include "pack_parse_task.h"
 #include "settings_store.h"
@@ -142,6 +143,24 @@ void MenuActions::registerActions()
         }
         AdjustPartitionsDialog dialog(project->projectDirectory().toFSPathString(),
                                       Core::ICore::dialogParent());
+        dialog.exec();
+    });
+
+    // Trae 需求⑦：单 App → Boot+双 App 结构升级。刻意独立入口，不放开上面的结构锁，
+    // 也不复用 AdjustPartitionsDialog（那边对无 src/partitions.c 的单 App 工程直接禁用）。
+    Core::ActionBuilder upgradePartitions(this, "McuPack.UpgradePartitions");
+    upgradePartitions.setText(Tr::tr("升级为 Boot + 双 App…"));
+    upgradePartitions.setContext(Core::Context(Core::Constants::C_GLOBAL));
+    upgradePartitions.addToContainer(menuId);
+    upgradePartitions.addOnTriggered(this, [] {
+        const ProjectExplorer::Project *project = ProjectExplorer::ProjectTree::currentProject();
+        if (!project) {
+            QMessageBox::information(Core::ICore::dialogParent(), Tr::tr("结构升级"),
+                                     Tr::tr("先打开一个 McuPack 生成的单 App 工程（工程目录里有 mcupack/mcu_project.json）。"));
+            return;
+        }
+        UpgradePartitionsDialog dialog(project->projectDirectory().toFSPathString(),
+                                       Core::ICore::dialogParent());
         dialog.exec();
     });
 }

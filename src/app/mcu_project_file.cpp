@@ -95,9 +95,13 @@ McuProject McuProject::parse(const QByteArray &json)
     }
 
     const QJsonObject root = doc.object();
+    // Trae 需求⑦ 第 4 项：布局回写走新增的可选 layout 段（带自己的子版本），
+    // 顶层 schema 保持 mcupack/1 —— 它是所有读取端的硬门槛，升到 /2 会让已部署
+    // 的 IDE 插件、Run 页、调整分区与 OTA 槽整体拒绝老工程。这里只做前向兼容：
+    // 将来真要升 /2 时老读取端不会被自己写出的文件挡在门外。
     const QString schema = root.value(QStringLiteral("schema")).toString();
-    if (schema != QLatin1String("mcupack/1")) {
-        p.error = QStringLiteral("不是 mcupack/1（读到 \"%1\"）").arg(schema);
+    if (schema != QLatin1String("mcupack/1") && schema != QLatin1String("mcupack/2")) {
+        p.error = QStringLiteral("不是 mcupack/1 或 mcupack/2（读到 \"%1\"）").arg(schema);
         return p;
     }
 

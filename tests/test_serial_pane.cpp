@@ -66,6 +66,15 @@ public:
 
     void push(const QByteArray &data) { emit bytesReceived(data); }
     void fail(const QString &msg) { emit errorOccurred(msg); }
+    // 复刻 QSerialPortLink 拔出时的真实信号序列（serial_link.cpp 轮询回调）：
+    // errorOccurred(「…已拔出」) → close() → stateChanged(false)。
+    // 旧用例 fail() 只发第一条，覆盖不到「断开提示冲掉错误提示」这个序列。
+    void unplug(const QString &msg)
+    {
+        emit errorOccurred(msg);
+        m_open = false;
+        emit stateChanged(false);
+    }
 
     QString m_lastPort;
     qint32 m_lastBaud = 0;
@@ -107,6 +116,7 @@ private slots:
     void statusLineShowsConnectionAndErrors();
     void displayModeRemembered();
     void timestampPrefixAndMemory();
+    void unplugKeepsErrorAndDisconnectInStatus();
     void mapsErrorsToChinese();
 };
 
@@ -323,6 +333,36 @@ void TestSerialPane::timestampPrefixAndMemory()
     SerialPaneWidget pane(&link, &scratch.store().serial());
     auto *stamp = pane.findChild<QCheckBox *>(QStringLiteral("timestampCheck"));
     QVERIFY(stamp->isChecked());
+}
+
+// 拔出探测的状态行（§6.6.12 定盘 5）：errorOccurred 后紧接 close → stateChanged(false)，
+// 两条信息必须同时可见。1s 轮询本体在 QSerialPortLink 里（要真 COM 口），此处只验
+// UI 对「同一事件连续两条信号」的合并策略；轮询由真机验收兜底。
+void TestSerialPane::unplugKeepsErrorAndDisconnectInStatus()
+{
+    FakeLink link;
+    SerialPaneWidget pane(&link, nullptr);
+    auto *status = statusLabel(pane);
+
+    QTest::mouseClick(connectButton(pane), Qt::LeftButton);
+    QVERIFY(link.isOpen());
+    QVERIFY(pane.isConnected());
+
+    link.unplug(QStringLiteral("串口设备已消失（已拔出）"));
+
+    const QString text = status->text();
+    QVERIFY(text.contains(QStringLiteral("串口错误")));
+    QVERIFY(text.contains(QStringLiteral("串口设备已消失（已拔出）")));
+    QVERIFY(text.contains(QStringLiteral("已断开")));
+    QVERIFY(!link.isOpen());
+    QVERIFY(!pane.isConnected());
+    QCOMPARE(connectButton(pane)->text(), QObject::tr("连接"));
+
+    // 回归：旧错误不能被带到下一次连接/手动断开
+    QTest::mouseClick(connectButton(pane), Qt::LeftButton);   // 重新连接
+    QCOMPARE(status->text(), QStringLiteral("[已连接 COM5 @115200]"));
+    QTest::mouseClick(connectButton(pane), Qt::LeftButton);   // 手动断开
+    QCOMPARE(status->text(), QStringLiteral("[已断开]"));
 }
 
 // 错误逐码映射（§6.6.11 定盘 1）：infra 层自由函数，离线可断言；

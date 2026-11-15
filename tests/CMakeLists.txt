@@ -10,6 +10,36 @@ add_executable(test_domain
 target_link_libraries(test_domain PRIVATE mcupack_domain Qt6::Test Qt6::Core)
 add_test(NAME domain COMMAND test_domain)
 
+# Trae 需求⑦：结构升级的领域规则（纯函数，不建工程目录、不需要 pack）
+add_executable(test_partition_upgrade test_partition_upgrade.cpp)
+target_link_libraries(test_partition_upgrade PRIVATE mcupack_domain Qt6::Test Qt6::Core)
+add_test(NAME partition_upgrade COMMAND test_partition_upgrade)
+
+# Trae 需求⑦：Write/Move/Delete 落盘事务（QTemporaryDir 内端到端 + 失败回滚）
+add_executable(test_file_ops test_file_ops.cpp)
+target_link_libraries(test_file_ops PRIVATE mcupack_infra Qt6::Test Qt6::Core)
+add_test(NAME file_ops COMMAND test_file_ops)
+
+# Trae 需求⑦：结构升级编排端到端（临时工程目录内，不碰真实工程）
+add_executable(test_upgrade_project test_upgrade_project.cpp)
+target_link_libraries(test_upgrade_project PRIVATE mcupack_app Qt6::Test Qt6::Core)
+add_test(NAME upgrade_project COMMAND test_upgrade_project)
+
+# Trae 需求⑦：真实 UpgradeArtifacts 拼装（最小变换 + 接上编排层跑完整升级）
+add_executable(test_build_upgrade_artifacts test_build_upgrade_artifacts.cpp)
+target_link_libraries(test_build_upgrade_artifacts PRIVATE mcupack_app Qt6::Test Qt6::Core)
+add_test(NAME build_upgrade_artifacts COMMAND test_build_upgrade_artifacts)
+
+# Trae 需求⑦ 第 4 项：mcu_project.json 可选 layout 段的纯函数读写/比对 + schema 前向兼容
+add_executable(test_project_layout_record test_project_layout_record.cpp)
+target_link_libraries(test_project_layout_record PRIVATE mcupack_app Qt6::Test Qt6::Core)
+add_test(NAME project_layout_record COMMAND test_project_layout_record)
+
+# Trae 需求⑦：独立结构升级对话框接线（offscreen 真建控件树 + 清单预览 / 禁用分支）
+add_executable(test_upgrade_dialog test_upgrade_dialog.cpp)
+target_link_libraries(test_upgrade_dialog PRIVATE mcupack_ui Qt6::Test Qt6::Core Qt6::Widgets)
+add_test(NAME upgrade_dialog COMMAND test_upgrade_dialog)
+
 # 生成器端到端用例：用 tests/data 里的 mini pack（缺夹具即失败，不再 skip）
 add_executable(test_generator
   test_generator.cpp
@@ -145,7 +175,9 @@ if (MSVC)
   foreach (tgt test_domain test_generator test_settings test_pack_locator test_debugserver
                test_probedetector test_locator test_usecases test_renderer test_core_profile
                test_layering test_settings_ui test_partition_page test_project_page
-               test_packstore test_toolcenter)
+               test_packstore test_toolcenter test_upgrade_dialog
+               test_partition_upgrade test_file_ops test_upgrade_project
+               test_build_upgrade_artifacts test_project_layout_record)
     target_compile_options(${tgt} PRIVATE /utf-8 /W3 /permissive-)
   endforeach ()
 endif ()

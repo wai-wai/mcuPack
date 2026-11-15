@@ -21,6 +21,9 @@ add_library(mcupack_domain STATIC
   domain/ld_script_builder.cpp
   domain/partitions.h
   domain/partitions.cpp
+  # Trae 需求⑦：单 App → Boot+双 App 结构升级的纯规则（分类/校验/迁移计划）
+  domain/partition_upgrade.h
+  domain/partition_upgrade.cpp
   # v2.56 M70-③：运行期表记录拼装/解码与槽选择（OTA 第一期纯函数）
   domain/rt_table.h
   domain/rt_table.cpp
@@ -157,6 +160,15 @@ add_library(mcupack_app STATIC
   # v2.61 M70-⑤ 收尾：已有工程「调整分区」（读现状 + 只重写生成物，用户代码零接触）
   app/use_cases/adjust_partitions.h
   app/use_cases/adjust_partitions.cpp
+  # Trae 需求⑦：结构升级编排（读现状 → 纯函数校验 → Write/Move/Delete 事务落盘）
+  app/use_cases/upgrade_project_structure.h
+  app/use_cases/upgrade_project_structure.cpp
+  # Trae 需求⑦：从现有单 App 工程最小变换出三份生成物（复用多 target 渲染器）
+  app/use_cases/build_upgrade_artifacts.h
+  app/use_cases/build_upgrade_artifacts.cpp
+  # Trae 需求⑦ 第 4 项：mcu_project.json 可选 layout 段的纯函数读写/比对（不升顶层 schema）
+  app/project_layout_record.h
+  app/project_layout_record.cpp
   # v2.39 P2：包 → 芯片系列 的聚合与过滤（纯函数，可单测）
   app/use_cases/chip_catalog.h
   app/use_cases/chip_catalog.cpp
@@ -194,6 +206,9 @@ add_library(mcupack_ui STATIC
   # v2.61 M70-⑤ 收尾：已有工程「调整分区」对话框（复用 PartitionPage，结构锁死）
   ui/adjust_partitions_dialog.h
   ui/adjust_partitions_dialog.cpp
+  # Trae 需求⑦：单 App → Boot+双 App 独立入口（清单预览 + 二次确认，不复用老对话框）
+  ui/upgrade_partitions_dialog.h
+  ui/upgrade_partitions_dialog.cpp
   ui/wizard/project_page.h
   ui/wizard/project_page.cpp
   ui/wizard/pack_device_page.h
