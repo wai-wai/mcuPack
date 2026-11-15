@@ -67,6 +67,7 @@ private slots:
     void edgeDragResizesGluedNeighboursAndWritesBackTable();
     void middleRowResizeRelayoutsFollowingNonParamRows();
     void middleRowResizeRelayoutsInsideUpgradeDialogShell();
+    void tailPartitionAbsorbsOverflowKeepingEditedValue();
     void overLimitResizeIsClampedWithRangeHint();
     void liveSizesVisibleDuringDrag();
     void loadLayoutRoundTripsAndLocksStructure();
@@ -377,9 +378,9 @@ void TestPartitionPage::middleRowResizeRelayoutsInsideUpgradeDialogShell()
     QVERIFY(page->isComplete());
 }
 
-// L4 用户定盘：容量编辑导致总占用超出代码区时，禁止超出——把被编辑行钳到
-// 最大可用容量并整体重排，状态行提示「最大可设 N KB（其余占用/代码区）」。
-void TestPartitionPage::overLimitResizeIsClampedWithRangeHint()
+// L4 用户定盘 v2（回归「BOOT 调 48 立马被写回 16」）：满布局下改 BOOT 48
+// 不许回写编辑行——由尾部非参数分区（OTA_B）自动让位缩小，BOOT 保住 48。
+void TestPartitionPage::tailPartitionAbsorbsOverflowKeepingEditedValue()
 {
     PartitionPage page;
     const DeviceDescriptor dev = f103ze();   // 512 KB
@@ -389,29 +390,67 @@ void TestPartitionPage::overLimitResizeIsClampedWithRangeHint()
     otaPreset->click();   // BOOT 16 + OTA_A 248 + OTA_B 248 = 512K，正好占满
     QVERIFY(page.isComplete());
 
-    // BOOT 16→48 会让 OTA_B 尾部越界 32K：应被钳回 16，不留越界布局
     auto *tbl = page.findChild<QTableWidget *>();
     QVERIFY(tbl);
     auto *bootSize = qobject_cast<QSpinBox *>(tbl->cellWidget(0, 3));
     QVERIFY(bootSize);
+
+    // BOOT 16→48 越界 32K：OTA_B 自动缩至 216，BOOT 保持 48 不被写回
     bootSize->setValue(48);
-    QCOMPARE(bootSize->value(), 16);
+    QCOMPARE(bootSize->value(), 48);
 
     PartitionLayout layout = page.partitionLayout();
     QCOMPARE(layout.partitions.at(0).start, 0x08000000u);
-    QCOMPARE(layout.partitions.at(0).size, 16u * 1024u);
-    QCOMPARE(layout.partitions.at(1).start, 0x08004000u);
-    QCOMPARE(layout.partitions.at(2).start, 0x08042000u);   // 紧贴 OTA_A 末尾
+    QCOMPARE(layout.partitions.at(0).size, 48u * 1024u);
+    QCOMPARE(layout.partitions.at(1).start, 0x0800C000u);
+    QCOMPARE(layout.partitions.at(2).start, 0x0804A000u);   // 紧贴 OTA_A 末尾
+    QCOMPARE(layout.partitions.at(2).size, 216u * 1024u);
     QCOMPARE(layout.partitions.at(2).start + layout.partitions.at(2).size,
              0x08080000u);   // 精确贴代码区顶，不越界
+    QVERIFY(page.isComplete());
+
+    // 状态行说明让位结果
+    auto *state = page.findChild<QLabel *>(QStringLiteral("partitionState"));
+    QVERIFY(state);
+    QVERIFY2(state->text().contains(QStringLiteral("已自动缩至 216 KB")),
+             qPrintable(state->text()));
+}
+
+// L4 用户定盘：没有任何分区能让位（单行布局）时，才把被编辑行钳到最大
+// 可用容量并整体重排，状态行提示「最大可设 N KB（其余占用/代码区）」。
+void TestPartitionPage::overLimitResizeIsClampedWithRangeHint()
+{
+    PartitionPage page;
+    const DeviceDescriptor dev = f103ze();   // 512 KB
+    page.setDevice(&dev);
+
+    // 单行布局：只有 APP 一个分区，没人能让位
+    auto *addBtn = page.findChild<QPushButton *>(QStringLiteral("partitionAdd"));
+    QVERIFY(addBtn);
+    addBtn->click();
+    auto *tbl = page.findChild<QTableWidget *>();
+    QVERIFY(tbl);
+    auto *appSize = qobject_cast<QSpinBox *>(tbl->cellWidget(0, 3));
+    QVERIFY(appSize);
+    appSize->setValue(512);
+    QVERIFY(page.isComplete());
+
+    // APP 512→520 越界 8K：无人让位 → 钳回 512
+    appSize->setValue(520);
+    QCOMPARE(appSize->value(), 512);
+
+    PartitionLayout layout = page.partitionLayout();
+    QCOMPARE(layout.partitions.size(), 1);
+    QCOMPARE(layout.partitions.at(0).start, 0x08000000u);
+    QCOMPARE(layout.partitions.at(0).size, 512u * 1024u);
     QVERIFY(page.isComplete());
 
     // 状态行提示可用范围
     auto *state = page.findChild<QLabel *>(QStringLiteral("partitionState"));
     QVERIFY(state);
-    QVERIFY2(state->text().contains(QStringLiteral("最大可设 16 KB")),
+    QVERIFY2(state->text().contains(QStringLiteral("最大可设 512 KB")),
              qPrintable(state->text()));
-    QVERIFY(state->text().contains(QStringLiteral("496")));   // 其余分区占用
+    QVERIFY(state->text().contains(QStringLiteral("0 KB")));   // 其余分区占用
 }
 
 // v2.57：拖动中 liveBlocks() 就要给出新容量（不用等松手回写表格）——

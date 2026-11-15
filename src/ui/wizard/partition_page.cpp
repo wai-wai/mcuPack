@@ -531,10 +531,12 @@ void PartitionPage::applyEdgeMove(int row, bool startEdge, quint32 addr)
 // M70-⑤-b：编辑一处（拖边界/改容量）→ 其余分区自动重排。规则：
 //  - 第一行 start 不动（一般是 0x08000000 的 boot）；
 //  - 非参数行按表格顺序依次紧贴前一行结束（不留缝不留叠）；
-//  - 参数区始终贴代码区顶（与预设布局共识），空间不够时与 app 行重叠——
-//    由 refreshState 的现有校验判红拦住，P6 也会再拦一次。
-// L4 用户补充定盘：容量编辑后若总占用超出代码区，不再只给红字——直接把
-// 被编辑行钳制到最大可用容量（禁止超出），并在状态行提示可用范围。
+//  - 参数区始终贴代码区顶（与预设布局共识）。
+// L4 用户定盘 v2：容量编辑后若总占用超出代码区/压进参数区——
+//  1) 优先让「最后一个可让位的非参数分区」（非被编辑行）自动缩小让位，
+//     被编辑行的新容量原样保留（改 BOOT 48 = BOOT 48，尾部 App 让出 32K）；
+//  2) 没有任何分区能让位（如只有一行、或尾部已到 1 KB 下限）才把被编辑行
+//     钳制到最大可用容量（禁止超出），并在状态行提示可用范围。
 void PartitionPage::relayoutFrom(int changedRow)
 {
     if (!m_hasDevice)
@@ -593,23 +595,69 @@ void PartitionPage::relayoutFrom(int changedRow)
 
     quint32 cursorEnd = doRelayout();
 
-    // 越界钳制：非参数区终点超出代码区（或参数区贴顶后跌破代码区基址）时，
-    // 把被编辑行压回最大可用容量并整体重排——布局永远不会带病停留在越界态。
+    // 越界处理：非参数区终点超出代码区，或压进贴顶的参数区。
     const quint32 limit = code->start + code->size;
-    bool paramUnderflow = false;
+    quint32 effectiveLimit = limit;
     for (int r = 0; r < m_table->rowCount(); ++r) {
         const auto *kc = qobject_cast<const QComboBox *>(m_table->cellWidget(r, 1));
         if (!kc || Domain::PartitionKind(kc->currentData().toInt()) != Domain::PartitionKind::Param)
             continue;
-        if (!m_table->item(r, 2))
+        const auto *box = qobject_cast<const QSpinBox *>(m_table->cellWidget(r, 3));
+        if (!box)
             continue;
-        QString hex = m_table->item(r, 2)->text().trimmed();
-        if (hex.startsWith(QLatin1String("0x"), Qt::CaseInsensitive))
-            hex.remove(0, 2);
-        if (hex.toUInt(nullptr, 16) < code->start)
-            paramUnderflow = true;
+        const quint32 paramBytes = quint32(box->value()) * 1024u;
+        // 参数区贴顶后的下沿就是非参数区的天花板（参数区异常大时钳到基址，
+        // 真正的裁决交给 refreshState 的校验）
+        const quint32 paramStart = paramBytes >= code->size ? code->start : limit - paramBytes;
+        effectiveLimit = std::min(effectiveLimit, paramStart);
     }
-    if (cursorEnd > limit || paramUnderflow) {
+
+    if (cursorEnd > effectiveLimit) {
+        const quint32 overflowKb = (cursorEnd - effectiveLimit + 1023u) / 1024u;
+
+        // ① 优先让尾部非参数分区让位（跳过被编辑行自身），保住编辑值
+        int tailRow = -1;
+        quint32 tailSizeKb = 0;
+        QString tailName;
+        for (int r = m_table->rowCount() - 1; r >= 0; --r) {
+            if (r == changedRow)
+                continue;
+            const auto *kc = qobject_cast<const QComboBox *>(m_table->cellWidget(r, 1));
+            if (!kc || Domain::PartitionKind(kc->currentData().toInt())
+                           == Domain::PartitionKind::Param)
+                continue;
+            const auto *box = qobject_cast<const QSpinBox *>(m_table->cellWidget(r, 3));
+            if (!box)
+                break;
+            tailSizeKb = quint32(box->value());
+            if (tailSizeKb > overflowKb) {   // 让位后仍 >= 1 KB 才算让得动
+                tailRow = r;
+                if (auto *item = m_table->item(r, 0))
+                    tailName = item->text().trimmed();
+            }
+            break;   // 只看最后一个非参数行：不让位就走钳制，不做多级缩水
+        }
+        if (tailRow >= 0) {
+            if (auto *box = qobject_cast<QSpinBox *>(m_table->cellWidget(tailRow, 3))) {
+                const QSignalBlocker blocker(box);   // 让位不再触发递归重排
+                box->setValue(int(tailSizeKb - overflowKb));
+            }
+            doRelayout();
+            updateBar();
+            refreshState();
+            m_state->setText(tr("🟡 为容纳 %1 的新容量，%2 已自动缩至 %3 KB"
+                                "（代码区 %4 KB，分区仍合法）。")
+                                 .arg(changedRow >= 0 && m_table->item(changedRow, 0)
+                                          ? m_table->item(changedRow, 0)->text().trimmed()
+                                          : QStringLiteral("该分区"))
+                                 .arg(tailName.isEmpty() ? QStringLiteral("尾部分区") : tailName)
+                                 .arg(tailSizeKb - overflowKb)
+                                 .arg(code->size / 1024u));
+            m_state->setStyleSheet(QStringLiteral("color:#b8860b;"));
+            return;
+        }
+
+        // ② 没人能让位：钳制被编辑行到最大可用容量
         quint32 otherBytes = 0;
         for (int r = 0; r < m_table->rowCount(); ++r) {
             if (r == changedRow)
