@@ -7,7 +7,12 @@
 // 视图 = SerialPaneWidget（只读 QPlainTextEdit + 工具栏），串口 IO 经 infra/serial 的
 // ISerialLink（测试注入 FakeLink，CI 无真 COM 也能全链路断言）。
 //
-// 首版裁定不做：发送/输入行、十六进制视图、时间戳、mcu_project.json 联动预选（§6.6.10 定盘 6）。
+// v2.65（§6.6.11）：30ms 批量上屏（QTimer debounce，bytesReceived 只攒不画）、
+// hex/文本显示模式（记忆 serial/lastDisplayMode）、窗格内灰色状态行
+// （连接/断开/连接失败/串口消息）。
+//
+// 首版裁定不做：发送/输入行、时间戳、hex 历史重放、mcu_project.json 联动预选
+// （§6.6.10 定盘 6 + §6.6.11 定盘 6）。
 
 #pragma once
 
@@ -18,8 +23,10 @@
 QT_BEGIN_NAMESPACE
 class QCheckBox;
 class QComboBox;
+class QLabel;
 class QPlainTextEdit;
 class QPushButton;
+class QTimer;
 QT_END_NAMESPACE
 
 namespace McuPack::App {
@@ -38,7 +45,7 @@ class SerialPaneWidget final : public QWidget
     Q_OBJECT
 
 public:
-    // link 必给（拥有权归本 widget）；settings 用于记忆上次端口/波特率（可为空 = 不记忆）
+    // link 必给（拥有权归本 widget）；settings 用于记忆上次端口/波特率/显示模式（可为空 = 不记忆）
     SerialPaneWidget(Infra::ISerialLink *link, App::SerialSettings *settings,
                      QWidget *parent = nullptr);
 
@@ -51,19 +58,26 @@ public slots:
 
 private:
     void updateConnectUi();
-    void appendChunk(const QByteArray &data);
+    void setStatus(const QString &text);
+    void queueChunk(const QByteArray &data);   // bytesReceived 入口：只攒进 m_pending + 启动 debounce
+    void flushPending();                       // debounce 到点：按当前显示模式渲染 m_pending
+    void flushText();                          // 文本模式：行缓冲切行上屏
+    void renderHex(const QByteArray &data);    // hex 模式：两位大写空格分隔，按行打包
 
     Infra::ISerialLink *m_link = nullptr;
     App::SerialSettings *m_settings = nullptr;
     QPlainTextEdit *m_text = nullptr;
+    QLabel *m_statusLabel = nullptr;
     QComboBox *m_portCombo = nullptr;
     QComboBox *m_baudCombo = nullptr;
+    QComboBox *m_modeCombo = nullptr;
     QPushButton *m_connectButton = nullptr;
     QPushButton *m_clearButton = nullptr;
     QCheckBox *m_autoScroll = nullptr;
+    QTimer *m_flushTimer = nullptr;
     bool m_connected = false;
-    // 未完行缓冲：串口没有消息边界，UTF-8 多字节也可能被拆在两次 readyRead 里——
-    // 攒到出现 '\n' 才解码上屏，尾部残缺不丢。
+    // 上屏攒批缓冲：串口没有消息边界，UTF-8 多字节也可能被拆在两次 readyRead 里。
+    // v2.65 起 bytesReceived 只攒这里，30ms debounce 到点才统一切行/上屏。
     QByteArray m_pending;
 };
 

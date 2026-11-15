@@ -101,6 +101,7 @@ struct SerialOptions
 {
     QString lastPort;                 // 空 = 没连过
     int lastBaud = 115200;
+    QString lastDisplayMode = QStringLiteral("text");   // v2.65：text / hex（§6.6.11 定盘 3/5）
     bool autoScroll = true;
 };
 

@@ -1,12 +1,13 @@
 // Copyright (C) 2026 mcuPlugin project
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// 串口 printf 终端的真控件测试（v2.64 M45，§6.6.10 定盘 4）。
+// 串口 printf 终端的真控件测试（v2.64 M45 / v2.65 §6.6.11）。
 //
 // CI 没有真 COM 口 —— ISerialLink 抽象就是为这一刻准备的：FakeLink 推字节流
 // + 报固定端口名单，offscreen 真建 SerialPaneWidget，断言渲染 / 连接状态 /
-// 设置落档与回填 / 环形截断。QSerialPortLink 本体不在此测（要真串口），由
-// 真机验收兜底（§6.6.10 验收条）。
+// 设置落档与回填 / 环形截断 / 30ms 攒批 / hex 渲染 / 状态行。QSerialPortLink
+// 本体不在此测（要真串口），逐码映射 serialErrorText 可离线断言；自动重连由
+// 真机验收兜底（§6.6.11 验收条）。
 
 #include "serial_pane/serial_pane.h"
 #include "serial/serial_link.h"
@@ -15,6 +16,7 @@
 
 #include <QCheckBox>
 #include <QComboBox>
+#include <QLabel>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QtTest>
@@ -22,8 +24,13 @@
 using McuPack::App::ScratchSettingsStore;
 using McuPack::Ide::SerialPaneWidget;
 using McuPack::Infra::ISerialLink;
+using McuPack::Infra::serialErrorText;
 
 namespace {
+
+// 攒批窗口 30ms：测试里给足余量，等窗口过半 + 到点各一段
+constexpr int kFlushWaitMs = 60;
+constexpr int kMidWindowMs = 10;
 
 // 假链路：open/close 只翻状态、bytesReceived 手动推、端口名单固定——不碰任何硬件
 class FakeLink final : public ISerialLink
@@ -33,6 +40,12 @@ public:
 
     bool open(const QString &portName, qint32 baudRate) override
     {
+        if (m_failOpen) {
+            m_lastError = QStringLiteral("无法打开串口：权限被拒绝（被其他程序占用？）");
+            emit errorOccurred(m_lastError);
+            emit stateChanged(false);
+            return false;
+        }
         m_open = true;
         m_lastPort = portName;
         m_lastBaud = baudRate;
@@ -51,10 +64,12 @@ public:
     QStringList availablePortNames() const override { return { "COM5", "COM9" }; }
 
     void push(const QByteArray &data) { emit bytesReceived(data); }
+    void fail(const QString &msg) { emit errorOccurred(msg); }
 
     QString m_lastPort;
     qint32 m_lastBaud = 0;
     QString m_lastError = QStringLiteral("no error");
+    bool m_failOpen = false;   // 置位后 open() 走失败路径（连接失败状态行用例）
 
 private:
     bool m_open = false;
@@ -63,6 +78,11 @@ private:
 QPlainTextEdit *textView(const SerialPaneWidget &pane)
 {
     return pane.findChild<QPlainTextEdit *>();
+}
+
+QLabel *statusLabel(const SerialPaneWidget &pane)
+{
+    return pane.findChild<QLabel *>(QStringLiteral("statusLabel"));
 }
 
 QPushButton *connectButton(const SerialPaneWidget &pane)
@@ -81,6 +101,11 @@ private slots:
     void connectRoundTripWritesSettings();
     void longLineBufferStaysBounded();
     void ringBufferTruncates();
+    void debounceBatchesWithinWindow();
+    void hexModeRendersBytes();
+    void statusLineShowsConnectionAndErrors();
+    void displayModeRemembered();
+    void mapsErrorsToChinese();
 };
 
 // 分包到达的字节要拼成完整行：\r\n 收敛、UTF-8 多字节跨界不坏
@@ -95,7 +120,7 @@ void TestSerialPane::rendersLinesAcrossChunks()
     link.push("[mcupack] ti");
     link.push("ck\r\n");           // 一行拆两个 chunk
     link.push(QByteArray("P5=0x") + QByteArray(1, char(0xE5)) + "\r\n");
-    QTest::qWait(0);
+    QTest::qWait(kFlushWaitMs);
 
     const QString body = text->toPlainText();
     QCOMPARE(body.count(QLatin1String("[mcupack] tick")), 2);
@@ -152,7 +177,7 @@ void TestSerialPane::longLineBufferStaysBounded()
 
     link.push(QByteArray(8192, 'x'));   // 无换行长流
     link.push(QByteArray("\r\nafter\r\n"));
-    QTest::qWait(0);
+    QTest::qWait(kFlushWaitMs);
 
     QVERIFY(text->toPlainText().endsWith(QLatin1String("after")));
 }
@@ -166,10 +191,111 @@ void TestSerialPane::ringBufferTruncates()
 
     for (int i = 0; i < 20500; ++i)
         link.push(QByteArray::number(i) + "\r\n");
-    QTest::qWait(50);
+    QTest::qWait(kFlushWaitMs + 50);
 
     QVERIFY(text->blockCount() <= 20001);   // 上限 20000 块
     QVERIFY(text->toPlainText().contains(QLatin1String("20499")));   // 最新行在
+}
+
+// 30ms 攒批（§6.6.11 定盘 2）：bytesReceived 只攒不画，窗口内文本区不动，
+// 到点才整批上屏——挡单字节 readyRead 风暴
+void TestSerialPane::debounceBatchesWithinWindow()
+{
+    FakeLink link;
+    SerialPaneWidget pane(&link, nullptr);
+    auto *text = textView(pane);
+    QVERIFY(text);
+
+    link.push("[mcupack] tick\r\n");
+    QTest::qWait(kMidWindowMs);   // 窗口过半：还没到点，不应上屏
+    QVERIFY(text->toPlainText().isEmpty());
+
+    link.push("[mcupack] more\r\n");   // 窗口内续到：定时器重启，仍不上屏
+    QTest::qWait(kMidWindowMs);
+    QVERIFY(text->toPlainText().isEmpty());
+
+    QTest::qWait(kFlushWaitMs);   // 到点：两行一起上
+    const QString body = text->toPlainText();
+    QVERIFY(body.contains(QLatin1String("[mcupack] tick")));
+    QVERIFY(body.contains(QLatin1String("[mcupack] more")));
+}
+
+// hex 模式（§6.6.11 定盘 3）：两位大写、空格分隔、不走行缓冲（二进制没有行边界）
+void TestSerialPane::hexModeRendersBytes()
+{
+    FakeLink link;
+    SerialPaneWidget pane(&link, nullptr);
+    auto *text = textView(pane);
+    auto *modeCombo = pane.findChild<QComboBox *>(QStringLiteral("displayModeCombo"));
+    QVERIFY(modeCombo && modeCombo->count() == 2);
+
+    modeCombo->setCurrentIndex(modeCombo->findData(QStringLiteral("hex")));
+    link.push("hello\r\n");
+    QTest::qWait(kFlushWaitMs);
+
+    const QString body = text->toPlainText();
+    QVERIFY(body.contains(QLatin1String("68 65 6C 6C 6F 0D 0A")));   // "hello\r\n"
+
+    // 切回文本：后续数据按行渲染（不重放历史 hex 行）
+    modeCombo->setCurrentIndex(modeCombo->findData(QStringLiteral("text")));
+    link.push("[mcupack] back\r\n");
+    QTest::qWait(kFlushWaitMs);
+    QVERIFY(text->toPlainText().contains(QLatin1String("[mcupack] back")));
+}
+
+// 状态行（§6.6.11 定盘 4）：连接/断开/运行中错误/连接失败都落在窗格内灰色一行
+void TestSerialPane::statusLineShowsConnectionAndErrors()
+{
+    FakeLink link;
+    SerialPaneWidget pane(&link, nullptr);
+    auto *status = statusLabel(pane);
+    QVERIFY(status);
+
+    QTest::mouseClick(connectButton(pane), Qt::LeftButton);   // 连上：[已连接 COM5 @115200]
+    QCOMPARE(status->text(), QStringLiteral("[已连接 COM5 @115200]"));
+
+    link.fail(QStringLiteral("串口资源错误（设备可能已拔出）"));
+    QVERIFY(status->text().contains(QStringLiteral("串口错误")));
+    QVERIFY(status->text().contains(QStringLiteral("拔出")));
+
+    QTest::mouseClick(connectButton(pane), Qt::LeftButton);   // 断开：[已断开]
+    QVERIFY(status->text().contains(QStringLiteral("已断开")));
+
+    link.m_failOpen = true;
+    QTest::mouseClick(connectButton(pane), Qt::LeftButton);   // 打不开：[连接失败：…]
+    QVERIFY(status->text().startsWith(QStringLiteral("[连接失败：")));
+    QVERIFY(status->text().contains(QStringLiteral("权限被拒绝")));
+}
+
+// 显示模式记忆（§6.6.11 定盘 5）：切换即落档，重建 widget 回填
+void TestSerialPane::displayModeRemembered()
+{
+    ScratchSettingsStore scratch;
+    FakeLink link;
+
+    {
+        SerialPaneWidget pane(&link, &scratch.store().serial());
+        auto *modeCombo = pane.findChild<QComboBox *>(QStringLiteral("displayModeCombo"));
+        modeCombo->setCurrentIndex(modeCombo->findData(QStringLiteral("hex")));
+        QCOMPARE(scratch.store().serial().read().lastDisplayMode, QStringLiteral("hex"));
+    }
+
+    SerialPaneWidget pane(&link, &scratch.store().serial());
+    auto *modeCombo = pane.findChild<QComboBox *>(QStringLiteral("displayModeCombo"));
+    QCOMPARE(modeCombo->currentData().toString(), QStringLiteral("hex"));
+}
+
+// 错误逐码映射（§6.6.11 定盘 1）：infra 层自由函数，离线可断言；
+// QSerialPortLink 的重连路径要真串口，真机验收兜底
+void TestSerialPane::mapsErrorsToChinese()
+{
+    QCOMPARE(serialErrorText(QSerialPort::PermissionError, {}), QStringLiteral("无法打开串口：权限被拒绝（被其他程序占用？）"));
+    QVERIFY(serialErrorText(QSerialPort::DeviceNotFoundError, {}).contains(QStringLiteral("不存在")));
+    QVERIFY(serialErrorText(QSerialPort::ResourceError, {}).contains(QStringLiteral("拔出")));
+    QVERIFY(serialErrorText(QSerialPort::TimeoutError, {}).contains(QStringLiteral("超时")));
+    QVERIFY(serialErrorText(QSerialPort::NoError, {}).isEmpty());
+    // 未知码带出原话兜底
+    QCOMPARE(serialErrorText(QSerialPort::UnknownError, QStringLiteral("weird")), QStringLiteral("weird"));
 }
 
 QTEST_MAIN(TestSerialPane)

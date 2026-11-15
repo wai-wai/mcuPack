@@ -1,7 +1,7 @@
 // Copyright (C) 2026 mcuPlugin project
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// M45 串口 printf 终端实现。详见 serial_pane.h。
+// M45 串口 printf 终端实现。v2.65 攒批/hex/状态行见 serial_pane.h / §6.6.11。
 
 #include "serial_pane.h"
 
@@ -12,16 +12,20 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QHBoxLayout>
+#include <QLabel>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QTextCursor>
-#include <QToolButton>
+#include <QTimer>
 #include <QVBoxLayout>
 
 namespace McuPack::Ide {
 
 namespace {
-constexpr int kMaxBlocks = 20000;   // 回显环形上限：约对应 §6.6.10 的 1 MB 量级
+constexpr int kMaxBlocks = 20000;        // 回显环形上限：约对应 §6.6.10 的 1 MB 量级
+constexpr int kFlushIntervalMs = 30;     // 攒批窗口（§6.6.11 定盘 2，参考 serial-port 同参）
+constexpr int kHexBytesPerLine = 32;     // HEX 模式每行字节数（96 列以内）
+constexpr int kMaxPending = 4096;        // 无换行长流保尾上限
 }
 
 SerialPaneWidget::SerialPaneWidget(Infra::ISerialLink *link, App::SerialSettings *settings,
@@ -43,6 +47,10 @@ SerialPaneWidget::SerialPaneWidget(Infra::ISerialLink *link, App::SerialSettings
     for (int baud : {9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600})
         m_baudCombo->addItem(QString::number(baud), baud);
     m_baudCombo->setCurrentIndex(4);
+    m_modeCombo = new QComboBox(this);
+    m_modeCombo->setObjectName(QStringLiteral("displayModeCombo"));
+    m_modeCombo->addItem(tr("文本"), QStringLiteral("text"));
+    m_modeCombo->addItem(QStringLiteral("HEX"), QStringLiteral("hex"));
     m_connectButton = new QPushButton(tr("连接"), this);
     m_connectButton->setObjectName(QStringLiteral("connectButton"));
     m_clearButton = new QPushButton(tr("清屏"), this);
@@ -53,11 +61,20 @@ SerialPaneWidget::SerialPaneWidget(Infra::ISerialLink *link, App::SerialSettings
 
     bar->addWidget(m_portCombo);
     bar->addWidget(m_baudCombo);
+    bar->addWidget(m_modeCombo);
     bar->addWidget(m_connectButton);
     bar->addWidget(m_clearButton);
     bar->addWidget(m_autoScroll);
     bar->addStretch(1);
     layout->addLayout(bar);
+
+    // 状态行（§6.6.11 定盘 4）：窗格内灰色一行，连接/断开/失败/串口消息都在这
+    m_statusLabel = new QLabel(this);
+    m_statusLabel->setObjectName(QStringLiteral("statusLabel"));
+    m_statusLabel->setStyleSheet(QStringLiteral("color: gray; padding-left: 4px;"));
+    m_statusLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    m_statusLabel->hide();   // 没有状态变化前不占地方
+    layout->addWidget(m_statusLabel);
 
     m_text = new QPlainTextEdit(this);
     m_text->setReadOnly(true);
@@ -65,6 +82,13 @@ SerialPaneWidget::SerialPaneWidget(Infra::ISerialLink *link, App::SerialSettings
     m_text->setLineWrapMode(QPlainTextEdit::NoWrap);
     m_text->setPlaceholderText(tr("连接串口后，MCU 的 printf 输出会显示在这里。"));
     layout->addWidget(m_text, 1);
+
+    // 30ms 攒批：bytesReceived 只攒 m_pending，到点统一切行上屏
+    // （挡 9600~115200 下的单字节 readyRead 风暴，不改主线程模型）
+    m_flushTimer = new QTimer(this);
+    m_flushTimer->setInterval(kFlushIntervalMs);
+    m_flushTimer->setSingleShot(true);
+    connect(m_flushTimer, &QTimer::timeout, this, &SerialPaneWidget::flushPending);
 
     connect(m_connectButton, &QPushButton::clicked, this, [this] {
         if (m_connected) {
@@ -75,8 +99,11 @@ SerialPaneWidget::SerialPaneWidget(Infra::ISerialLink *link, App::SerialSettings
         if (port.isEmpty())
             return;
         const int baud = m_baudCombo->currentData().toInt();
-        if (!m_link->open(port, baud))
-            return;   // 失败提示由 errorOccurred 分支给出
+        if (!m_link->open(port, baud)) {
+            // 失败提示由 errorOccurred 分支给出；状态行再补一句「连接失败」语义
+            setStatus(tr("[连接失败：%1]").arg(m_link->lastError()));
+            return;
+        }
         if (m_settings) {
             App::SerialOptions opt = m_settings->read();
             opt.lastPort = port;
@@ -88,12 +115,30 @@ SerialPaneWidget::SerialPaneWidget(Infra::ISerialLink *link, App::SerialSettings
     connect(m_link, &Infra::ISerialLink::stateChanged, this, [this](bool open) {
         m_connected = open;
         updateConnectUi();
+        if (open)
+            setStatus(tr("[已连接 %1 @%2]")
+                          .arg(m_portCombo->currentText()).arg(m_baudCombo->currentData().toInt()));
+        else
+            setStatus(tr("[已断开]"));
     });
     connect(m_link, &Infra::ISerialLink::errorOccurred, this, [this](const QString &msg) {
-        m_text->appendPlainText(tr("[串口错误] %1").arg(msg));
+        setStatus(tr("[串口错误] %1").arg(msg));
+    });
+    connect(m_link, &Infra::ISerialLink::noticeOccurred, this, [this](const QString &msg) {
+        setStatus(tr("[串口] %1").arg(msg));
     });
     connect(m_link, &Infra::ISerialLink::bytesReceived, this,
-            [this](const QByteArray &data) { appendChunk(data); });
+            [this](const QByteArray &data) { queueChunk(data); });
+
+    // 显示模式切换：立即生效于后续数据（不重放历史）；已攒未显示的字节按新模式渲染
+    connect(m_modeCombo, &QComboBox::currentIndexChanged, this, [this](int) {
+        if (m_settings) {
+            App::SerialOptions opt = m_settings->read();
+            opt.lastDisplayMode = m_modeCombo->currentData().toString();
+            m_settings->write(opt);
+        }
+        m_flushTimer->start();
+    });
 
     refreshPorts();
     if (m_settings) {
@@ -106,6 +151,9 @@ SerialPaneWidget::SerialPaneWidget(Infra::ISerialLink *link, App::SerialSettings
         const int at = m_baudCombo->findData(opt.lastBaud);
         if (at >= 0)
             m_baudCombo->setCurrentIndex(at);
+        const int mode = m_modeCombo->findData(opt.lastDisplayMode);
+        if (mode >= 0)
+            m_modeCombo->setCurrentIndex(mode);
         m_autoScroll->setChecked(opt.autoScroll);
     }
     updateConnectUi();
@@ -134,9 +182,34 @@ void SerialPaneWidget::updateConnectUi()
     m_baudCombo->setEnabled(!m_connected);
 }
 
-void SerialPaneWidget::appendChunk(const QByteArray &data)
+void SerialPaneWidget::setStatus(const QString &text)
+{
+    m_statusLabel->setText(text);
+    m_statusLabel->show();
+}
+
+void SerialPaneWidget::queueChunk(const QByteArray &data)
 {
     m_pending += data;
+    // 已在攒批窗口内则顺延（持续到流不断重启定时器，攒成大批一次画）
+    m_flushTimer->start();
+}
+
+void SerialPaneWidget::flushPending()
+{
+    if (m_pending.isEmpty())
+        return;
+    if (m_modeCombo->currentData() == QLatin1String("hex")) {
+        // 二进制流没有行边界：整批直接 hex 渲染，不走行缓冲
+        renderHex(m_pending);
+        m_pending.clear();
+        return;
+    }
+    flushText();
+}
+
+void SerialPaneWidget::flushText()
+{
     int start = 0;
     for (int i = 0; i < m_pending.size(); ++i) {
         if (m_pending.at(i) != '\n')
@@ -150,12 +223,30 @@ void SerialPaneWidget::appendChunk(const QByteArray &data)
     }
     if (start > 0) {
         m_pending.remove(0, start);
-    } else if (m_pending.size() > 4096) {
+    } else if (m_pending.size() > kMaxPending) {
         // 行太长（无换行的持续输出）：保 4 KB 尾部，防 m_pending 无界增长
-        m_pending = m_pending.right(4096);
+        m_pending = m_pending.right(kMaxPending);
     }
     if (m_autoScroll->isChecked())
         m_text->moveCursor(QTextCursor::End);   // 追加后拉到末尾（QPlainTextEdit 光标在末尾时保持滚底）
+}
+
+void SerialPaneWidget::renderHex(const QByteArray &data)
+{
+    QString out;
+    for (int base = 0; base < data.size(); base += kHexBytesPerLine) {
+        const int count = qMin(kHexBytesPerLine, data.size() - base);
+        for (int i = 0; i < count; ++i) {
+            if (i)
+                out += QLatin1Char(' ');
+            out += QString::number(uchar(data.at(base + i)), 16).rightJustified(2, QLatin1Char('0')).toUpper();
+        }
+        if (base + count < data.size())
+            out += QLatin1Char('\n');
+    }
+    m_text->appendPlainText(out);
+    if (m_autoScroll->isChecked())
+        m_text->moveCursor(QTextCursor::End);
 }
 
 // ---------------------------------------------------------------- SerialPane（IOutputPane）
