@@ -11,11 +11,13 @@
 #include "rt_table.h"
 
 #include <QCheckBox>
+#include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QVBoxLayout>
 
 namespace McuPack::Internal {
@@ -100,12 +102,26 @@ UpgradePartitionsDialog::UpgradePartitionsDialog(const QString &projectDir, QWid
     connect(closeBtn, &QPushButton::clicked, this, &QDialog::reject);
     m_applyBtn = applyBtn;
 
+    // 分区页（表格 min 160 + 图条 + 说明）与预览（min 190）在主窗口较小或
+    // 低分屏上会超过对话框高度，直接平铺会把按钮行挤出可视区（L4 实测
+    // 「应用升级/关闭」完全不可见）。可变内容整体放进滚动区，按钮行固定底部。
+    auto *content = new QWidget(this);
+    auto *contentLayout = new QVBoxLayout(content);
+    contentLayout->setContentsMargins(0, 0, 0, 0);
+    contentLayout->addWidget(intro);
+    contentLayout->addWidget(m_paramCheck);
+    contentLayout->addWidget(m_page, 1);
+    contentLayout->addWidget(m_preview, 1);
+    contentLayout->addWidget(m_state);
+
+    auto *scroll = new QScrollArea(this);
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scroll->setWidget(content);
+
     auto *root = new QVBoxLayout(this);
-    root->addWidget(intro);
-    root->addWidget(m_paramCheck);
-    root->addWidget(m_page, 1);
-    root->addWidget(m_preview, 1);
-    root->addWidget(m_state);
+    root->addWidget(scroll, 1);
     auto *btnRow = new QHBoxLayout;
     btnRow->addWidget(refreshBtn);
     btnRow->addWidget(applyBtn);

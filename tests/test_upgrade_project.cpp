@@ -23,9 +23,11 @@
 #include <functional>
 
 using McuPack::App::UpgradeArtifacts;
+using McuPack::App::UpgradeFacts;
 using McuPack::App::UpgradeOutcome;
 using McuPack::App::applyProjectUpgrade;
 using McuPack::App::planProjectUpgrade;
+using McuPack::App::readUpgradeFacts;
 using McuPack::Domain::MemoryPartition;
 using McuPack::Domain::PartitionKind;
 
@@ -141,6 +143,7 @@ private slots:
     void rejectsMissingArtifacts();
     void rejectsStaleLinkScriptInJson();
     void rejectsAlreadyUpgradedProject();
+    void rejectsAlreadyUpgradedWithoutSrcUser();
     void rejectsMissingOrMismatchedLayoutSection();
 };
 
@@ -366,6 +369,46 @@ void TestUpgradeProject::rejectsAlreadyUpgradedProject()
         root, f103ze(), targetLayout(), artifacts(QStringLiteral("ld/boot.ld")));
     QVERIFY(!plan.ok);
     QVERIFY(plan.error.contains(QStringLiteral("已经是")) || plan.error.contains(QStringLiteral("自相矛盾")));
+}
+
+// L4 真实工程踩中的回归：已升级工程 src/user 早已搬到 src/app，此时打开
+// 「升级为 Boot + 双 App…」必须给出「无需升级」的明确结论，而不是误报
+// 「找不到可迁移的用户代码；工程可能被手工改过」。
+void TestUpgradeProject::rejectsAlreadyUpgradedWithoutSrcUser()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString root = dir.path();
+    put(root, QStringLiteral("mcupack/mcu_project.json"),
+        projectJson(QStringLiteral("ld/boot.ld")));
+    put(root, QStringLiteral("src/partitions.c"),
+        QStringLiteral(
+            "const mcupack_partition_t mcupack_partition_table[] = {\n"
+            "    { MCUPACK_PARTITION_MAGIC, \"BOOT\", MCUPACK_PARTITION_KIND_BOOT, 0x08000000u, 0x4000u },\n"
+            "    { MCUPACK_PARTITION_MAGIC, \"OTA_A\", MCUPACK_PARTITION_KIND_APP, 0x08004000u, 0x3C000u },\n"
+            "    { MCUPACK_PARTITION_MAGIC, \"OTA_B\", MCUPACK_PARTITION_KIND_APP, 0x08040000u, 0x3C000u },\n"
+            "};\n"));
+    put(root, QStringLiteral("ld/boot.ld"), QStringLiteral("/* boot ld */\n"));
+    put(root, QStringLiteral("src/app/main.c"), QStringLiteral("int main(void){return 0;}\n"));
+    put(root, QStringLiteral("src/boot/main.c"), QStringLiteral("/* boot sample */\n"));
+    QVERIFY(!QFileInfo::exists(QDir(root).filePath(QStringLiteral("src/user"))));
+
+    const UpgradeFacts facts = readUpgradeFacts(root);
+    QVERIFY(!facts.ok);
+    QVERIFY2(facts.error.contains(QStringLiteral("已经是 Boot + 双 App 多 target 结构")),
+             qPrintable(facts.error));
+    QVERIFY(facts.error.contains(QStringLiteral("调整分区")));
+
+    // 编排层同口径拒绝，且一个文件都不写
+    const UpgradeOutcome plan = planProjectUpgrade(
+        root, f103ze(), targetLayout(), artifacts(QStringLiteral("ld/boot.ld")));
+    QVERIFY(!plan.ok);
+    QCOMPARE(plan.error, facts.error);
+    QVERIFY(plan.ops.isEmpty());
+    QCOMPARE(take(root, QStringLiteral("src/app/main.c")),
+             QStringLiteral("int main(void){return 0;}\n"));
+    QCOMPARE(take(root, QStringLiteral("mcupack/mcu_project.json")),
+             projectJson(QStringLiteral("ld/boot.ld")));
 }
 
 QTEST_MAIN(TestUpgradeProject)

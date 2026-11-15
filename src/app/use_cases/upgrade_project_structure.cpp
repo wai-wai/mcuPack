@@ -78,27 +78,12 @@ UpgradeFacts readUpgradeFacts(const QString &projectDir)
     }
     f.oldLdFile = f.project.ldScript;
 
-    const QString userDir = projectDir + QStringLiteral("/src/user");
-    f.userFiles = filesIn(userDir);
-    if (f.userFiles.isEmpty()) {
-        f.error = QStringLiteral("找不到可迁移的用户代码（%1 为空或不存在）；"
-                                 "工程可能被手工改过，不能判定用户代码边界")
-                      .arg(QDir::toNativeSeparators(userDir));
-        return f;
-    }
-    // 结构升级只认「干净的目标目录」：已有的 src/app、src/boot 文件一律不覆盖。
-    f.appFiles = filesIn(projectDir + QStringLiteral("/src/app"));
-    if (!f.appFiles.isEmpty()) {
-        f.error = QStringLiteral("src/app/ 下已有 %1 个文件，为避免覆盖用户代码，"
-                                 "本次升级整体放弃").arg(f.appFiles.size());
-        return f;
-    }
+    // 先收集结构证据并分类，再谈「迁移 src/user」。已升级工程（Boot + 双 App）
+    // 的 src/user 早已整体搬到 src/app，如果先查 src/user 就会把正常的多 target
+    // 工程误报成「工程可能被手工改过」（L4 真实工程实测踩中）。
     const QStringList bootFiles = filesIn(projectDir + QStringLiteral("/src/boot"));
-    if (!bootFiles.isEmpty()) {
-        f.error = QStringLiteral("src/boot/ 下已有 %1 个文件，为避免覆盖用户代码，"
-                                 "本次升级整体放弃").arg(bootFiles.size());
-        return f;
-    }
+    f.appFiles = filesIn(projectDir + QStringLiteral("/src/app"));
+    f.userFiles = filesIn(projectDir + QStringLiteral("/src/user"));
 
     const QString partitionsC = projectDir + QStringLiteral("/src/partitions.c");
     if (QFileInfo::exists(partitionsC)) {
@@ -116,6 +101,38 @@ UpgradeFacts readUpgradeFacts(const QString &projectDir)
         if (QFileInfo::exists(QDir(projectDir).filePath(name)))
             f.staleRtFiles << name;
     }
+
+    const Domain::ProjectStructure current = Domain::classifyStructure(f.structure);
+    if (current == Domain::ProjectStructure::BootDualApp) {
+        f.error = QStringLiteral("工程已经是 Boot + 双 App 多 target 结构，无需升级；"
+                                 "只改容量/基址请用「调整分区…」");
+        return f;
+    }
+    if (current == Domain::ProjectStructure::Unknown) {
+        f.error = QStringLiteral("工程现状自相矛盾（分区表与 ld/boot.ld 对不上），"
+                                 "不能自动升级；请先重新生成工程");
+        return f;
+    }
+
+    // 走到这里是 SingleApp / PartitionedSingle：迁移前提才是 src/user 必须存在。
+    if (f.userFiles.isEmpty()) {
+        f.error = QStringLiteral("找不到可迁移的用户代码（%1 为空或不存在）；"
+                                 "工程可能被手工改过，不能判定用户代码边界")
+                      .arg(QDir::toNativeSeparators(projectDir + QStringLiteral("/src/user")));
+        return f;
+    }
+    // 结构升级只认「干净的目标目录」：已有的 src/app、src/boot 文件一律不覆盖。
+    if (!f.appFiles.isEmpty()) {
+        f.error = QStringLiteral("src/app/ 下已有 %1 个文件，为避免覆盖用户代码，"
+                                 "本次升级整体放弃").arg(f.appFiles.size());
+        return f;
+    }
+    if (!bootFiles.isEmpty()) {
+        f.error = QStringLiteral("src/boot/ 下已有 %1 个文件，为避免覆盖用户代码，"
+                                 "本次升级整体放弃").arg(bootFiles.size());
+        return f;
+    }
+
     f.ok = true;
     return f;
 }
