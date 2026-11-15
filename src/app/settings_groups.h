@@ -101,4 +101,14 @@ public:
     void write(const LogOptions &opt);
 };
 
+// 串口终端（v2.64 M45）：不设子页，只落 lastPort/lastBaud/autoScroll 供窗格回填
+class SerialSettings final : public SettingsGroup
+{
+public:
+    explicit SerialSettings(SettingsStore *store) : SettingsGroup(store) {}
+
+    SerialOptions read() const;
+    void write(const SerialOptions &opt);
+};
+
 } // namespace McuPack::App

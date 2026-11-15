@@ -1,5 +1,8 @@
 #include "mcupackplugin.h"
 
+#include "ide/serial_pane/serial_pane.h"
+#include "infra/serial/serial_link.h"
+
 #include "mcupack_version.h"
 #include "menu_actions.h"
 #include "options_page/options_page_adapter.h"
@@ -89,6 +92,17 @@ ExtensionSystem::IPlugin::ShutdownFlag McuPackPlugin::aboutToShutdown()
         m_runConfigFactory = nullptr;
     }
 
+    // v2.64 M45：串口窗格同样先摘再删（IOutputPane 在插件池里，退出顺序不保证）
+    if (m_serialPane) {
+        ExtensionSystem::PluginManager::removeObject(m_serialPane);
+        delete m_serialPane;
+        m_serialPane = nullptr;
+    }
+    if (m_serialLink) {
+        delete m_serialLink;
+        m_serialLink = nullptr;
+    }
+
     // 退出路径上先停线程再让插件池销毁我。诊断最坏要跑几十秒（多次 QProcess 探测），
     // 这里等 20 s，超时由 stopThread 用 terminate 收尾。
     if (m_actions)
@@ -134,6 +148,13 @@ void McuPackPlugin::initialize()
     ExtensionSystem::PluginManager::addObject(m_runConfigFactory);
     // 只有 RC 工厂时 Ctrl+R 静默无动作：还需要一个能"跑"这个 RC 的 RunWorkerFactory
     registerRunWorkerFactories();
+
+    // v2.64 M45 串口 printf 终端（§6.6.10）：输出窗格「MCU 串口」。
+    // link 归 pane 独占使用、生命周期跟插件走（IOutputPane 本体由插件池收）。
+    m_serialSettings = &m_settings->serial();
+    m_serialLink = new Infra::QSerialPortLink(this);
+    m_serialPane = new Ide::SerialPane(m_serialLink, m_serialSettings, this);
+    ExtensionSystem::PluginManager::addObject(m_serialPane);
 
     // 版本 + 编译时间戳进 General Messages：IDE 里跑的是哪次构建的 DLL，一眼可辨。
     qInfo().noquote() << QStringLiteral("[McuPack] v%1 (built %2)")

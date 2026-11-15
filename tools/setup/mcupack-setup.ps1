@@ -432,6 +432,19 @@ switch ($Action) {
             $result.ok = $false; $result.message = 'hash_mismatch'
             break
         }
+        # v2.64 M45：IDE 内置 Qt 6.11.2 不带 SerialPort 模块（bin 里没有 Qt6SerialPort.dll），
+        # 而插件链了 Qt6::SerialPort —— 缺 dll = 插件加载即失败（§6.6.10 定盘 2）。
+        # 装插件时顺手补齐：来源 tools/sdk/qt-serialport/（6.11.3 编译，同 minor ABI 兼容）。
+        $serialSrc = Join-Path $PSScriptRoot '..\sdk\qt-serialport\Qt6SerialPort.dll'
+        $serialDst = Join-Path $ide 'bin\Qt6SerialPort.dll'
+        if (-not (Test-Path -LiteralPath $serialDst)) {
+            if (Test-Path -LiteralPath $serialSrc) {
+                Copy-Item -LiteralPath $serialSrc -Destination $serialDst -Force
+                Write-Line ('[补充] 已部署 Qt6SerialPort.dll -> ' + $serialDst) 'Green'
+            } else {
+                Write-Line ('[警告] IDE 缺 Qt6SerialPort.dll 且仓库无备用件（' + $serialSrc + '）——串口终端不可用') 'Yellow'
+            }
+        }
         Write-Line ('[完成] 已安装到 ' + $dst) 'Green'
         Write-Line ('         ' + $srcSize + ' B   sha256 ' + $newHash.Substring(0, 12)) 'Green'
         Write-Line '[提示] 重启 Qt Creator 生效（插件不支持热加载）' 'Yellow'

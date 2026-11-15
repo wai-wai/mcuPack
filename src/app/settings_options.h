@@ -96,4 +96,12 @@ struct LogOptions
     QString lastDiagCheck;       // 上次自检结论，由诊断写、页面只读
 };
 
+// 串口终端（v2.64 M45，§6.6.10）：不在设置子页露出，只做「记住上次选择」的回填档
+struct SerialOptions
+{
+    QString lastPort;                 // 空 = 没连过
+    int lastBaud = 115200;
+    bool autoScroll = true;
+};
+
 } // namespace McuPack::App

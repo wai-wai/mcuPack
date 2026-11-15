@@ -81,6 +81,20 @@ add_executable(test_settings_ui test_settings_ui.cpp)
 target_link_libraries(test_settings_ui PRIVATE mcupack_ui Qt6::Test Qt6::Core Qt6::Widgets)
 add_test(NAME settings_ui COMMAND test_settings_ui)
 
+# 串口 printf 终端的真控件测试（v2.64 M45）：FakeLink 推字节流，断言渲染/落档回填/环形截断
+# mcupack_ide 的 menu_actions 引用 ui 里的对话框实现（McuPack.dll 平时把两库一起链），
+# 测试单独链 ide 时必须把 mcupack_ui 带上，否则 5 个对话框符号无法解析。
+add_executable(test_serial_pane test_serial_pane.cpp)
+target_link_libraries(test_serial_pane PRIVATE mcupack_ide mcupack_ui Qt6::Test Qt6::Core Qt6::Widgets)
+# mcupack_ide 链 QtC 的 Core/Utils，运行时要能加载 QtC 的 DLL（其他测试不碰 IDE 库，无此依赖）。
+# 用 ENVIRONMENT_MODIFICATION 在测试运行时展开 PATH（普通 ENVIRONMENT 的 $ENV{} 在 configure
+# 时就固化了，会漏掉 build.ps1 -Test 运行期才补的 Qt bin）。QtC 目录追加在尾部：QtC bin 自带
+# 一套 Qt（6.11.2），排前面会把测试编译用的 Qt（6.11.3）顶掉，报 0xc0000139 入口点找不到。
+get_filename_component(qtc_root "${QtCreator_DIR}/../../.." ABSOLUTE)
+add_test(NAME serial_pane COMMAND test_serial_pane)
+set_tests_properties(serial_pane PROPERTIES
+  ENVIRONMENT_MODIFICATION "PATH=path_list_append:${qtc_root}/bin;PATH=path_list_append:${qtc_root}/lib/qtcreator/plugins")
+
 # 分区向导页的真控件测试：offscreen 真点预设、真改表格，断言布局还原与 isComplete。
 add_executable(test_partition_page test_partition_page.cpp)
 target_link_libraries(test_partition_page PRIVATE mcupack_ui Qt6::Test Qt6::Core Qt6::Widgets)

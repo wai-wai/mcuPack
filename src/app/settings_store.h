@@ -97,6 +97,7 @@ public:
     DebugSettings &debug() { return m_debug; }
     NetworkSettings &network() { return m_network; }
     LogSettings &log() { return m_log; }
+    SerialSettings &serial() { return m_serial; }   // v2.64 M45
 
     // 供页面判断"用户是否改过"：读一次全部键，比较用
     QByteArray snapshot() const;
@@ -127,6 +128,7 @@ private:
     DebugSettings m_debug{this};
     NetworkSettings m_network{this};
     LogSettings m_log{this};
+    SerialSettings m_serial{this};   // v2.64 M45
 };
 
 } // namespace McuPack::App

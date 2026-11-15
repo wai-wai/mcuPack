@@ -6,6 +6,15 @@
 
 namespace McuPack::App {
 class SettingsStore;
+class SerialSettings;
+}
+
+namespace McuPack::Infra {
+class ISerialLink;
+}
+
+namespace McuPack::Ide {
+class SerialPane;
 }
 
 namespace McuPack::Internal {
@@ -42,6 +51,10 @@ private:
     MenuActions *m_actions = nullptr;             // 菜单 + 四个动作 + worker 线程（ide/menu_actions）
     WizardFactoryAdapter *m_wizardFactory = nullptr;      // §6.13.3 新建工程向导（ide 适配器）
     QPointer<QObject> m_runConfigFactory;                 // P0-3：Run 配置工厂
+    // v2.64 M45 串口终端：IOutputPane 经 PluginManager::addObject 注册（QtC 拥有）
+    Ide::SerialPane *m_serialPane = nullptr;
+    Infra::ISerialLink *m_serialLink = nullptr;           // pane 与 link 同寿命，手动持有
+    App::SerialSettings *m_serialSettings = nullptr;      // store 拥有分组，此处仅引用
 };
 
 } // namespace McuPack::Internal

@@ -1,0 +1,226 @@
+// Copyright (C) 2026 mcuPlugin project
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// M45 串口 printf 终端实现。详见 serial_pane.h。
+
+#include "serial_pane.h"
+
+#include "serial/serial_link.h"
+#include "settings_groups.h"
+#include "settings_options.h"
+
+#include <QCheckBox>
+#include <QComboBox>
+#include <QHBoxLayout>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QTextCursor>
+#include <QToolButton>
+#include <QVBoxLayout>
+
+namespace McuPack::Ide {
+
+namespace {
+constexpr int kMaxBlocks = 20000;   // 回显环形上限：约对应 §6.6.10 的 1 MB 量级
+}
+
+SerialPaneWidget::SerialPaneWidget(Infra::ISerialLink *link, App::SerialSettings *settings,
+                                   QWidget *parent)
+    : QWidget(parent), m_link(link), m_settings(settings)
+{
+    auto *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
+
+    auto *bar = new QHBoxLayout;
+    bar->setContentsMargins(4, 2, 4, 2);
+
+    m_portCombo = new QComboBox(this);
+    m_portCombo->setMinimumContentsLength(12);
+    m_portCombo->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    m_baudCombo = new QComboBox(this);
+    // printf 工程固定 115200 生成（syscalls.c），其余波特率给非工程链路的调试留口
+    for (int baud : {9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600})
+        m_baudCombo->addItem(QString::number(baud), baud);
+    m_baudCombo->setCurrentIndex(4);
+    m_connectButton = new QPushButton(tr("连接"), this);
+    m_connectButton->setObjectName(QStringLiteral("connectButton"));
+    m_clearButton = new QPushButton(tr("清屏"), this);
+    m_autoScroll = new QCheckBox(tr("自动滚动"), this);
+    m_autoScroll->setChecked(true);
+    m_baudCombo->setObjectName(QStringLiteral("baudCombo"));
+    m_portCombo->setObjectName(QStringLiteral("portCombo"));
+
+    bar->addWidget(m_portCombo);
+    bar->addWidget(m_baudCombo);
+    bar->addWidget(m_connectButton);
+    bar->addWidget(m_clearButton);
+    bar->addWidget(m_autoScroll);
+    bar->addStretch(1);
+    layout->addLayout(bar);
+
+    m_text = new QPlainTextEdit(this);
+    m_text->setReadOnly(true);
+    m_text->setMaximumBlockCount(kMaxBlocks);
+    m_text->setLineWrapMode(QPlainTextEdit::NoWrap);
+    m_text->setPlaceholderText(tr("连接串口后，MCU 的 printf 输出会显示在这里。"));
+    layout->addWidget(m_text, 1);
+
+    connect(m_connectButton, &QPushButton::clicked, this, [this] {
+        if (m_connected) {
+            m_link->close();
+            return;
+        }
+        const QString port = m_portCombo->currentText();
+        if (port.isEmpty())
+            return;
+        const int baud = m_baudCombo->currentData().toInt();
+        if (!m_link->open(port, baud))
+            return;   // 失败提示由 errorOccurred 分支给出
+        if (m_settings) {
+            App::SerialOptions opt = m_settings->read();
+            opt.lastPort = port;
+            opt.lastBaud = baud;
+            m_settings->write(opt);
+        }
+    });
+    connect(m_clearButton, &QPushButton::clicked, this, &SerialPaneWidget::clear);
+    connect(m_link, &Infra::ISerialLink::stateChanged, this, [this](bool open) {
+        m_connected = open;
+        updateConnectUi();
+    });
+    connect(m_link, &Infra::ISerialLink::errorOccurred, this, [this](const QString &msg) {
+        m_text->appendPlainText(tr("[串口错误] %1").arg(msg));
+    });
+    connect(m_link, &Infra::ISerialLink::bytesReceived, this,
+            [this](const QByteArray &data) { appendChunk(data); });
+
+    refreshPorts();
+    if (m_settings) {
+        const App::SerialOptions opt = m_settings->read();
+        if (!opt.lastPort.isEmpty()) {
+            const int at = m_portCombo->findText(opt.lastPort);
+            if (at >= 0)
+                m_portCombo->setCurrentIndex(at);
+        }
+        const int at = m_baudCombo->findData(opt.lastBaud);
+        if (at >= 0)
+            m_baudCombo->setCurrentIndex(at);
+        m_autoScroll->setChecked(opt.autoScroll);
+    }
+    updateConnectUi();
+}
+
+void SerialPaneWidget::clear()
+{
+    m_pending.clear();
+    m_text->clear();
+}
+
+void SerialPaneWidget::refreshPorts()
+{
+    const QString keep = m_portCombo->currentText();
+    m_portCombo->clear();
+    const QStringList ports = m_link->availablePortNames();
+    m_portCombo->addItems(ports);
+    const int at = m_portCombo->findText(keep);
+    m_portCombo->setCurrentIndex(at >= 0 ? at : 0);
+}
+
+void SerialPaneWidget::updateConnectUi()
+{
+    m_connectButton->setText(m_connected ? tr("断开") : tr("连接"));
+    m_portCombo->setEnabled(!m_connected);
+    m_baudCombo->setEnabled(!m_connected);
+}
+
+void SerialPaneWidget::appendChunk(const QByteArray &data)
+{
+    m_pending += data;
+    int start = 0;
+    for (int i = 0; i < m_pending.size(); ++i) {
+        if (m_pending.at(i) != '\n')
+            continue;
+        // \r\n / \n 都收敛成一行；appendPlainText 会补换行，CR 必须剥掉
+        QByteArray line = m_pending.mid(start, i - start);
+        if (line.endsWith('\r'))
+            line.chop(1);
+        m_text->appendPlainText(QString::fromUtf8(line));
+        start = i + 1;
+    }
+    if (start > 0) {
+        m_pending.remove(0, start);
+    } else if (m_pending.size() > 4096) {
+        // 行太长（无换行的持续输出）：保 4 KB 尾部，防 m_pending 无界增长
+        m_pending = m_pending.right(4096);
+    }
+    if (m_autoScroll->isChecked())
+        m_text->moveCursor(QTextCursor::End);   // 追加后拉到末尾（QPlainTextEdit 光标在末尾时保持滚底）
+}
+
+// ---------------------------------------------------------------- SerialPane（IOutputPane）
+
+SerialPane::SerialPane(Infra::ISerialLink *link, App::SerialSettings *settings, QObject *parent)
+    : IOutputPane(parent), m_link(link), m_settings(settings)
+{
+    // QtC 20：displayName / 状态栏优先级走 setter（非虚函数），id 是窗格的唯一识别符
+    setId(Utils::Id("McuPack.SerialPane"));
+    setDisplayName(tr("MCU 串口"));
+    setPriorityInStatusBar(50);   // 普通档：低于编译输出，高于调试器杂项
+}
+
+QWidget *SerialPane::outputWidget(QWidget *parent)
+{
+    if (!m_widget)
+        m_widget = new SerialPaneWidget(m_link, m_settings, parent);
+    return m_widget;
+}
+
+void SerialPane::clearContents()
+{
+    if (m_widget)
+        m_widget->clear();
+}
+
+void SerialPane::visibilityChanged(bool visible)
+{
+    if (visible && m_widget)
+        m_widget->refreshPorts();   // 每次亮出窗格重枚举 COM 口（插拔 USB-TTL 后自然刷新）
+}
+
+void SerialPane::setFocus()
+{
+    if (m_widget)
+        m_widget->setFocus();
+}
+
+bool SerialPane::hasFocus() const
+{
+    return m_widget && m_widget->hasFocus();
+}
+
+bool SerialPane::canFocus() const
+{
+    return m_widget != nullptr;
+}
+
+bool SerialPane::canNavigate() const
+{
+    return false;
+}
+
+bool SerialPane::canNext() const
+{
+    return false;
+}
+
+bool SerialPane::canPrevious() const
+{
+    return false;
+}
+
+void SerialPane::goToNext() {}
+
+void SerialPane::goToPrev() {}
+
+} // namespace McuPack::Ide

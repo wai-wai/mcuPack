@@ -62,6 +62,9 @@ constexpr const char *kKeepPacksDays    = "net/keepPacksDays";
 constexpr const char *kLogLevel         = "log/level";
 constexpr const char *kLogKeepDays      = "log/keepDays";
 constexpr const char *kLastDiag         = "diag/lastCheck";
+constexpr const char *kSerialLastPort   = "serial/lastPort";    // v2.64 M45
+constexpr const char *kSerialLastBaud   = "serial/lastBaud";
+constexpr const char *kSerialAutoScroll = "serial/autoScroll";
 
 QString cleanOrEmpty(const QString &path)
 {
@@ -404,6 +407,27 @@ void LogSettings::write(const LogOptions &opt)
     putIfNotDefault(kLogLevel, opt.level, def.level);
     putIfNotDefault(kLogKeepDays, opt.keepDays, def.keepDays);
     putIfNotDefault(kLastDiag, opt.lastDiagCheck, def.lastDiagCheck);
+}
+
+// ---------------------------------------------------------------- 串口终端（v2.64 M45）
+
+SerialOptions SerialSettings::read() const
+{
+    SerialOptions opt;
+    opt.lastPort = str(kSerialLastPort);
+    const int baud = number(kSerialLastBaud, 115200);
+    opt.lastBaud = baud <= 0 ? 115200 : baud;
+    opt.autoScroll = flag(kSerialAutoScroll, true);
+    return opt;
+}
+
+void SerialSettings::write(const SerialOptions &opt)
+{
+    SettingsBatch batch(m_store);
+    const SerialOptions def;
+    putIfNotDefault(kSerialLastPort, opt.lastPort.trimmed(), def.lastPort);
+    putIfNotDefault(kSerialLastBaud, opt.lastBaud, def.lastBaud);
+    putIfNotDefault(kSerialAutoScroll, opt.autoScroll, def.autoScroll);
 }
 
 } // namespace McuPack::App

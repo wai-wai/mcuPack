@@ -74,9 +74,12 @@ add_library(mcupack_infra STATIC
   # v2.31：写盘归 infra（原先藏在生成器的匿名 namespace 里）
   infra/fs/file_writer.h
   infra/fs/file_writer.cpp
+  # v2.64 M45 串口终端：ISerialLink 抽象（测试注入 FakeLink）+ QSerialPort 包装（§6.6.10）
+  infra/serial/serial_link.h
+  infra/serial/serial_link.cpp
 )
 target_include_directories(mcupack_infra PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/infra)
-target_link_libraries(mcupack_infra PUBLIC mcupack_domain Qt6::Core Qt6::Network)
+target_link_libraries(mcupack_infra PUBLIC mcupack_domain Qt6::Core Qt6::Network Qt6::SerialPort)   # SerialPort：v2.64 M45 串口终端
 
 # app 层：编排（生成器 / 模板目录 / 订购别名 / 设置与包索引），不认识具体型号，也不碰 UI
 add_library(mcupack_app STATIC
@@ -238,6 +241,9 @@ add_library(mcupack_ide STATIC
   # v2.39：向导/KitSetup 链路日志落盘到工程目录（mcupack/setup_log.txt），事后可独立取证
   ide/setup_log.h
   ide/setup_log.cpp
+  # v2.64 M45 串口 printf 终端：IOutputPane「MCU 串口」输出窗格（§6.6.10）
+  ide/serial_pane/serial_pane.h
+  ide/serial_pane/serial_pane.cpp
 )
 target_include_directories(mcupack_ide PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/ide)
 # 适配器要组装 ui 的页面类（装配方向：ide → ui，ui 不认识 ide）
