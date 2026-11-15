@@ -174,6 +174,27 @@ struct GdbSessionOptions
 //   vectreset    → OpenOCD `reset_config vectreset` / J-Link 无等价（返回空）
 QStringList debugResetTypeCommands(DebugBackend backend, const QString &resetType);
 
+// v2.68（评审 A3 / P1）：F5 调试会话「连上 server 之后」的命令序列前缀。
+// 以前这段硬编码在 ide/mcurunconfigurationfactory.cpp：工程的 timeoutSec 改了只进
+// CLI 的 --timeout，F5 永远 `set remotetimeout 30`（评审 A3 的"假开关"）。
+// 抽成纯函数后：① 接线可离线断言；② 默认参数下输出必须与旧串逐字节一致——
+// 真机验证过的 load / 复位时序不能因为重构悄悄变（回归基线在 test_debugserver）。
+struct F5ConnectOptions
+{
+    int timeoutSec = 30;
+    DebugBackend backend = DebugBackend::PyOcd;
+    QString resetType = QStringLiteral("auto");
+    QString eraseMode = QStringLiteral("sector");
+    QString deviceName;
+    bool flashVerify = true;
+};
+
+// gdb 的 `set remotetimeout` 单位是秒：0 / 负数会让每条 RSP 包立刻超时，
+// 超大值等于取消保护。非法值回落默认 30，合法值钳到 [1, 600]。
+int clampRemoteTimeout(int timeoutSec);
+
+QStringList buildF5ConnectCommands(const F5ConnectOptions &options);
+
 // M63-①：烧录后复位运行的命令序列（load/verify 之后发）。方言（均实证或按 v2.40/2.45
 // 的 monitor 命令纪律推导，真机验收见规划文档 §6.6.9）：
 //   J-Link  → monitor reset 0 + continue（monitor reset 只认数字延时）

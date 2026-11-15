@@ -64,6 +64,35 @@ QStringList debugResetTypeCommands(DebugBackend backend, const QString &resetTyp
     return out;
 }
 
+// v2.68（评审 A3 / P1）：F5 连接后的命令序列。顺序与旧 factory 拼装逐行对齐：
+// 超时/内存映射 → 复位类型 → 全片擦除 → load → 校验 → 复位停住。
+// 返回列表而不是拼好的串，是为了让「哪一项没接线」在测试里一眼看得出来。
+int clampRemoteTimeout(int timeoutSec)
+{
+    if (timeoutSec <= 0)
+        return 30;
+    return qBound(1, timeoutSec, 600);
+}
+
+QStringList buildF5ConnectCommands(const F5ConnectOptions &o)
+{
+    QStringList cmds{
+        QStringLiteral("set remotetimeout %1").arg(clampRemoteTimeout(o.timeoutSec)),
+        QStringLiteral("set mem inaccessible-by-default off"),
+    };
+    for (const QString &pre : debugResetTypeCommands(o.backend, o.resetType))
+        cmds << pre;
+    if (o.eraseMode.compare(QLatin1String("chip"), Qt::CaseInsensitive) == 0) {
+        for (const QString &erase : debugGdbEraseChipCommands(o.backend, o.deviceName))
+            cmds << erase;
+    }
+    cmds << QStringLiteral("load");
+    if (o.flashVerify)
+        cmds << QStringLiteral("compare-sections");
+    cmds << debugMonitorResetCommand(o.backend);
+    return cmds;
+}
+
 // v2.48 M63-①：烧录后复位运行的命令序列。J-Link 的 monitor reset 只认数字延时
 //（v2.40 实证，"halt" 会被 server 拒掉），所以给 "monitor reset 0" + continue；
 // OpenOCD 的 reset run 一条命令复位并跑；pyOCD gdbserver 的 monitor reset 复位停住，

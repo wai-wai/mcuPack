@@ -450,6 +450,13 @@ QWidget *DebugTab::createWidget(QWidget *parent)
 
     m_freezeWatchdog = new QCheckBox(QStringLiteral("调试时冻结看门狗（IWDG）"), page);
     nameWidget(m_freezeWatchdog, "freezeWatchdog");
+    // v2.68（评审 A3）：三后端都没接线——pyOCD 只往 plan.notes 塞一句「本版未接线」，
+    // J-Link / OpenOCD 连 note 都没有，而它默认勾着。不能留一个"点了没反应"的控件：
+    // 先置灰 + 说清，等值仍照常读写，后端方言真机验收后恢复即可，不用再改 UI。
+    m_freezeWatchdog->setEnabled(false);
+    m_freezeWatchdog->setToolTip(QStringLiteral(
+        "当前 pyOCD / J-Link / OpenOCD 三后端均未接线，此设置暂不生效"
+        "（见规划文档 §6.6.14 不支持矩阵）。"));
     form->addRow(QString(), m_freezeWatchdog);
 
     m_flashVerify = new QCheckBox(QStringLiteral("烧录后校验（compare-sections）"), page);

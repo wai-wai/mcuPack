@@ -42,4 +42,7 @@ private slots:
 
     // v2.67（评审 A2 / P0）：--run 的成败判据不再依赖 gdb 进程退出
     void flashRunVerdictUsesGdbOutputNotProcessExit();
+
+    // v2.68（评审 A3 / P1）：F5 连接命令序列真接线 + 逐字节回归基线
+    void f5ConnectCommandsHonourProjectSettings();
 };

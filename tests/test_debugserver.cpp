@@ -712,5 +712,71 @@ void TestDebugServer::flashRunVerdictUsesGdbOutputNotProcessExit()
     QCOMPARE(flashRunGdbWaitMs(0), 3000);
 }
 
+// v2.68（评审 A3 / P1）：F5 连接命令序列以前硬编码在 factory.cpp，工程的
+// timeoutSec / 复位类型 / 擦除 / 校验只进 CLI，F5 一律 set remotetimeout 30。
+// 先钉「默认参数逐字节等价」的回归基线（真机验证过的时序不能悄悄变），
+// 再逐项证明「改设置 → F5 输出真的变」。
+void TestDebugServer::f5ConnectCommandsHonourProjectSettings()
+{
+    using McuPack::Infra::F5ConnectOptions;
+    using McuPack::Infra::buildF5ConnectCommands;
+    using McuPack::Infra::clampRemoteTimeout;
+
+    const QString baseline =
+        buildF5ConnectCommands(F5ConnectOptions{}).join(QLatin1Char('\n'));
+    QCOMPARE(baseline, QStringLiteral(
+                           "set remotetimeout 30\n"
+                           "set mem inaccessible-by-default off\n"
+                           "load\n"
+                           "compare-sections\n"
+                           "monitor reset halt"));
+
+    // A3 核心：timeoutSec 真接线，而且只动那一行
+    F5ConnectOptions timed;
+    timed.timeoutSec = 90;
+    const QStringList timedCmds = buildF5ConnectCommands(timed);
+    QCOMPARE(timedCmds.first(), QStringLiteral("set remotetimeout 90"));
+    const QStringList baseCmds = buildF5ConnectCommands(F5ConnectOptions{});
+    QCOMPARE(timedCmds.size(), baseCmds.size());
+    for (int i = 1; i < timedCmds.size(); ++i)
+        QCOMPARE(timedCmds.at(i), baseCmds.at(i));
+
+    // 钳位边界：0 / 负数回落默认，超大封顶，合法值照收
+    QCOMPARE(clampRemoteTimeout(30), 30);
+    QCOMPARE(clampRemoteTimeout(0), 30);
+    QCOMPARE(clampRemoteTimeout(-5), 30);
+    QCOMPARE(clampRemoteTimeout(1), 1);
+    QCOMPARE(clampRemoteTimeout(99999), 600);
+    F5ConnectOptions illegal;
+    illegal.timeoutSec = 0;
+    QCOMPARE(buildF5ConnectCommands(illegal).first(),
+             QStringLiteral("set remotetimeout 30"));
+
+    // 组合：J-Link + 硬件复位 + 全片擦除 + 关校验，顺序不能乱
+    F5ConnectOptions j;
+    j.backend = DebugBackend::JLink;
+    j.resetType = QStringLiteral("hw");
+    j.eraseMode = QStringLiteral("chip");
+    j.deviceName = QStringLiteral("STM32F103ZE");
+    j.flashVerify = false;
+    j.timeoutSec = 5;
+    const QStringList cmds = buildF5ConnectCommands(j);
+    QCOMPARE(cmds.first(), QStringLiteral("set remotetimeout 5"));
+    QVERIFY(cmds.contains(QStringLiteral("monitor RSetType 2")));
+    QVERIFY(cmds.contains(QStringLiteral("monitor flash erase")));
+    QVERIFY(!cmds.contains(QStringLiteral("compare-sections")));
+    QCOMPARE(cmds.last(), QStringLiteral("monitor reset 0"));
+    QVERIFY(cmds.indexOf(QStringLiteral("load"))
+            > cmds.indexOf(QStringLiteral("monitor flash erase")));
+    QVERIFY(cmds.indexOf(QStringLiteral("load"))
+            < cmds.indexOf(QStringLiteral("monitor reset 0")));
+
+    // 老工程可能把擦除模式写成大写，比较必须大小写不敏感
+    F5ConnectOptions upper;
+    upper.eraseMode = QStringLiteral("CHIP");
+    upper.backend = DebugBackend::JLink;
+    QVERIFY(buildF5ConnectCommands(upper).contains(QStringLiteral("monitor flash erase")));
+}
+
 QTEST_GUILESS_MAIN(TestDebugServer)
 #include "test_debugserver.moc"

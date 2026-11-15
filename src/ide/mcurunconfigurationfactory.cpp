@@ -456,6 +456,16 @@ QtTaskTree::Group mcuDebugRecipe(ProjectExplorer::RunControl *rc)
         return rc->errorTask(
             McuPack::Tr::tr("调试：读不到 mcupack/mcu_project.json：%1").arg(data.error));
 
+    // v2.68（评审 A3 / P1）：F5 是调试会话，必然停在 main 断点；旧实现静默忽略工程里
+    // 的「下载后 = 复位运行（纯烧录）」，用户以为在烧录、实际进了调试（设置项说谎）。
+    // 真接线要动 gdb 的 breakOnMain / resume 语义，而三后端在断连时是否真 resume 还没
+    // 真机验收（与 §6.6.13 的 A2 留项同源）。本版先让冲突显性化，不留"点了没用"。
+    if (data.debug.runAfterFlash)
+        return rc->errorTask(McuPack::Tr::tr(
+            "调试：工程里「下载后」选的是「复位运行（纯烧录）」，与 F5 调试会话冲突。"
+            "请在 Run 页改回「停在 main 断点（调试）」；纯烧录请用工具菜单或 "
+            "mcupack_debug --run 命令行。"));
+
     // 产物路径与 debugCommandLine() 同一套口径：BuildTargetInfo 优先，退化按名字找。
     // 退化名：boot/app_b 直接用 buildKey（=产物基名）；主应用 buildKey=app_a
     // 但产物名=工程名（A1，BuildTargetInfo 命中时用不到退化名）
@@ -525,9 +535,6 @@ QtTaskTree::Group mcuDebugRecipe(ProjectExplorer::RunControl *rc)
     // gdbserver 没有 erase monitor 命令，在 server 起来之前先跑 pyocd erase --chip。
     const bool chipErase =
         data.debug.eraseMode.compare(QLatin1String("chip"), Qt::CaseInsensitive) == 0;
-    const QStringList eraseCommands =
-        chipErase ? Infra::debugGdbEraseChipCommands(request.backend, request.targetName)
-                  : QStringList();
     // pyOCD 全芯片擦除：plan.executable 就是 pyocd.exe（gdbserver 是它的子命令）。
     // 向导没存 probeSerial（老工程）时先扫一遍探针兜底：无 uid 的 pyocd erase
     // 会打印探针表，冻结版 0.46 在 GBK 控制台打尾部 ✖ 直接崩 —— 带 uid 才稳。
@@ -561,21 +568,19 @@ QtTaskTree::Group mcuDebugRecipe(ProjectExplorer::RunControl *rc)
                                                              request.packPath, eraseUid);
         }
     }
+    // v2.68（评审 A3）：前缀交给 infra 纯函数拼——工程的超时 / 复位类型 / 擦除 /
+    // 校验全部接线；默认参数下逐字节等价于 v2.67 的硬编码串（回归基线见
+    // test_debugserver::f5ConnectCommandsHonourProjectSettings）。join 后末尾不带
+    // 换行，与旧串一致：下面的软启动 / DWT 段会自己补 '\n'。
+    Infra::F5ConnectOptions connectOpts;
+    connectOpts.timeoutSec = data.debug.timeoutSec;
+    connectOpts.backend = request.backend;
+    connectOpts.resetType = data.debug.resetType;
+    connectOpts.eraseMode = data.debug.eraseMode;
+    connectOpts.deviceName = data.deviceName;
+    connectOpts.flashVerify = data.debug.flashVerify;
     QString afterConnect =
-        QStringLiteral("set remotetimeout 30\n"
-                       "set mem inaccessible-by-default off\n");
-    // v2.48 M63-②：复位类型细分（连接后、复位前发；pyOCD 无等价返回空）
-    for (const QString &pre :
-         Infra::debugResetTypeCommands(request.backend, data.debug.resetType)) {
-        afterConnect += pre + QLatin1Char('\n');
-    }
-    for (const QString &erase : eraseCommands)
-        afterConnect += erase + QLatin1Char('\n');
-    afterConnect += QStringLiteral("load\n");
-    // 烧录校验（Keil Verify Code Download 对标）：load 完读回比对
-    if (data.debug.flashVerify)
-        afterConnect += QStringLiteral("compare-sections\n");
-    afterConnect += Infra::debugMonitorResetCommand(request.backend);
+        Infra::buildF5ConnectCommands(connectOpts).join(QLatin1Char('\n'));
     // v2.59：分区工程调试 app 镜像 → 复位停住后软启动进 app（SP/PC 拨向量表），
     // 绕开板上 boot 的旧参数表；ld 按 RC 调试目标选（boot 不软启动），见
     // softStartCommands 注释

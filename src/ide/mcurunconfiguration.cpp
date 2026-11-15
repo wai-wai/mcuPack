@@ -128,6 +128,11 @@ void McuRunConfiguration::registerDebugAspects()
     m_runAfterFlash->setDisplayStyle(Utils::SelectionAspect::DisplayStyle::ComboBox);
     m_runAfterFlash->addOption({tr("停在 main 断点（调试）"), {}, QStringLiteral("halt")});
     m_runAfterFlash->addOption({tr("复位运行（纯烧录）"), {}, QStringLiteral("run")});
+    // v2.68（评审 A3）：该开关只对 CLI / 菜单烧录生效，F5 调试会话始终停在 main。
+    // 以前没写清，用户改了它按 F5 却看不出区别——现在把适用范围钉在控件上。
+    m_runAfterFlash->setToolTip(tr(
+        "仅命令行 / 菜单烧录（mcupack_debug --run）生效；F5 调试会话始终停在 main 断点，"
+        "两者冲突时 F5 会给出明确提示。"));
 
     // M63-②：复位类型细分。pyOCD 无等价——后端切到 pyocd 时置灰（见 connect 链）
     m_resetType = new Utils::SelectionAspect(this);
