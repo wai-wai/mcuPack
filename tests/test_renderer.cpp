@@ -62,6 +62,22 @@ void TestRenderer::cmakeListsCarriesElfSuffix()
     QVERIFY(txt.contains(QStringLiteral("    src/startup.c")));
     QVERIFY(txt.contains(QStringLiteral("    src/system_clock.c")));
     QVERIFY(txt.contains(QStringLiteral("    src/syscalls.c")));
+
+    // L4 实测回归：工具链兜底必须在 project() 之前（kit 默认构建配置不带
+    // CMAKE_TOOLCHAIN_FILE，探测期平台误判 Windows-GNU 会挂）
+    QVERIFY(txt.indexOf(QStringLiteral("set(CMAKE_TOOLCHAIN_FILE"))
+            < txt.indexOf(QStringLiteral("project(")));
+    QVERIFY(txt.contains(QStringLiteral("if (NOT CMAKE_TOOLCHAIN_FILE)")));
+    QVERIFY(txt.contains(
+        QStringLiteral("cmake/arm-none-eabi.cmake")));
+    // 生成时 GCC 目录一并兜底（kit 也不带 MCU_GCC_DIR）
+    QVERIFY(!txt.contains(QStringLiteral("MCU_GCC_DIR")));   // 未传 gccDir 不硬编码
+    const QString withGcc = ProjectRenderer::cmakeListsSource(
+        QStringLiteral("p"), {}, {}, {}, {}, false,
+        QStringLiteral("E:/tools/gcc-12.3"));
+    QVERIFY(withGcc.indexOf(QStringLiteral("set(CMAKE_TOOLCHAIN_FILE"))
+            < withGcc.indexOf(QStringLiteral("project(")));
+    QVERIFY(withGcc.contains(QStringLiteral("set(MCU_GCC_DIR \"E:/tools/gcc-12.3\"")));
 }
 
 // M49：C++ 变体——CMake 开 CXX 语言 + glob 收 .cpp + main 换 .cpp；
@@ -94,6 +110,9 @@ void TestRenderer::cppVariantSwitchesExtensionAndGuardsC()
     QVERIFY(mt.contains(QStringLiteral("src/app/main.cpp")));
     QVERIFY(mt.contains(QStringLiteral("src/boot/*.cpp)")));
     QVERIFY(mt.contains(QStringLiteral("src/app/*.cpp)")));
+    // 多 target 版同样兜底在 project() 之前
+    QVERIFY(mt.indexOf(QStringLiteral("set(CMAKE_TOOLCHAIN_FILE"))
+            < mt.indexOf(QStringLiteral("project(")));
 
     // 四套 main + boot 样板：跨文件符号声明区包 extern "C"（C++ TU 保 C 链接）
     GenerationRequest cppReq;

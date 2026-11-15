@@ -790,7 +790,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
                   << Domain::PartitionLayoutValidator::regionName(appNames.at(1));
         cmakeLists = ProjectRenderer::cmakeListsMultiTargetSource(
             projectName, defines, extraIncludeDirs, bootExtraSources, extraSources, slotNames,
-            req.cpp);
+            req.cpp, req.gccDir);
         // boot 的 main 单独落 src/boot/main.c（C++ 变体随 mainExt，M49）
         files.append({QStringLiteral("src/boot/main.") + mainExt,
                       ProjectRenderer::bootMainSource(headerName, req.cpp)});
@@ -802,7 +802,8 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
                                      : Domain::PartitionLayoutValidator::regionName(
                                            req.partitions.activeImage);
         cmakeLists = ProjectRenderer::cmakeListsSource(projectName, defines, extraSources,
-                                                       extraIncludeDirs, slotName, req.cpp);
+                                                       extraIncludeDirs, slotName, req.cpp,
+                                                       req.gccDir);
     }
 
     files.append({QStringLiteral("src/startup.c"), ProjectRenderer::startupSources(vectors, dev->name)});

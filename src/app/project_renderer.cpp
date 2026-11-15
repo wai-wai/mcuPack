@@ -1517,19 +1517,34 @@ QString partitionFlashF1Source(const QString &deviceHeader)
 
 QString cmakeListsSource(const QString &projectName, const QStringList &defines,
                          const QStringList &extraSources, const QStringList &extraIncludeDirs,
-                         const QString &slotName, bool cpp)
+                         const QString &slotName, bool cpp, const QString &gccDir)
 {
     QStringList out;
     out << QStringLiteral("# 由 McuPack 生成，请勿手改（重新生成会覆盖）");
     out << QStringLiteral("cmake_minimum_required(VERSION 3.20)");
+    // L4 实测：QtC kit 默认构建配置不带 CMAKE_TOOLCHAIN_FILE / MCU_GCC_DIR
+    // （都是工程内/生成时路径，kit 不可知），而工具链文件必须在 project() 编译器
+    // 探测之前生效——否则平台被误判 Windows-GNU，链接规则给 arm-none-eabi-ld
+    // 传 PE 专用选项（--major-image-version）导致 CMAKE_C_COMPILER_WORKS 试编译
+    // 失败。所以在 project() 之前兜底到生成时写入的工具链路径。
+    out << QStringLiteral("if (NOT CMAKE_TOOLCHAIN_FILE)");
+    out << QStringLiteral("    if (EXISTS \"${CMAKE_CURRENT_SOURCE_DIR}/cmake/arm-none-eabi.cmake\")");
+    out << QStringLiteral("        set(CMAKE_TOOLCHAIN_FILE \"${CMAKE_CURRENT_SOURCE_DIR}/cmake/arm-none-eabi.cmake\"");
+    out << QStringLiteral("            CACHE FILEPATH \"McuPack 交叉工具链（工程内自带）\" FORCE)");
+    if (!gccDir.isEmpty()) {
+        out << QStringLiteral("        if (NOT MCU_GCC_DIR)");
+        out << QStringLiteral("            set(MCU_GCC_DIR \"%1\"").arg(toSlash(gccDir));
+        out << QStringLiteral("                CACHE PATH \"arm-none-eabi 工具链根目录（生成时默认）\" FORCE)");
+        out << QStringLiteral("        endif ()");
+    }
+    out << QStringLiteral("    else ()");
+    out << QStringLiteral("        message(FATAL_ERROR \"找不到 cmake/arm-none-eabi.cmake；请用 cmake --preset debug 构建\")");
+    out << QStringLiteral("    endif ()");
+    out << QStringLiteral("endif ()");
     // M49：C++ 变体开 CXX 语言——startup/syscalls 等生成物仍是 .c（C 编），用户区
     // .cpp 由 g++ 编，链接期 __libc_init_array 跑静态构造（工具链文件已带 C++ 开关）。
     out << QStringLiteral("project(%1 LANGUAGES %2 ASM)")
                .arg(projectName, cpp ? QStringLiteral("C CXX") : QStringLiteral("C"));
-    out << QString();
-    out << QStringLiteral("if (NOT CMAKE_TOOLCHAIN_FILE)");
-    out << QStringLiteral("    message(FATAL_ERROR \"请用 cmake --preset debug 构建（preset 里带了工具链文件）\")");
-    out << QStringLiteral("endif ()");
     out << QString();
     // 用户代码区：右键往 src/user/ 加 .c/.cpp 即自动进编译，不需要手改本文件。
     // CONFIGURE_DEPENDS 让 Ninja 在重跑时重新 glob（新增/删除文件都会被看见）。
@@ -1606,19 +1621,32 @@ QString cmakeListsMultiTargetSource(const QString &projectName, const QStringLis
                                     const QStringList &extraIncludeDirs,
                                     const QStringList &bootExtraSources,
                                     const QStringList &appExtraSources,
-                                    const QStringList &slotNames, bool cpp)
+                                    const QStringList &slotNames, bool cpp,
+                                    const QString &gccDir)
 {
     QStringList out;
     out << QStringLiteral("# 由 McuPack 生成，请勿手改（重新生成会覆盖）");
     out << QStringLiteral("# M70-④ 多 target：boot = 引导（跳转样板 + 运行期表），");
     out << QStringLiteral("# app_a / app_b = 同一份应用源码各链一次（分别落在两个 App 槽基址）");
     out << QStringLiteral("cmake_minimum_required(VERSION 3.20)");
+    // 与单 target 版同理：工具链 + MCU_GCC_DIR 兜底必须在 project() 之前
+    // （kit 默认构建配置两者都不带，探测期平台误判 Windows-GNU 会挂）。
+    out << QStringLiteral("if (NOT CMAKE_TOOLCHAIN_FILE)");
+    out << QStringLiteral("    if (EXISTS \"${CMAKE_CURRENT_SOURCE_DIR}/cmake/arm-none-eabi.cmake\")");
+    out << QStringLiteral("        set(CMAKE_TOOLCHAIN_FILE \"${CMAKE_CURRENT_SOURCE_DIR}/cmake/arm-none-eabi.cmake\"");
+    out << QStringLiteral("            CACHE FILEPATH \"McuPack 交叉工具链（工程内自带）\" FORCE)");
+    if (!gccDir.isEmpty()) {
+        out << QStringLiteral("        if (NOT MCU_GCC_DIR)");
+        out << QStringLiteral("            set(MCU_GCC_DIR \"%1\"").arg(toSlash(gccDir));
+        out << QStringLiteral("                CACHE PATH \"arm-none-eabi 工具链根目录（生成时默认）\" FORCE)");
+        out << QStringLiteral("        endif ()");
+    }
+    out << QStringLiteral("    else ()");
+    out << QStringLiteral("        message(FATAL_ERROR \"找不到 cmake/arm-none-eabi.cmake；请用 cmake --preset debug 构建\")");
+    out << QStringLiteral("    endif ()");
+    out << QStringLiteral("endif ()");
     out << QStringLiteral("project(%1 LANGUAGES %2 ASM)")
                .arg(projectName, cpp ? QStringLiteral("C CXX") : QStringLiteral("C"));
-    out << QString();
-    out << QStringLiteral("if (NOT CMAKE_TOOLCHAIN_FILE)");
-    out << QStringLiteral("    message(FATAL_ERROR \"请用 cmake --preset debug 构建（preset 里带了工具链文件）\")");
-    out << QStringLiteral("endif ()");
     out << QString();
     // 用户代码区：boot 只收 src/boot/*.c，app 收 src/app/*.c（a/b 两个目标共用同一份源码，
     // CMake 会各自编译成各自的 .o——改一处代码，两个槽的镜像同步更新）

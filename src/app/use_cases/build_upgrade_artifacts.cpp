@@ -265,7 +265,7 @@ UpgradeArtifactsResult buildUpgradeArtifacts(const QString &projectDir,
     }
     const QString cmakeLists = ProjectRenderer::cmakeListsMultiTargetSource(
         projectName, defines, includeDirs, bootExtraSources, appExtraSources, slotNames,
-        project.cpp);
+        project.cpp, project.gccDir);
 
     out.artifacts.files = {
         Infra::TextFile{QStringLiteral("CMakeLists.txt"), cmakeLists},

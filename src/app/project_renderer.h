@@ -113,7 +113,8 @@ QString bootMainSource(const QString &deviceHeader, bool cpp = false);
 QString cmakeListsSource(const QString &projectName, const QStringList &defines,
                          const QStringList &extraSources = {},
                          const QStringList &extraIncludeDirs = {},
-                         const QString &slotName = {}, bool cpp = false);
+                         const QString &slotName = {}, bool cpp = false,
+                         const QString &gccDir = {});
 
 // M70-④：boot+app 单工程多 target（布局含 BOOT + 恰两个 App 分区时启用）。
 // 三目标 boot / app_a / app_b：boot 链 BOOT 分区（跳转样板 + 运行期表三件套），
@@ -126,7 +127,8 @@ QString cmakeListsMultiTargetSource(const QString &projectName, const QStringLis
                                     const QStringList &extraIncludeDirs,
                                     const QStringList &bootExtraSources,
                                     const QStringList &appExtraSources,
-                                    const QStringList &slotNames = {}, bool cpp = false);
+                                    const QStringList &slotNames = {}, bool cpp = false,
+                                    const QString &gccDir = {});
 
 // preset 的内核开关（-mcpu/-mfpu/-mfloat-abi/-mthumb）来自档案的 ProcessorProfile，
 // 不再写死 cortex-m3（M58 / D27）。
