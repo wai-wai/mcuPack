@@ -16,6 +16,7 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QTextCursor>
+#include <QTime>
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -56,6 +57,9 @@ SerialPaneWidget::SerialPaneWidget(Infra::ISerialLink *link, App::SerialSettings
     m_clearButton = new QPushButton(tr("清屏"), this);
     m_autoScroll = new QCheckBox(tr("自动滚动"), this);
     m_autoScroll->setChecked(true);
+    m_timestamp = new QCheckBox(tr("时间戳"), this);
+    m_timestamp->setObjectName(QStringLiteral("timestampCheck"));
+    m_timestamp->setToolTip(tr("行首加本地时间 HH:mm:ss.zzz"));
     m_baudCombo->setObjectName(QStringLiteral("baudCombo"));
     m_portCombo->setObjectName(QStringLiteral("portCombo"));
 
@@ -65,6 +69,7 @@ SerialPaneWidget::SerialPaneWidget(Infra::ISerialLink *link, App::SerialSettings
     bar->addWidget(m_connectButton);
     bar->addWidget(m_clearButton);
     bar->addWidget(m_autoScroll);
+    bar->addWidget(m_timestamp);
     bar->addStretch(1);
     layout->addLayout(bar);
 
@@ -139,6 +144,14 @@ SerialPaneWidget::SerialPaneWidget(Infra::ISerialLink *link, App::SerialSettings
         }
         m_flushTimer->start();
     });
+    // 时间戳切换：落档 + 对后续 flush 生效（不重排历史，§6.6.12 定盘 3）
+    connect(m_timestamp, &QCheckBox::toggled, this, [this](bool on) {
+        if (m_settings) {
+            App::SerialOptions opt = m_settings->read();
+            opt.showTimestamp = on;
+            m_settings->write(opt);
+        }
+    });
 
     refreshPorts();
     if (m_settings) {
@@ -154,6 +167,7 @@ SerialPaneWidget::SerialPaneWidget(Infra::ISerialLink *link, App::SerialSettings
         const int mode = m_modeCombo->findData(opt.lastDisplayMode);
         if (mode >= 0)
             m_modeCombo->setCurrentIndex(mode);
+        m_timestamp->setChecked(opt.showTimestamp);
         m_autoScroll->setChecked(opt.autoScroll);
     }
     updateConnectUi();
@@ -188,6 +202,13 @@ void SerialPaneWidget::setStatus(const QString &text)
     m_statusLabel->show();
 }
 
+QString SerialPaneWidget::timestampPrefix() const
+{
+    if (!m_timestamp->isChecked())
+        return QString();
+    return QTime::currentTime().toString(QStringLiteral("HH:mm:ss.zzz")) + QLatin1Char(' ');
+}
+
 void SerialPaneWidget::queueChunk(const QByteArray &data)
 {
     m_pending += data;
@@ -210,6 +231,8 @@ void SerialPaneWidget::flushPending()
 
 void SerialPaneWidget::flushText()
 {
+    // 戳值 = flush 时刻：30ms 攒批内多行会同戳（§6.6.12 定盘 2，接受）
+    const QString stamp = timestampPrefix();
     int start = 0;
     for (int i = 0; i < m_pending.size(); ++i) {
         if (m_pending.at(i) != '\n')
@@ -218,7 +241,7 @@ void SerialPaneWidget::flushText()
         QByteArray line = m_pending.mid(start, i - start);
         if (line.endsWith('\r'))
             line.chop(1);
-        m_text->appendPlainText(QString::fromUtf8(line));
+        m_text->appendPlainText(stamp + QString::fromUtf8(line));
         start = i + 1;
     }
     if (start > 0) {
@@ -233,7 +256,8 @@ void SerialPaneWidget::flushText()
 
 void SerialPaneWidget::renderHex(const QByteArray &data)
 {
-    QString out;
+    // 二进制没有行语义：每批只在首行打一戳（§6.6.12 定盘 2）
+    QString out = timestampPrefix();
     for (int base = 0; base < data.size(); base += kHexBytesPerLine) {
         const int count = qMin(kHexBytesPerLine, data.size() - base);
         for (int i = 0; i < count; ++i) {

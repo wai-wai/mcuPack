@@ -102,6 +102,7 @@ struct SerialOptions
     QString lastPort;                 // 空 = 没连过
     int lastBaud = 115200;
     QString lastDisplayMode = QStringLiteral("text");   // v2.65：text / hex（§6.6.11 定盘 3/5）
+    bool showTimestamp = false;   // v2.66：行首本地时间戳（§6.6.12 定盘 1）
     bool autoScroll = true;
 };
 

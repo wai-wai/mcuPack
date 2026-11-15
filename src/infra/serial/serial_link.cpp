@@ -6,6 +6,7 @@
 #include "serial_link.h"
 
 #include <QSerialPortInfo>
+#include <QTimer>
 
 namespace McuPack::Infra {
 
@@ -67,10 +68,26 @@ QSerialPortLink::QSerialPortLink(QObject *parent) : ISerialLink(parent)
             return;   // 重连失败时 open() 已发错误消息与 stateChanged(false)
         }
         m_lastError = serialErrorText(err, m_port->errorString());
+        // 拔出探测可能已把端口收掉（§6.6.12 定盘 5 护栏）：之后才到的 ResourceError
+        // 是同一事件的回声，不再发第二遍错误
+        if (err == QSerialPort::ResourceError && !m_port->isOpen())
+            return;
         emit errorOccurred(m_lastError);
         // 设备拔出等致命错误：QSerialPort 不会自动 close，这里统一收口
         if (err == QSerialPort::ResourceError && m_port->isOpen())
             close();
+    });
+    // 拔出探测：CDC 静默移除不发 ResourceError，轮询名单兜底（1s，仅连接中跑）
+    m_presenceTimer = new QTimer(this);
+    m_presenceTimer->setInterval(1000);
+    connect(m_presenceTimer, &QTimer::timeout, this, [this] {
+        if (!m_port->isOpen())
+            return;
+        if (availablePortNames().contains(m_portName))
+            return;
+        m_lastError = QStringLiteral("串口设备已消失（已拔出）");
+        emit errorOccurred(m_lastError);
+        close();
     });
 }
 
@@ -96,12 +113,14 @@ bool QSerialPortLink::open(const QString &portName, qint32 baudRate)
     m_portName = portName;
     m_baudRate = baudRate;
     m_reconnectTried = false;
+    m_presenceTimer->start();
     emit stateChanged(true);
     return true;
 }
 
 void QSerialPortLink::close()
 {
+    m_presenceTimer->stop();
     if (!m_port->isOpen())
         return;
     m_port->close();

@@ -20,6 +20,10 @@
 #include <QString>
 #include <QStringList>
 
+QT_BEGIN_NAMESPACE
+class QTimer;
+QT_END_NAMESPACE
+
 namespace McuPack::Infra {
 
 // QSerialPort::SerialPortError → 中文人话（v2.65 定盘 1）。独立成自由函数：
@@ -74,6 +78,9 @@ public:
 private:
     QSerialPort *m_port = nullptr;
     QString m_lastError;
+    // 拔出探测（§6.6.12 定盘 5）：Windows 对 USB CDC 静默移除不发 ResourceError，
+    // 连接中 1s 轮询端口名单，消失 = 拔出。close 即停表，重连重启。
+    QTimer *m_presenceTimer = nullptr;
     // 自动重连（§6.6.11 定盘 1）：记住最近一次成功 open 的参数，Read/Write 错
     // 同参数重连一次；成功 open 后复位。多次重试/退避首版不做。
     QString m_portName;

@@ -59,6 +59,7 @@ public slots:
 private:
     void updateConnectUi();
     void setStatus(const QString &text);
+    QString timestampPrefix() const;           // 「HH:mm:ss.zzz 」（关或空 = 空串，§6.6.12 定盘 2）
     void queueChunk(const QByteArray &data);   // bytesReceived 入口：只攒进 m_pending + 启动 debounce
     void flushPending();                       // debounce 到点：按当前显示模式渲染 m_pending
     void flushText();                          // 文本模式：行缓冲切行上屏
@@ -74,6 +75,7 @@ private:
     QPushButton *m_connectButton = nullptr;
     QPushButton *m_clearButton = nullptr;
     QCheckBox *m_autoScroll = nullptr;
+    QCheckBox *m_timestamp = nullptr;
     QTimer *m_flushTimer = nullptr;
     bool m_connected = false;
     // 上屏攒批缓冲：串口没有消息边界，UTF-8 多字节也可能被拆在两次 readyRead 里。

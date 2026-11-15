@@ -19,6 +19,7 @@
 #include <QLabel>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QtTest>
 
 using McuPack::App::ScratchSettingsStore;
@@ -105,6 +106,7 @@ private slots:
     void hexModeRendersBytes();
     void statusLineShowsConnectionAndErrors();
     void displayModeRemembered();
+    void timestampPrefixAndMemory();
     void mapsErrorsToChinese();
 };
 
@@ -283,6 +285,44 @@ void TestSerialPane::displayModeRemembered()
     SerialPaneWidget pane(&link, &scratch.store().serial());
     auto *modeCombo = pane.findChild<QComboBox *>(QStringLiteral("displayModeCombo"));
     QCOMPARE(modeCombo->currentData().toString(), QStringLiteral("hex"));
+}
+
+// 时间戳（§6.6.12 定盘 1/2）：开戳后行首命中 HH:mm:ss.zzz 前缀；关戳原样；
+// showTimestamp 落档并重建回填
+void TestSerialPane::timestampPrefixAndMemory()
+{
+    ScratchSettingsStore scratch;
+    FakeLink link;
+
+    {
+        SerialPaneWidget pane(&link, &scratch.store().serial());
+        auto *text = textView(pane);
+        auto *stamp = pane.findChild<QCheckBox *>(QStringLiteral("timestampCheck"));
+        QVERIFY(stamp && !stamp->isChecked());   // 默认关
+
+        link.push("[mcupack] bare\r\n");
+        QTest::qWait(kFlushWaitMs);
+        QVERIFY(text->toPlainText().contains(QStringLiteral("[mcupack] bare")));
+
+        stamp->setChecked(true);
+        link.push("[mcupack] tick\r\n");
+        QTest::qWait(kFlushWaitMs);
+
+        // 行首 = HH:mm:ss.zzz + 空格 + 原行
+        static const QRegularExpression re(
+            QStringLiteral("\\d{2}:\\d{2}:\\d{2}\\.\\d{3} \\[mcupack\\] tick"));
+        QVERIFY(text->toPlainText().contains(re));
+        // 关戳时的旧行不被重排（历史不带戳）
+        static const QRegularExpression bareRe(
+            QStringLiteral("\\d{2}:\\d{2}:\\d{2}\\.\\d{3} \\[mcupack\\] bare"));
+        QVERIFY(!text->toPlainText().contains(bareRe));
+        QCOMPARE(scratch.store().serial().read().showTimestamp, true);
+    }
+
+    // 重建回填：勾选态恢复
+    SerialPaneWidget pane(&link, &scratch.store().serial());
+    auto *stamp = pane.findChild<QCheckBox *>(QStringLiteral("timestampCheck"));
+    QVERIFY(stamp->isChecked());
 }
 
 // 错误逐码映射（§6.6.11 定盘 1）：infra 层自由函数，离线可断言；

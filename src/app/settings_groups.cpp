@@ -65,6 +65,7 @@ constexpr const char *kLastDiag         = "diag/lastCheck";
 constexpr const char *kSerialLastPort   = "serial/lastPort";    // v2.64 M45
 constexpr const char *kSerialLastBaud   = "serial/lastBaud";
 constexpr const char *kSerialLastDisplayMode = "serial/lastDisplayMode";   // v2.65
+constexpr const char *kSerialShowTimestamp = "serial/showTimestamp";       // v2.66
 constexpr const char *kSerialAutoScroll = "serial/autoScroll";
 
 QString cleanOrEmpty(const QString &path)
@@ -419,6 +420,7 @@ SerialOptions SerialSettings::read() const
     const int baud = number(kSerialLastBaud, 115200);
     opt.lastBaud = baud <= 0 ? 115200 : baud;
     opt.lastDisplayMode = str(kSerialLastDisplayMode);
+    opt.showTimestamp = flag(kSerialShowTimestamp, false);
     opt.autoScroll = flag(kSerialAutoScroll, true);
     return opt;
 }
@@ -430,6 +432,7 @@ void SerialSettings::write(const SerialOptions &opt)
     putIfNotDefault(kSerialLastPort, opt.lastPort.trimmed(), def.lastPort);
     putIfNotDefault(kSerialLastBaud, opt.lastBaud, def.lastBaud);
     putIfNotDefault(kSerialLastDisplayMode, opt.lastDisplayMode, def.lastDisplayMode);
+    putIfNotDefault(kSerialShowTimestamp, opt.showTimestamp, def.showTimestamp);
     putIfNotDefault(kSerialAutoScroll, opt.autoScroll, def.autoScroll);
 }
 
