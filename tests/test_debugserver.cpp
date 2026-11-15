@@ -653,5 +653,64 @@ void TestDebugServer::jlinkCommanderResolverPrefersExplicitDir()
     QCOMPARE(jlinkCommanderExecutableNames().size(), 2);
 }
 
+void TestDebugServer::flashRunVerdictUsesGdbOutputNotProcessExit()
+{
+    using McuPack::Infra::evaluateFlashRun;
+    using McuPack::Infra::flashRunGdbWaitMs;
+    using McuPack::Infra::FlashRunVerdict;
+
+    // 一份 J-Link --run 的典型输出：连上 → load 落段 → 复位运行 → continue 卡住。
+    // 进程不会自己退出，但烧录已经是成功的（A2 修的就是"拿退出当判据"）。
+    const QString ok = QStringLiteral(
+        "Remote debugging using localhost:3333\n"
+        "monitor reset 0\n"
+        "Loading section .text, size 0x1a2c lma 0x8000000\n"
+        "Loading section .data, size 0x10 lma 0x8001a2c\n"
+        "Start address 0x8000100, load size 6812\n"
+        "Transfer rate: 24 KB/sec, 120 bytes/write.\n");
+    QVERIFY2(evaluateFlashRun(ok, true).verdict == FlashRunVerdict::Succeeded,
+             "load 证据齐全的 --run 输出必须判成功");
+
+    // --no-load：只复位运行，不要求 Loading section
+    const QString attachOnly = QStringLiteral("Remote debugging using localhost:3333\n");
+    QVERIFY2(evaluateFlashRun(attachOnly, false).verdict == FlashRunVerdict::Succeeded,
+             "--no-load 时只要连上就算成功");
+
+    // verify 不一致：即便前面 Loading section 齐全也要判失败（失败行优先于成功证据）
+    const QString mismatch = ok
+        + QStringLiteral("Section .text, range 0x8000000..0x8001a2c: MIS-MATCH!\n");
+    QVERIFY2(evaluateFlashRun(mismatch, true).verdict == FlashRunVerdict::Failed,
+             "compare-sections 的 MIS-MATCH 必须一票否决");
+    QVERIFY(evaluateFlashRun(mismatch, true).reason.contains(QStringLiteral("mis-match")));
+
+    // 明确的连接/写 flash 失败
+    QVERIFY2(evaluateFlashRun(ok + QStringLiteral("Remote connection closed\n"), true).verdict
+                 == FlashRunVerdict::Failed,
+             "连接断开不能算烧录成功");
+    QVERIFY2(evaluateFlashRun(ok + QStringLiteral("Error writing to flash\n"), true).verdict
+                 == FlashRunVerdict::Failed,
+             "写 flash 报错不能算烧录成功");
+
+    // 证据不足：空输出、或连上了却没下载任何段 —— 一律不假装成功
+    QVERIFY2(evaluateFlashRun(QString(), true).verdict == FlashRunVerdict::NoEvidence,
+             "空输出不能判成功");
+    QVERIFY2(evaluateFlashRun(attachOnly, true).verdict == FlashRunVerdict::NoEvidence,
+             "要求 load 却看不到落段证据，不能判成功");
+    QVERIFY(evaluateFlashRun(attachOnly, true).reason.contains(QStringLiteral("Loading section")));
+
+    // 关键词必须收窄：源码调试信息缺失的 warning 常带 No such file or directory，
+    // 不能把这种正常噪音误判成烧录失败（这正是"复用宽泛 error"会咬人的场景）。
+    const QString withWarning = ok
+        + QStringLiteral("warning: main.c: No such file or directory.\n");
+    QVERIFY2(evaluateFlashRun(withWarning, true).verdict == FlashRunVerdict::Succeeded,
+             "源码路径 warning 不得误伤烧录判据");
+
+    // 等待窗口：默认 30 s 不再白等，区间内照 --timeout，下限 3 s
+    QCOMPARE(flashRunGdbWaitMs(30), 8000);
+    QCOMPARE(flashRunGdbWaitMs(5), 5000);
+    QCOMPARE(flashRunGdbWaitMs(1), 3000);
+    QCOMPARE(flashRunGdbWaitMs(0), 3000);
+}
+
 QTEST_GUILESS_MAIN(TestDebugServer)
 #include "test_debugserver.moc"

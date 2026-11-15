@@ -667,7 +667,11 @@ int main(int argc, char **argv)
     gdbOptions.gdbPort = readyPort;   // ← 顺延后的真实端口，别再拿用户填的那个
     gdb.setArguments(buildGdbArguments(gdbOptions));
 
-    const int timeoutMs = qMax(5, timeoutSec) * 1000;
+    // v2.67（评审 A2 / P0）：--run 时 gdb -batch 的 `continue` 不会返回，等满
+    // --timeout（默认 30 s）是白等；旧实现把超时一律判成失败 → return 3，
+    // 下面的成功分支成了死代码。改用短窗口攒输出，成败只认 load/verify 证据。
+    const int timeoutMs = runAfterFlash ? flashRunGdbWaitMs(timeoutSec)
+                                        : qMax(5, timeoutSec) * 1000;
     gdb.start();
     if (!gdb.waitForStarted(5000)) {
         out() << "[gdb] 起不来：" << gdb.errorString() << Qt::endl;
@@ -675,14 +679,18 @@ int main(int argc, char **argv)
         return 2;
     }
     const bool finished = gdb.waitForFinished(timeoutMs);
+    if (!finished) {
+        // 复位运行时这是预期（目标在跑，gdb 停在 continue）；先收掉进程再读，
+        // 否则 kill 之前到达的最后一批 stdout 会丢，判据会误落成 NoEvidence。
+        gdb.kill();
+        gdb.waitForFinished(2000);
+    }
     const QString gdbOut = QString::fromLocal8Bit(gdb.readAllStandardOutput());
     for (const QString &line : gdbOut.split(QLatin1Char('\n'))) {
         if (!line.trimmed().isEmpty())
             out() << "[gdb] " << line << Qt::endl;
     }
-    if (!finished) {
-        gdb.kill();
-        gdb.waitForFinished(2000);
+    if (!finished && !runAfterFlash) {
         out() << "[gdb] " << timeoutMs << " ms 内没结束（continue 没命中断点？）" << Qt::endl;
         sup.stop();
         return 3;
@@ -694,8 +702,14 @@ int main(int argc, char **argv)
     const bool hit = gdbOut.contains(QStringLiteral("Breakpoint 1, "))
                      || gdbOut.contains(QStringLiteral("Breakpoint 1, main"));
     if (runAfterFlash) {
-        // M63-①：复位运行没有断点判据——gdb batch 把 continue 发完正常退出即成功
-        out() << "[result] 烧录完成，已复位运行，server 已回收" << Qt::endl;
+        // A2：不靠"gdb 正常退出"判成败（continue 后它根本不会退），只看输出证据。
+        const FlashRunEvidence evidence = evaluateFlashRun(gdbOut, gdbOptions.loadImage);
+        if (evidence.verdict != FlashRunVerdict::Succeeded) {
+            out() << "[result] 复位运行未完成：" << evidence.reason << Qt::endl;
+            return evidence.verdict == FlashRunVerdict::Failed ? 2 : 3;
+        }
+        out() << "[result] 烧录完成，已复位运行（load/verify 证据齐全），server 已回收"
+              << Qt::endl;
         return 0;
     }
     if (!hit) {

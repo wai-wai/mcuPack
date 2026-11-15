@@ -39,4 +39,7 @@ private slots:
     // v2.56 M70-③：OTA 烧镜像到指定地址的方言拼装
     void flashImageDialectsPerBackend();
     void jlinkCommanderResolverPrefersExplicitDir();
+
+    // v2.67（评审 A2 / P0）：--run 的成败判据不再依赖 gdb 进程退出
+    void flashRunVerdictUsesGdbOutputNotProcessExit();
 };

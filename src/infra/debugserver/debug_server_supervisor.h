@@ -183,6 +183,32 @@ QStringList debugResetRunCommands(DebugBackend backend);
 
 QStringList buildGdbArguments(const GdbSessionOptions &options);
 
+// v2.67（评审 A2 / P0）：复位运行（--run，Keil "Reset and Run" 对标）的成败判据。
+// gdb -batch 把 `continue` 发出去之后目标持续运行、进程**不会自己退出**，所以
+// 「waitForFinished 成功」根本不是判据（旧实现因此必然超时 return 3，成功分支是死代码）。
+// 改成看 gdb 输出里的证据：连上 server + load 落段 + 无失败行。
+enum class FlashRunVerdict
+{
+    Succeeded,   // 证据齐全且无失败行
+    Failed,      // 输出里有明确失败（load 失败 / verify MIS-MATCH / 连接断开…）
+    NoEvidence   // 连不上 / elf 没加载 / 输出为空：不假装成功
+};
+
+struct FlashRunEvidence
+{
+    FlashRunVerdict verdict = FlashRunVerdict::NoEvidence;
+    QString reason;   // 人话，直接进 [result] 行
+};
+
+// 纯函数，可离线断言：不碰进程、不碰后端方言。loadImage=false（--no-load）时不要求
+// load 落段证据；verify 的失败面由 "MIS-MATCH" 统一挡掉，成功是静默的无需正面证据。
+FlashRunEvidence evaluateFlashRun(const QString &gdbOutput, bool loadImage);
+
+// 复位运行时 gdb 注定不会退出，别让用户白等满 --timeout（默认 30 s）。
+// 这个窗口只用于「攒够 load/verify 输出」，之后按 evaluateFlashRun 收口。
+// 下限 3 s（慢速 SWD 的 load 也要几秒），上限 8 s；--timeout 落在区间内就照它。
+int flashRunGdbWaitMs(int timeoutSec);
+
 // 从管道块里切出"完整行"：QProcess 按块投递，一行 listen 提示完全可能被切成两次到达。
 // 没有行缓冲的话，正则两边都匹配不上，结果是"明明在 listen 却等满超时"。
 // buffer 是跨调用保留的尾巴，返回值是本次能确认完整的行。

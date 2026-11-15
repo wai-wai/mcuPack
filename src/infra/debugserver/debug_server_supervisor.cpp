@@ -81,6 +81,57 @@ QStringList debugResetRunCommands(DebugBackend backend)
     return {};
 }
 
+// v2.67（评审 A2 / P0）：--run 的成败只看 gdb 输出，不看进程有没有退出。
+// 判据顺序刻意是「失败行 → 连接证据 → load 证据 → 成功」：
+//   1) 失败行优先，避免输出里同时有 Loading section 和后续 MIS-MATCH 时误报成功；
+//   2) 连不上 server 时 gdb 往往只打一行错误，没有 Remote debugging using；
+//   3) load 证据用 "Loading section"（gdb 每次下载段都打）或 "Transfer rate"（load 收尾）。
+// 关键词不用宽泛的 "error" / "no such file or directory" —— 源码调试信息缺失的
+// warning 常带这些词，误判成烧录失败比漏报更烦人。证据不足一律 NoEvidence，
+// 由调用方报人话，绝不静默当成功。
+FlashRunEvidence evaluateFlashRun(const QString &gdbOutput, bool loadImage)
+{
+    const QString out = gdbOutput.toLower();
+
+    static const QStringList kFailureMarkers{
+        QStringLiteral("mis-match"),              // compare-sections 校验不一致
+        QStringLiteral("load failed"),
+        QStringLiteral("error writing"),
+        QStringLiteral("error erasing"),
+        QStringLiteral("cannot access memory"),
+        QStringLiteral("remote connection closed"),
+        QStringLiteral("target disconnected"),
+        QStringLiteral("connection refused"),
+        QStringLiteral("could not connect"),
+        QStringLiteral("invalid remote reply"),
+    };
+    for (const QString &marker : kFailureMarkers) {
+        if (out.contains(marker))
+            return {FlashRunVerdict::Failed,
+                    QStringLiteral("gdb 输出含失败标记「%1」").arg(marker)};
+    }
+    // verify（compare-sections）通过时 gdb 是静默的，只有不一致才打 "MIS-MATCH"，
+    // 已被上面的失败标记挡住，所以不需要额外的正面证据，也不必把 verify 开关传进来。
+
+    if (!out.contains(QStringLiteral("remote debugging using")))
+        return {FlashRunVerdict::NoEvidence,
+                QStringLiteral("没看到 gdb 连上 server 的证据（Remote debugging using …）")};
+
+    if (loadImage
+        && !out.contains(QStringLiteral("loading section"))
+        && !out.contains(QStringLiteral("transfer rate"))) {
+        return {FlashRunVerdict::NoEvidence,
+                QStringLiteral("没看到 Loading section / Transfer rate，elf 可能没下载")};
+    }
+
+    return {FlashRunVerdict::Succeeded, {}};
+}
+
+int flashRunGdbWaitMs(int timeoutSec)
+{
+    return qBound(3000, qMax(1, timeoutSec) * 1000, 8000);
+}
+
 // OpenOCD 器件家族 → flash 驱动名（mass_erase 命令挂在驱动名下）。与
 // openocdTargetConfig 同一套家族判定，别各写一份正则。
 QString openocdFlashDriver(const QString &deviceName)

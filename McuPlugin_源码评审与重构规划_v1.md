@@ -578,3 +578,55 @@ docs/adr/ docs/plan/ docs/guides # 文档拆分（M4）
 ## 附录 D · 一句话执行建议
 
 如果只能做三件事：**修 A1（多 target 的 F5）**、**把 A3 的"假开关"全部接线或下线**、**给 `render` 加"无 I/O"断言并异步化探测**。这三件做完，用户可感知的"说了不算"问题基本清零，再谈重构与对标。
+
+---
+
+## 附录 E · 处置进度台账（2026-11-15，追加；正文 v1 快照保持不变）
+
+口径：**回查当前源码**后的实况，不是计划。「未复核」= 本轮没有逐条读到代码，不推断、不写成"已修"。主线版本截至 **v2.67**（2026-11-15）。
+
+### E.1 缺陷清单 A 的处置状态
+
+| # | 级别 | 状态 | 源码依据 / 说明 |
+|---|---|---|---|
+| A1 | P0 | 已处置 | v2.58/59/60：`mcurunconfigurationfactory.cpp` buildKey 改 `app_a`、多 target 三套 RC、stale RC 清理；v2.60 修 `__MCUPACK_ACTIVE_BASE` gdb 注入须 `&` 取址 |
+| A2 | P0 | 部分处置（v2.67） | 判据改为 gdb 输出证据 + 短等待窗口，超时不再误判 `return 3`（定盘见主规划 §6.6.13）；**去掉阻塞式 `continue` 的命令序列改造留真机三后端验收** |
+| A3 | P1 | 部分处置 | `mcurunconfigurationfactory.cpp:487` 已读 `freezeWatchdog`、`:569` 已读 `resetType`；`timeoutSec` / `runAfterFlash` 仍只在 CLI 侧（`mcurunconfiguration.cpp:273/286`），F5 主路径未接线 |
+| A4 | P1 | 未处置 | `debug_server_supervisor.cpp:721` 仍 `QString::fromLocal8Bit`，而 `:458` 已把 `PYTHONIOENCODING` 钉成 utf-8 |
+| A5 | P1 | 未处置 | `:687` `QProcess::execute(taskkill …)` + `:692` `waitForFinished(3000)` 同步链仍在 |
+| A6 | P1 | 未复核 | 烧录命令路径转义本轮未逐条核 |
+| A7 | P1 | 未处置 | `mcurunconfigurationfactory.cpp:615` 仍 `python exec(open(r'%1', …))` 拼路径 |
+| A8 | P1 | 未处置 | 同文件 `:77` `_TICK_MS = 300`、`:141` `gdb.execute("interrupt")` 仍在 |
+| A9 | P1 | 未处置 | `project_generator.cpp:368` 的 render 路径内仍同步 `ToolchainProbe::probe(…, 10000)` |
+| A10 | P1 | 未处置 | `ui/wizard/toolchain_page.cpp:158/163` 的 `userDefines` / `userIncludeDirs` 只做 split，未见校验 |
+| A11 | P1 | 未复核 | v2.49 已落 1KB 对齐 + `PartitionLayoutValidator`；越界/重叠分支本轮未逐条核 |
+| A12 | P1 | 未处置 | `domain/partitions.cpp` 仍无 Flash 页/扇区粒度校验 |
+| A13 | P1 | 未处置 | `ide/peripherals_panel.cpp:166` `s_currentPanel` 全局单例仍在（已用 QPointer，但仍是全局） |
+| A14 | P1 | 未复核 | — |
+| A15 | P1 | 未复核 | — |
+| A16 | P2 | 未复核 | — |
+| A17 | P2 | 未复核 | — |
+| A18 | P1 | 部分处置 | `McuProject::parse` 现读 `language` / `ramSizeOverride` 等（v2.61/2.63），但"再生成回显 / 差异预览 / 用户代码保护区"整体未落地 |
+| A19 | P2 | 未处置 | `app/mcu_project_file.cpp:16` `toU32` 非法值仍静默变 0 |
+| A20 | P2 | 已处置 | M58 `core_profile`（v2.37）+ M66 `FamilyTraits`（v2.47），生成器家族硬编码已参数化 |
+
+**计数**：20 条中已处置 2、部分处置 3、确认未处置 9、本轮未复核 6。两个 P0 里 A1 关闭、A2 的"必然失败"现象已关闭（真机 resume 语义仍待验）。
+
+### E.2 路线图阶段状态
+
+| 阶段 | 状态 | 说明 |
+|---|---|---|
+| M0 护栏先行 | 未启动 | `test_layering` 仍只有分层 include / 插件入口只装配 / 公有方法 ≤12；函数长度、文件长度、类内聚、golden 语义比例、clang-tidy / CI 均未落 |
+| M1 P0/P1 真 Bug | 进行中 | 仅 A1 在主线开发（M70-⑤）时顺手处置，A2 由 v2.67 处置一半；A3~A19 大部分仍在 |
+| M2 拆上帝 | 未启动 | `ProjectGenerator::render` / `project_renderer.cpp` / `debug_probe/main` / `PeripheralsPanel` 未拆 |
+| M3 能力对齐 | 未启动 | attach-without-flash、适配器速率、live watch 最小版均未做 |
+| M4 项目管理产品化 | 未启动 | 再生成 / schemaVersion 迁移 / 板级预设 / release-size 变体均未做 |
+
+> 注：v2.64 起 `tests/CMakeLists.txt` 已有 `test_serial_pane` 链 `mcupack_ide + mcupack_ui`，评审 §0 中"IDE 层零自动化"的缺口已**部分**补上（仅串口窗格，RC 构建/命令拼装/面板生命周期仍无 offscreen smoke）。
+
+### E.3 下一批建议顺序（按依赖 + 用户可感知度）
+
+1. **A3 收口**：F5 把 `timeoutSec` / `runAfterFlash` 接线，做不到的开关按评审要求"改名或下线"，禁止留"点了没反应"的控件 —— 用户可感知度最高。
+2. **A4 / A5**：改动面小、可离线断言（解码器纯函数、`stop()` 非阻塞），适合连续小版本。
+3. **A2 真机收口**：三后端 `--run` 配串口 tick / DWT 计数确认目标持续运行，再决定换 `monitor go` / `detach` 去阻塞。
+4. **M0 护栏**：把 §9.1 的函数/文件长度、类内聚规则落成 `test_layering` 白名单断言，之后才动 M2 的拆分（评审原则：先让护栏变严，再拆结构）。
