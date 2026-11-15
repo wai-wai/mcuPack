@@ -533,7 +533,9 @@ void PartitionPage::applyEdgeMove(int row, bool startEdge, quint32 addr)
 //  - 非参数行按表格顺序依次紧贴前一行结束（不留缝不留叠）；
 //  - 参数区始终贴代码区顶（与预设布局共识），空间不够时与 app 行重叠——
 //    由 refreshState 的现有校验判红拦住，P6 也会再拦一次。
-void PartitionPage::relayoutFrom(int /*changedRow*/)
+// L4 用户补充定盘：容量编辑后若总占用超出代码区，不再只给红字——直接把
+// 被编辑行钳制到最大可用容量（禁止超出），并在状态行提示可用范围。
+void PartitionPage::relayoutFrom(int changedRow)
 {
     if (!m_hasDevice)
         return;
@@ -546,44 +548,104 @@ void PartitionPage::relayoutFrom(int /*changedRow*/)
         quint32 start = 0;
         quint32 sizeKb = 0;
     };
-    QVector<Row> rows;
-    rows.reserve(m_table->rowCount());
+    // 收集 + 全表重排 + 写回。返回非参数区推进终点（cursor）。
+    auto doRelayout = [this, &code]() {
+        QVector<Row> rows;
+        rows.reserve(m_table->rowCount());
+        for (int r = 0; r < m_table->rowCount(); ++r) {
+            Row row;
+            if (const auto *kc = qobject_cast<const QComboBox *>(m_table->cellWidget(r, 1)))
+                row.param = Domain::PartitionKind(kc->currentData().toInt())
+                            == Domain::PartitionKind::Param;
+            if (!m_table->item(r, 2))
+                continue;
+            QString hex = m_table->item(r, 2)->text().trimmed();
+            if (hex.startsWith(QLatin1String("0x"), Qt::CaseInsensitive))
+                hex.remove(0, 2);
+            row.start = hex.toUInt(nullptr, 16);
+            if (const auto *box = qobject_cast<const QSpinBox *>(m_table->cellWidget(r, 3)))
+                row.sizeKb = quint32(box->value());
+            rows << row;
+        }
+        if (rows.isEmpty())
+            return quint32(0);
+
+        quint32 cursor = rows.at(0).start;
+        for (int r = 0; r < rows.size(); ++r) {
+            if (rows.at(r).param)
+                continue;
+            if (r > 0)
+                rows[r].start = cursor;
+            cursor = rows.at(r).start + rows.at(r).sizeKb * 1024u;
+        }
+        const quint32 top = code->start + code->size;
+        for (int r = 0; r < rows.size(); ++r) {
+            if (rows.at(r).param)
+                rows[r].start = top - rows.at(r).sizeKb * 1024u;
+        }
+
+        for (int r = 0; r < rows.size(); ++r) {
+            if (auto *it = m_table->item(r, 2))
+                it->setText(hexAddr(rows.at(r).start));
+        }
+        return cursor;
+    };
+
+    quint32 cursorEnd = doRelayout();
+
+    // 越界钳制：非参数区终点超出代码区（或参数区贴顶后跌破代码区基址）时，
+    // 把被编辑行压回最大可用容量并整体重排——布局永远不会带病停留在越界态。
+    const quint32 limit = code->start + code->size;
+    bool paramUnderflow = false;
     for (int r = 0; r < m_table->rowCount(); ++r) {
-        Row row;
-        if (const auto *kc = qobject_cast<const QComboBox *>(m_table->cellWidget(r, 1)))
-            row.param = Domain::PartitionKind(kc->currentData().toInt())
-                        == Domain::PartitionKind::Param;
+        const auto *kc = qobject_cast<const QComboBox *>(m_table->cellWidget(r, 1));
+        if (!kc || Domain::PartitionKind(kc->currentData().toInt()) != Domain::PartitionKind::Param)
+            continue;
         if (!m_table->item(r, 2))
             continue;
         QString hex = m_table->item(r, 2)->text().trimmed();
         if (hex.startsWith(QLatin1String("0x"), Qt::CaseInsensitive))
             hex.remove(0, 2);
-        row.start = hex.toUInt(nullptr, 16);
-        if (const auto *box = qobject_cast<const QSpinBox *>(m_table->cellWidget(r, 3)))
-            row.sizeKb = quint32(box->value());
-        rows << row;
+        if (hex.toUInt(nullptr, 16) < code->start)
+            paramUnderflow = true;
     }
-    if (rows.isEmpty())
+    if (cursorEnd > limit || paramUnderflow) {
+        quint32 otherBytes = 0;
+        for (int r = 0; r < m_table->rowCount(); ++r) {
+            if (r == changedRow)
+                continue;
+            if (const auto *box = qobject_cast<const QSpinBox *>(m_table->cellWidget(r, 3)))
+                otherBytes += quint32(box->value()) * 1024u;
+        }
+        const quint32 room = otherBytes < code->size ? (code->size - otherBytes) : 0u;
+        int allowedKb = int(room / 1024u);
+        if (allowedKb < 1)
+            allowedKb = 1;
+        QString clampedName;
+        if (changedRow >= 0 && changedRow < m_table->rowCount()) {
+            if (auto *item = m_table->item(changedRow, 0))
+                clampedName = item->text().trimmed();
+            if (auto *box = qobject_cast<QSpinBox *>(m_table->cellWidget(changedRow, 3))) {
+                const QSignalBlocker blocker(box);   // 钳制不再触发递归重排
+                box->setValue(allowedKb);
+            }
+        }
+        doRelayout();
+
+        updateBar();
+        refreshState();
+        // refreshState 会按合法布局显示绿字，这里覆盖成范围提示——
+        // 用户要的是「禁止超出 + 告诉我还剩多少」。
+        m_state->setText(tr("🟡 %1 最大可设 %2 KB：其余分区已占 %3 KB / 代码区 %4 KB，"
+                            "已按上限钳制。")
+                             .arg(clampedName.isEmpty() ? QStringLiteral("该分区") : clampedName)
+                             .arg(allowedKb)
+                             .arg(otherBytes / 1024u)
+                             .arg(code->size / 1024u));
+        m_state->setStyleSheet(QStringLiteral("color:#b8860b;"));
         return;
-
-    quint32 cursor = rows.at(0).start;
-    for (int r = 0; r < rows.size(); ++r) {
-        if (rows.at(r).param)
-            continue;
-        if (r > 0)
-            rows[r].start = cursor;
-        cursor = rows.at(r).start + rows.at(r).sizeKb * 1024u;
-    }
-    const quint32 top = code->start + code->size;
-    for (int r = 0; r < rows.size(); ++r) {
-        if (rows.at(r).param)
-            rows[r].start = top - rows.at(r).sizeKb * 1024u;
     }
 
-    for (int r = 0; r < rows.size(); ++r) {
-        if (auto *it = m_table->item(r, 2))
-            it->setText(hexAddr(rows.at(r).start));
-    }
     updateBar();
     refreshState();
 }

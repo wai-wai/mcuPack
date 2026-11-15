@@ -115,6 +115,10 @@ TemplatePage::TemplatePage(App::SettingsStore &settings, QWidget *parent)
 
     // ---- LED ----
     m_ledPort = new QComboBox(this);
+    // 行内有「低电平点亮（阳极接 3.3V）」这种长文案复选框，会把下拉挤到
+    // "GPIOA" 显示不全（L4 用户实测）。保住最小可读宽度，超宽弹下拉列表。
+    m_ledPort->setMinimumContentsLength(7);
+    m_ledPort->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     m_ledPort->addItem(tr("不点灯"), QStringLiteral("-"));
     for (const char *p : {"A", "B", "C", "D", "E", "F", "G"})
         m_ledPort->addItem(QStringLiteral("GPIO%1").arg(QString::fromLatin1(p)), QString::fromLatin1(p));

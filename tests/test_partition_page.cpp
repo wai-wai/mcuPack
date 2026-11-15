@@ -14,6 +14,7 @@
 #include <QComboBox>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QSpinBox>
 #include <QLabel>
 #include <QTableWidget>
@@ -64,6 +65,9 @@ private slots:
     void nonEmptyWithoutDeviceIsIncomplete();
     void badHexAddressIsFlagged();
     void edgeDragResizesGluedNeighboursAndWritesBackTable();
+    void middleRowResizeRelayoutsFollowingNonParamRows();
+    void middleRowResizeRelayoutsInsideUpgradeDialogShell();
+    void overLimitResizeIsClampedWithRangeHint();
     void liveSizesVisibleDuringDrag();
     void loadLayoutRoundTripsAndLocksStructure();
 };
@@ -285,6 +289,129 @@ void TestPartitionPage::edgeDragResizesGluedNeighboursAndWritesBackTable()
     QCOMPARE(layout.partitions.at(2).start, 0x0807C000u);
     QCOMPARE(layout.partitions.at(2).size, 0x4000u);
     QVERIFY(page.isComplete());
+}
+
+// L4 用户实测回归：双 App OTA 预设下，BOOT 16→48 后再改 OTA_A 248→48，
+// OTA_B 的起始必须紧贴重排到 0x08018000——不能停在 0x0804A000 留缝，
+// 否则 OTA_B 尾部超出代码区被校验拦红（0x0804A000 + 248K > 0x08080000）。
+void TestPartitionPage::middleRowResizeRelayoutsFollowingNonParamRows()
+{
+    PartitionPage page;
+    const DeviceDescriptor dev = f103ze();
+    page.setDevice(&dev);
+    auto *otaPreset = page.findChild<QPushButton *>(QStringLiteral("partitionPreset2"));
+    QVERIFY(otaPreset);
+    otaPreset->click();
+    QVERIFY(page.isComplete());
+
+    auto *tbl = page.findChild<QTableWidget *>();
+    QVERIFY(tbl);
+    auto *bootSize = qobject_cast<QSpinBox *>(tbl->cellWidget(0, 3));
+    auto *appASize = qobject_cast<QSpinBox *>(tbl->cellWidget(1, 3));
+    QVERIFY(bootSize && appASize);
+
+    // 第一步：OTA_A 248→48（合法编辑），OTA_B 起始紧贴到 0x08010000
+    appASize->setValue(48);
+    PartitionLayout layout = page.partitionLayout();
+    QCOMPARE(layout.partitions.at(1).start, 0x08004000u);
+    QCOMPARE(layout.partitions.at(1).size, 48u * 1024u);
+    QCOMPARE(layout.partitions.at(2).start, 0x08010000u);
+
+    // 第二步：BOOT 16→48，OTA_A 起始紧贴到 0x0800C000，OTA_B 跟到 0x08018000
+    bootSize->setValue(48);
+    layout = page.partitionLayout();
+    QCOMPARE(layout.partitions.at(0).start, 0x08000000u);
+    QCOMPARE(layout.partitions.at(0).size, 48u * 1024u);
+    QCOMPARE(layout.partitions.at(1).start, 0x0800C000u);
+    QCOMPARE(layout.partitions.at(2).start, 0x08018000u);
+    QCOMPARE(layout.partitions.at(2).size, 248u * 1024u);
+    QVERIFY(page.isComplete());
+}
+
+// 精确复刻「升级为 Boot + 双 App」对话框的控件环境：PartitionPage 套在
+// QScrollArea 里 + loadLayout 填表 + setStructureLocked(true)。裸页面测试绿
+// 而 IDE 里没联动时，用来二分环境差异（L4 用户实测 OTA_B 不跟随）。
+void TestPartitionPage::middleRowResizeRelayoutsInsideUpgradeDialogShell()
+{
+    const DeviceDescriptor dev = f103ze();
+
+    // 与 UpgradePartitionsDialog 相同的壳：content → QScrollArea → 顶层
+    QScrollArea scroll;
+    scroll.setWidgetResizable(true);
+    auto *page = new PartitionPage;
+    scroll.setWidget(page);
+    scroll.resize(700, 680);
+    scroll.show();
+    QTest::qWait(50);
+
+    page->setDevice(&dev);
+    PartitionLayout seed;
+    seed.activeImage = QStringLiteral("BOOT");
+    seed.partitions = {
+        {QStringLiteral("BOOT"), PartitionKind::Boot, 0x08000000u, 16u * 1024u},
+        {QStringLiteral("OTA_A"), PartitionKind::App, 0x08004000u, 248u * 1024u},
+        {QStringLiteral("OTA_B"), PartitionKind::App, 0x08040000u, 248u * 1024u},
+    };
+    page->loadLayout(seed);
+    page->setStructureLocked(true);
+
+    auto *tbl = page->findChild<QTableWidget *>();
+    QVERIFY(tbl);
+    auto *bootSize = qobject_cast<QSpinBox *>(tbl->cellWidget(0, 3));
+    auto *appASize = qobject_cast<QSpinBox *>(tbl->cellWidget(1, 3));
+    QVERIFY(bootSize && appASize);
+
+    // 先合法腾空间：OTA_A 248→48，OTA_B 起始紧贴 0x08010000
+    appASize->setValue(48);
+    PartitionLayout layout = page->partitionLayout();
+    QCOMPARE(layout.partitions.at(1).start, 0x08004000u);
+    QCOMPARE(layout.partitions.at(2).start, 0x08010000u);
+
+    // BOOT 16→48：OTA_A 起始紧贴 0x0800C000，OTA_B 跟到 0x08018000
+    bootSize->setValue(48);
+    layout = page->partitionLayout();
+    QCOMPARE(layout.partitions.at(0).size, 48u * 1024u);
+    QCOMPARE(layout.partitions.at(1).start, 0x0800C000u);
+    QCOMPARE(layout.partitions.at(2).start, 0x08018000u);
+    QCOMPARE(layout.partitions.at(2).size, 248u * 1024u);
+    QVERIFY(page->isComplete());
+}
+
+// L4 用户定盘：容量编辑导致总占用超出代码区时，禁止超出——把被编辑行钳到
+// 最大可用容量并整体重排，状态行提示「最大可设 N KB（其余占用/代码区）」。
+void TestPartitionPage::overLimitResizeIsClampedWithRangeHint()
+{
+    PartitionPage page;
+    const DeviceDescriptor dev = f103ze();   // 512 KB
+    page.setDevice(&dev);
+    auto *otaPreset = page.findChild<QPushButton *>(QStringLiteral("partitionPreset2"));
+    QVERIFY(otaPreset);
+    otaPreset->click();   // BOOT 16 + OTA_A 248 + OTA_B 248 = 512K，正好占满
+    QVERIFY(page.isComplete());
+
+    // BOOT 16→48 会让 OTA_B 尾部越界 32K：应被钳回 16，不留越界布局
+    auto *tbl = page.findChild<QTableWidget *>();
+    QVERIFY(tbl);
+    auto *bootSize = qobject_cast<QSpinBox *>(tbl->cellWidget(0, 3));
+    QVERIFY(bootSize);
+    bootSize->setValue(48);
+    QCOMPARE(bootSize->value(), 16);
+
+    PartitionLayout layout = page.partitionLayout();
+    QCOMPARE(layout.partitions.at(0).start, 0x08000000u);
+    QCOMPARE(layout.partitions.at(0).size, 16u * 1024u);
+    QCOMPARE(layout.partitions.at(1).start, 0x08004000u);
+    QCOMPARE(layout.partitions.at(2).start, 0x08042000u);   // 紧贴 OTA_A 末尾
+    QCOMPARE(layout.partitions.at(2).start + layout.partitions.at(2).size,
+             0x08080000u);   // 精确贴代码区顶，不越界
+    QVERIFY(page.isComplete());
+
+    // 状态行提示可用范围
+    auto *state = page.findChild<QLabel *>(QStringLiteral("partitionState"));
+    QVERIFY(state);
+    QVERIFY2(state->text().contains(QStringLiteral("最大可设 16 KB")),
+             qPrintable(state->text()));
+    QVERIFY(state->text().contains(QStringLiteral("496")));   // 其余分区占用
 }
 
 // v2.57：拖动中 liveBlocks() 就要给出新容量（不用等松手回写表格）——
