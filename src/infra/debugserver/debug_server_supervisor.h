@@ -257,6 +257,21 @@ QList<QByteArray> splitCompleteByteLines(QByteArray &buffer);
 // 可能仍按本地代码页输出）。纯函数，可离线断言。
 DecodedServerLine decodeServerLine(const QByteArray &lineBytes);
 
+// v2.70（A4 同类残留）：CLI 里 probe / gdb / pyocd erase 的 stdout 仍是
+// `QString::fromLocal8Bit(readAllStandardOutput())`——整块按本地代码页解，UTF-8
+// 中文行会乱码。一次性读完的输出没有"跨块切断"风险，但仍要逐行判编码：
+// 同一份输出里可能一行是 UTF-8（PYTHONIOENCODING）、另一行是 GBK（Windows 工具）。
+QString decodeProcessOutput(const QByteArray &bytes);
+
+// v2.70（评审 A7 / P1）：gdb `commandsAfterConnect` 按 \n 逐行执行，Python 必须单行。
+// 旧写法 `python exec(open(r'%1', encoding='utf-8').read())` 把脚本路径直接内插：
+// 用户名含单引号（O'Brien）、路径含反斜杠 / 双引号 / 换行时整行断句，watcher
+// 静默失效（表现为"运行中加断点不生效"且没有任何提示）。不手写转义表——
+// raw / unicode / surrogate / 控制字符的组合太多，任何补丁都留边角；改成把路径
+// 编成纯 ASCII 十六进制，让 Python 自己还原，字面量里只剩 [0-9a-f]。
+QString pythonPathLiteral(const QString &path);
+QString buildGdbPythonScriptCommand(const QString &scriptPath);
+
 class DebugServerSupervisor : public QObject
 {
     Q_OBJECT

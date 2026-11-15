@@ -49,4 +49,9 @@ private slots:
     // v2.69（评审 A4 / P1）：日志解码与字节层行缓冲
     void serverLogDecodesUtf8AndFallsBack();
     void byteLineBufferKeepsMultibyteIntact();
+
+    // v2.70（评审 A7 / P1）：gdb Python 路径字面量对特殊字符免疫
+    void pythonPathLiteralIsInjectionSafe();
+    // v2.70（A4 同类残留）：CLI 外部进程 stdout 逐行解码
+    void processOutputDecodesMixedEncodings();
 };

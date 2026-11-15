@@ -847,5 +847,70 @@ void TestDebugServer::byteLineBufferKeepsMultibyteIntact()
     QCOMPARE(multi, QByteArray("third"));
 }
 
+// v2.70 评审 A7：路径里出现引号 / 反斜杠 / 换行 / 中文 / emoji 时，
+// gdb 的 python 单命令不能断句，而且必须能无损还原成原路径。
+void TestDebugServer::pythonPathLiteralIsInjectionSafe()
+{
+    const QStringList nasty = {
+        QStringLiteral("C:/Users/O'Brien/mcupack/bp_watch.py"),
+        QStringLiteral("D:/项目 目录/mcupack/bp_watch.py"),
+        QString::fromUtf8("C:/a'b\"c\\d/e.py"),
+        QString::fromUtf8("C:/line\nbreak.py"),
+        QString::fromUtf8("C:/中文/🙂/bp_watch.py"),
+        QStringLiteral("\\\\server\\share\\bp_watch.py"),
+    };
+    for (const QString &path : nasty) {
+        const QString literal = McuPack::Infra::pythonPathLiteral(path);
+        const QString command = McuPack::Infra::buildGdbPythonScriptCommand(path);
+        QVERIFY2(!command.contains(QLatin1Char('\n')), "commandsAfterConnect 必须单行");
+        QVERIFY2(!command.contains(QLatin1Char('\r')), "不得夹 CR");
+        QVERIFY(command.startsWith(QStringLiteral("python exec(open(")));
+        QVERIFY(command.endsWith(QStringLiteral(", encoding='utf-8').read())")));
+
+        // 唯一的用户数据就是十六进制：字面量里不该出现任何其它字符。
+        const int begin = literal.indexOf(QLatin1Char('\'')) + 1;
+        const int end = literal.indexOf(QLatin1Char('\''), begin);
+        QVERIFY(begin > 0 && end > begin);
+        const QByteArray hex = literal.mid(begin, end - begin).toLatin1();
+        for (char c : hex) {
+            const bool isHex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+            QVERIFY2(isHex, "十六进制字面量里混进了非 [0-9a-f] 字符");
+        }
+        QCOMPARE(QByteArray::fromHex(hex), path.toUtf8());
+    }
+
+    // 明确防回归：路径原文绝不能出现在命令里（有人改回 %1 内插就会红）
+    const QString apr = QStringLiteral("C:/Users/O'Brien/mcupack/bp_watch.py");
+    const QString cmd = McuPack::Infra::buildGdbPythonScriptCommand(apr);
+    QVERIFY(!cmd.contains(QStringLiteral("O'Brien")));
+    QVERIFY(!cmd.contains(QStringLiteral("bp_watch.py")));
+    QVERIFY(cmd.contains(QStringLiteral("bytes.fromhex('")));
+}
+
+// v2.70 A4 同类残留：probe / gdb / pyocd erase 的 stdout 一次性整块读，
+// 逐行判编码（同一份输出里 UTF-8 行与 GBK 行可能并存），尾巴不丢。
+void TestDebugServer::processOutputDecodesMixedEncodings()
+{
+    const QByteArray gbkWord = QByteArray::fromHex("d6d0cec4");   // "中文" 的 GBK
+    QByteArray bytes;
+    bytes += QString::fromUtf8("[ok] 中文路径").toUtf8() + "\r\n";
+    bytes += QByteArray("[warn] ") + gbkWord + "\n";
+    bytes += QByteArray("Loading section .text\n");
+    bytes += QString::fromUtf8("tail 无换行").toUtf8();   // 末尾无换行
+
+    const QStringList lines =
+        McuPack::Infra::decodeProcessOutput(bytes).split(QLatin1Char('\n'));
+    QCOMPARE(lines.size(), 4);
+    QCOMPARE(lines.at(0), QString::fromUtf8("[ok] 中文路径"));
+    QCOMPARE(lines.at(1), QStringLiteral("[warn] ") + QString::fromLocal8Bit(gbkWord));
+    QCOMPARE(lines.at(2), QStringLiteral("Loading section .text"));
+    QCOMPARE(lines.at(3), QString::fromUtf8("tail 无换行"));
+
+    QVERIFY(McuPack::Infra::decodeProcessOutput(QByteArray()).isEmpty());
+    // 绝大多数 gdb / Commander 输出是纯 ASCII：行为必须与旧实现逐字节一致
+    QCOMPARE(McuPack::Infra::decodeProcessOutput(QByteArray("Remote debugging using :3333\n")),
+             QStringLiteral("Remote debugging using :3333"));
+}
+
 QTEST_GUILESS_MAIN(TestDebugServer)
 #include "test_debugserver.moc"

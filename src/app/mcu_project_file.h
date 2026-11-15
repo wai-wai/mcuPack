@@ -89,6 +89,29 @@ struct McuProject
                             QString *error = nullptr);
 };
 
+// v2.70（评审 A19 / P2）：工程 JSON 的数值字段不能再"读到非法值就静默变 0"。
+// 旧 toU32 把 stackSize:-1 / "abc" / 1.5 / 4294967296 一律变 0 —— 栈大小 0
+// 会进链接脚本，运行期 HardFault 极难定位，而且错误发生在几步之外。
+struct U32FieldSpec
+{
+    const char *key = nullptr;
+    quint32 minValue = 0;
+    quint32 maxValue = 0;
+    quint32 defaultValue = 0;   // 缺键时用（旧工程兼容，不报错）
+};
+
+struct U32FieldResult
+{
+    quint32 value = 0;
+    bool ok = true;
+    QString error;   // 人话：含 section.key、实际值、允许区间
+};
+
+// 纯函数，可离线断言。缺键 → defaultValue；显式值必须是整数、非负且落在
+// [minValue, maxValue]，否则 ok=false 且 error 说明怎么改。
+U32FieldResult readU32Field(const QJsonObject &object, const U32FieldSpec &spec,
+                            const QString &section);
+
 // debug 段 ↔ JSON 的唯一字段映射（生成器写入端与 updateDebug 共用）
 QJsonObject debugSectionToJson(const McuProjectDebug &debug);
 

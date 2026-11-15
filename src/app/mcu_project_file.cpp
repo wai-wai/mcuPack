@@ -7,24 +7,65 @@
 #include <QJsonDocument>
 #include <QJsonParseError>
 #include <QJsonObject>
+#include <QJsonValue>
 #include <QSaveFile>
+#include <QVariant>
+
+#include <cmath>
 
 namespace McuPack::App {
 
 namespace {
-
-quint32 toU32(const QJsonValue &v)
-{
-    const double d = v.toDouble();
-    return d <= 0.0 ? 0u : static_cast<quint32>(d);
-}
 
 QString toSlash(QString s)
 {
     return s.replace(QLatin1Char('\\'), QLatin1Char('/'));
 }
 
+// 保守物理上界：解析端拿不到器件的 RAM / 时钟规格（那要读 pack，属 M4 的
+// schema 校验），这里只负责把"明显非法"挡掉，不误拒合法老工程。
+constexpr quint32 kFieldMaxBytes = 64u * 1024u * 1024u;   // 64 MiB
+const U32FieldSpec kStackField{"stackSize", 512u, kFieldMaxBytes, 0u};
+const U32FieldSpec kHeapField{"heapSize", 0u, kFieldMaxBytes, 0u};
+const U32FieldSpec kRamOverrideField{"ramSizeOverride", 0u, kFieldMaxBytes, 0u};
+// hseHz: 0 = 用 HSI；非零上界放宽到 100 MHz（评审原文 4M..32M，但收紧会误拒
+// 25 MHz 之外合法的老工程时钟配置，理由写进主规划 §6.6.16）。
+const U32FieldSpec kHseField{"hseHz", 0u, 100000000u, 0u};
+
 } // namespace
+
+U32FieldResult readU32Field(const QJsonObject &object, const U32FieldSpec &spec,
+                            const QString &section)
+{
+    U32FieldResult r;
+    const QString key = QString::fromLatin1(spec.key);
+    const QString where = section.isEmpty() ? key : section + QLatin1Char('.') + key;
+    const QJsonValue v = object.value(key);
+    if (v.isUndefined()) {          // 缺键：v2.22 之前的旧工程没有这些段
+        r.value = spec.defaultValue;
+        return r;
+    }
+
+    const auto fail = [&](const QString &what) {
+        r.ok = false;
+        r.value = spec.defaultValue;
+        r.error = QStringLiteral("%1 非法：%2；期望 %3..%4 的整数（缺该键时用默认 %5）")
+                      .arg(where, what)
+                      .arg(spec.minValue)
+                      .arg(spec.maxValue)
+                      .arg(spec.defaultValue);
+        return r;
+    };
+    if (!v.isDouble())              // 字符串 / bool / 数组 / 对象 / 显式 null
+        return fail(QStringLiteral("不是数字（读到 \"%1\"）").arg(v.toVariant().toString()));
+    const double d = v.toDouble();
+    if (d < 0.0 || d > static_cast<double>(spec.maxValue) || d != std::floor(d))
+        return fail(QStringLiteral("读到 %1").arg(QString::number(d, 'g', 15)));
+    if (d < static_cast<double>(spec.minValue))
+        return fail(QStringLiteral("读到 %1，小于下限").arg(QString::number(d, 'g', 15)));
+    r.value = static_cast<quint32>(d);
+    return r;
+}
 
 McuProject McuProject::read(const QString &path)
 {
@@ -90,16 +131,32 @@ McuProject McuProject::parse(const QByteArray &json)
     p.optLevelDebug = tool.value(QStringLiteral("optLevelDebug")).toString();
     p.optLevelRelease = tool.value(QStringLiteral("optLevelRelease")).toString();
 
+    // v2.70 评审 A19：四个数值字段统一走带范围校验的读取。任何一个非法值都当场
+    // 报人话（含字段全名与允许区间），不再静默变 0 让 HardFault 发生在几步之外。
+    const auto readField = [&p](const QJsonObject &obj, const U32FieldSpec &spec,
+                                const QString &section, quint32 *out) {
+        const U32FieldResult res = readU32Field(obj, spec, section);
+        if (!res.ok) {
+            p.error = res.error;
+            return false;
+        }
+        *out = res.value;
+        return true;
+    };
+
     const QJsonObject link = root.value(QStringLiteral("link")).toObject();
     p.ldScript = toSlash(link.value(QStringLiteral("script")).toString());
-    p.stackSize = toU32(link.value(QStringLiteral("stackSize")));
-    p.heapSize = toU32(link.value(QStringLiteral("heapSize")));
-    // v2.61 ⑦：调整分区重挂 ld 要用（旧工程没这两键 → 默认值，与生成端语义一致）
-    p.ramSizeOverride = toU32(link.value(QStringLiteral("ramSizeOverride")));
+    if (!readField(link, kStackField, QStringLiteral("link"), &p.stackSize)
+        || !readField(link, kHeapField, QStringLiteral("link"), &p.heapSize)
+        // v2.61 ⑦：调整分区重挂 ld 要用（旧工程没这两键 → 默认值，与生成端语义一致）
+        || !readField(link, kRamOverrideField, QStringLiteral("link"), &p.ramSizeOverride))
+        return p;   // valid 仍为 false，error 已带人话
+
     p.useRam2 = link.value(QStringLiteral("useRam2")).toBool();
 
     const QJsonObject rt = root.value(QStringLiteral("runtime")).toObject();
-    p.hseHz = toU32(rt.value(QStringLiteral("hseHz")));
+    if (!readField(rt, kHseField, QStringLiteral("runtime"), &p.hseHz))
+        return p;
     p.interruptCount = rt.value(QStringLiteral("interrupts")).toInt();
     p.printfUart = rt.value(QStringLiteral("printfUart")).toString();
     const QJsonObject led = rt.value(QStringLiteral("led")).toObject();

@@ -64,4 +64,6 @@ private slots:
     // 浮动外设面板的原料：SVD 只读解析（derivedFrom 整表继承 + 换基址）
     void svdParserResolvesPeripheralsAndDerivedGroups();
     void svdParserRejectsMissingFile();
+    // v2.70（评审 A19 / P2）：工程 JSON 非法数值不再静默变 0
+    void mcuProjectRejectsInvalidNumericFields();
 };

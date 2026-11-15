@@ -583,7 +583,7 @@ docs/adr/ docs/plan/ docs/guides # 文档拆分（M4）
 
 ## 附录 E · 处置进度台账（2026-11-15，追加；正文 v1 快照保持不变）
 
-口径：**回查当前源码**后的实况，不是计划。「未复核」= 本轮没有逐条读到代码，不推断、不写成"已修"。主线版本截至 **v2.69**（2026-11-15；v2.69 更新 A4/A5 行、计数、E.2/E.3，其中 A5 因回查发现评审前提过时已重新定性，其余条目沿用 v2.67/68 的回查结论）。
+口径：**回查当前源码**后的实况，不是计划。「未复核」= 本轮没有逐条读到代码，不推断、不写成"已修"。主线版本截至 **v2.70**（2026-11-15；v2.70 更新 A4 留项 / A7 / A19 行、计数、E.2/E.3，其余条目沿用 v2.67~69 的回查结论；真机验收手册落主规划 §6.6.16.2）。
 
 ### E.1 缺陷清单 A 的处置状态
 
@@ -592,10 +592,10 @@ docs/adr/ docs/plan/ docs/guides # 文档拆分（M4）
 | A1 | P0 | 已处置 | v2.58/59/60：`mcurunconfigurationfactory.cpp` buildKey 改 `app_a`、多 target 三套 RC、stale RC 清理；v2.60 修 `__MCUPACK_ACTIVE_BASE` gdb 注入须 `&` 取址 |
 | A2 | P0 | 部分处置（v2.67） | 判据改为 gdb 输出证据 + 短等待窗口，超时不再误判 `return 3`（定盘见主规划 §6.6.13）；**去掉阻塞式 `continue` 的命令序列改造留真机三后端验收** |
 | A3 | P1 | 部分处置（v2.68） | **已接线**：`timeoutSec` → infra 纯函数 `buildF5ConnectCommands` / `clampRemoteTimeout`，F5 不再硬编码 `set remotetimeout 30`，复位类型/擦除/校验同一份事实，回归基线逐字节对齐 v2.67（定盘见主规划 §6.6.14）；**诚实化未真接线**：`runAfterFlash` 在 F5 改为显式冲突指引 + Run 页 tooltip 标注适用范围（真接线需动 breakOnMain/resume，留真机三后端验收）；`freezeWatchdog` Settings 复选框置灰 + tooltip，写入 §6.6.14 不支持矩阵。评审要求的"改任一开关 → F5 行为随之变化"仅 `timeoutSec` 达成，故仍记部分处置 |
-| A4 | P1 | 已处置（v2.69） | `pumpOutput()` 改为字节层行缓冲 `splitCompleteByteLines` + 严格 UTF-8 往返校验 `decodeServerLine`（非法序列回退本地代码页并标注解码器）；`start()` 重置缓冲；+2 离线用例（跨块拼行 / GBK 回退 / ASCII / BOM / CRLF / 多行尾巴）。定盘见主规划 §6.6.15。**留项**：CLI 里 gdb 自身 stdout 仍 `fromLocal8Bit`（同类残留，非评审 A4 定位） |
+| A4 | P1 | 已处置（v2.69） | `pumpOutput()` 改为字节层行缓冲 `splitCompleteByteLines` + 严格 UTF-8 往返校验 `decodeServerLine`（非法序列回退本地代码页并标注解码器）；`start()` 重置缓冲；+2 离线用例（跨块拼行 / GBK 回退 / ASCII / BOM / CRLF / 多行尾巴）。定盘见主规划 §6.6.15。**同类残留已由 v2.70 收口**：CLI 4 处 `fromLocal8Bit` → infra 纯函数 `decodeProcessOutput`（逐行 UTF-8 优先 / GBK 回退 / 末尾无换行不丢），含 `--run` 路径进 `evaluateFlashRun` 的那处；定盘见 §6.6.16 |
 | A5 | P1 | 部分处置（v2.69，重新定性） | 回查发现评审前提过时：`DebugServerSupervisor` 只在 CLI/测试实例化，IDE F5 由 QtC 自管 server，"冻结 GUI"不成立。**已改**：`killProcessTreeBounded(pid,500)` 替掉无超时的 `QProcess::execute`，三段窗口 6 s → ≤2.1 s，`stop()`/`finishFailure()` 共用。**未改**：`stop()` 仍同步回收（CLI 退出前必须确认无孤儿，既有 `supervisorReportsReadyThenReaps` 把 `!processExists(pid)` 写成硬断言）；真异步需新增 `waitForReaped()` + 析构兜底 + 改测试契约，留独立一版 |
 | A6 | P1 | 未复核 | 烧录命令路径转义本轮未逐条核 |
-| A7 | P1 | 未处置 | `mcurunconfigurationfactory.cpp:615` 仍 `python exec(open(r'%1', …))` 拼路径 |
+| A7 | P1 | 部分处置（v2.70） | **已改**：`mcurunconfigurationfactory.cpp` 不再内插路径 → infra 纯函数 `pythonPathLiteral` / `buildGdbPythonScriptCommand`（路径 UTF-8 → 纯十六进制，Python 自己 `bytes.fromhex(...).decode('utf-8')` 还原，单引号 / 反斜杠 / 换行 / 中文 / emoji 全免疫），补 `QFileInfo::exists()` 校验与 postMessage；`test_debugserver` +1 例。**未改**：脚本移资源文件 `:/mcupack/bp_watch.py` + Python 单测（评审的额外收益，属 M2 重构）；定盘见 §6.6.16 |
 | A8 | P1 | 未处置 | 同文件 `:77` `_TICK_MS = 300`、`:141` `gdb.execute("interrupt")` 仍在 |
 | A9 | P1 | 未处置 | `project_generator.cpp:368` 的 render 路径内仍同步 `ToolchainProbe::probe(…, 10000)` |
 | A10 | P1 | 未处置 | `ui/wizard/toolchain_page.cpp:158/163` 的 `userDefines` / `userIncludeDirs` 只做 split，未见校验 |
@@ -607,17 +607,17 @@ docs/adr/ docs/plan/ docs/guides # 文档拆分（M4）
 | A16 | P2 | 未复核 | — |
 | A17 | P2 | 未复核 | — |
 | A18 | P1 | 部分处置 | `McuProject::parse` 现读 `language` / `ramSizeOverride` 等（v2.61/2.63），但"再生成回显 / 差异预览 / 用户代码保护区"整体未落地 |
-| A19 | P2 | 未处置 | `app/mcu_project_file.cpp:16` `toU32` 非法值仍静默变 0 |
+| A19 | P2 | 已处置（v2.70） | `toU32` 删除；新增纯函数 `readU32Field(U32FieldSpec)`（缺键走 default 兼容旧工程，显式值必须整数 / 非负 / 在字段区间，非法 → `valid=false` + `error` 含 `link.stackSize` 与允许区间），4 个数值字段统一走同一份事实；`test_generator` +1 例（合法回归 / 缺段兼容 / 0 合法语义 / 8 组非法值）。范围上界取保守物理值（64 MiB / 100 MHz），器件级校验留 M4 schema；定盘见 §6.6.16 |
 | A20 | P2 | 已处置 | M58 `core_profile`（v2.37）+ M66 `FamilyTraits`（v2.47），生成器家族硬编码已参数化 |
 
-**计数**：20 条中已处置 3、部分处置 4、确认未处置 7、本轮未复核 6。两个 P0 里 A1 关闭、A2 的"必然失败"现象已关闭（真机 resume 语义仍待验）；v2.68 推进 A3、v2.69 关闭 A4 并部分处置 A5。
+**计数**：20 条中已处置 4、部分处置 5、确认未处置 5、本轮未复核 6。两个 P0 里 A1 关闭、A2 的"必然失败"现象已关闭（真机 resume 语义仍待验）；v2.68 推进 A3、v2.69 关闭 A4 并部分处置 A5、v2.70 关闭 A19 并部分处置 A7（A4 的 CLI 同类残留一并收口）。**剩余确认未处置**：A8 / A9 / A10 / A12 / A13。
 
 ### E.2 路线图阶段状态
 
 | 阶段 | 状态 | 说明 |
 |---|---|---|
 | M0 护栏先行 | 未启动 | `test_layering` 仍只有分层 include / 插件入口只装配 / 公有方法 ≤12；函数长度、文件长度、类内聚、golden 语义比例、clang-tidy / CI 均未落 |
-| M1 P0/P1 真 Bug | 进行中 | A1 关闭、A4 关闭；A2 / A3 / A5 各处置一半（A5 的"冻结 GUI"前提经回查已不成立）；A6~A19 除 A20 外大部分仍在 |
+| M1 P0/P1 真 Bug | 进行中 | A1 / A4 / A19 / A20 关闭；A2 / A3 / A5 / A7 / A18 部分处置（A5 的"冻结 GUI"前提经回查已不成立）；唯一堵点「三后端断连是否 resume」的真机验收手册已落主规划 §6.6.16.2；A8~A13 大部分仍在 |
 | M2 拆上帝 | 未启动 | `ProjectGenerator::render` / `project_renderer.cpp` / `debug_probe/main` / `PeripheralsPanel` 未拆 |
 | M3 能力对齐 | 未启动 | attach-without-flash、适配器速率、live watch 最小版均未做 |
 | M4 项目管理产品化 | 未启动 | 再生成 / schemaVersion 迁移 / 板级预设 / release-size 变体均未做 |
@@ -626,7 +626,8 @@ docs/adr/ docs/plan/ docs/guides # 文档拆分（M4）
 
 ### E.3 下一批建议顺序（按依赖 + 用户可感知度）
 
-1. **A3 剩余项 + A2 真机收口**：三后端 `--run` 配串口 tick / DWT 计数确认 resume 语义后，再决定 F5 是否真接线 `runAfterFlash`、是否恢复看门狗冻结控件、是否去掉阻塞式 `continue`。这是唯一还卡真机的一组。
-2. **A5 真异步化（若确有必要）**：要先新增 `waitForReaped()` 供 CLI 退出前调用、加析构兜底、把 `supervisorReportsReadyThenReaps` 改成"立即返回 + 稍后回收完成"两段断言；鉴于当前无 GUI 调用方，收益主要是缩短 CLI 退出，优先级低于真机项。
-3. **可离线闭环的小项**：A7（Python 脚本路径转义）、A19（`toU32` 非法值静默变 0）、以及 A4 的同类残留——CLI 里 gdb stdout 仍按本地代码页解码。
-4. **M0 护栏**：把 §9.1 的函数/文件长度、类内聚规则落成 `test_layering` 白名单断言，之后才动 M2 的拆分（评审原则：先让护栏变严，再拆结构）。
+1. **A2 / A3 / A5 真机收口（唯一堵点，需板子）**：按主规划 **§6.6.16.2 验收手册**跑三后端（测试固件串口 tick + DWT CYCCNT + LED），把记录模板三行贴回来 → 依「观测 → 代码决策」判定表决定是否去掉阻塞式 `continue`、F5 是否真接线 `runAfterFlash`、是否恢复 `freezeWatchdog` 控件。无实测前一律不盲改，避免把"报错但目标在跑"换成"静默成功但目标被 halt"。
+2. **A8（若真机步骤 5 复现）**：`_TICK_MS=300` 轮询 + 主动 `interrupt` + 非 daemon 的 0.5 s 续跑 Timer；改造要连 QtC 断点事件链，属独立一版。
+3. **可离线闭环的剩余 P1**：A10（`userDefines` / `userIncludeDirs` 未校验，可注入任意 CMake 脚本 —— 用户可感知度与风险都最高）、A9（render 内同步探测异步化）、A12（Flash 页/扇区粒度）、A13（全局单例）；按"一版只动一条真机路径"的节奏推。
+4. **A5 真异步化（若确有必要）**：需新增 `waitForReaped()` + 析构兜底 + 改 `supervisorReportsReadyThenReaps` 契约；当前无 GUI 调用方，收益仅是缩短 CLI 退出，优先级低。
+5. **M0 护栏**：把 §9.1 的函数/文件长度、类内聚规则落成 `test_layering` 白名单断言，之后才动 M2 的拆分（评审原则：先让护栏变严，再拆结构）。

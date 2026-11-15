@@ -2111,4 +2111,60 @@ void GeneratorTests::svdParserRejectsMissingFile()
     QVERIFY(!error.isEmpty());
 }
 
+// v2.70 评审 A19：旧 toU32 把 -1 / "abc" / 1.5 / 超 quint32 一律变 0，
+// stackSize 进链接脚本后是运行期 HardFault，而且错误发生在几步之外。
+// 现在要当场报人话；同时合法值与"缺字段的旧工程"必须一字不改地照旧。
+void GeneratorTests::mcuProjectRejectsInvalidNumericFields()
+{
+    const QString head = QStringLiteral(
+        "{\"schema\":\"mcupack/1\",\"projectName\":\"p\",\"device\":{\"name\":\"STM32F103ZE\"}");
+    const auto parseWith = [&head](const QString &extra) {
+        return App::McuProject::parse((head + extra + QStringLiteral("}")).toUtf8());
+    };
+
+    // ① 合法值回归（与 generatedProjectJsonReadsBack 同口径）
+    const auto good = parseWith(QStringLiteral(
+        ",\"link\":{\"stackSize\":1024,\"heapSize\":3072,\"ramSizeOverride\":0},"
+        "\"runtime\":{\"hseHz\":8000000}"));
+    QVERIFY2(good.valid, qPrintable(good.error));
+    QCOMPARE(good.stackSize, 1024u);
+    QCOMPARE(good.heapSize, 3072u);
+    QCOMPARE(good.ramSizeOverride, 0u);
+    QCOMPARE(good.hseHz, 8000000u);
+
+    // ② 缺 link / runtime 段：v2.22 之前的老工程仍可读（默认值，不报错）
+    const auto legacy = parseWith(QString());
+    QVERIFY2(legacy.valid, qPrintable(legacy.error));
+    QCOMPARE(legacy.stackSize, 0u);
+    QCOMPARE(legacy.hseHz, 0u);
+
+    // ③ 0 是合法语义的字段不能被误拒（heap 0 / ram override 0 / hse 0 = HSI）
+    const auto zeros = parseWith(QStringLiteral(
+        ",\"link\":{\"stackSize\":512,\"heapSize\":0,\"ramSizeOverride\":0},"
+        "\"runtime\":{\"hseHz\":0}"));
+    QVERIFY2(zeros.valid, qPrintable(zeros.error));
+
+    // ④ 非法值：valid=false + error 含字段全名，绝不静默变 0
+    const QStringList bad = {
+        QStringLiteral(",\"link\":{\"stackSize\":-1}"),
+        QStringLiteral(",\"link\":{\"stackSize\":0}"),
+        QStringLiteral(",\"link\":{\"stackSize\":\"abc\"}"),
+        QStringLiteral(",\"link\":{\"stackSize\":1.5}"),
+        QStringLiteral(",\"link\":{\"stackSize\":4294967296}"),
+        QStringLiteral(",\"link\":{\"stackSize\":null}"),
+        QStringLiteral(",\"link\":{\"heapSize\":true}"),
+        QStringLiteral(",\"runtime\":{\"hseHz\":100000001}"),
+    };
+    for (const QString &extra : bad) {
+        const auto p = parseWith(extra);
+        QVERIFY2(!p.valid, qPrintable(extra));
+        QVERIFY2(!p.error.isEmpty(), qPrintable(extra));
+    }
+    const auto stackBad = parseWith(QStringLiteral(",\"link\":{\"stackSize\":-1}"));
+    QVERIFY(stackBad.error.contains(QStringLiteral("link.stackSize")));
+    QVERIFY(stackBad.error.contains(QStringLiteral("-1")));
+    const auto hseBad = parseWith(QStringLiteral(",\"runtime\":{\"hseHz\":100000001}"));
+    QVERIFY(hseBad.error.contains(QStringLiteral("runtime.hseHz")));
+}
+
 QTEST_MAIN(GeneratorTests)

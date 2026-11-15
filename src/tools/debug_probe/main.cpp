@@ -162,7 +162,7 @@ int runProbeProcess(const QString &exe, const QStringList &args, int timeoutMs)
               << Qt::endl;
         return 2;
     }
-    for (const QString &line : QString::fromLocal8Bit(proc.readAllStandardOutput())
+    for (const QString &line : decodeProcessOutput(proc.readAllStandardOutput())
                                   .split(QLatin1Char('\n'))) {
         if (!line.trimmed().isEmpty())
             out() << "[probe] " << line << Qt::endl;
@@ -548,7 +548,7 @@ int main(int argc, char **argv)
             return 2;
         }
         const bool finished = gdb.waitForFinished(timeoutMs);
-        const QString gdbOut = QString::fromLocal8Bit(gdb.readAllStandardOutput());
+        const QString gdbOut = decodeProcessOutput(gdb.readAllStandardOutput());
         for (const QString &line : gdbOut.split(QLatin1Char('\n'))) {
             if (!line.trimmed().isEmpty())
                 out() << "[gdb] " << line << Qt::endl;
@@ -635,7 +635,7 @@ int main(int argc, char **argv)
             out() << "[erase] 120 秒内没结束（探针没连上/器件选错？）" << Qt::endl;
             return 2;
         }
-        for (const QString &line : QString::fromLocal8Bit(eraseProc.readAllStandardOutput())
+        for (const QString &line : decodeProcessOutput(eraseProc.readAllStandardOutput())
                                       .split(QLatin1Char('\n'))) {
             if (!line.trimmed().isEmpty())
                 out() << "[erase] " << line << Qt::endl;
@@ -685,7 +685,7 @@ int main(int argc, char **argv)
         gdb.kill();
         gdb.waitForFinished(2000);
     }
-    const QString gdbOut = QString::fromLocal8Bit(gdb.readAllStandardOutput());
+    const QString gdbOut = decodeProcessOutput(gdb.readAllStandardOutput());
     for (const QString &line : gdbOut.split(QLatin1Char('\n'))) {
         if (!line.trimmed().isEmpty())
             out() << "[gdb] " << line << Qt::endl;

@@ -704,6 +704,35 @@ DecodedServerLine decodeServerLine(const QByteArray &lineBytes)
     return out;
 }
 
+QString decodeProcessOutput(const QByteArray &bytes)
+{
+    QByteArray buffer = bytes;
+    QStringList lines;
+    const QList<QByteArray> complete = splitCompleteByteLines(buffer);
+    for (const QByteArray &raw : complete)
+        lines << decodeServerLine(raw).text;
+    // 最后一行常常没有换行结尾（进程退出时的最后一批输出），别把它丢了。
+    if (!buffer.isEmpty())
+        lines << decodeServerLine(buffer).text;
+    return lines.join(QLatin1Char('\n'));
+}
+
+QString pythonPathLiteral(const QString &path)
+{
+    // 路径里的任意字节都变成 [0-9a-f]：引号、反斜杠、换行、中文、emoji
+    // 都不可能改变这一行 Python 的语法结构，单行约束也天然满足。
+    return QStringLiteral("bytes.fromhex('%1').decode('utf-8')")
+        .arg(QString::fromLatin1(path.toUtf8().toHex()));
+}
+
+QString buildGdbPythonScriptCommand(const QString &scriptPath)
+{
+    // 与 v2.69 之前的命令只差一个参数形式：仍是 exec(open(...).read())，
+    // encoding='utf-8' 保留（脚本含中文注释，Windows 默认 GBK 会 UnicodeDecodeError）。
+    return QStringLiteral("python exec(open(%1, encoding='utf-8').read())")
+        .arg(pythonPathLiteral(scriptPath));
+}
+
 DebugServerSupervisor::DebugServerSupervisor(QObject *parent)
     : QObject(parent)
 {

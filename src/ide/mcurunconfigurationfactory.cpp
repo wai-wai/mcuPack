@@ -613,13 +613,15 @@ QtTaskTree::Group mcuDebugRecipe(ProjectExplorer::RunControl *rc)
                 ? rc->target()->project()->projectDirectory().toFSPathString()
                 : QString();
         const QString bpWatchPath = ensureBreakpointArmScript(projectDir);
-        if (!bpWatchPath.isEmpty()) {
+        // v2.70 评审 A7：路径不再内插进 Python 字面量（O'Brien / 反斜杠 / 换行会断句），
+        // 走 infra 的十六进制字面量；顺带补存在性校验，落盘后文件被外部删掉也要有提示。
+        if (!bpWatchPath.isEmpty() && QFileInfo::exists(bpWatchPath)) {
             // 必须显式 encoding='utf-8'：脚本含中文注释，Windows 默认 GBK
             // 打开直接 UnicodeDecodeError，watcher 静默失效（真机踩过）
-            afterConnect += QStringLiteral(
-                "\npython exec(open(r'%1', encoding='utf-8').read())").arg(bpWatchPath);
+            afterConnect += QLatin1Char('\n')
+                            + Infra::buildGdbPythonScriptCommand(bpWatchPath);
         } else {
-            rc->postMessage(McuPack::Tr::tr("断点即时生效脚本（pyOCD 运行中下断点）落盘失败，"
+            rc->postMessage(McuPack::Tr::tr("断点即时生效脚本（pyOCD 运行中下断点）落盘或存在性校验失败，"
                                             "运行中新增断点要等下次暂停才会武装"),
                             Utils::LogMessageFormat);
         }
