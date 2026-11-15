@@ -12,6 +12,10 @@ build-t.log
 # 但部署脚本要保留
 /tools/*
 !/tools/setup
+# 串口终端（M45）部署备件：QtC 自带 Qt 6.11.2 缺 SerialPort，必须带官方同版本 dll
+!/tools/sdk
+/tools/sdk/*
+!/tools/sdk/qt-serialport
 
 # 分析转储（临时证据，不入库）
 /baremetal_exports.txt
