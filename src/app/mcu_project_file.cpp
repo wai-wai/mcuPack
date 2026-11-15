@@ -85,6 +85,8 @@ McuProject McuProject::parse(const QByteArray &json)
     const QJsonObject tool = root.value(QStringLiteral("toolchain")).toObject();
     p.gccDir = toSlash(tool.value(QStringLiteral("gccDir")).toString());
     p.cStd = tool.value(QStringLiteral("std")).toString();
+    // M49：C++ 变体标记（旧工程没这键 → false，与生成端默认一致）
+    p.cpp = tool.value(QStringLiteral("language")).toString() == QLatin1String("cpp");
     p.optLevelDebug = tool.value(QStringLiteral("optLevelDebug")).toString();
     p.optLevelRelease = tool.value(QStringLiteral("optLevelRelease")).toString();
 

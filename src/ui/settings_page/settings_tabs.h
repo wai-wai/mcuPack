@@ -98,6 +98,7 @@ private:
     QLineEdit *m_optDebug = nullptr;
     QLineEdit *m_optRelease = nullptr;
     QComboBox *m_cStd = nullptr;
+    QComboBox *m_language = nullptr;   // M49：C / C++
     QComboBox *m_printfUart = nullptr;
     QLineEdit *m_led = nullptr;
     QCheckBox *m_autoBuild = nullptr;

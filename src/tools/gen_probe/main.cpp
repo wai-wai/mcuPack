@@ -53,6 +53,7 @@ int main(int argc, char **argv)
     bool ledActiveLow = false;
     QString printfUart = QStringLiteral("USART1");
     QString cStd = QStringLiteral("gnu11");
+    bool cpp = false;   // M49：C++ 工程变体
     QString optDebug = QStringLiteral("-O0");
     QString optRelease = QStringLiteral("-Os");
     QString ninja;
@@ -116,6 +117,8 @@ int main(int argc, char **argv)
             printfUart = next();
         else if (a == QLatin1String("--cstd"))
             cStd = next();
+        else if (a == QLatin1String("--cpp"))
+            cpp = true;
         else if (a == QLatin1String("--opt-debug"))
             optDebug = next();
         else if (a == QLatin1String("--opt-release"))
@@ -185,6 +188,7 @@ int main(int argc, char **argv)
                      "                     [--cube <STM32Cube 根>（ll/hal 模板必填）]\n"
                      "                     [--led E5] [--led-active-low] [--force]\n"
                      "                     [--printf-uart USART1|USART2|USART3|-] [--cstd gnu11]\n"
+                     "                     [--cpp]（C++ 工程变体：main.cpp + 静态构造，M49）\n"
                      "                     [--opt-debug -O0] [--opt-release -Os] [--ninja <exe>]\n"
                      "                     [--partition 名:boot|app|param:start:size ...]\n"
                      "                     [--active-image 名]（分区时必填，须为 boot/app 分区）\n"
@@ -223,6 +227,7 @@ int main(int argc, char **argv)
     req.ledActiveLow = ledActiveLow;
     req.printfUart = printfUart;
     req.cStd = cStd;
+    req.cpp = cpp;   // M49
     req.optLevelDebug = optDebug;
     req.optLevelRelease = optRelease;
     req.ninjaPath = ninja;

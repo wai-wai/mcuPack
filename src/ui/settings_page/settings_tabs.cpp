@@ -362,6 +362,13 @@ QWidget *GenerateTab::createWidget(QWidget *parent)
     nameWidget(m_cStd, "cStd");
     form->addRow(QStringLiteral("C 标准"), m_cStd);
 
+    // M49：工程语言默认值（向导里也能改，这里是新工程的默认）
+    m_language = new QComboBox(page);
+    nameWidget(m_language, "language");
+    m_language->addItem(QStringLiteral("C"), QStringLiteral("c"));
+    m_language->addItem(QStringLiteral("C++（.cpp）"), QStringLiteral("cpp"));
+    form->addRow(QStringLiteral("语言"), m_language);
+
     m_printfUart = comboWith(page, {QStringLiteral("USART1"), QStringLiteral("USART2"),
                                     QStringLiteral("USART3"), QStringLiteral("UART4"),
                                     QStringLiteral("UART5"), QStringLiteral("USART6"),
@@ -394,6 +401,7 @@ void GenerateTab::load(SettingsStore &store)
     m_optDebug->setText(opt.optLevelDebug);
     m_optRelease->setText(opt.optLevelRelease);
     m_cStd->setCurrentText(opt.cStd);
+    m_language->setCurrentIndex(opt.cppLanguage ? 1 : 0);
     m_printfUart->setCurrentText(opt.printfUart);
     m_led->setText(opt.ledPin);
     m_autoBuild->setChecked(opt.autoBuildAfterGenerate);
@@ -410,6 +418,7 @@ void GenerateTab::save(SettingsStore &store) const
     opt.optLevelDebug = m_optDebug->text();
     opt.optLevelRelease = m_optRelease->text();
     opt.cStd = m_cStd->currentText();
+    opt.cppLanguage = comboData(m_language) == QLatin1String("cpp");
     opt.printfUart = m_printfUart->currentText();
     opt.ledPin = m_led->text();
     opt.autoBuildAfterGenerate = m_autoBuild->isChecked();

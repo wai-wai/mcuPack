@@ -103,15 +103,17 @@ QString partitionFlashF1Source(const QString &deviceHeader);
 
 // M68-②：boot 跳转样板（启动镜像 = Boot 分区时替换常规 main.c）：
 // 关中断 → 运行期表指定的 App 优先、回落第一个 App（M68-③）→ 校验初始 SP /
-// Reset 向量 → VTOR → 换栈跳转。
-QString bootMainSource(const QString &deviceHeader);
+// Reset 向量 → VTOR → 换栈跳转。cpp：C++ 变体注释随语言（M49）。
+QString bootMainSource(const QString &deviceHeader, bool cpp = false);
 
 // slotName：分区工程的启动镜像分区名——进 MCUPACK_SLOT_NAME 编译定义，
 // main.c 的 tick 打印带槽名（v2.61 ⑥）；非分区工程传空（tick 走 #ifdef 兜底）。
+// cpp：C++ 变体（M49）——project() 开 CXX、用户区 glob 加收 .cpp、main 换 .cpp；
+// startup/system_clock/syscalls 等生成物保持 .c。
 QString cmakeListsSource(const QString &projectName, const QStringList &defines,
                          const QStringList &extraSources = {},
                          const QStringList &extraIncludeDirs = {},
-                         const QString &slotName = {});
+                         const QString &slotName = {}, bool cpp = false);
 
 // M70-④：boot+app 单工程多 target（布局含 BOOT + 恰两个 App 分区时启用）。
 // 三目标 boot / app_a / app_b：boot 链 BOOT 分区（跳转样板 + 运行期表三件套），
@@ -119,11 +121,12 @@ QString cmakeListsSource(const QString &projectName, const QStringList &defines,
 // 用户只改 src/boot/ 与 src/app/ 两个源码目录（glob 自动收编）。
 // slotNames：{boot, app_a, app_b} 各自的分区名——每 target 一条
 // MCUPACK_SLOT_NAME 编译定义（v2.61 ⑥，同代码双槽串口一眼分槽）。
+// cpp：C++ 变体（M49）——同 cmakeListsSource。
 QString cmakeListsMultiTargetSource(const QString &projectName, const QStringList &defines,
                                     const QStringList &extraIncludeDirs,
                                     const QStringList &bootExtraSources,
                                     const QStringList &appExtraSources,
-                                    const QStringList &slotNames = {});
+                                    const QStringList &slotNames = {}, bool cpp = false);
 
 // preset 的内核开关（-mcpu/-mfpu/-mfloat-abi/-mthumb）来自档案的 ProcessorProfile，
 // 不再写死 cortex-m3（M58 / D27）。
@@ -134,7 +137,9 @@ QString presetsSource(const QString &projectName, const GenerationRequest &req,
                       bool useNano, bool useNosys, const QString &ldScriptName);
 
 // ledDirectRegister：reg 模板为 true —— README 里说明 LED 直写寄存器是设计使然（v2.46-D）。
+// cpp：C++ 变体（M49）—— README 的 main 扩展名与用户区添加文件的提示随语言走。
 QString readmeSource(const QString &projectName, const QString &device, const QString &pack,
-                     const QString &templateName, int interruptCount, bool ledDirectRegister);
+                     const QString &templateName, int interruptCount, bool ledDirectRegister,
+                     bool cpp = false);
 
 } // namespace McuPack::App::ProjectRenderer

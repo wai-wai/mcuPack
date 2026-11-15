@@ -78,6 +78,9 @@ struct GenerationRequest
     QString optLevelDebug = QStringLiteral("-O0");    // 写进 preset 的 MCU_OPT_LEVEL
     QString optLevelRelease = QStringLiteral("-Os");
     QString cStd = QStringLiteral("gnu11");           // 写进 preset 的 MCU_C_STD（D26）
+    // M49：C++ 工程变体——main 换 .cpp、project() 开 CXX、链接跑 __libc_init_array。
+    // C++ 标准钉 gnu++17（工具链文件 CMAKE_CXX_FLAGS_INIT），不做第二标准口。
+    bool cpp = false;
     QString printfUart = QStringLiteral("USART1");    // syscalls.c 的 _write 走哪个串口；"-" = 关闭
     QString debugBackend = QStringLiteral("pyocd");   // pyocd / jlink / openocd（P0-3 用）
     QString probeSerial;                              // 探针序列号，空 = 自动选（D30）

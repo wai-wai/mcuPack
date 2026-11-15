@@ -166,7 +166,11 @@ if ($Test) {
                 #（boot/app_a/app_b 各链各的 ld），断言三 elf 三 bin 全产出
                 @{ id = 'm70-multi-f1'; base = 'reg'; pack = $RealPack; cube = $null; peri = $null; dev = 'STM32F103ZE'; elf = 'boot.elf'; syshdr = 'system_stm32f10x.h';
                    partitions = @('BOOT:boot:0x08000000:0x4000', 'OTA_A:app:0x08004000:0x3C000', 'OTA_B:app:0x08040000:0x3C000', 'PARAM:param:0x0807C000:0x4000'); active = 'BOOT';
-                   multiElf = @('boot.elf', 'stm32f103ze.elf', 'app_b.elf'); multiBin = @('boot.bin', 'stm32f103ze.bin', 'app_b.bin') }
+                   multiElf = @('boot.elf', 'stm32f103ze.elf', 'app_b.elf'); multiBin = @('boot.bin', 'stm32f103ze.bin', 'app_b.bin') },
+                # v2.63 M49：C++ 工程变体真编译——main.cpp 进 CXX 语言编译 + __libc_init_array
+                # 跑静态构造（reg 快速门 + HAL 库模板门：库模式下 C++ 一样得编过链过）
+                @{ id = 'reg-cpp'; base = 'reg'; pack = $SimPack; cube = $null; peri = $null; dev = 'STM32F103ZE'; elf = 'stm32f103ze.elf'; syshdr = 'system_stm32f10x.h'; cpp = $true },
+                @{ id = 'hal-cpp'; base = 'hal'; pack = $RealPack; cube = $CubeDir; peri = $null; dev = 'STM32F103ZE'; elf = 'stm32f103ze.elf'; syshdr = $null; cpp = $true }
             )
             $env:Path = (Join-Path (Split-Path $Ninja -Parent) '') + ';' + $GccDir + '\bin;' + (Join-Path $QtRoot 'bin') + ';' + $env:Path
             foreach ($tpl in $Templates) {
@@ -198,6 +202,7 @@ if ($Test) {
                 if ($tpl.ram2) { $GenArgs += '--ram2' }
                 if ($tpl.partitions) { foreach ($p in $tpl.partitions) { $GenArgs += @('--partition', $p) } }
                 if ($tpl.active) { $GenArgs += @('--active-image', $tpl.active) }
+                if ($tpl.cpp) { $GenArgs += '--cpp' }   # v2.63 M49：C++ 工程变体
                 & $GenExe @GenArgs *> (Join-Path $BuildDir ('xc-gen-' + $tpl.id + '.log'))
                 if ($LASTEXITCODE -ne 0) { throw ("真编译前生成失败 [" + $tpl.id + "]（退出码 $LASTEXITCODE，见 build\xc-gen-" + $tpl.id + ".log）") }
 
@@ -272,6 +277,16 @@ if ($Test) {
             & $SimInvoke -Project $SimOut2 -ScriptDir $SimHere -Uart -Mode $simMode
             if ($LASTEXITCODE -ne 0) { throw ("host_sim uart（USART2/" + $simMode + "）失败（退出码 $LASTEXITCODE）") }
         }
+
+        # v2.63 M49：C++ 变体也过一遍主机桩——main.cpp 用 /TP 编（验证 extern "C" guard
+        # 真实生效：不包 guard 的跨文件符号声明在 C++ TU 里会 mangle 出未解析引用）
+        $SimOutCpp = Join-Path $env:TEMP 'mcupack-build-sim-cpp'
+        if (Test-Path -LiteralPath $SimOutCpp) { Remove-Item -LiteralPath $SimOutCpp -Recurse -Force }
+        Write-Host '[test] host_sim main.cpp（C++ 变体 /TP）...' -ForegroundColor Cyan
+        & $GenExe $SimPack --device STM32F103ZET6 --out $SimOutCpp --hse 8000000 --led E5 --led-active-low --cpp --force *> (Join-Path $BuildDir 'sim-gen-cpp.log')
+        if ($LASTEXITCODE -ne 0) { throw "host_sim C++ 工程生成失败（退出码 $LASTEXITCODE，见 build\sim-gen-cpp.log）" }
+        & $SimInvoke -Project $SimOutCpp -ScriptDir $SimHere
+        if ($LASTEXITCODE -ne 0) { throw "host_sim C++ 变体失败（退出码 $LASTEXITCODE）" }
     }
 }
 

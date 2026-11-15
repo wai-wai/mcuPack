@@ -134,7 +134,7 @@ list(JOIN _mcu_warn_flags " " _mcu_warn_str)
 set(CMAKE_C_FLAGS_INIT
     "${_mcu_arch} -std=${MCU_C_STD} ${MCU_OPT_LEVEL} -gdwarf-4 -ffunction-sections -fdata-sections -fno-common ${_mcu_warn_str} -finput-charset=UTF-8 -fexec-charset=UTF-8")
 set(CMAKE_CXX_FLAGS_INIT
-    "${_mcu_arch} -std=gnu++17 -gdwarf-4 -fno-exceptions -fno-rtti -fno-use-cxa-atexit -ffunction-sections -fdata-sections")
+    "${_mcu_arch} -std=gnu++17 -gdwarf-4 -fno-exceptions -fno-rtti -fno-use-cxa-atexit -ffunction-sections -fdata-sections -fno-common ${_mcu_warn_str} -finput-charset=UTF-8 -fexec-charset=UTF-8")
 
 set(_mcu_specs "")
 if (MCU_USE_NANO)

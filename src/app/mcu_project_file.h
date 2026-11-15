@@ -54,6 +54,7 @@ struct McuProject
 
     QString gccDir;
     QString cStd;
+    bool cpp = false;        // M49：C++ 工程变体（toolchain.language == "cpp"）
     QString optLevelDebug;
     QString optLevelRelease;
     QString ldScript;        // "ld/stm32f103ze.ld"

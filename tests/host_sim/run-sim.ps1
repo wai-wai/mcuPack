@@ -119,19 +119,33 @@ function Invoke-SimRun {
     }
 
     # v2.46-A：main.c 挪进 src\user\（用户代码区）
+    # M49：C++ 变体工程没有 main.c——找 main.cpp 用 /TP 强制按 C++ 编（验证
+    # extern "C" guard 真实生效：不包 guard 的跨文件符号声明在 C++ 下链接会炸）
     $MainC = Join-Path $Project 'src\user\main.c'
-    if (-not (Test-Path -LiteralPath $MainC)) { throw "找不到 $MainC（先跑 mcupack_gen 生成工程）" }
+    $MainCpp = Join-Path $Project 'src\user\main.cpp'
+    $isCpp = Test-Path -LiteralPath $MainCpp
+    if ($isCpp) {
+        $MainC = $MainCpp
+    } elseif (-not (Test-Path -LiteralPath $MainC)) {
+        throw "找不到 $MainC（先跑 mcupack_gen 生成工程）"
+    }
 
     $Exe = Join-Path $Work 'sim_main.exe'
     # 分两次编译：/D 只作用于生成代码，不能污染 sim_main.c
-    & cl.exe /nologo /W3 /utf-8 /c /Dmain=mcupack_app_main "/I$Here" $MainC "/Fo$Work\obj\main.obj" 2>&1 | Out-File -LiteralPath (Join-Path $Work 'cl-main.log') -Encoding utf8
+    $mainLang = if ($isCpp) { '/TP' } else { '/TC' }
+    # M49 C++：/Dmain=mcupack_app_main 改名后的 C++ 符号被 mangle（?mcupack_app_main@@YAHXZ），
+    # 而 sim_main.c（C TU）按 C 名调用——链接期用 /ALTERNATENAME 把 mangled 名指回 C 名。
+    # mangled 串由 main 模板签名 int (void) + cdecl 唯一决定，签名变了会当场链接炸（fail loud）。
+    & cl.exe /nologo /W3 /utf-8 /c /Dmain=mcupack_app_main $mainLang "/I$Here" $MainC "/Fo$Work\obj\main.obj" 2>&1 | Out-File -LiteralPath (Join-Path $Work 'cl-main.log') -Encoding utf8
     $rc1 = $LASTEXITCODE
     & cl.exe /nologo /W3 /utf-8 /c "/I$Here" (Join-Path $Here 'sim_main.c') "/Fo$Work\obj\sim_main.obj" 2>&1 | Out-File -LiteralPath (Join-Path $Work 'cl-sim.log') -Encoding utf8
     $rc2 = $LASTEXITCODE
     if ($rc1 -ne 0) { Get-Content -LiteralPath (Join-Path $Work 'cl-main.log') | Write-Host }
     if ($rc2 -ne 0) { Get-Content -LiteralPath (Join-Path $Work 'cl-sim.log') | Write-Host }
     if ($rc1 -ne 0 -or $rc2 -ne 0) { return 4 }
-    & cl.exe /nologo "/Fe$Exe" "/Fo$Work\obj\" "$Work\obj\main.obj" "$Work\obj\sim_main.obj" 2>&1 | Out-File -LiteralPath (Join-Path $Work 'cl-link.log') -Encoding utf8
+    # /ALTERNATENAME 是 link 选项，cl 要经 /link 透传；方向=未解析的 C 名=指向 mangled 定义
+    $linkExtra = if ($isCpp) { @('/link', '/ALTERNATENAME:mcupack_app_main=?mcupack_app_main@@YAHXZ') } else { @() }
+    & cl.exe /nologo "/Fe$Exe" "/Fo$Work\obj\" "$Work\obj\main.obj" "$Work\obj\sim_main.obj" @linkExtra 2>&1 | Out-File -LiteralPath (Join-Path $Work 'cl-link.log') -Encoding utf8
     if ($LASTEXITCODE -ne 0) { Get-Content -LiteralPath (Join-Path $Work 'cl-link.log') | Write-Host; return 4 }
 
     $rc = Invoke-SimExe -Exe $Exe -ErrFile (Join-Path $Work 'run.err')

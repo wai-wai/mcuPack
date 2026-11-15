@@ -357,6 +357,52 @@ void GeneratorTests::generateF103Ze()
     QCOMPARE(tool.value(QStringLiteral("warnLevel")).toString(), QStringLiteral("all"));  // M64-③ 默认
 }
 
+// M49：C++ 工程变体端到端——main 换 .cpp、CMakeLists 开 CXX、json 落 language
+void GeneratorTests::generateF103ZeCpp()
+{
+    const QString pack = f1Pack();
+    QVERIFY2(QFileInfo::exists(pack), qPrintable(QStringLiteral("夹具缺失：") + pack));
+
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+
+    App::GenerationRequest req;
+    req.packPath = pack;
+    req.deviceName = QStringLiteral("STM32F103ZE");
+    req.outputDir = tmp.path();
+    req.kind = App::TemplateKind::Reg;
+    req.gccDir = repoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+    req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+    req.cmsisIncludeDir = cmsisInclude();
+    req.cpp = true;
+
+    const App::GenerationResult res = App::ProjectGenerator::generate(req);
+    QVERIFY2(res.ok, qPrintable(res.message));
+
+    const QString out = tmp.path();
+    // main 换 .cpp；其余生成物保持 .c
+    QVERIFY(QFileInfo::exists(out + QStringLiteral("/src/user/main.cpp")));
+    QVERIFY(!QFileInfo::exists(out + QStringLiteral("/src/user/main.c")));
+    QVERIFY(QFileInfo::exists(out + QStringLiteral("/src/startup.c")));
+    QVERIFY(QFileInfo::exists(out + QStringLiteral("/src/system_clock.c")));
+    QVERIFY(QFileInfo::exists(out + QStringLiteral("/src/syscalls.c")));
+
+    const QString cm = readFile(out + QStringLiteral("/CMakeLists.txt"));
+    QVERIFY(cm.contains(QStringLiteral("LANGUAGES C CXX ASM")));
+    QVERIFY(cm.contains(QStringLiteral("    src/user/main.cpp")));
+    QVERIFY(cm.contains(QStringLiteral("${CMAKE_CURRENT_SOURCE_DIR}/src/user/*.cpp)")));
+
+    const QString mainCpp = readFile(out + QStringLiteral("/src/user/main.cpp"));
+    QVERIFY(mainCpp.contains(QStringLiteral("#ifdef __cplusplus")));
+    QVERIFY(mainCpp.contains(QStringLiteral("extern \"C\" {")));
+
+    // json 落档 language=cpp（「重新生成」还原变体的唯一事实来源）
+    const App::McuProject meta = App::McuProject::read(
+        out + QStringLiteral("/mcupack/mcu_project.json"));
+    QVERIFY(meta.valid);
+    QVERIFY(meta.cpp);
+}
+
 // v2.48 M64：用户宏/头目录/警告等级/附加链接参数/RAM 覆写/RAM2 + M63 落档
 void GeneratorTests::m64TargetOptions()
 {

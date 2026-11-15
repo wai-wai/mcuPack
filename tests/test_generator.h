@@ -15,6 +15,7 @@ private slots:
     void templateCatalogIsConsistent();
     void deviceResolverPrefersLongestPrefix();
     void generateF103Ze();
+    void generateF103ZeCpp();   // M49：C++ 工程变体端到端
     void m64TargetOptions();
     void generateVct6UsesSmallerMemory();
     void generateWithPartitionsEmitsHeaderAndLayoutLd();

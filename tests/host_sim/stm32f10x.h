@@ -10,6 +10,13 @@
 
 #include <stdint.h>
 
+/* M49：C++ 变体的 main.cpp 以 /TP 编译时也 include 本头——桩符号定义都在
+ * sim_*.c（C TU），声明必须保 C 链接，否则 C++ 侧 mangle 出未解析引用。
+ * C TU 里 #ifdef 不生效，零影响。 */
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef struct {
     volatile uint32_t CRL, CRH, IDR, ODR, BSRR, BRR, LCKR;
 } GPIO_TypeDef;
@@ -129,5 +136,9 @@ extern USART_TypeDef sim_usart1, sim_usart2, sim_usart3;
  * sim_nop() 每被调用一次就前进一步，靠它把「delay 循环」变成可观测的时间轴。 */
 void sim_nop(void);
 #define __NOP() sim_nop()
+
+#ifdef __cplusplus
+} /* extern "C" */
+#endif
 
 #endif /* SIM_STM32F10X_H */

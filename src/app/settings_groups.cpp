@@ -34,6 +34,7 @@ constexpr const char *kHeapSize         = "gen/heapSize";
 constexpr const char *kOptDebug         = "gen/optLevelDebug";
 constexpr const char *kOptRelease       = "gen/optLevelRelease";
 constexpr const char *kCStd             = "gen/cStd";
+constexpr const char *kCppLanguage      = "gen/cppLanguage";
 constexpr const char *kPrintfUart       = "gen/printfUart";
 constexpr const char *kLed              = "gen/led";
 constexpr const char *kAutoBuild        = "gen/autoBuildAfterGenerate";
@@ -285,6 +286,7 @@ GenerateOptions GenerateSettings::read() const
     opt.optLevelDebug = str(kOptDebug, QStringLiteral("-O0"));
     opt.optLevelRelease = str(kOptRelease, QStringLiteral("-Os"));
     opt.cStd = str(kCStd, QStringLiteral("gnu11"));
+    opt.cppLanguage = flag(kCppLanguage, false);
     opt.printfUart = str(kPrintfUart, QStringLiteral("USART1"));
     opt.ledPin = str(kLed, QStringLiteral("A5"));
     opt.autoBuildAfterGenerate = flag(kAutoBuild, true);
@@ -303,6 +305,7 @@ void GenerateSettings::write(const GenerateOptions &opt)
     putIfNotDefault(kOptDebug, opt.optLevelDebug.trimmed(), def.optLevelDebug);
     putIfNotDefault(kOptRelease, opt.optLevelRelease.trimmed(), def.optLevelRelease);
     putIfNotDefault(kCStd, opt.cStd.trimmed(), def.cStd);
+    putIfNotDefault(kCppLanguage, opt.cppLanguage, def.cppLanguage);
     putIfNotDefault(kPrintfUart, opt.printfUart.trimmed(), def.printfUart);
     putIfNotDefault(kLed, opt.ledPin.trimmed().toUpper(), def.ledPin);
     putIfNotDefault(kAutoBuild, opt.autoBuildAfterGenerate, def.autoBuildAfterGenerate);

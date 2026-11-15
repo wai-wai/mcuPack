@@ -746,7 +746,9 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
     // M70-④：多 target 的 ld 三份——每 target 一份，ACTIVE anchor 各指各的分区
     //（system_clock 的 __MCUPACK_ACTIVE_BASE 随链接脚本自动落到正确基址，源码不用动）
     QVector<Infra::TextFile> files;
-    QString mainPath = QStringLiteral("src/user/main.c");
+    // M49：C++ 变体只换 main 的扩展名——startup/system_clock/syscalls 等生成物保持 .c
+    const QString mainExt = req.cpp ? QStringLiteral("cpp") : QStringLiteral("c");
+    QString mainPath = QStringLiteral("src/user/main.") + mainExt;
     QString cmakeLists;
     if (multiTarget) {
         auto layoutFor = [&req](const QString &active) {
@@ -779,7 +781,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
         files.append({QStringLiteral("ld/boot.ld"), bootLd});
         files.append({QStringLiteral("ld/app_a.ld"), appALd});
         files.append({QStringLiteral("ld/app_b.ld"), appBLd});
-        mainPath = QStringLiteral("src/app/main.c");
+        mainPath = QStringLiteral("src/app/main.") + mainExt;
         // v2.61 ⑥：每 target 一条槽名编译定义（regionName 归一大写，与分区表/宏
         // 里的名字同形；用布局真名，不假设叫 OTA_A/OTA_B）
         QStringList slotNames;
@@ -787,10 +789,11 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
                   << Domain::PartitionLayoutValidator::regionName(appNames.at(0))
                   << Domain::PartitionLayoutValidator::regionName(appNames.at(1));
         cmakeLists = ProjectRenderer::cmakeListsMultiTargetSource(
-            projectName, defines, extraIncludeDirs, bootExtraSources, extraSources, slotNames);
-        // boot 的 main 单独落 src/boot/main.c
-        files.append({QStringLiteral("src/boot/main.c"),
-                      ProjectRenderer::bootMainSource(headerName)});
+            projectName, defines, extraIncludeDirs, bootExtraSources, extraSources, slotNames,
+            req.cpp);
+        // boot 的 main 单独落 src/boot/main.c（C++ 变体随 mainExt，M49）
+        files.append({QStringLiteral("src/boot/main.") + mainExt,
+                      ProjectRenderer::bootMainSource(headerName, req.cpp)});
     } else {
         files.append({QStringLiteral("ld/") + ldName, ld});
         // v2.61 ⑥：分区工程的启动镜像槽名进编译定义（main.c 的 tick 打印带槽名）
@@ -799,7 +802,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
                                      : Domain::PartitionLayoutValidator::regionName(
                                            req.partitions.activeImage);
         cmakeLists = ProjectRenderer::cmakeListsSource(projectName, defines, extraSources,
-                                                       extraIncludeDirs, slotName);
+                                                       extraIncludeDirs, slotName, req.cpp);
     }
 
     files.append({QStringLiteral("src/startup.c"), ProjectRenderer::startupSources(vectors, dev->name)});
@@ -818,7 +821,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
                   ProjectRenderer::readmeSource(projectName, dev->name,
                                                 dev->packName + QLatin1Char('@') + dev->packVersion,
                                                 spec.displayName, peripheralCount,
-                                                spec.kind == TemplateKind::Reg)});
+                                                spec.kind == TemplateKind::Reg, req.cpp)});
     files += vendorFiles;
     if (!req.partitions.isEmpty()) {
         files.append({QStringLiteral("src/partitions.h"),
@@ -996,6 +999,8 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
     tool[QStringLiteral("gccDir")] = ProjectRenderer::toSlash(req.gccDir);
     tool[QStringLiteral("cpu")] = coreCpu;
     tool[QStringLiteral("std")] = req.cStd;
+    // M49：语言落档——「重新生成」按它还原 C/C++ 变体
+    tool[QStringLiteral("language")] = req.cpp ? QStringLiteral("cpp") : QStringLiteral("c");
     tool[QStringLiteral("optLevelDebug")] = req.optLevelDebug;
     tool[QStringLiteral("optLevelRelease")] = req.optLevelRelease;
     tool[QStringLiteral("warnLevel")] = warnLevel;   // v2.48 M64-③

@@ -48,6 +48,7 @@ struct GenerateOptions
     QString optLevelDebug = QStringLiteral("-O0");
     QString optLevelRelease = QStringLiteral("-Os");
     QString cStd = QStringLiteral("gnu11");          // D26
+    bool cppLanguage = false;                        // M49：默认 C；C++ = .cpp + 静态构造
     QString printfUart = QStringLiteral("USART1");
     QString ledPin = QStringLiteral("A5");           // "-" 表示不生成点灯代码
     bool autoBuildAfterGenerate = true;

@@ -134,9 +134,10 @@ void SummaryPage::initializePage()
                       m_toolchain->probeOk() ? tr("已探测可用")
                                              : (m_toolchain->probed() ? tr("探测不可用")
                                                                       : tr("未探测，生成器会再探一次")));
-    lines << tr("优化：debug %1 / release %2；C 标准 %3")
+    lines << tr("优化：debug %1 / release %2；C 标准 %3；语言 %4")
                  .arg(m_toolchain->optLevelDebug(), m_toolchain->optLevelRelease(),
-                      m_toolchain->cStd());
+                      m_toolchain->cStd(),
+                      m_toolchain->cppLanguage() ? QStringLiteral("C++") : QStringLiteral("C"));
     // v2.48 M64-①②③
     lines << tr("用户宏：%1；头目录：%2；警告等级：%3")
                  .arg(m_toolchain->userDefines().join(QLatin1Char(' ')),

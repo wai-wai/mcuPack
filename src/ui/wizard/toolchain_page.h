@@ -32,6 +32,7 @@ public:
     QString optLevelDebug() const;
     QString optLevelRelease() const;
     QString cStd() const;
+    bool cppLanguage() const;             // M49：C/C++ 工程语言（true = C++ 变体）
     // v2.48 M64-①②③：Keil C/C++ 页对标的三个配置口
     QStringList userDefines() const;      // 空格分隔（宏名或 宏=值）
     QStringList userIncludeDirs() const;  // 分号分隔，相对工程根或绝对路径
@@ -53,6 +54,7 @@ private:
     QComboBox *m_optDebug = nullptr;
     QComboBox *m_optRelease = nullptr;
     QComboBox *m_cStd = nullptr;
+    QComboBox *m_language = nullptr;      // M49：C / C++
     QLineEdit *m_userDefines = nullptr;      // M64-①
     QLineEdit *m_userIncludeDirs = nullptr;  // M64-②
     QComboBox *m_warnLevel = nullptr;        // M64-③

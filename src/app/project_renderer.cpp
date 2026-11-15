@@ -322,6 +322,22 @@ QString syscallsSource(const Domain::ICoreProfile &profile, const QString &devic
     return out.join(kCrLf) + kCrLf;
 }
 
+// M49：跨文件符号声明区（定义都在 .c 侧）的按语言条件包装——C TU 里零影响，
+// C++ TU 里保住 C 链接；同一份渲染函数双语言通吃，host_sim 的 cl 直编 C 不受影响。
+void externCBegin(QStringList &out)
+{
+    out << QStringLiteral("#ifdef __cplusplus");
+    out << QStringLiteral("extern \"C\" {");
+    out << QStringLiteral("#endif");
+}
+
+void externCEnd(QStringList &out)
+{
+    out << QStringLiteral("#ifdef __cplusplus");
+    out << QStringLiteral("}");
+    out << QStringLiteral("#endif");
+}
+
 // main.c：通用框架（printf / 延时 / 循环）+ 档案给出的 GPIO 点灯片段。
 // 主频注释取档案上限，点灯的模式位/时钟使能问档案要 —— 不再写死 F1 的 CRL/72 MHz。
 QString mainSource(const Domain::ICoreProfile &profile, const QString &deviceHeader,
@@ -343,7 +359,8 @@ QString mainSource(const Domain::ICoreProfile &profile, const QString &deviceHea
 
     QStringList out;
     out << QStringLiteral("/*");
-    out << QStringLiteral(" * main.c —— 由 McuPack 生成的最小可跑工程（%1）").arg(device);
+    out << QStringLiteral(" * main.%1 —— 由 McuPack 生成的最小可跑工程（%2）")
+               .arg(req.cpp ? QStringLiteral("cpp") : QStringLiteral("c"), device);
     if (uartOff) {
         out << QStringLiteral(" * 行为：%1 MHz 主频（printf 输出已关闭）%2")
                    .arg(mhz,
@@ -365,10 +382,12 @@ QString mainSource(const Domain::ICoreProfile &profile, const QString &deviceHea
     out << QString();
     out << QStringLiteral("#include <stdio.h>");
     out << QString();
+    externCBegin(out);
     out << QStringLiteral("extern uint32_t SystemCoreClock;");
     out << QStringLiteral("extern void SystemClock_Config(void);");
     out << QStringLiteral("extern volatile unsigned char g_mcupack_clock_failed;");
     out << QStringLiteral("void mcupack_uart_baud(uint32_t baud);");
+    externCEnd(out);
     out << QString();
     if (hasLed) {
         out << QStringLiteral("#define LED_PORT  %1").arg(portObj);
@@ -545,7 +564,8 @@ QString splMainSource(const Domain::ICoreProfile &profile, const QString &device
 
     QStringList out;
     out << QStringLiteral("/*");
-    out << QStringLiteral(" * main.c —— 由 McuPack 生成的最小可跑工程（%1，标准外设库模板）").arg(device);
+    out << QStringLiteral(" * main.%1 —— 由 McuPack 生成的最小可跑工程（%2，标准外设库模板）")
+               .arg(req.cpp ? QStringLiteral("cpp") : QStringLiteral("c"), device);
     if (uartOff) {
         out << QStringLiteral(" * 行为：%1 MHz 主频（printf 输出已关闭）%2")
                    .arg(mhz, hasLed ? QStringLiteral(" + 点灯循环") : QStringLiteral(""));
@@ -560,9 +580,11 @@ QString splMainSource(const Domain::ICoreProfile &profile, const QString &device
     out << QString();
     out << QStringLiteral("#include <stdio.h>");
     out << QString();
+    externCBegin(out);
     out << QStringLiteral("extern uint32_t SystemCoreClock;");
     out << QStringLiteral("extern void SystemClock_Config(void);");
     out << QStringLiteral("extern volatile unsigned char g_mcupack_clock_failed;");
+    externCEnd(out);
     out << QString();
     if (hasLed) {
         out << QStringLiteral("#define LED_PORT  GPIO%1").arg(port);
@@ -654,7 +676,8 @@ QString llMainSource(const Domain::ICoreProfile &profile, const QString &deviceH
 
     QStringList out;
     out << QStringLiteral("/*");
-    out << QStringLiteral(" * main.c —— 由 McuPack 生成的最小可跑工程（%1，Cube LL 模板）").arg(device);
+    out << QStringLiteral(" * main.%1 —— 由 McuPack 生成的最小可跑工程（%2，Cube LL 模板）")
+               .arg(req.cpp ? QStringLiteral("cpp") : QStringLiteral("c"), device);
     if (uartOff) {
         out << QStringLiteral(" * 行为：%1 MHz 主频（printf 输出已关闭）%2")
                    .arg(mhz, hasLed ? QStringLiteral(" + 点灯循环") : QStringLiteral(""));
@@ -673,9 +696,11 @@ QString llMainSource(const Domain::ICoreProfile &profile, const QString &deviceH
     out << QString();
     out << QStringLiteral("#include <stdio.h>");
     out << QString();
+    externCBegin(out);
     out << QStringLiteral("extern uint32_t SystemCoreClock;");
     out << QStringLiteral("extern void SystemClock_Config(void);");
     out << QStringLiteral("extern volatile unsigned char g_mcupack_clock_failed;");
+    externCEnd(out);
     out << QString();
     if (hasLed) {
         out << QStringLiteral("#define LED_PORT  GPIO%1").arg(port);
@@ -782,7 +807,8 @@ QString halMainSource(const Domain::ICoreProfile &profile, const QString &device
 
     QStringList out;
     out << QStringLiteral("/*");
-    out << QStringLiteral(" * main.c —— 由 McuPack 生成的最小可跑工程（%1，Cube HAL 模板）").arg(device);
+    out << QStringLiteral(" * main.%1 —— 由 McuPack 生成的最小可跑工程（%2，Cube HAL 模板）")
+               .arg(req.cpp ? QStringLiteral("cpp") : QStringLiteral("c"), device);
     if (uartOff) {
         out << QStringLiteral(" * 行为：%1 MHz 主频（printf 输出已关闭）%2")
                    .arg(mhz, hasLed ? QStringLiteral(" + HAL_Delay 点灯循环") : QStringLiteral(""));
@@ -798,9 +824,11 @@ QString halMainSource(const Domain::ICoreProfile &profile, const QString &device
     out << QString();
     out << QStringLiteral("#include <stdio.h>");
     out << QString();
+    externCBegin(out);
     out << QStringLiteral("extern uint32_t SystemCoreClock;");
     out << QStringLiteral("extern void SystemClock_Config(void);");
     out << QStringLiteral("extern volatile unsigned char g_mcupack_clock_failed;");
+    externCEnd(out);
     out << QString();
     if (hasLed) {
         out << QStringLiteral("#define LED_PORT  GPIO%1").arg(port);
@@ -1050,6 +1078,11 @@ QString partitionsHeader(const Domain::PartitionLayout &layout)
     out << QString();
     out << QStringLiteral("extern const mcupack_partition_table_t mcupack_partition_table;");
     out << QString();
+    // M49：下面的函数定义在 .c 侧（partitions.c / partition_store.c）——C++ TU
+    // include 本头时保住 C 链接；C TU 零影响。
+    out << QStringLiteral("#ifdef __cplusplus");
+    out << QStringLiteral("extern \"C\" {");
+    out << QStringLiteral("#endif");
     // M68-③：运行期活动镜像表——有参数区才出。只覆盖「启动哪个 App」；
     // 分区几何仍是编译期事实（上面的宏 + .partition_table），改几何必须同时
     // 重烧 boot/app，把几何放进参数区只会引入第三份会漂移的事实。
@@ -1093,6 +1126,9 @@ QString partitionsHeader(const Domain::PartitionLayout &layout)
         out << QStringLiteral(" * 家族驱动给强符号覆盖（F1 见 src/partition_flash_f1.c） */");
         out << QStringLiteral("int mcupack_partition_flash_erase(uint32_t addr, uint32_t size);");
         out << QStringLiteral("int mcupack_partition_flash_program(uint32_t addr, const uint8_t *data, uint32_t len);");
+        out << QStringLiteral("#ifdef __cplusplus");
+        out << QStringLiteral("}");
+        out << QStringLiteral("#endif");
         out << QString();
     }
     out << QStringLiteral("#endif /* MCUPACK_PARTITIONS_H */");
@@ -1141,11 +1177,12 @@ QString partitionsTableSource(const Domain::PartitionLayout &layout)
 // 关中断 → 分区表找活动 App → 校验初始 SP / Reset 向量 → boot_deinit 清硬件
 // （停 SysTick/NVIC 全关/RCC 外设时钟全清/时钟树回复位，M70-④⑨）→ VTOR → 换栈跳转。
 // 双 App 的 active 切换与 CRC 校验随 M68-③ 的运行期分区表落地。
-QString bootMainSource(const QString &deviceHeader)
+QString bootMainSource(const QString &deviceHeader, bool cpp)
 {
     QStringList out;
     out << QStringLiteral("/*");
-    out << QStringLiteral(" * main.c —— boot 跳转样板，由 McuPack 生成（M68-②），请勿手改");
+    out << QStringLiteral(" * main.%1 —— boot 跳转样板，由 McuPack 生成（M68-②），请勿手改")
+               .arg(cpp ? QStringLiteral("cpp") : QStringLiteral("c"));
     out << QStringLiteral(" * 启动镜像 = Boot 分区：复位后从分区表找 App，校验向量表基本合法性");
     out << QStringLiteral(" * 后跳过去。校验不过停在 boot_fail（WFI 死循环，调试器可在此断住）。");
     out << QStringLiteral(" */");
@@ -1480,31 +1517,41 @@ QString partitionFlashF1Source(const QString &deviceHeader)
 
 QString cmakeListsSource(const QString &projectName, const QStringList &defines,
                          const QStringList &extraSources, const QStringList &extraIncludeDirs,
-                         const QString &slotName)
+                         const QString &slotName, bool cpp)
 {
     QStringList out;
     out << QStringLiteral("# 由 McuPack 生成，请勿手改（重新生成会覆盖）");
     out << QStringLiteral("cmake_minimum_required(VERSION 3.20)");
-    out << QStringLiteral("project(%1 LANGUAGES C ASM)").arg(projectName);
+    // M49：C++ 变体开 CXX 语言——startup/syscalls 等生成物仍是 .c（C 编），用户区
+    // .cpp 由 g++ 编，链接期 __libc_init_array 跑静态构造（工具链文件已带 C++ 开关）。
+    out << QStringLiteral("project(%1 LANGUAGES %2 ASM)")
+               .arg(projectName, cpp ? QStringLiteral("C CXX") : QStringLiteral("C"));
     out << QString();
     out << QStringLiteral("if (NOT CMAKE_TOOLCHAIN_FILE)");
     out << QStringLiteral("    message(FATAL_ERROR \"请用 cmake --preset debug 构建（preset 里带了工具链文件）\")");
     out << QStringLiteral("endif ()");
     out << QString();
-    // 用户代码区：右键往 src/user/ 加 .c 即自动进编译，不需要手改本文件。
+    // 用户代码区：右键往 src/user/ 加 .c/.cpp 即自动进编译，不需要手改本文件。
     // CONFIGURE_DEPENDS 让 Ninja 在重跑时重新 glob（新增/删除文件都会被看见）。
     // 生成物（startup/system_clock/syscalls）与 vendor 库仍走显式列表——它们归
     // 生成器管，不归用户管。
     out << QStringLiteral("file(GLOB MCU_USER_SOURCES CONFIGURE_DEPENDS");
     out << QStringLiteral("    ${CMAKE_CURRENT_SOURCE_DIR}/src/user/*.c)");
+    if (cpp) {
+        out << QStringLiteral("file(GLOB MCU_USER_CPP_SOURCES CONFIGURE_DEPENDS");
+        out << QStringLiteral("    ${CMAKE_CURRENT_SOURCE_DIR}/src/user/*.cpp)");
+    }
     out << QStringLiteral("add_executable(${PROJECT_NAME}");
-    out << QStringLiteral("    src/user/main.c");
+    out << QStringLiteral("    src/user/%1").arg(cpp ? QStringLiteral("main.cpp")
+                                                     : QStringLiteral("main.c"));
     out << QStringLiteral("    src/startup.c");
     out << QStringLiteral("    src/system_clock.c");
     out << QStringLiteral("    src/syscalls.c");
     for (const QString &src : extraSources)
         out << QStringLiteral("    %1").arg(src);
     out << QStringLiteral("    ${MCU_USER_SOURCES}");
+    if (cpp)
+        out << QStringLiteral("    ${MCU_USER_CPP_SOURCES}");
     out << QStringLiteral(")");
     out << QString();
     // 产物后缀钉成 .elf（ARM 生态惯例，objcopy / gdb / Qt Creator 的
@@ -1559,14 +1606,15 @@ QString cmakeListsMultiTargetSource(const QString &projectName, const QStringLis
                                     const QStringList &extraIncludeDirs,
                                     const QStringList &bootExtraSources,
                                     const QStringList &appExtraSources,
-                                    const QStringList &slotNames)
+                                    const QStringList &slotNames, bool cpp)
 {
     QStringList out;
     out << QStringLiteral("# 由 McuPack 生成，请勿手改（重新生成会覆盖）");
     out << QStringLiteral("# M70-④ 多 target：boot = 引导（跳转样板 + 运行期表），");
     out << QStringLiteral("# app_a / app_b = 同一份应用源码各链一次（分别落在两个 App 槽基址）");
     out << QStringLiteral("cmake_minimum_required(VERSION 3.20)");
-    out << QStringLiteral("project(%1 LANGUAGES C ASM)").arg(projectName);
+    out << QStringLiteral("project(%1 LANGUAGES %2 ASM)")
+               .arg(projectName, cpp ? QStringLiteral("C CXX") : QStringLiteral("C"));
     out << QString();
     out << QStringLiteral("if (NOT CMAKE_TOOLCHAIN_FILE)");
     out << QStringLiteral("    message(FATAL_ERROR \"请用 cmake --preset debug 构建（preset 里带了工具链文件）\")");
@@ -1578,6 +1626,12 @@ QString cmakeListsMultiTargetSource(const QString &projectName, const QStringLis
     out << QStringLiteral("    ${CMAKE_CURRENT_SOURCE_DIR}/src/boot/*.c)");
     out << QStringLiteral("file(GLOB MCU_APP_SOURCES CONFIGURE_DEPENDS");
     out << QStringLiteral("    ${CMAKE_CURRENT_SOURCE_DIR}/src/app/*.c)");
+    if (cpp) {
+        out << QStringLiteral("file(GLOB MCU_BOOT_CPP_SOURCES CONFIGURE_DEPENDS");
+        out << QStringLiteral("    ${CMAKE_CURRENT_SOURCE_DIR}/src/boot/*.cpp)");
+        out << QStringLiteral("file(GLOB MCU_APP_CPP_SOURCES CONFIGURE_DEPENDS");
+        out << QStringLiteral("    ${CMAKE_CURRENT_SOURCE_DIR}/src/app/*.cpp)");
+    }
     out << QString();
     out << QStringLiteral("set(MCU_SHARED_SOURCES");
     out << QStringLiteral("    src/startup.c");
@@ -1593,17 +1647,23 @@ QString cmakeListsMultiTargetSource(const QString &projectName, const QStringLis
         const QString slotName = slotNames.value(slotIndex);
         out << QStringLiteral("add_executable(%1").arg(t);
         if (isBoot) {
-            out << QStringLiteral("    src/boot/main.c");
+            out << QStringLiteral("    src/boot/main.%1").arg(cpp ? QStringLiteral("cpp")
+                                                                  : QStringLiteral("c"));
             for (const QString &src : bootExtraSources)
                 out << QStringLiteral("    %1").arg(src);
+            out << QStringLiteral("    ${MCU_BOOT_SOURCES}");
+            if (cpp)
+                out << QStringLiteral("    ${MCU_BOOT_CPP_SOURCES}");
         } else {
-            out << QStringLiteral("    src/app/main.c");
+            out << QStringLiteral("    src/app/main.%1").arg(cpp ? QStringLiteral("cpp")
+                                                                 : QStringLiteral("c"));
             for (const QString &src : appExtraSources)
                 out << QStringLiteral("    %1").arg(src);
+            out << QStringLiteral("    ${MCU_APP_SOURCES}");
+            if (cpp)
+                out << QStringLiteral("    ${MCU_APP_CPP_SOURCES}");
         }
         out << QStringLiteral("    ${MCU_SHARED_SOURCES}");
-        out << QStringLiteral("    ${%1}").arg(isBoot ? QStringLiteral("MCU_BOOT_SOURCES")
-                                                      : QStringLiteral("MCU_APP_SOURCES"));
         out << QStringLiteral(")");
         // A1：IDE 侧 Run/Debug 的 buildKey/产物定位按工程名找 <projectName>.elf
         //（mcurunconfigurationfactory 只认这个口径）——app_a 即主应用，输出名直接用
@@ -1760,7 +1820,8 @@ QString presetsSource(const QString &projectName, const GenerationRequest &req,
 }
 
 QString readmeSource(const QString &projectName, const QString &device, const QString &pack,
-                     const QString &templateName, int interrupts, bool ledDirectRegister)
+                     const QString &templateName, int interrupts, bool ledDirectRegister,
+                     bool cpp)
 {
     QStringList out;
     out << QStringLiteral("# %1").arg(projectName);
@@ -1783,15 +1844,17 @@ QString readmeSource(const QString &projectName, const QString &device, const QS
     out << QStringLiteral("## 不要手改");
     out << QString();
     out << QStringLiteral("`startup.c` / `system_clock.c` / `syscalls.c` / `ld/*.ld` / `cmake/*.cmake` 都是生成物，");
-    out << QStringLiteral("改器件或参数请重新生成。可以随意改的是 `src/user/` 下的文件（含 `main.c`）：");
-    out << QStringLiteral("在 IDE 里右键往 `src/user/` 添加新的 `.c` 文件即可自动参与编译，无需改 CMakeLists。");
+    out << QStringLiteral("改器件或参数请重新生成。可以随意改的是 `src/user/` 下的文件（含 `main.%1`）：")
+               .arg(cpp ? QStringLiteral("cpp") : QStringLiteral("c"));
+    out << QStringLiteral("在 IDE 里右键往 `src/user/` 添加新的 `.c`/`.cpp` 文件即可自动参与编译，无需改 CMakeLists。");
     if (ledDirectRegister) {
         // v2.46-D：reg 模板没有外设库，LED 闪烁是裸寄存器写 —— 说明这是设计使然，
         // 不是生成器忘拷库；想要库风格请换 SPL/LL/HAL 模板。
         out << QString();
         out << QStringLiteral("## 关于点灯");
         out << QString();
-        out << QStringLiteral("`main.c` 的 LED 闪烁直接写 GPIO 寄存器（`ODR`），不依赖任何外设库 ——");
+        out << QStringLiteral("`main.%1` 的 LED 闪烁直接写 GPIO 寄存器（`ODR`），不依赖任何外设库 ——")
+                   .arg(cpp ? QStringLiteral("cpp") : QStringLiteral("c"));
         out << QStringLiteral("这是寄存器（REG）模板的设计使然：零库开销、零隐藏依赖。");
         out << QStringLiteral("想要库风格（GPIO_Init / LL_GPIO / HAL_GPIO）请在向导里改选对应模板重新生成。");
     }

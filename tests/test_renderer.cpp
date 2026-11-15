@@ -43,6 +43,7 @@ private slots:
     void halConfTrimsModuleSwitches();
     void cmakeCarriesSlotDefine();
     void mainTickGuardsSlotName();
+    void cppVariantSwitchesExtensionAndGuardsC();   // M49
 };
 
 void TestRenderer::cmakeListsCarriesElfSuffix()
@@ -61,6 +62,58 @@ void TestRenderer::cmakeListsCarriesElfSuffix()
     QVERIFY(txt.contains(QStringLiteral("    src/startup.c")));
     QVERIFY(txt.contains(QStringLiteral("    src/system_clock.c")));
     QVERIFY(txt.contains(QStringLiteral("    src/syscalls.c")));
+}
+
+// M49：C++ 变体——CMake 开 CXX 语言 + glob 收 .cpp + main 换 .cpp；
+// 四套 main 的跨文件符号声明区包 #ifdef __cplusplus extern "C"。
+void TestRenderer::cppVariantSwitchesExtensionAndGuardsC()
+{
+    // C 默认：现状不变，也不该出现 CXX
+    const QString c = ProjectRenderer::cmakeListsSource(QStringLiteral("p"), {});
+    QVERIFY(c.contains(QStringLiteral("project(p LANGUAGES C ASM)")));
+    QVERIFY(!c.contains(QStringLiteral("CXX")));
+    QVERIFY(c.contains(QStringLiteral("    src/user/main.c")));
+    QVERIFY(!c.contains(QStringLiteral("*.cpp")));
+
+    // C++ 变体：语言、glob、显式 main 三处切换
+    const QString cpp = ProjectRenderer::cmakeListsSource(QStringLiteral("p"), {},
+                                                          {}, {}, {}, true);
+    QVERIFY(cpp.contains(QStringLiteral("project(p LANGUAGES C CXX ASM)")));
+    QVERIFY(cpp.contains(QStringLiteral("${CMAKE_CURRENT_SOURCE_DIR}/src/user/*.cpp)")));
+    QVERIFY(cpp.contains(QStringLiteral("    ${MCU_USER_CPP_SOURCES}")));
+    QVERIFY(cpp.contains(QStringLiteral("    src/user/main.cpp")));
+    // 生成物保持 .c（M49 定盘 2）
+    QVERIFY(cpp.contains(QStringLiteral("    src/startup.c")));
+
+    // 多 target：boot/app 的 glob 与显式 main 同步切换
+    const QString mt = ProjectRenderer::cmakeListsMultiTargetSource(
+        QStringLiteral("p"), {}, {}, {}, {}, { QStringLiteral("BOOT"), QStringLiteral("A"),
+                                               QStringLiteral("B") }, true);
+    QVERIFY(mt.contains(QStringLiteral("project(p LANGUAGES C CXX ASM)")));
+    QVERIFY(mt.contains(QStringLiteral("src/boot/main.cpp")));
+    QVERIFY(mt.contains(QStringLiteral("src/app/main.cpp")));
+    QVERIFY(mt.contains(QStringLiteral("src/boot/*.cpp)")));
+    QVERIFY(mt.contains(QStringLiteral("src/app/*.cpp)")));
+
+    // 四套 main + boot 样板：跨文件符号声明区包 extern "C"（C++ TU 保 C 链接）
+    GenerationRequest cppReq;
+    cppReq.ledPort = QStringLiteral("A");
+    cppReq.ledPin = 5;
+    cppReq.cpp = true;
+    const Domain::CM3F1Profile profile;
+    const QString regMain = ProjectRenderer::mainSource(
+        profile, QStringLiteral("stm32f10x.h"), QStringLiteral("STM32F103ZE"), cppReq);
+    QVERIFY(regMain.contains(QStringLiteral("#ifdef __cplusplus")));
+    QVERIFY(regMain.contains(QStringLiteral("extern \"C\" {")));
+    QVERIFY(regMain.contains(QStringLiteral("void mcupack_uart_baud(uint32_t baud);")));
+
+    GenerationRequest cReq = cppReq;
+    cReq.cpp = false;
+    const QString cMain = ProjectRenderer::mainSource(
+        profile, QStringLiteral("stm32f10x.h"), QStringLiteral("STM32F103ZE"), cReq);
+    // C TU 里 guard 仍在（#ifdef 兜底），行为零影响
+    QVERIFY(cMain.contains(QStringLiteral("#ifdef __cplusplus")));
+    QVERIFY(cMain.contains(QStringLiteral("extern \"C\" {")));
 }
 
 void TestRenderer::presetsToggleNanoAndNosys()

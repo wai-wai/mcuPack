@@ -56,6 +56,14 @@ ToolchainPage::ToolchainPage(App::SettingsStore &settings, QWidget *parent)
                       QStringLiteral("c17")});
     m_cStd->setCurrentText(settings.generate().read().cStd);
 
+    // M49：工程语言。C++ 变体 = main 换 .cpp、链接跑 __libc_init_array（静态构造）；
+    // C++ 标准钉 gnu++17、-fno-exceptions -fno-rtti（工具链文件），不在这里加开关。
+    m_language = new QComboBox(this);
+    m_language->addItem(tr("C"), QStringLiteral("c"));
+    m_language->addItem(tr("C++（.cpp，静态构造生效）"), QStringLiteral("cpp"));
+    m_language->setCurrentIndex(
+        settings.generate().read().cppLanguage ? 1 : 0);
+
     // v2.48 M64-①：用户全局宏（Keil C/C++ → Define）。空格分隔，宏名或 宏=值。
     m_userDefines = new QLineEdit(this);
     m_userDefines->setPlaceholderText(tr("可选，空格分隔，如：BOOTLOADER APP_VERSION=2"));
@@ -83,6 +91,7 @@ ToolchainPage::ToolchainPage(App::SettingsStore &settings, QWidget *parent)
     form->addRow(tr("debug 优化："), m_optDebug);
     form->addRow(tr("release 优化："), m_optRelease);
     form->addRow(tr("C 标准："), m_cStd);
+    form->addRow(tr("语言："), m_language);
     form->addRow(tr("用户宏："), m_userDefines);
     form->addRow(tr("头目录："), m_userIncludeDirs);
     form->addRow(tr("警告等级："), m_warnLevel);
@@ -139,6 +148,11 @@ QString ToolchainPage::optLevelRelease() const
 QString ToolchainPage::cStd() const
 {
     return m_cStd->currentText().trimmed();
+}
+
+bool ToolchainPage::cppLanguage() const
+{
+    return m_language->currentData().toString() == QLatin1String("cpp");
 }
 
 QStringList ToolchainPage::userDefines() const

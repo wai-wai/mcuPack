@@ -129,6 +129,7 @@ Utils::Result<Core::GeneratedFiles> WizardFactoryAdapter::generateFiles(const QW
     req.optLevelDebug = toolPage->optLevelDebug();
     req.optLevelRelease = toolPage->optLevelRelease();
     req.cStd = toolPage->cStd();
+    req.cpp = toolPage->cppLanguage();                  // v2.63 M49
     req.userDefines = toolPage->userDefines();          // v2.48 M64-①
     req.userIncludeDirs = toolPage->userIncludeDirs();  // v2.48 M64-②
     req.warnLevel = toolPage->warnLevel();              // v2.48 M64-③
