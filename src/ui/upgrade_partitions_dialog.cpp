@@ -80,8 +80,10 @@ UpgradePartitionsDialog::UpgradePartitionsDialog(const QString &projectDir, QWid
     m_paramCheck->setObjectName(QStringLiteral("upgradePartitionsParamCheck"));
     m_paramCheck->setChecked(false);   // 默认与向导「双 App OTA」一致：不带参数区
     connect(m_paramCheck, &QCheckBox::toggled, this, [this](bool) {
-        m_page->loadLayout(defaultLayout());
-        m_page->setStructureLocked(true);
+    m_page->loadLayout(defaultLayout());
+    m_page->setStructureLocked(true);
+    m_page->setParamOnlyAdd(true);
+        m_page->setParamOnlyAdd(true);
         refreshPreview();
     });
     m_preview = new QPlainTextEdit(this);

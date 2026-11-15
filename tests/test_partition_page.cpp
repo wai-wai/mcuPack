@@ -69,6 +69,8 @@ private slots:
     void middleRowResizeRelayoutsInsideUpgradeDialogShell();
     void tailPartitionAbsorbsOverflowKeepingEditedValue();
     void overLimitResizeIsClampedWithRangeHint();
+    void addedPartitionAutoPlacesAfterLastNonParam();
+    void paramOnlyAddGluesToTopWhenStructureLocked();
     void liveSizesVisibleDuringDrag();
     void loadLayoutRoundTripsAndLocksStructure();
 };
@@ -451,6 +453,91 @@ void TestPartitionPage::overLimitResizeIsClampedWithRangeHint()
     QVERIFY2(state->text().contains(QStringLiteral("最大可设 512 KB")),
              qPrintable(state->text()));
     QVERIFY(state->text().contains(QStringLiteral("0 KB")));   // 其余分区占用
+}
+
+// L4 方案 A 回归：手动添加分区自动落位——紧贴最后一个非参数分区、容量钳到
+// 剩余空间；不再落到代码区基址与 BOOT 重叠等手改才联动。剩余 <1 KB 拒绝。
+void TestPartitionPage::addedPartitionAutoPlacesAfterLastNonParam()
+{
+    PartitionPage page;
+    const DeviceDescriptor dev = f103ze();
+    page.setDevice(&dev);
+    auto *otaPreset = page.findChild<QPushButton *>(QStringLiteral("partitionPreset2"));
+    QVERIFY(otaPreset);
+    otaPreset->click();   // BOOT 16 + OTA_A 248 + OTA_B 248 = 512K，满
+    QVERIFY(page.isComplete());
+
+    // 满布局直接加 → 拒绝并提示
+    auto *addBtn = page.findChild<QPushButton *>(QStringLiteral("partitionAdd"));
+    QVERIFY(addBtn);
+    auto *tbl = page.findChild<QTableWidget *>();
+    QVERIFY(tbl);
+    addBtn->click();
+    QCOMPARE(tbl->rowCount(), 3);
+    auto *state = page.findChild<QLabel *>(QStringLiteral("partitionState"));
+    QVERIFY(state);
+    QVERIFY2(state->text().contains(QStringLiteral("剩余空间不足")),
+             qPrintable(state->text()));
+
+    // 缩 OTA_A 248→232：OTA_B 紧贴到 0x0803E000，尾部空出 16K
+    auto *appASize = qobject_cast<QSpinBox *>(tbl->cellWidget(1, 3));
+    QVERIFY(appASize);
+    appASize->setValue(232);
+    QCOMPARE(tbl->item(2, 2)->text(), QStringLiteral("0X0803E000"));
+
+    // 添加 → 新 APP 行自动落在 0x0807C000、容量钳到 16
+    addBtn->click();
+    QCOMPARE(tbl->rowCount(), 4);
+    QCOMPARE(tbl->item(3, 0)->text(), QStringLiteral("APP"));
+    QCOMPARE(tbl->item(3, 2)->text(), QStringLiteral("0X0807C000"));
+    auto *newSize = qobject_cast<QSpinBox *>(tbl->cellWidget(3, 3));
+    QVERIFY(newSize);
+    QCOMPARE(newSize->value(), 16);
+    QVERIFY(page.isComplete());
+}
+
+// L4 方案 A 回归：锁结构 + param-only 模式——「添加分区」可见、删除/预设隐藏，
+// 新分区只能是参数区且贴顶；boot/app 几何不动，多 target 语义保持。
+void TestPartitionPage::paramOnlyAddGluesToTopWhenStructureLocked()
+{
+    PartitionPage page;
+    const DeviceDescriptor dev = f103ze();   // 512 KB
+    page.setDevice(&dev);
+
+    PartitionLayout seed;
+    seed.activeImage = QStringLiteral("BOOT");
+    seed.partitions = {
+        {QStringLiteral("BOOT"), PartitionKind::Boot, 0x08000000u, 48u * 1024u},
+        {QStringLiteral("OTA_A"), PartitionKind::App, 0x0800C000u, 232u * 1024u},
+        {QStringLiteral("OTA_B"), PartitionKind::App, 0x08046000u, 216u * 1024u},
+    };
+    page.loadLayout(seed);
+    page.setStructureLocked(true);
+    page.setParamOnlyAdd(true);   // 剩余空间 16K
+
+    auto *addBtn = page.findChild<QPushButton *>(QStringLiteral("partitionAdd"));
+    auto *removeBtn = page.findChild<QPushButton *>(QStringLiteral("partitionRemove"));
+    QVERIFY(addBtn && removeBtn);
+    QVERIFY2(addBtn->isVisibleTo(&page), "添加分区按钮在 param-only 下应可见");
+    QVERIFY2(!removeBtn->isVisibleTo(&page), "删除按钮在锁结构下应隐藏");
+
+    auto *tbl = page.findChild<QTableWidget *>();
+    QVERIFY(tbl);
+    addBtn->click();
+    QCOMPARE(tbl->rowCount(), 4);
+    QCOMPARE(tbl->item(3, 0)->text(), QStringLiteral("PARAM"));
+    // 参数区贴顶：0x08080000 - 16K
+    QCOMPARE(tbl->item(3, 2)->text(), QStringLiteral("0X0807C000"));
+    auto *kind = qobject_cast<QComboBox *>(tbl->cellWidget(3, 1));
+    QVERIFY(kind);
+    QCOMPARE(PartitionKind(kind->currentData().toInt()), PartitionKind::Param);
+
+    PartitionLayout layout = page.partitionLayout();
+    QCOMPARE(layout.partitions.size(), 4);
+    QCOMPARE(layout.partitions.at(0).start, 0x08000000u);   // boot/app 几何不动
+    QCOMPARE(layout.partitions.at(1).start, 0x0800C000u);
+    QCOMPARE(layout.partitions.at(2).start, 0x08046000u);
+    QVERIFY(page.isComplete());   // 1 BOOT + 2 App + 1 参数区 → 多 target 语义保持
 }
 
 // v2.57：拖动中 liveBlocks() 就要给出新容量（不用等松手回写表格）——

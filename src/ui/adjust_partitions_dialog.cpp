@@ -67,7 +67,8 @@ AdjustPartitionsDialog::AdjustPartitionsDialog(const QString &projectDir, QWidge
         ? tr("多 target 工程（boot/app_a/app_b，重写 5 个生成物：ld/boot.ld、ld/app_a.ld、ld/app_b.ld、src/partitions.h、src/partitions.c）")
         : tr("单 target 工程（重写 3 个生成物：%1、src/partitions.h、src/partitions.c）")
               .arg(m_facts.project.ldScript);
-    intro->setText(tr("只调整分区几何（容量/拖动）；分区数量与类型锁死——增删分区或换结构请重新生成工程。\n"
+    intro->setText(tr("调整分区几何（容量/拖动），或在剩余空间新增参数区；boot/app 的数量与"
+                      "类型保持不变——换结构请重新生成工程。\n"
                       "用户代码（src/boot、src/app、src/user）不会被碰。本次重写：%1").arg(shape));
 
     // ---- 器件：flash 上界校验与 ld 重建要用 ----
@@ -102,7 +103,10 @@ AdjustPartitionsDialog::AdjustPartitionsDialog(const QString &projectDir, QWidge
     }
     m_page->loadLayout(current);
     m_page->setStructureLocked(true);
-    m_state->setText(tr("当前布局已载入（启动镜像 = %1）。改完点「应用新布局」写回生成物。")
+    // L4 方案 A：可在剩余空间新增参数区（类型限定 param），boot/app 结构不动
+    m_page->setParamOnlyAdd(true);
+    m_state->setText(tr("当前布局已载入（启动镜像 = %1）。改容量或「添加分区」加参数区，"
+                        "点「应用新布局」写回生成物。")
                          .arg(m_facts.activeImage.isEmpty() ? tr("(未记录)") : m_facts.activeImage));
 }
 
@@ -147,12 +151,49 @@ void AdjustPartitionsDialog::apply()
     QStringList names;
     for (const auto &f : plan->files)
         names << f.relativePath;
+
+    // L4 方案 A：逐分区标注重烧范围——分区表编译在 boot 镜像里，boot 必烧；
+    // 几何未变的分区不用重烧，改了几何的分区才要重烧对应镜像。
+    QStringList flashNotes;
+    for (const OtaPartition &old : std::as_const(m_facts.partitions)) {
+        const OtaPartition *now = nullptr;
+        for (const OtaPartition &np : std::as_const(newPartitions)) {
+            if (np.name.compare(old.name, Qt::CaseInsensitive) == 0) {
+                now = &np;
+                break;
+            }
+        }
+        if (!now)
+            flashNotes << tr("· %1：已删除（该区域闲置）").arg(old.name);
+        else if (now->start == old.start && now->size == old.size)
+            flashNotes << tr("· %1：几何未变，该分区镜像无需重烧").arg(old.name);
+        else
+            flashNotes << tr("· %1：几何有变（0x%2 + %3 KB → 0x%4 + %5 KB），需重烧该分区镜像")
+                              .arg(old.name)
+                              .arg(old.start, 8, 16, QLatin1Char('0'))
+                              .arg(old.size / 1024u)
+                              .arg(now->start, 8, 16, QLatin1Char('0'))
+                              .arg(now->size / 1024u);
+    }
+    for (const OtaPartition &np : std::as_const(newPartitions)) {
+        bool existed = false;
+        for (const OtaPartition &old : std::as_const(m_facts.partitions)) {
+            if (old.name.compare(np.name, Qt::CaseInsensitive) == 0) {
+                existed = true;
+                break;
+            }
+        }
+        if (!existed)
+            flashNotes << tr("· %1：新增分区（随 boot 分区表生效，该区域首次使用）").arg(np.name);
+    }
+
     QMessageBox::information(
         this, tr("调整分区"),
-        tr("已更新 %1 个文件：\n%2\n\n分区几何是编译期事实：重新构建后 boot 与两个 App 全部重烧才一致，"
-           "flash 里的旧镜像不会自动搬家。")
+        tr("已更新 %1 个文件：\n%2\n\n重烧范围（分区表编译在 boot 镜像里，boot 必须重烧；"
+           "其余按下面标注）：\n%3\n\nflash 里的旧镜像不会自动搬家。")
             .arg(plan->files.size())
-            .arg(names.join(QLatin1String("\n"))));
+            .arg(names.join(QLatin1String("\n")))
+            .arg(flashNotes.join(QLatin1String("\n"))));
     accept();
 }
 

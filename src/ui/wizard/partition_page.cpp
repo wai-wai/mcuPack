@@ -114,14 +114,87 @@ PartitionPage::PartitionPage(QWidget *parent)
     root->addWidget(m_state);
 
     connect(m_add, &QPushButton::clicked, this, [this] {
-        quint32 start = 0x08000000u;
-        if (m_hasDevice) {
-            if (const auto *code = m_device.codeMemory(); code && code->size > 0)
-                start = code->start;
+        // 无器件：没有代码区事实可依，维持旧行为——落基址 16K，合法性在选器件后校验
+        if (!m_hasDevice) {
+            for (int n = 1;; ++n) {
+                const QString candidate =
+                    n == 1 ? QStringLiteral("APP") : QStringLiteral("APP%1").arg(n);
+                bool taken = false;
+                for (int r = 0; r < m_table->rowCount(); ++r) {
+                    if (m_table->item(r, 0)->text().compare(candidate,
+                                                            Qt::CaseInsensitive) == 0) {
+                        taken = true;
+                        break;
+                    }
+                }
+                if (!taken) {
+                    addRow(candidate, Domain::PartitionKind::App, 0x08000000u, 16);
+                    break;
+                }
+            }
+            refreshState();
+            return;
         }
-        // 默认名在现有行（不区分大小写）基础上顺延：APP、APP2、APP3…
+        const auto *code = m_device.codeMemory();
+        if (!code || code->size == 0)
+            return;
+
+        // L4 方案 A：自动落位——新分区紧贴最后一个非参数分区（参数区贴顶），
+        // 容量默认 16 KB、钳到剩余空间；剩余不足 1 KB 就拒绝。不再落到代码区
+        // 基址与 BOOT 重叠、等用户手改容量才联动。
+        struct Row
+        {
+            bool param = false;
+            quint32 start = 0;
+            quint32 sizeKb = 0;
+        };
+        QVector<Row> rows;
+        for (int r = 0; r < m_table->rowCount(); ++r) {
+            Row row;
+            if (const auto *kc = qobject_cast<const QComboBox *>(m_table->cellWidget(r, 1)))
+                row.param = Domain::PartitionKind(kc->currentData().toInt())
+                            == Domain::PartitionKind::Param;
+            if (!m_table->item(r, 2))
+                continue;
+            QString hex = m_table->item(r, 2)->text().trimmed();
+            if (hex.startsWith(QLatin1String("0x"), Qt::CaseInsensitive))
+                hex.remove(0, 2);
+            row.start = hex.toUInt(nullptr, 16);
+            if (const auto *box = qobject_cast<const QSpinBox *>(m_table->cellWidget(r, 3)))
+                row.sizeKb = quint32(box->value());
+            rows << row;
+        }
+        quint32 cursor = code->start;   // 最后一个非参数分区的终点
+        for (const Row &row : rows) {
+            if (!row.param)
+                cursor = row.start + row.sizeKb * 1024u;
+        }
+        quint32 effectiveLimit = code->start + code->size;   // 参数区贴顶后的下沿
+        for (const Row &row : rows) {
+            if (!row.param)
+                continue;
+            const quint32 pb = row.sizeKb * 1024u;
+            effectiveLimit = std::min(effectiveLimit,
+                                      pb >= code->size ? code->start
+                                                       : code->start + code->size - pb);
+        }
+        if (effectiveLimit <= cursor || effectiveLimit - cursor < 1024u) {
+            m_state->setText(tr("🟡 剩余空间不足 1 KB，无法新增分区（非参数区已用到 %1，"
+                                "上限 %2）——请先缩小某个分区。")
+                                 .arg(hexAddr(cursor), hexAddr(effectiveLimit)));
+            m_state->setStyleSheet(QStringLiteral("color:#b8860b;"));
+            return;
+        }
+        quint32 sizeKb = std::min<quint32>(16u, (effectiveLimit - cursor) / 1024u);
+
+        // param-only（升级/调整对话框）：新分区只能是参数区，贴顶；自由模式默认 app
+        const bool paramOnly = m_paramOnlyAdd;
+        const quint32 start = paramOnly ? effectiveLimit - sizeKb * 1024u : cursor;
+        const QString base = paramOnly ? QStringLiteral("PARAM") : QStringLiteral("APP");
+        const Domain::PartitionKind kind = paramOnly ? Domain::PartitionKind::Param
+                                                     : Domain::PartitionKind::App;
         for (int n = 1;; ++n) {
-            const QString candidate = n == 1 ? QStringLiteral("APP") : QStringLiteral("APP%1").arg(n);
+            const QString candidate = n == 1 ? base : QStringLiteral("%1%2").arg(base).arg(n);
             bool taken = false;
             for (int r = 0; r < m_table->rowCount(); ++r) {
                 if (m_table->item(r, 0)->text().compare(candidate, Qt::CaseInsensitive) == 0) {
@@ -130,7 +203,7 @@ PartitionPage::PartitionPage(QWidget *parent)
                 }
             }
             if (!taken) {
-                addRow(candidate, Domain::PartitionKind::App, start, 16);
+                addRow(candidate, kind, start, sizeKb);
                 break;
             }
         }
@@ -240,7 +313,11 @@ void PartitionPage::addRow(const QString &name, Domain::PartitionKind kind, quin
     {
         const QSignalBlocker blocker(m_table);
         m_table->setItem(row, 0, new QTableWidgetItem(name));
-        m_table->setItem(row, 2, new QTableWidgetItem(hexAddr(start)));
+        // 起始地址是派生值（紧贴前一行 / 参数区贴顶），恒只读——几何输入走
+        // 容量与拖动条，手改这里只会被下次重排吞掉（L4 用户实测的「改了没变化」）
+        auto *startItem = new QTableWidgetItem(hexAddr(start));
+        startItem->setFlags(startItem->flags() & ~Qt::ItemIsEditable);
+        m_table->setItem(row, 2, startItem);
     }
 
     auto *kindCombo = new QComboBox(m_table);
@@ -366,7 +443,8 @@ void PartitionPage::loadLayout(const Domain::PartitionLayout &layout)
 
 void PartitionPage::setStructureLocked(bool locked)
 {
-    m_add->setVisible(!locked);
+    m_structureLocked = locked;
+    m_add->setVisible(!locked || m_paramOnlyAdd);
     m_remove->setVisible(!locked);
     for (QPushButton *btn : std::as_const(m_presets))
         btn->setVisible(!locked);
@@ -382,6 +460,13 @@ void PartitionPage::setStructureLocked(bool locked)
         if (auto *w = m_table->cellWidget(r, 1))
             w->setEnabled(!locked);
     }
+}
+
+// L4 方案 A：锁结构下只开放「添加分区」，且新分区类型限定参数区（贴顶）。
+void PartitionPage::setParamOnlyAdd(bool paramOnly)
+{
+    m_paramOnlyAdd = paramOnly;
+    m_add->setVisible(!m_structureLocked || paramOnly);
 }
 
 void PartitionPage::setRamPreset(quint32 ramSizeOverrideBytes, bool useRam2)

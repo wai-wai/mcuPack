@@ -72,8 +72,12 @@ public:
     // 向导页本来只从空表/预设出发，对话框要的是"从工程现状出发"。
     void loadLayout(const Domain::PartitionLayout &layout);
     // 结构锁死：隐藏增删/预设按钮、禁用启动镜像下拉与名字/类型列——只留几何
-    // 编辑（容量/拖动/起始）。分区数量与类型变化 = 工程形态变化，不在本对话框。
+    // 编辑（容量/拖动；起始列是派生值恒只读）。分区数量与类型变化 = 工程形态
+    // 变化，不在本对话框。
     void setStructureLocked(bool locked);
+    // L4 方案 A：锁结构下仍开放「添加分区」，但新分区只能是参数区（贴顶）——
+    // 1 BOOT + 2 App + N 参数区，多 target 语义不变；升级/调整对话框用。
+    void setParamOnlyAdd(bool paramOnly);
     // v2.61 ⑦：按工程存档预填 RAM 覆写与第二 RAM 块（调整分区对话框只读展示，
     // ld 重建参数以 mcu_project.json 存档为准，与页面值无关）。
     void setRamPreset(quint32 ramSizeOverrideBytes, bool useRam2);
@@ -94,6 +98,8 @@ private:
     Domain::DeviceDescriptor m_device;
     bool m_hasDevice = false;
     bool m_layoutOk = true;
+    bool m_structureLocked = false;
+    bool m_paramOnlyAdd = false;
 };
 
 } // namespace McuPack::Ui
