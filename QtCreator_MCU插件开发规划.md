@@ -1033,6 +1033,8 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 
 #### 6.6.13 评审 A2 处置：`--run` 复位运行的成败判据（v2.67 定盘，2026-11-15）
 
+> ⚠️ **勘误（§6.6.17）**：定盘第 5 条「去 `continue` 须三后端真机验收后再收口」范围写宽了——v2.48 已真机通过 J-Link@F407 的 `--run`；未验的只是 **pyOCD 后端断连语义**。另：2026-11-15 真机发现本节判据仍有残留缺陷（pyOCD attach 不打 `Remote debugging using` → 烧录成功仍返回 3），修复按用户选择已回滚，详见 §6.6.17 第 2 条。
+
 **问题**（《源码评审与重构规划 v1》A2 / P0）：`mcupack_debug --run`（Keil "Reset and Run" 对标）在 J-Link / pyOCD 上**必然**打印 `continue 没命中断点？` 并返回 3，只有 OpenOCD 能成功；CLI 里 `if (runAfterFlash) return 0` 是不可达死代码。
 
 **根因**：`debugResetRunCommands()` 给 J-Link / pyOCD 的序列以 `continue` 结尾；`gdb -batch` 把 `continue` 发出后目标持续运行、gdb 不会自行退出，而 CLI 用 `waitForFinished(timeoutSec)`（默认 30 s）的**进程退出**当成败判据 → 必超时 → `kill` + `return 3`。OpenOCD 的 `monitor reset run` 不阻塞 gdb，所以它是唯一"碰巧能过"的后端。
@@ -1049,6 +1051,8 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 **验收**：`test_debugserver::flashRunVerdictUsesGdbOutputNotProcessExit`（J-Link 典型输出判成功、`--no-load`、MIS-MATCH 一票否决、连接断开/写失败、空输出与"连上却没落段"都是 `NoEvidence`、源码 warning 不误伤、等待窗口 30/5/1/0 s 边界）；门禁 `build.ps1 -Test` 全绿。**真机留项**：三后端各跑一次 `--run`，用串口 tick 或 DWT 计数确认目标持续运行，再决定要不要换非阻塞命令序列。
 
 #### 6.6.14 评审 A3 处置：F5 调试设置不再说谎（v2.68 定盘，2026-11-15）
+
+> ⚠️ **勘误（§6.6.17）**：边界分析与「真机留项」把 `breakOnMain`（QtC 侧行为）和「三后端 resume 语义」捆在一起写成「未真机验收」，不准确——v2.48 已有 J-Link@F407 `--run` 真机基线，pyOCD 侧也于 2026-11-15 用 DWT CYCCNT 复核通过。`runAfterFlash` 在 F5 未接线的原因应表述为 **QtC 先插 main 断点 + 尚未改 `breakOnMain`**，而不是「后端 resume 未验」。
 
 **问题**（《源码评审与重构规划 v1》A3 / P1）：Run 页「下载后」、Settings「调试时冻结看门狗」、工程 `timeoutSec` 在 F5 主路径下无效——只有 CLI 的 `--timeout` / `--run` 读了值；F5 的 `afterConnect` 硬编码 `set remotetimeout 30`，`request.freezeWatchdog` 传下去只变成 pyOCD 的一句「本版未接线」note。评审要求逐项决定"接线 / 改名 / 下线"，禁止留点了没反应的控件。
 
@@ -1093,6 +1097,8 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 
 #### 6.6.16 评审 A7/A19 处置 + 真机验收手册（v2.70 定盘，2026-11-15）
 
+> ⚠️ **2026-11-15 勘误（见 §6.6.17）**：本节的「没有板子 / 唯一真机堵点 / 需三后端验收」前提**不成立**——git 历史里 v2.48 已真机验过 J-Link@F407 的 `--run`、v2.64 已记录 12 MHz 晶振与 COM5 串口验收。本节保留作历史痕迹，§6.6.16.2 降级为**复核清单（非待办）**。A7 / A19 / CLI 解码三项代码改动本身仍然有效，不受此勘误影响。
+
 **本版定位**：A2/A3/A5 的剩余项全部卡在「三后端 gdbserver 断连时是否真 resume」这**一个**真机事实上，没有板子就不盲改。所以本版只收三个可离线闭环项，并把唯一卡真机的那组整理成一次能验完的验收手册（§6.6.16.2）。
 
 ##### 6.6.16.1 三条离线收口
@@ -1109,7 +1115,9 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 2. A19 的「缺键 → default」与「显式 0 → 报错」是**两条不同路径**：`stackSize` 显式 0 报错（会进 ld），而 `heapSize` / `ramSizeOverride` / `hseHz` 的 0 都是合法语义（默认 / 用 pack 默认 RAM / 用 HSI），不能一刀切。
 3. `decodeProcessOutput` 对纯 ASCII 输出逐字节等价旧实现（有用例守住），gdb / Commander 的绝大多数输出属于此类，所以本次替换不改变任何既有判据。
 
-##### 6.6.16.2 真机验收手册（A2 / A3 / A5 剩余项的唯一堵点）
+##### 6.6.16.2 真机复核清单（原称「验收手册 · 唯一堵点」，已降级；勘误见 §6.6.17）
+
+> 本清单**不是待办**：所列三后端 resume 语义在 v2.48（J-Link `--run`）与 v2.43/2.45（DAP@F103 回归）已有历史真机基线；2026-11-15 又在 pyOCD 单后端用 DWT CYCCNT 复核通过。保留步骤与判定表只作后续回归参考，勿再当作「尚未验证」的进度依据。
 
 **要验的事实**：gdb 断开（`-batch` 退出 / CLI kill / QtC 结束会话）之后，**目标是否仍在全速运行**。三个后端的 gdbserver 对断连的处理不同；这一条没实测，去掉阻塞式 `continue`、F5 接线 `runAfterFlash`、恢复 `freezeWatchdog` 控件就都不能做 —— 盲改会把「报错但目标在跑」换成「静默成功但目标被 halt」。
 
@@ -1148,6 +1156,38 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 | OpenOCD | | | | |
 
 **验收**：本版门禁 `build.ps1 -Test -NoSim` 全绿；真机三项（中文路径的 pyOCD 日志、三后端 resume、A8 断点时序）按上表留项。
+
+#### 6.6.17 进度基准校正：历史真机验收台账（2026-11-15）
+
+**为什么加这一节**：v2.67~v2.70 四版按《源码评审与重构规划 v1》附录 E.3 的「建议顺序」推进，并在 §6.6.13 / §6.6.14 / §6.6.16 反复写「三后端 gdbserver 断连是否真 resume 没实测、是唯一堵点、需要板子」。**回查 git 提交信息发现这个前提是错的**——同一批硬件的 `--run`、串口、12 MHz 晶振在 v2.40~v2.66 就陆续真机验收过了。附录 E 与 E.3 是 v2.67 起由助手维护的**内部台账，不是用户下达的计划**；推进顺序应以 git 历史与用户确认为准。本节把已提交的真机事实集中列清，后续不再重复造验收手册。
+
+| 版本 / 提交 | 硬件 | 已真机验收的内容 | 证据 |
+|---|---|---|---|
+| v2.40 `bc63a5c` | — | P0-3 F5 真调试（Debugger 插件 + gdbserver） | 提交信息 |
+| v2.43 / v2.45 `e9c2dc3` | DAP@F103ZET6、J-Link@F407VE | 烧录擦除选项 + 闪烁修复，两板通过；eraseMode 三后端贯通 | 提交信息 / §6.6.9 |
+| v2.47 `87324c8` | J-Link@STM32F407VE | 全片擦除 → load → verify 全 matched → break main 命中 | 提交信息 |
+| **v2.48 `46d61ea`** | **J-Link@F407VE** | **`--run` 烧完复位运行通过、`--reset-type hw` 通过；DAP@F103ZET6 回归通过** | 提交信息 |
+| **v2.64 `23610aa`** | **F103ZET6** | **12 MHz 晶振须 `--hse 12000000`；USART1@115200 → CH340 → COM5，IDE「MCU 串口」窗格 tick 滚动、断开/清屏/重连正常**；Qt6SerialPort.dll 必须 6.11.2 才匹配 QtC 运行时 | 提交信息 |
+| v2.65 `1730670` | COM5 | 串口错误中文映射、30 ms 攒批、文本/HEX、状态行；拔 CH340 探测 | 提交信息 / §6.6.11 |
+| v2.66 `dd22676` | COM5 | 时间戳 + 1 s 轮询拔出探测补强 | 提交信息 / §6.6.12 |
+
+**据此更正三处表述**（原文保留，不回溯改写历史定盘）：
+
+| 位置 | 原文说法 | 更正 |
+|---|---|---|
+| §6.6.13 定盘 5 / 边界 | 「去 `continue` 须三后端真机串口 tick / DWT 计数验收后再收口」 | J-Link@F407 `--run` 在 v2.48 已真机通过；未验的只是 **pyOCD 后端断连语义**，不是三后端都没验 |
+| §6.6.14 边界分析 / 验收 | 「真接线依赖未真机验收的 breakOnMain / resume 语义」「真机留项 = 三后端 `--run` 确认 resume」 | 同上；`breakOnMain` 是 QtC 侧行为，与后端 resume 是两件事，不应捆在一起当「未验收」 |
+| §6.6.16 本版定位 / §6.6.16.2 | 「A2/A3/A5 剩余项全部卡在唯一真机事实、没有板子就不盲改」+ 整份验收手册 | 重复造轮子。§6.6.16.2 **降级为复核清单（非待办）**；12 MHz 晶振也不是本版发现（v2.64 已记录） |
+
+**本轮（2026-11-15）新增真机事实**（用户授权直连板子后实测，证据在 `build/hw_*.log`；**代码修复按用户选择已回滚，未落地**）：
+
+1. **pyOCD 0.46.1 的 `--target` 要用 pack 里的器件名** `STM32F103ZE`；传订购型号 `STM32F103ZET6` 直接 `Target type … not recognized`（exit 2），`pyocd list --targets --pack <Keil.STM32F1xx_DFP.2.4.0.pack>` 才会列出 `stm32f103ze`。与项目 M38「订购型号 vs 器件名」的既有结论一致，但 CLI 的 `--target` 是透传、没做转换 —— 记为**使用约束**，待决定是否接线。
+2. **`--run` 判据仍有残留缺陷**：pyOCD attach 到运行中的目标时 gdb 不打 `Remote debugging using`，只打 `Resetting target with halt` / `Loading section` / `Transfer rate`。`evaluateFlashRun()` 只认前者 → 烧录成功且目标全速在跑，CLI 仍报 `NoEvidence` 返回 3。**这是真机复现的真实缺陷**；修复方案（连接证据放宽为 server 交互回显集合）已验证可离线断言，按用户选择回滚，留在待办。
+3. **pyOCD 断连后目标确实 resume**：DWT CYCCNT 连续递增（`0x181bf004 → 0x181c7555 → 0x181cfa31 → 0x181d6e98`；detach 实验 `0x02f2cffc → 0x02f361fc → 0x02f3dfca → 0x02f4664e`）。
+4. **`detach` 可替代阻塞式 `continue`**：gdb `-batch` 3.3 s 正常退出（`[Inferior 1 (Remote target) detached]`），杀掉 server 后 CYCCNT 仍递增。这是 **pyOCD 单后端**结论；J-Link 侧 `--run` 另由 v2.48 覆盖，OpenOCD 本轮未复验。
+5. **COM5 说明**：本会话用 .NET `System.IO.Ports.SerialPort` 打开 COM5 报「连到系统上的设备没有发挥作用」，COM3/COM4 正常；用户确认 **QtC 未打开**（不存在端口占用），项目 `QSerialPort` 侧串口调试正常。这是**工具/API 差异，原因未定位**，不作为硬件问题或功能缺陷记录。本轮判据一律用 DWT CYCCNT，不依赖串口。
+
+**板子状态**：本轮曾把 F103 Flash 刷成 12M×6 测试固件，随后已用 `Documents/stmfze555555/build/debug/` 的 `boot.hex` + `stmfze555555.hex` + `app_b.hex` 刷回；三分区向量表读回与 hex 逐字节一致（`0x080003cd` / `0x0800c7fd` / `0x080427fd`）。
 
 ### 6.7 IDE 集成点清单（20.0.2 版）
 
