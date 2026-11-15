@@ -239,6 +239,24 @@ QStringList splitCompleteLines(QString &buffer);
 // 抽成自由函数是为了能直接拿"日志里出现别的数字"的样例去测。
 int parseListeningPort(const QString &line);
 
+// v2.69（评审 A4 / P1）：调试服务器输出改成字节层缓冲 + 严格 UTF-8 解码。
+// 旧实现 `m_outBuffer += QString::fromLocal8Bit(readAllStandardOutput())` 有两个病：
+// ① server 侧 PYTHONIOENCODING 已钉 utf-8，却按 zh-CN 的 GBK 解码 → 中文路径/错误行乱码；
+// ② QProcess 按块投递，一个 UTF-8 汉字可能被切成两半，简单换 fromUtf8 只会把
+//    "全乱码"变成"偶发乱码"。所以先在字节层攒到完整行，再整行解码。
+struct DecodedServerLine
+{
+    QString text;
+    bool usedUtf8 = true;   // false = 非法 UTF-8，已回退本地代码页
+};
+
+// 按 '\n' 切出完整行（剥 '\r'），没切完的尾巴留在 buffer 等下一块。
+QList<QByteArray> splitCompleteByteLines(QByteArray &buffer);
+
+// 严格 UTF-8 往返校验；非法序列回退 QString::fromLocal8Bit（J-Link / OpenOCD
+// 可能仍按本地代码页输出）。纯函数，可离线断言。
+DecodedServerLine decodeServerLine(const QByteArray &lineBytes);
+
 class DebugServerSupervisor : public QObject
 {
     Q_OBJECT
@@ -275,7 +293,8 @@ private:
     int m_readyTimeoutMs = 15000;
     QString m_lastError;
     QStringList m_log;
-    QString m_outBuffer;      // 上一次没切完的半行
+    QByteArray m_outBytes;    // 上一次没切完的半行（字节层，防 UTF-8 字符被切断）
+    bool m_loggedDecoderFallback = false;   // 解码器回退只提示一次，别刷屏
     bool m_readyEmitted = false;
     bool m_stopping = false;
 };

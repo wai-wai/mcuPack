@@ -45,4 +45,8 @@ private slots:
 
     // v2.68（评审 A3 / P1）：F5 连接命令序列真接线 + 逐字节回归基线
     void f5ConnectCommandsHonourProjectSettings();
+
+    // v2.69（评审 A4 / P1）：日志解码与字节层行缓冲
+    void serverLogDecodesUtf8AndFallsBack();
+    void byteLineBufferKeepsMultibyteIntact();
 };

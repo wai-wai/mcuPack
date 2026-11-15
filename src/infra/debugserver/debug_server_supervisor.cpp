@@ -637,6 +637,73 @@ QStringList splitCompleteLines(QString &buffer)
     return lines;
 }
 
+namespace {
+
+// v2.69（评审 A5）：QProcess::execute(taskkill …) 没有超时，taskkill 卡住时整条
+// 回收链就悬在调用线程上。改成 QProcess 对象 + 有界 waitForFinished。
+bool killProcessTreeBounded(qint64 pid, int waitMs)
+{
+#ifdef Q_OS_WIN
+    if (pid <= 0)
+        return false;
+    const QString taskkill = QDir::fromNativeSeparators(
+        qEnvironmentVariable("SystemRoot", QStringLiteral("C:\\Windows"))
+        + QStringLiteral("/System32/taskkill.exe"));
+    QProcess killer;
+    killer.setProcessChannelMode(QProcess::MergedChannels);
+    killer.start(taskkill, {QStringLiteral("/F"), QStringLiteral("/T"),
+                            QStringLiteral("/PID"), QString::number(pid)});
+    if (!killer.waitForStarted(300))
+        return false;
+    if (!killer.waitForFinished(waitMs)) {
+        killer.kill();
+        killer.waitForFinished(200);
+        return false;
+    }
+    return true;
+#else
+    Q_UNUSED(pid);
+    Q_UNUSED(waitMs);
+    return false;
+#endif
+}
+
+} // namespace
+
+// v2.69（评审 A4）：字节层切行，保证一个多字节字符不会跨块被劈开。
+QList<QByteArray> splitCompleteByteLines(QByteArray &buffer)
+{
+    QList<QByteArray> lines;
+    int pos;
+    while ((pos = buffer.indexOf('\n')) >= 0) {
+        QByteArray line = buffer.left(pos);
+        buffer.remove(0, pos + 1);
+        if (line.endsWith('\r'))
+            line.chop(1);
+        lines << line;
+    }
+    return lines;
+}
+
+DecodedServerLine decodeServerLine(const QByteArray &lineBytes)
+{
+    DecodedServerLine out;
+    // UTF-8 BOM 是编码标志不是正文：QString::fromUtf8 会把它消费掉，直接做往返校验
+    // 会把一条合法 UTF-8 行误判成非法、错回退到 GBK。显式剥掉再判，正文仍走 UTF-8。
+    static const QByteArray kBom("\xEF\xBB\xBF", 3);
+    const QByteArray bytes = lineBytes.startsWith(kBom) ? lineBytes.mid(3) : lineBytes;
+    const QString utf8 = QString::fromUtf8(bytes);
+    // 往返校验：非法序列会被替换成 U+FFFD，再编码回去就对不上原始字节。
+    if (utf8.toUtf8() == bytes) {
+        out.text = utf8;
+        out.usedUtf8 = true;
+        return out;
+    }
+    out.text = QString::fromLocal8Bit(bytes);
+    out.usedUtf8 = false;
+    return out;
+}
+
 DebugServerSupervisor::DebugServerSupervisor(QObject *parent)
     : QObject(parent)
 {
@@ -658,6 +725,8 @@ bool DebugServerSupervisor::start(const DebugServerPlan &plan)
     stop();   // 单设备独占（§6.6.5）：同一探针不能同时挂两个 server
 
     m_log.clear();
+    m_outBytes.clear();          // v2.69：新会话不继承上一条半行
+    m_loggedDecoderFallback = false;
     m_readyEmitted = false;
     m_lastError.clear();
 
@@ -756,24 +825,17 @@ void DebugServerSupervisor::stop()
     m_stopping = true;
 
     if (proc->state() != QProcess::NotRunning) {
-        const qint64 pid = proc->processId();
-#ifdef Q_OS_WIN
-        // M40b：GDB server 常是个壳（cmd / python launcher 之类），杀壳子会留下真占探针的子进程。
-        // 用 taskkill /T 杀整棵树，再落到 QProcess 自己的 terminate/kill 兜底。
-        if (pid > 0) {
-            const QString taskkill = QDir::fromNativeSeparators(
-                qEnvironmentVariable("SystemRoot", QStringLiteral("C:\\Windows"))
-                + QStringLiteral("/System32/taskkill.exe"));
-            QProcess::execute(taskkill,
-                              {QStringLiteral("/F"), QStringLiteral("/T"),
-                               QStringLiteral("/PID"), QString::number(pid)});
-        }
-#endif
-        if (!proc->waitForFinished(3000)) {
+        // M40b：GDB server 常是个壳（cmd / python launcher 之类），杀壳子会留下真占探针的
+        // 子进程，所以先 taskkill /T 整棵树。v2.69（评审 A5）：QProcess::execute 没有超时，
+        // taskkill 卡住会把整条回收链挂在调用线程上；改成有界等待，三段窗口也从 6 s 收到
+        // 约 2.1 s。这里**仍保持同步回收**——CLI 退出前必须确认子进程没了，否则留孤儿
+        // （见 §6.6.15 的重新定性：IDE 侧未实例化本类，"冻结 GUI"的前提不成立）。
+        killProcessTreeBounded(proc->processId(), 500);
+        if (!proc->waitForFinished(800)) {
             proc->terminate();
-            if (!proc->waitForFinished(2000)) {
+            if (!proc->waitForFinished(500)) {
                 proc->kill();
-                proc->waitForFinished(1000);
+                proc->waitForFinished(300);
             }
         }
     }
@@ -798,11 +860,18 @@ void DebugServerSupervisor::pumpOutput()
 {
     if (!m_process)
         return;
-    m_outBuffer += QString::fromLocal8Bit(m_process->readAllStandardOutput());
-    const QStringList lines = splitCompleteLines(m_outBuffer);
-    for (const QString &line : lines) {
-        appendLog(line);
-        handleReadyLine(line);
+    // v2.69（评审 A4）：字节层攒到完整行再整行解码，别把跨块的 UTF-8 字符切坏。
+    // 旧的 QString 层行缓冲先解码再切行，一个汉字被切成两半就永久变成 U+FFFD。
+    m_outBytes += m_process->readAllStandardOutput();
+    for (const QByteArray &raw : splitCompleteByteLines(m_outBytes)) {
+        const DecodedServerLine decoded = decodeServerLine(raw);
+        appendLog(decoded.text);
+        if (!decoded.usedUtf8 && !m_loggedDecoderFallback) {
+            m_loggedDecoderFallback = true;
+            appendLog(QStringLiteral(
+                "[log] 调试服务器输出不是 UTF-8，本会话按本地代码页解码"));
+        }
+        handleReadyLine(decoded.text);
     }
 }
 
@@ -837,17 +906,10 @@ void DebugServerSupervisor::finishFailure(const QString &reason)
         QProcess *proc = m_process;
         m_process = nullptr;
         m_stopping = true;
-        const qint64 pid = proc->processId();
-#ifdef Q_OS_WIN
-        if (pid > 0 && proc->state() != QProcess::NotRunning) {
-            const QString taskkill = QDir::fromNativeSeparators(
-                qEnvironmentVariable("SystemRoot", QStringLiteral("C:\\Windows"))
-                + QStringLiteral("/System32/taskkill.exe"));
-            QProcess::execute(taskkill, {QStringLiteral("/F"), QStringLiteral("/T"),
-                                         QStringLiteral("/PID"), QString::number(pid)});
-        }
-#endif
-        proc->waitForFinished(1000);
+        // v2.69（评审 A5）：与 stop() 同一套有界回收，失败路径不再单独留一个无超时的 execute
+        if (proc->state() != QProcess::NotRunning)
+            killProcessTreeBounded(proc->processId(), 500);
+        proc->waitForFinished(500);
         proc->deleteLater();
         m_stopping = false;
     }

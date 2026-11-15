@@ -778,5 +778,74 @@ void TestDebugServer::f5ConnectCommandsHonourProjectSettings()
     QVERIFY(buildF5ConnectCommands(upper).contains(QStringLiteral("monitor flash erase")));
 }
 
+// v2.69（评审 A4 / P1）：PYTHONIOENCODING 已钉 utf-8，旧实现却按本地代码页解码；
+// 而 QProcess 按块投递会把一个汉字切成两半。抽成纯函数后两项都能离线钉死。
+void TestDebugServer::serverLogDecodesUtf8AndFallsBack()
+{
+    using McuPack::Infra::DecodedServerLine;
+    using McuPack::Infra::decodeServerLine;
+
+    // 合法 UTF-8（含中文路径）→ 原样，走 UTF-8
+    const QByteArray utf8 =
+        QStringLiteral("[pyocd] 打开工程 E:/工程/固件.elf").toUtf8();
+    const DecodedServerLine a = decodeServerLine(utf8);
+    QVERIFY(a.usedUtf8);
+    QCOMPARE(a.text, QString::fromUtf8(utf8));
+
+    // 纯 ASCII 是 UTF-8 的子集，不能误判成回退
+    const DecodedServerLine b =
+        decodeServerLine(QByteArray("GDB server listening on port 3333"));
+    QVERIFY(b.usedUtf8);
+    QCOMPARE(b.text, QStringLiteral("GDB server listening on port 3333"));
+
+    // GBK 的「中文」= D6 D0 CE C4：不是合法 UTF-8 → 回退本地代码页，且不留替换字符
+    const QByteArray gbk = QByteArray::fromHex("D6D0CEC4");
+    const DecodedServerLine c = decodeServerLine(gbk);
+    QVERIFY(!c.usedUtf8);
+    QCOMPARE(c.text, QString::fromLocal8Bit(gbk));
+    QVERIFY(!c.text.contains(QChar(0xFFFD)));
+
+    // BOM 是合法 UTF-8 标志：fromUtf8 会消费它，实现须显式剥离后再做往返校验，
+    // 否则会把合法行误判成非法、错回退到 GBK（本轮门禁真实抓到过）
+    const DecodedServerLine d =
+        decodeServerLine(QByteArray::fromHex("EFBBBF") + QByteArray("ok"));
+    QVERIFY(d.usedUtf8);
+    QCOMPARE(d.text, QStringLiteral("ok"));
+}
+
+void TestDebugServer::byteLineBufferKeepsMultibyteIntact()
+{
+    using McuPack::Infra::decodeServerLine;
+    using McuPack::Infra::splitCompleteByteLines;
+
+    // 把一个 UTF-8 汉字（3 字节）从中间劈开，模拟 QProcess 的两次投递
+    const QByteArray full =
+        QStringLiteral("GDB server 中文 listening on port 3333\r\n").toUtf8();
+    const int cutAt = full.indexOf("\xE4\xB8\xAD") + 2;   // 「中」的前两字节
+    QVERIFY(cutAt > 2);
+
+    QByteArray buffer = full.left(cutAt);
+    QCOMPARE(splitCompleteByteLines(buffer).size(), 0);
+    QCOMPARE(buffer, full.left(cutAt));   // 尾巴必须留着，不能提前解码
+
+    buffer += full.mid(cutAt);
+    const QList<QByteArray> lines = splitCompleteByteLines(buffer);
+    QCOMPARE(lines.size(), 1);
+    QVERIFY(buffer.isEmpty());
+    QVERIFY(!lines.first().endsWith('\r'));   // CRLF 要剥掉
+    const auto decoded = decodeServerLine(lines.first());
+    QVERIFY(decoded.usedUtf8);
+    QVERIFY(decoded.text.contains(QStringLiteral("中文")));
+    QCOMPARE(McuPack::Infra::parseListeningPort(decoded.text), 3333);
+
+    // 一次到达多行 + 末尾半行：只吐完整行，尾巴留到下一块
+    QByteArray multi("first\nsecond\r\nthird");
+    const QList<QByteArray> got = splitCompleteByteLines(multi);
+    QCOMPARE(got.size(), 2);
+    QCOMPARE(got.at(0), QByteArray("first"));
+    QCOMPARE(got.at(1), QByteArray("second"));
+    QCOMPARE(multi, QByteArray("third"));
+}
+
 QTEST_GUILESS_MAIN(TestDebugServer)
 #include "test_debugserver.moc"
