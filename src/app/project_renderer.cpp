@@ -14,6 +14,8 @@
 #include <QStringList>
 #include <QVector>
 
+#include <algorithm>
+
 namespace McuPack::App::ProjectRenderer {
 
 const QString kCrLf = QStringLiteral("\r\n");
@@ -1612,22 +1614,59 @@ QString cmakeListsSource(const QString &projectName, const QStringList &defines,
     return out.join(kCrLf) + kCrLf;
 }
 
-// M70-④：多 target 顶层 CMakeLists——boot / app_a / app_b 三个可执行目标。
+// M70-④ / v2.66 泛化：多 target 顶层 CMakeLists——N boot + M app 个可执行目标。
 // 结构与单 target 版同源：生成物显式列表、用户区 glob（CONFIGURE_DEPENDS）、
 // 后缀钉 .elf（target 属性才作数，见单 target 版注释）、objcopy 后处理。
 // 链接脚本不走 preset 的 MCU_LD_SCRIPT（那会把一份 ld 挂到全局链接参数），
 // 每个 target 用 target_link_options 挂自己的 ld/<target>.ld。
+QVector<MultiTargetSpec> multiTargetSpecs(const Domain::PartitionLayout &layout)
+{
+    // BOOT/App 分组，各自按起始地址排序（行序/地址序约定，与 UI 一致）
+    QVector<QPair<quint32, const Domain::MemoryPartition *>> boots;
+    QVector<QPair<quint32, const Domain::MemoryPartition *>> apps;
+    for (const Domain::MemoryPartition &p : layout.partitions) {
+        if (p.kind == Domain::PartitionKind::Boot)
+            boots << qMakePair(p.start, &p);
+        else if (p.kind == Domain::PartitionKind::App)
+            apps << qMakePair(p.start, &p);
+    }
+    auto byStart = [](const auto &a, const auto &b) { return a.first < b.first; };
+    std::stable_sort(boots.begin(), boots.end(), byStart);
+    std::stable_sort(apps.begin(), apps.end(), byStart);
+
+    QVector<MultiTargetSpec> specs;
+    for (int i = 0; i < boots.size(); ++i) {
+        MultiTargetSpec s;
+        s.isBoot = true;
+        s.partitionName = boots.at(i).second->name;
+        s.slotName = Domain::PartitionLayoutValidator::regionName(s.partitionName);
+        s.target = boots.size() == 1 ? QStringLiteral("boot")
+                                     : QStringLiteral("boot_%1")
+                                           .arg(QLatin1Char('a' + i));
+        specs << s;
+    }
+    for (int i = 0; i < apps.size(); ++i) {
+        MultiTargetSpec s;
+        s.isBoot = false;
+        s.partitionName = apps.at(i).second->name;
+        s.slotName = Domain::PartitionLayoutValidator::regionName(s.partitionName);
+        s.target = QStringLiteral("app_%1").arg(QLatin1Char('a' + i));
+        specs << s;
+    }
+    return specs;
+}
+
 QString cmakeListsMultiTargetSource(const QString &projectName, const QStringList &defines,
                                     const QStringList &extraIncludeDirs,
                                     const QStringList &bootExtraSources,
                                     const QStringList &appExtraSources,
-                                    const QStringList &slotNames, bool cpp,
+                                    const QVector<MultiTargetSpec> &targets, bool cpp,
                                     const QString &gccDir)
 {
     QStringList out;
     out << QStringLiteral("# 由 McuPack 生成，请勿手改（重新生成会覆盖）");
-    out << QStringLiteral("# M70-④ 多 target：boot = 引导（跳转样板 + 运行期表），");
-    out << QStringLiteral("# app_a / app_b = 同一份应用源码各链一次（分别落在两个 App 槽基址）");
+    out << QStringLiteral("# M70-④ 多 target：boot* = 引导（跳转样板 + 运行期表），");
+    out << QStringLiteral("# app_* = 同一份应用源码各链一次（分别落在各自 App 槽基址）");
     out << QStringLiteral("cmake_minimum_required(VERSION 3.20)");
     // 与单 target 版同理：工具链 + MCU_GCC_DIR 兜底必须在 project() 之前
     // （kit 默认构建配置两者都不带，探测期平台误判 Windows-GNU 会挂）。
@@ -1666,13 +1705,23 @@ QString cmakeListsMultiTargetSource(const QString &projectName, const QStringLis
     out << QStringLiteral("    src/system_clock.c");
     out << QStringLiteral("    src/syscalls.c");
     out << QStringLiteral(")");
-    for (const QString &t : { QStringLiteral("boot"), QStringLiteral("app_a"),
-                              QStringLiteral("app_b") }) {
-        const bool isBoot = t == QLatin1String("boot");
-        // v2.61 ⑥：每 target 一条槽名编译定义（boot→BOOT 分区名、app_a/app_b→两个
-        // App 分区名）——同一份 src/app/main.c 编进两个槽，tick 打印带槽名才分得清
-        const int slotIndex = isBoot ? 0 : (t == QLatin1String("app_a") ? 1 : 2);
-        const QString slotName = slotNames.value(slotIndex);
+    // 主应用 = 第一个 app 目标：输出名 = 工程名（A1：IDE 侧 Run/Debug 的
+    // buildKey/产物定位按 <projectName>.elf 找，F5 零适配）；其余保持自己的名字
+    QString mainAppTarget;
+    for (const MultiTargetSpec &s : targets) {
+        if (!s.isBoot) {
+            mainAppTarget = s.target;
+            break;
+        }
+    }
+    QStringList targetNames;
+    for (const MultiTargetSpec &s : targets)
+        targetNames << s.target;
+    for (const MultiTargetSpec &spec : targets) {
+        const QString &t = spec.target;
+        const bool isBoot = spec.isBoot;
+        // v2.61 ⑥：每 target 一条槽名编译定义（各指各的分区名）——同一份
+        // src/app/main.c 编进多个槽，tick 打印带槽名才分得清
         out << QStringLiteral("add_executable(%1").arg(t);
         if (isBoot) {
             out << QStringLiteral("    src/boot/main.%1").arg(cpp ? QStringLiteral("cpp")
@@ -1693,25 +1742,23 @@ QString cmakeListsMultiTargetSource(const QString &projectName, const QStringLis
         }
         out << QStringLiteral("    ${MCU_SHARED_SOURCES}");
         out << QStringLiteral(")");
-        // A1：IDE 侧 Run/Debug 的 buildKey/产物定位按工程名找 <projectName>.elf
-        //（mcurunconfigurationfactory 只认这个口径）——app_a 即主应用，输出名直接用
-        // 工程名，F5 零适配接上；boot/app_b 保持自己的名字（OTA 对话框按 app_b.bin 预填）
-        if (t == QLatin1String("app_a"))
+        if (t == mainAppTarget)
             out << QStringLiteral("set_target_properties(%1 PROPERTIES SUFFIX \".elf\" OUTPUT_NAME \"%2\")")
                     .arg(t, projectName);
         else
             out << QStringLiteral("set_target_properties(%1 PROPERTIES SUFFIX \".elf\")").arg(t);
         out << QStringLiteral("target_link_options(%1 PRIVATE -T \"${CMAKE_CURRENT_SOURCE_DIR}/ld/%1.ld\")")
                 .arg(t);
-        if (!slotName.isEmpty()) {
+        if (!spec.slotName.isEmpty()) {
             // CMake 的带引号宏惯用法（\\\" 进 CMake 字面量）：gcc 收到 -DNAME="值"，
             // 宏值带引号，main.c 里 "[" MCUPACK_SLOT_NAME "]" 才是合法字符串拼接
             out << QStringLiteral("target_compile_definitions(%1 PRIVATE MCUPACK_SLOT_NAME=\\\"%2\\\")")
-                    .arg(t, slotName);
+                    .arg(t, spec.slotName);
         }
         out << QString();
     }
-    out << QStringLiteral("foreach(t boot app_a app_b)");
+    out << QStringLiteral("set(MCU_TARGETS %1)").arg(targetNames.join(QLatin1Char(' ')));
+    out << QStringLiteral("foreach(t ${MCU_TARGETS})");
     out << QStringLiteral("    target_include_directories(${t} PRIVATE");
     out << QStringLiteral("        ${CMAKE_CURRENT_SOURCE_DIR}/include");
     for (const QString &dir : extraIncludeDirs) {

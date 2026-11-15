@@ -661,8 +661,9 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
         }
     }
 
-    // M70-④：布局含 BOOT + 恰好两个 App 分区 → 单工程多 target（boot/app_a/app_b），
-    // 用户只改 src/boot/ 与 src/app/ 两套源码目录；启动镜像下拉的语义被三目标取代。
+    // M70-④ / v2.66 泛化定盘：多 target = 出现第二个 BOOT 或第二个 App
+    //（双 bank 引导 / 双 App OTA）；恰好 1 BOOT + 1 App 保持「分区单镜像」
+    //（PartitionedSingle：单 target、启动镜像下拉有语义、src/user 不迁移）。
     bool multiTarget = false;
     if (!req.partitions.isEmpty()) {
         int bootCount = 0;
@@ -673,7 +674,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
             else if (p.kind == Domain::PartitionKind::App)
                 ++appCount;
         }
-        multiTarget = bootCount >= 1 && appCount == 2;
+        multiTarget = bootCount >= 1 && appCount >= 1 && (bootCount > 1 || appCount > 1);
     }
 
     QString mainSrc;
@@ -756,40 +757,23 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
             l.activeImage = active;
             return l;
         };
-        QString bootName;
-        QVector<QString> appNames;
-        for (const auto &p : req.partitions.partitions) {
-            if (p.kind == Domain::PartitionKind::Boot && bootName.isEmpty())
-                bootName = p.name;
-            else if (p.kind == Domain::PartitionKind::App)
-                appNames.append(p.name);
-        }
+        // v2.66 泛化：每 BOOT/App 分区一个 target（boot|boot_a|boot_b / app_a|app_b）
+        const QVector<ProjectRenderer::MultiTargetSpec> specs =
+            ProjectRenderer::multiTargetSpecs(req.partitions);
         QString ldError;
-        const QString bootLd = Domain::LdScriptBuilder::buildForLayout(
-            *dev, layoutFor(bootName), &ldError, req.stackSize, req.heapSize,
-            ramSizeOverride, useRam2);
-        const QString appALd = Domain::LdScriptBuilder::buildForLayout(
-            *dev, layoutFor(appNames.at(0)), &ldError, req.stackSize, req.heapSize,
-            ramSizeOverride, useRam2);
-        const QString appBLd = Domain::LdScriptBuilder::buildForLayout(
-            *dev, layoutFor(appNames.at(1)), &ldError, req.stackSize, req.heapSize,
-            ramSizeOverride, useRam2);
-        if (bootLd.isEmpty() || appALd.isEmpty() || appBLd.isEmpty()) {
-            res.message = QStringLiteral("生成链接脚本失败：%1").arg(ldError);
-            return res;
+        for (const auto &spec : specs) {
+            const QString ld = Domain::LdScriptBuilder::buildForLayout(
+                *dev, layoutFor(spec.partitionName), &ldError, req.stackSize, req.heapSize,
+                ramSizeOverride, useRam2);
+            if (ld.isEmpty()) {
+                res.message = QStringLiteral("生成链接脚本失败：%1").arg(ldError);
+                return res;
+            }
+            files.append({QStringLiteral("ld/") + spec.target + QStringLiteral(".ld"), ld});
         }
-        files.append({QStringLiteral("ld/boot.ld"), bootLd});
-        files.append({QStringLiteral("ld/app_a.ld"), appALd});
-        files.append({QStringLiteral("ld/app_b.ld"), appBLd});
         mainPath = QStringLiteral("src/app/main.") + mainExt;
-        // v2.61 ⑥：每 target 一条槽名编译定义（regionName 归一大写，与分区表/宏
-        // 里的名字同形；用布局真名，不假设叫 OTA_A/OTA_B）
-        QStringList slotNames;
-        slotNames << Domain::PartitionLayoutValidator::regionName(bootName)
-                  << Domain::PartitionLayoutValidator::regionName(appNames.at(0))
-                  << Domain::PartitionLayoutValidator::regionName(appNames.at(1));
         cmakeLists = ProjectRenderer::cmakeListsMultiTargetSource(
-            projectName, defines, extraIncludeDirs, bootExtraSources, extraSources, slotNames,
+            projectName, defines, extraIncludeDirs, bootExtraSources, extraSources, specs,
             req.cpp, req.gccDir);
         // boot 的 main 单独落 src/boot/main.c（C++ 变体随 mainExt，M49）
         files.append({QStringLiteral("src/boot/main.") + mainExt,
@@ -1010,10 +994,21 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
     tool[QStringLiteral("capabilities")] = QJsonArray::fromStringList(tcReport.capabilities);
     root[QStringLiteral("toolchain")] = tool;
     QJsonObject ldObj;
-    // M70-④：多 target 无单一 script——留档给 boot.ld（三份 ld 都在 ld/ 下，
-    // 各 target 由 CMakeLists 的 target_link_options 各挂各的）
+    // M70-④ / v2.66：多 target 无单一 script——留档给第一个 boot target 的 ld
+    //（1 boot → boot.ld；2 boot → boot_a.ld，与 ld/ 下产物一致，各 target 由
+    // CMakeLists 的 target_link_options 各挂各的）
+    QString archiveBootLd = QStringLiteral("boot.ld");
+    if (multiTarget) {
+        const auto specs = ProjectRenderer::multiTargetSpecs(req.partitions);
+        for (const auto &s : specs) {
+            if (s.isBoot) {
+                archiveBootLd = s.target + QStringLiteral(".ld");
+                break;
+            }
+        }
+    }
     ldObj[QStringLiteral("script")] = QStringLiteral("ld/%1").arg(multiTarget
-                                                                      ? QStringLiteral("boot.ld")
+                                                                      ? archiveBootLd
                                                                       : ldName);
     ldObj[QStringLiteral("stackSize")] = static_cast<double>(req.stackSize);
     ldObj[QStringLiteral("heapSize")] = static_cast<double>(req.heapSize);

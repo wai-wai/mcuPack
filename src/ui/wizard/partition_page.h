@@ -50,7 +50,10 @@ public:
 private:
     enum Preset { PresetSingle = 0, PresetBootAppParam = 1, PresetOta = 2 };
 
+    void addRowAt(int row, const QString &name, Domain::PartitionKind kind, quint32 start,
+                  quint32 sizeKb);
     void addRow(const QString &name, Domain::PartitionKind kind, quint32 start, quint32 sizeKb);
+    void moveRow(int from, int to);
     void removeSelectedRows();
     void applyPreset(int preset);
     void setActiveImage(const QString &name);
@@ -64,20 +67,20 @@ public:
     // 表格是单一数据来源——条上的编辑只回写表格单元格，重绘快照每次都从表格
     // 现状取；合法性仍由 PartitionLayoutValidator 把关。
     void applyEdgeMove(int row, bool startEdge, quint32 addr);
-    // M70-⑤-b：编辑一处后全表联动重排（非参数行紧贴、参数区贴顶）
+    // M70-⑤-b：编辑一处后全表联动重排（行序 = 地址序，逐行紧贴）
     void relayoutFrom(int changedRow);
+    // v2.66：按类型添加分区（自动落位、BOOT≤2/App≤2 上限）。「添加分区」按钮
+    // 弹类型菜单后走到这里；公开给测试直调（QMenu::exec 无法脱机自动化）。
+    // false = 被拒绝（超上限/剩余空间不足），原因写进状态行。
+    bool addPartition(Domain::PartitionKind kind);
 
 public:
     // v2.61 ⑦「调整分区」对话框：清表后逐行还原已有布局（含启动镜像）——
     // 向导页本来只从空表/预设出发，对话框要的是"从工程现状出发"。
     void loadLayout(const Domain::PartitionLayout &layout);
-    // 结构锁死：隐藏增删/预设按钮、禁用启动镜像下拉与名字/类型列——只留几何
-    // 编辑（容量/拖动；起始列是派生值恒只读）。分区数量与类型变化 = 工程形态
-    // 变化，不在本对话框。
+    // 结构锁死：隐藏删除/预设按钮、禁用启动镜像下拉与名字/类型列——几何编辑
+    // （容量/拖动/行重排）与「添加分区」（三类型，BOOT≤2/App≤2 上限）仍开放。
     void setStructureLocked(bool locked);
-    // L4 方案 A：锁结构下仍开放「添加分区」，但新分区只能是参数区（贴顶）——
-    // 1 BOOT + 2 App + N 参数区，多 target 语义不变；升级/调整对话框用。
-    void setParamOnlyAdd(bool paramOnly);
     // v2.61 ⑦：按工程存档预填 RAM 覆写与第二 RAM 块（调整分区对话框只读展示，
     // ld 重建参数以 mcu_project.json 存档为准，与页面值无关）。
     void setRamPreset(quint32 ramSizeOverrideBytes, bool useRam2);
@@ -92,6 +95,8 @@ private:
     QCheckBox *m_ram2Enabled = nullptr;  // M64-⑤
     QPushButton *m_add = nullptr;
     QPushButton *m_remove = nullptr;
+    QPushButton *m_moveUp = nullptr;
+    QPushButton *m_moveDown = nullptr;
     QVector<QPushButton *> m_presets;
     QLabel *m_state = nullptr;
 
@@ -99,7 +104,6 @@ private:
     bool m_hasDevice = false;
     bool m_layoutOk = true;
     bool m_structureLocked = false;
-    bool m_paramOnlyAdd = false;
 };
 
 } // namespace McuPack::Ui

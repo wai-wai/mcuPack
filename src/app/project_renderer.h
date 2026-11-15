@@ -116,18 +116,31 @@ QString cmakeListsSource(const QString &projectName, const QStringList &defines,
                          const QString &slotName = {}, bool cpp = false,
                          const QString &gccDir = {});
 
-// M70-④：boot+app 单工程多 target（布局含 BOOT + 恰两个 App 分区时启用）。
-// 三目标 boot / app_a / app_b：boot 链 BOOT 分区（跳转样板 + 运行期表三件套），
-// app_a / app_b 是同一份 app 源码各链一次（每 App 分区一份链接脚本）。
+// M70-④ / v2.66 泛化：boot+app 单工程多 target（布局含 ≥1 BOOT 且 ≥1 App 时启用）。
+// 每 BOOT/App 分区一个可执行目标：boot 链 BOOT 分区（跳转样板 + 运行期表三件套），
+// app 各链一次（每分区一份链接脚本，同一份 app 源码）。
 // 用户只改 src/boot/ 与 src/app/ 两个源码目录（glob 自动收编）。
-// slotNames：{boot, app_a, app_b} 各自的分区名——每 target 一条
-// MCUPACK_SLOT_NAME 编译定义（v2.61 ⑥，同代码双槽串口一眼分槽）。
 // cpp：C++ 变体（M49）——同 cmakeListsSource。
+
+// 多 target 规格：一个可执行目标的全部事实
+struct MultiTargetSpec
+{
+    QString target;        // CMake target 名：boot / boot_a / boot_b / app_a / app_b
+    bool isBoot = false;
+    QString partitionName; // 分区名原样（ld 的 ACTIVE anchor / activeImage 匹配用）
+    QString slotName;      // regionName 归一大写（MCUPACK_SLOT_NAME 编译定义用）
+};
+
+// 依据布局生成 target 列表（BOOT/App 分区各自按起始地址排序）：
+// 1 boot → boot；2 boot → boot_a/boot_b；1 app → app_a；2 app → app_a/app_b。
+// 第一个 app 目标即主应用（输出名 = 工程名，F5 零适配，A1 约定）。
+QVector<MultiTargetSpec> multiTargetSpecs(const Domain::PartitionLayout &layout);
+
 QString cmakeListsMultiTargetSource(const QString &projectName, const QStringList &defines,
                                     const QStringList &extraIncludeDirs,
                                     const QStringList &bootExtraSources,
                                     const QStringList &appExtraSources,
-                                    const QStringList &slotNames = {}, bool cpp = false,
+                                    const QVector<MultiTargetSpec> &targets, bool cpp = false,
                                     const QString &gccDir = {});
 
 // preset 的内核开关（-mcpu/-mfpu/-mfloat-abi/-mthumb）来自档案的 ProcessorProfile，

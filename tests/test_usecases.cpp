@@ -14,6 +14,7 @@
 #include "use_cases/render_project.h"
 #include "use_cases/run_selfcheck.h"
 #include "pack_report.h"
+#include "project_renderer.h"
 #include "rt_table.h"
 #include "use_cases/scan_devices.h"
 
@@ -83,6 +84,7 @@ private slots:
     void otaResolvesSlotsByRuntimeTable();
     void adjustPartitionsReadsFactsAndComputesFiles();
     void adjustPartitionsRejectsStructureAndBadGeometry();
+    void adjustPartitionsRewritesCMakeWhenTargetsChange();
 };
 
 void TestUseCases::createProjectReportsEntryFile()
@@ -606,7 +608,8 @@ void TestUseCases::adjustPartitionsReadsFactsAndComputesFiles()
     const Domain::DeviceDescriptor *device = dev.index.find(QStringLiteral("STM32F103ZE"));
     QVERIFY(device != nullptr);
     QString error;
-    const auto plan = App::computeAdjustPartitionsFiles(facts, *device, resizedParts(parts), &error);
+    const auto plan = App::computeAdjustPartitionsFiles(dir, facts, *device,
+                                                        resizedParts(parts), &error);
     QVERIFY(plan.has_value());
     QCOMPARE(plan->files.size(), 3);
     QCOMPARE(plan->files[0].relativePath, QStringLiteral("ld/adjtest.ld"));
@@ -627,7 +630,7 @@ void TestUseCases::adjustPartitionsReadsFactsAndComputesFiles()
     const App::AdjustPartitionsFacts multi = App::readAdjustPartitionsFacts(dir);
     QVERIFY(multi.ok);
     QVERIFY(multi.multiTarget);
-    const auto multiPlan = App::computeAdjustPartitionsFiles(multi, *device,
+    const auto multiPlan = App::computeAdjustPartitionsFiles(dir, multi, *device,
                                                              resizedParts(parts), &error);
     QVERIFY(multiPlan.has_value());
     QCOMPARE(multiPlan->files.size(), 5);
@@ -659,21 +662,23 @@ void TestUseCases::adjustPartitionsRejectsStructureAndBadGeometry()
     const App::AdjustPartitionsFacts facts = App::readAdjustPartitionsFacts(dir);
     QVERIFY(facts.ok);
 
-    // 分区数量变了 → 人话拒绝（结构变化要重新生成工程）
+    // 删分区 → 人话拒绝（v2.66：删除/改名/改类型仍要重新生成工程）
     QString error;
-    QVERIFY(!App::computeAdjustPartitionsFiles(facts, *device, parts.mid(0, 3), &error).has_value());
-    QVERIFY(error.contains(QStringLiteral("数量")));
+    QVERIFY(!App::computeAdjustPartitionsFiles(dir, facts, *device, parts.mid(0, 3),
+                                               &error).has_value());
+    QVERIFY(error.contains(QStringLiteral("删除")));
 
-    // 名字/类型变了 → 人话拒绝
+    // 名字/类型变了 → 人话拒绝（改名 = 旧名消失，按删除拦）
     QVector<App::OtaPartition> renamed = parts;
     renamed[2].name = QStringLiteral("OTA_C");
-    QVERIFY(!App::computeAdjustPartitionsFiles(facts, *device, renamed, &error).has_value());
-    QVERIFY(error.contains(QStringLiteral("名字/类型")));
+    QVERIFY(!App::computeAdjustPartitionsFiles(dir, facts, *device, renamed, &error).has_value());
+    QVERIFY(error.contains(QStringLiteral("删除")));
 
     // 几何非法（OTA_A 起始撞进 BOOT）→ 校验器拦
     QVector<App::OtaPartition> overlapped = parts;
     overlapped[1].start = 0x08001000u;
-    QVERIFY(!App::computeAdjustPartitionsFiles(facts, *device, overlapped, &error).has_value());
+    QVERIFY(!App::computeAdjustPartitionsFiles(dir, facts, *device, overlapped,
+                                               &error).has_value());
     QVERIFY(error.contains(QStringLiteral("不合法")));
 
     // 非 McuPack 工程 → facts 人话
@@ -681,6 +686,84 @@ void TestUseCases::adjustPartitionsRejectsStructureAndBadGeometry()
     const App::AdjustPartitionsFacts none = App::readAdjustPartitionsFacts(empty.path());
     QVERIFY(!none.ok);
     QVERIFY(none.error.contains(QStringLiteral("McuPack")));
+}
+
+// v2.66 泛化：新增 BOOT 分区 → boot target 改名（boot→boot_a）+ 新目标 boot_b
+// → CMakeLists.txt 重渲染 + mcu_project.json 的 link.script 同步
+void TestUseCases::adjustPartitionsRewritesCMakeWhenTargetsChange()
+{
+    QTemporaryDir root;
+    QVERIFY(root.isValid());
+    const QString dir = root.path();
+    QVector<App::OtaPartition> parts;
+    makeProjectTree(dir, true, &parts);
+    const App::DeviceIndexOutcome dev = App::loadDeviceIndex(miniPack());
+    const Domain::DeviceDescriptor *device = dev.index.find(QStringLiteral("STM32F103ZE"));
+    QVERIFY(device != nullptr);
+
+    // 先落一份真实形状的多 target CMakeLists（重渲染的输入必须像生成物）
+    Domain::PartitionLayout base;
+    base.activeImage = QStringLiteral("OTA_A");
+    for (const auto &p : parts) {
+        Domain::MemoryPartition mp;
+        mp.name = p.name;
+        mp.kind = p.kind == App::OtaPartitionKindBoot
+                      ? Domain::PartitionKind::Boot
+                      : p.kind == App::OtaPartitionKindParam ? Domain::PartitionKind::Param
+                                                             : Domain::PartitionKind::App;
+        mp.start = p.start;
+        mp.size = p.size;
+        base.partitions << mp;
+    }
+    const QVector<App::ProjectRenderer::MultiTargetSpec> baseSpecs =
+        App::ProjectRenderer::multiTargetSpecs(base);
+    const QString cmakeLists = App::ProjectRenderer::cmakeListsMultiTargetSource(
+        QStringLiteral("adjtest"), QStringList{QStringLiteral("MCU_DEF=1")},
+        QStringList{QStringLiteral("src")}, QStringList{QStringLiteral("src/partitions.c")},
+        QStringList{QStringLiteral("src/vendor.c")}, baseSpecs, false, QString());
+    QVERIFY(!cmakeLists.isEmpty());
+    {
+        QFile f(dir + QStringLiteral("/CMakeLists.txt"));
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+        f.write(cmakeLists.toUtf8());
+    }
+
+    // 新布局：OTA_B 缩 16K 让位，新增 BOOT2（boot）→ target 集变化
+    QVector<App::OtaPartition> next = parts;
+    next[2].size = 0x38000u;   // OTA_B 240K → 224K，尾部空出 16K
+    next.append({QStringLiteral("BOOT2"), App::OtaPartitionKindBoot,
+                 0x08078000u, 0x4000u});
+
+    QString error;
+    const auto plan = App::computeAdjustPartitionsFiles(dir,
+        App::readAdjustPartitionsFacts(dir), *device, next, &error);
+    QVERIFY2(plan.has_value(), qPrintable(error));
+
+    // target 集变化：ld 四份（boot_a/boot_b/app_a/app_b）+ CMakeLists 重渲染 + json
+    QStringList paths;
+    for (const auto &f : plan->files)
+        paths << f.relativePath;
+    QVERIFY(paths.contains(QStringLiteral("ld/boot_a.ld")));
+    QVERIFY(paths.contains(QStringLiteral("ld/boot_b.ld")));
+    QVERIFY(paths.contains(QStringLiteral("ld/app_a.ld")));
+    QVERIFY(paths.contains(QStringLiteral("ld/app_b.ld")));
+    QVERIFY(paths.contains(QStringLiteral("src/partitions.h")));
+    const int cmakeIdx = paths.indexOf(QStringLiteral("CMakeLists.txt"));
+    QVERIFY(cmakeIdx >= 0);
+    const QString newCMake = plan->files[cmakeIdx].text;
+    QVERIFY(newCMake.contains(QStringLiteral("add_executable(boot_a")));
+    QVERIFY(newCMake.contains(QStringLiteral("add_executable(boot_b")));
+    QVERIFY(newCMake.contains(QStringLiteral("add_executable(app_a")));
+    QVERIFY(newCMake.contains(QStringLiteral("add_executable(app_b")));
+    QVERIFY(newCMake.contains(QStringLiteral("set(MCU_TARGETS boot_a boot_b app_a app_b)")));
+    QVERIFY(newCMake.contains(QStringLiteral("MCUPACK_SLOT_NAME=\\\"BOOT2\\\"")));
+    QVERIFY(newCMake.contains(QStringLiteral("MCU_DEF=1")));          // 共享 defines 保留
+    QVERIFY(newCMake.contains(QStringLiteral("src/vendor.c")));        // app 额外源保留
+    QVERIFY(newCMake.contains(QStringLiteral("src/partitions.c")));    // boot 额外源保留
+
+    const int jsonIdx = paths.indexOf(QStringLiteral("mcupack/mcu_project.json"));
+    QVERIFY(jsonIdx >= 0);
+    QVERIFY(plan->files[jsonIdx].text.contains(QStringLiteral("ld/boot_a.ld")));
 }
 
 #include "test_usecases.moc"

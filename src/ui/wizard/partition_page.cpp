@@ -10,6 +10,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QPushButton>
 #include <QSpinBox>
 #include <QTableWidget>
@@ -50,6 +51,13 @@ PartitionPage::PartitionPage(QWidget *parent)
     m_add->setObjectName(QStringLiteral("partitionAdd"));
     m_remove = new QPushButton(tr("删除选中行"), this);
     m_remove->setObjectName(QStringLiteral("partitionRemove"));
+    // 行序 = 地址序（起始列是派生值）：上移/下移就是调整分区在 flash 里的位置
+    m_moveUp = new QPushButton(tr("上移"), this);
+    m_moveUp->setObjectName(QStringLiteral("partitionMoveUp"));
+    m_moveUp->setToolTip(tr("把选中分区在地址序里前移（起始地址更靠前）。"));
+    m_moveDown = new QPushButton(tr("下移"), this);
+    m_moveDown->setObjectName(QStringLiteral("partitionMoveDown"));
+    m_moveDown->setToolTip(tr("把选中分区在地址序里后移（起始地址更靠后）。"));
     const QVector<QPair<QString, int>> presets = {
         {tr("预设：单镜像"), PresetSingle},
         {tr("预设：Boot+App+Param"), PresetBootAppParam},
@@ -92,6 +100,8 @@ PartitionPage::PartitionPage(QWidget *parent)
     auto *btnRow = new QHBoxLayout;
     btnRow->addWidget(m_add);
     btnRow->addWidget(m_remove);
+    btnRow->addWidget(m_moveUp);
+    btnRow->addWidget(m_moveDown);
     btnRow->addStretch(1);
     for (QPushButton *btn : std::as_const(m_presets))
         btnRow->addWidget(btn);
@@ -114,103 +124,59 @@ PartitionPage::PartitionPage(QWidget *parent)
     root->addWidget(m_state);
 
     connect(m_add, &QPushButton::clicked, this, [this] {
-        // 无器件：没有代码区事实可依，维持旧行为——落基址 16K，合法性在选器件后校验
+        // 无器件：没有代码区事实可依，走 addPartition 的兜底路径（基址 16K）
         if (!m_hasDevice) {
-            for (int n = 1;; ++n) {
-                const QString candidate =
-                    n == 1 ? QStringLiteral("APP") : QStringLiteral("APP%1").arg(n);
-                bool taken = false;
-                for (int r = 0; r < m_table->rowCount(); ++r) {
-                    if (m_table->item(r, 0)->text().compare(candidate,
-                                                            Qt::CaseInsensitive) == 0) {
-                        taken = true;
-                        break;
-                    }
-                }
-                if (!taken) {
-                    addRow(candidate, Domain::PartitionKind::App, 0x08000000u, 16);
-                    break;
-                }
-            }
-            refreshState();
+            addPartition(Domain::PartitionKind::App);
             return;
         }
         const auto *code = m_device.codeMemory();
         if (!code || code->size == 0)
             return;
 
-        // L4 方案 A：自动落位——新分区紧贴最后一个非参数分区（参数区贴顶），
-        // 容量默认 16 KB、钳到剩余空间；剩余不足 1 KB 就拒绝。不再落到代码区
-        // 基址与 BOOT 重叠、等用户手改容量才联动。
-        struct Row
-        {
-            bool param = false;
-            quint32 start = 0;
-            quint32 sizeKb = 0;
-        };
-        QVector<Row> rows;
+        // v2.66 定盘：三类型菜单，BOOT ≤ 2 / App ≤ 2（OTA 双槽与引导双 bank
+        // 的语义上限），PARAM 不限。落位与上限判定统一在 addPartition(kind)。
+        int bootCount = 0;
+        int appCount = 0;
         for (int r = 0; r < m_table->rowCount(); ++r) {
-            Row row;
-            if (const auto *kc = qobject_cast<const QComboBox *>(m_table->cellWidget(r, 1)))
-                row.param = Domain::PartitionKind(kc->currentData().toInt())
-                            == Domain::PartitionKind::Param;
-            if (!m_table->item(r, 2))
+            const auto *kc = qobject_cast<const QComboBox *>(m_table->cellWidget(r, 1));
+            if (!kc)
                 continue;
-            QString hex = m_table->item(r, 2)->text().trimmed();
-            if (hex.startsWith(QLatin1String("0x"), Qt::CaseInsensitive))
-                hex.remove(0, 2);
-            row.start = hex.toUInt(nullptr, 16);
-            if (const auto *box = qobject_cast<const QSpinBox *>(m_table->cellWidget(r, 3)))
-                row.sizeKb = quint32(box->value());
-            rows << row;
+            switch (Domain::PartitionKind(kc->currentData().toInt())) {
+            case Domain::PartitionKind::Boot: ++bootCount; break;
+            case Domain::PartitionKind::App: ++appCount; break;
+            default: break;
+            }
         }
-        quint32 cursor = code->start;   // 最后一个非参数分区的终点
-        for (const Row &row : rows) {
-            if (!row.param)
-                cursor = row.start + row.sizeKb * 1024u;
-        }
-        quint32 effectiveLimit = code->start + code->size;   // 参数区贴顶后的下沿
-        for (const Row &row : rows) {
-            if (!row.param)
-                continue;
-            const quint32 pb = row.sizeKb * 1024u;
-            effectiveLimit = std::min(effectiveLimit,
-                                      pb >= code->size ? code->start
-                                                       : code->start + code->size - pb);
-        }
-        if (effectiveLimit <= cursor || effectiveLimit - cursor < 1024u) {
-            m_state->setText(tr("🟡 剩余空间不足 1 KB，无法新增分区（非参数区已用到 %1，"
-                                "上限 %2）——请先缩小某个分区。")
-                                 .arg(hexAddr(cursor), hexAddr(effectiveLimit)));
-            m_state->setStyleSheet(QStringLiteral("color:#b8860b;"));
+        QMenu menu(m_add);
+        auto *bootAct = menu.addAction(tr("boot 分区（最多 2 个）"));
+        auto *appAct = menu.addAction(tr("app 分区（最多 2 个）"));
+        auto *paramAct = menu.addAction(tr("param 分区（数量不限）"));
+        bootAct->setEnabled(bootCount < 2);
+        appAct->setEnabled(appCount < 2);
+        QAction *chosen = menu.exec(m_add->mapToGlobal(QPoint(0, m_add->height())));
+        if (!chosen)
             return;
-        }
-        quint32 sizeKb = std::min<quint32>(16u, (effectiveLimit - cursor) / 1024u);
-
-        // param-only（升级/调整对话框）：新分区只能是参数区，贴顶；自由模式默认 app
-        const bool paramOnly = m_paramOnlyAdd;
-        const quint32 start = paramOnly ? effectiveLimit - sizeKb * 1024u : cursor;
-        const QString base = paramOnly ? QStringLiteral("PARAM") : QStringLiteral("APP");
-        const Domain::PartitionKind kind = paramOnly ? Domain::PartitionKind::Param
-                                                     : Domain::PartitionKind::App;
-        for (int n = 1;; ++n) {
-            const QString candidate = n == 1 ? base : QStringLiteral("%1%2").arg(base).arg(n);
-            bool taken = false;
-            for (int r = 0; r < m_table->rowCount(); ++r) {
-                if (m_table->item(r, 0)->text().compare(candidate, Qt::CaseInsensitive) == 0) {
-                    taken = true;
-                    break;
-                }
-            }
-            if (!taken) {
-                addRow(candidate, kind, start, sizeKb);
-                break;
-            }
-        }
-        refreshState();
+        if (chosen == bootAct)
+            addPartition(Domain::PartitionKind::Boot);
+        else if (chosen == appAct)
+            addPartition(Domain::PartitionKind::App);
+        else
+            addPartition(Domain::PartitionKind::Param);
     });
 
     connect(m_remove, &QPushButton::clicked, this, [this] { removeSelectedRows(); });
+
+    // 行序 = 地址序：上移/下移即位置调整；移完整表重排（起始列自动重算）
+    connect(m_moveUp, &QPushButton::clicked, this, [this] {
+        const int r = m_table->currentRow();
+        if (r > 0)
+            moveRow(r, r - 1);
+    });
+    connect(m_moveDown, &QPushButton::clicked, this, [this] {
+        const int r = m_table->currentRow();
+        if (r >= 0 && r < m_table->rowCount() - 1)
+            moveRow(r, r + 1);
+    });
 
     connect(m_table, &QTableWidget::cellChanged, this,
             [this](int, int) { refreshState(); });
@@ -307,7 +273,116 @@ bool PartitionPage::isComplete() const
 void PartitionPage::addRow(const QString &name, Domain::PartitionKind kind, quint32 start,
                            quint32 sizeKb)
 {
-    const int row = m_table->rowCount();
+    addRowAt(m_table->rowCount(), name, kind, start, sizeKb);
+}
+
+// v2.66：按类型添加分区。上限 BOOT≤2 / App≤2（OTA 双槽与引导双 bank 的语义
+// 上限，校验器同口径再挡一道）；自动落位 = 表尾追加（行序即地址序），紧贴
+// 最后一行终点，容量默认 16 KB 钳到剩余空间。false = 拒绝并给状态行提示。
+bool PartitionPage::addPartition(Domain::PartitionKind kind)
+{
+    QString base;
+    int limit = 0;
+    switch (kind) {
+    case Domain::PartitionKind::Boot:
+        base = QStringLiteral("BOOT");
+        limit = 2;
+        break;
+    case Domain::PartitionKind::App:
+        base = QStringLiteral("APP");
+        limit = 2;
+        break;
+    default:
+        base = QStringLiteral("PARAM");
+        limit = 0;   // 不限
+        break;
+    }
+
+    if (limit > 0) {
+        int count = 0;
+        for (int r = 0; r < m_table->rowCount(); ++r) {
+            const auto *kc = qobject_cast<const QComboBox *>(m_table->cellWidget(r, 1));
+            if (kc && Domain::PartitionKind(kc->currentData().toInt()) == kind)
+                ++count;
+        }
+        if (count >= limit) {
+            m_state->setText(tr("🟡 %1 类型分区已达上限（%2 个）——OTA 双槽/引导双 bank"
+                                "的语义边界，请先删除或重新生成工程。")
+                                 .arg(base)
+                                 .arg(limit));
+            m_state->setStyleSheet(QStringLiteral("color:#b8860b;"));
+            return false;
+        }
+    }
+
+    // 无器件：没有代码区事实可依，落基址 16K，合法性在选器件后校验
+    if (!m_hasDevice) {
+        for (int n = 1;; ++n) {
+            const QString candidate = n == 1 ? base : QStringLiteral("%1%2").arg(base).arg(n);
+            bool taken = false;
+            for (int r = 0; r < m_table->rowCount(); ++r) {
+                if (m_table->item(r, 0)->text().compare(candidate, Qt::CaseInsensitive) == 0) {
+                    taken = true;
+                    break;
+                }
+            }
+            if (!taken) {
+                addRow(candidate, kind, 0x08000000u, 16);
+                break;
+            }
+        }
+        refreshState();
+        return true;
+    }
+    const auto *code = m_device.codeMemory();
+    if (!code || code->size == 0)
+        return false;
+
+    // 自动落位：行序 = 地址序，表尾追加 → 紧贴最后一行终点
+    quint32 cursor = code->start;
+    for (int r = 0; r < m_table->rowCount(); ++r) {
+        if (!m_table->item(r, 2))
+            continue;
+        QString hex = m_table->item(r, 2)->text().trimmed();
+        if (hex.startsWith(QLatin1String("0x"), Qt::CaseInsensitive))
+            hex.remove(0, 2);
+        quint32 sizeKb = 0;
+        if (const auto *box = qobject_cast<const QSpinBox *>(m_table->cellWidget(r, 3)))
+            sizeKb = quint32(box->value());
+        cursor = hex.toUInt(nullptr, 16) + sizeKb * 1024u;
+    }
+    const quint32 codeEnd = code->start + code->size;
+    if (cursor >= codeEnd || codeEnd - cursor < 1024u) {
+        m_state->setText(tr("🟡 剩余空间不足 1 KB，无法新增分区（已用到 %1，"
+                            "代码区上限 %2）——请先缩小某个分区。")
+                             .arg(hexAddr(cursor), hexAddr(codeEnd)));
+        m_state->setStyleSheet(QStringLiteral("color:#b8860b;"));
+        return false;
+    }
+    const quint32 sizeKb = std::min<quint32>(16u, (codeEnd - cursor) / 1024u);
+
+    for (int n = 1;; ++n) {
+        const QString candidate = n == 1 ? base : QStringLiteral("%1%2").arg(base).arg(n);
+        bool taken = false;
+        for (int r = 0; r < m_table->rowCount(); ++r) {
+            if (m_table->item(r, 0)->text().compare(candidate, Qt::CaseInsensitive) == 0) {
+                taken = true;
+                break;
+            }
+        }
+        if (!taken) {
+            addRow(candidate, kind, cursor, sizeKb);
+            break;
+        }
+    }
+    refreshState();
+    return true;
+}
+
+void PartitionPage::addRowAt(int row, const QString &name, Domain::PartitionKind kind,
+                             quint32 start, quint32 sizeKb)
+{
+    row = qBound(0, row, m_table->rowCount());
     m_table->insertRow(row);
 
     {
@@ -340,6 +415,32 @@ void PartitionPage::addRow(const QString &name, Domain::PartitionKind kind, quin
     }
     connect(sizeBox, &QSpinBox::valueChanged, this, [this, row](int) { relayoutFrom(row); });
     m_table->setCellWidget(row, 3, sizeBox);
+}
+
+// 行重排 = 位置调整：行序即地址序，移完整表重排把起始列重算一遍。
+// 控件不搬运——重建（addRowAt）保证信号连接与只读标志完好。
+void PartitionPage::moveRow(int from, int to)
+{
+    if (from < 0 || from >= m_table->rowCount())
+        return;
+    to = qBound(0, to, m_table->rowCount() - 1);
+    if (from == to)
+        return;
+    const QString name = m_table->item(from, 0)->text().trimmed();
+    const auto *kc = qobject_cast<const QComboBox *>(m_table->cellWidget(from, 1));
+    const auto kind = kc ? Domain::PartitionKind(kc->currentData().toInt())
+                         : Domain::PartitionKind::App;
+    const auto *box = qobject_cast<const QSpinBox *>(m_table->cellWidget(from, 3));
+    const quint32 sizeKb = box ? quint32(box->value()) : 1u;
+    QString hex = m_table->item(from, 2)->text().trimmed();
+    if (hex.startsWith(QLatin1String("0x"), Qt::CaseInsensitive))
+        hex.remove(0, 2);
+    const quint32 start = hex.toUInt(nullptr, 16);
+
+    const QSignalBlocker blocker(m_table);
+    m_table->removeRow(from);
+    addRowAt(to, name, kind, start, int(sizeKb));
+    relayoutFrom(-1);
 }
 
 void PartitionPage::removeSelectedRows()
@@ -436,6 +537,51 @@ void PartitionPage::loadLayout(const Domain::PartitionLayout &layout)
     // 生成工程经校验器的 512 对齐 + 预设/旋钮只产整 KB，这里整除安全
     for (const auto &p : layout.partitions)
         addRow(p.name, p.kind, p.start, p.size / 1024u);
+    // 行序 = 地址序（relayoutFrom 的重排基准）：历史工程存档的分区数组顺序
+    // 不保证按地址排列，这里按起始地址归一化，一次到位
+    {
+        const QSignalBlocker blocker(m_table);
+        QVector<QPair<quint32, int>> order;
+        for (int r = 0; r < m_table->rowCount(); ++r) {
+            QString hex = m_table->item(r, 2)->text().trimmed();
+            if (hex.startsWith(QLatin1String("0x"), Qt::CaseInsensitive))
+                hex.remove(0, 2);
+            order << qMakePair(hex.toUInt(nullptr, 16), r);
+        }
+        std::stable_sort(order.begin(), order.end(),
+                         [](const auto &a, const auto &b) { return a.first < b.first; });
+        bool sorted = true;
+        for (int r = 0; r < order.size(); ++r) {
+            if (order.at(r).second != r) {
+                sorted = false;
+                break;
+            }
+        }
+        if (!sorted) {
+            // 全部取出再按地址序重插
+            struct RowData {
+                QString name;
+                Domain::PartitionKind kind;
+                quint32 start;
+                quint32 sizeKb;
+            };
+            QVector<RowData> rows;
+            for (const auto &entry : std::as_const(order)) {
+                const int r = entry.second;
+                const auto *kc = qobject_cast<const QComboBox *>(m_table->cellWidget(r, 1));
+                const auto *box = qobject_cast<const QSpinBox *>(m_table->cellWidget(r, 3));
+                rows << RowData{m_table->item(r, 0)->text().trimmed(),
+                                kc ? Domain::PartitionKind(kc->currentData().toInt())
+                                   : Domain::PartitionKind::App,
+                                entry.first,
+                                box ? quint32(box->value()) : 1u};
+            }
+            m_table->clearContents();
+            m_table->setRowCount(0);
+            for (const auto &rd : rows)
+                addRow(rd.name, rd.kind, rd.start, rd.sizeKb);
+        }
+    }
     if (!layout.activeImage.isEmpty())
         setActiveImage(layout.activeImage);
     refreshState();
@@ -444,7 +590,10 @@ void PartitionPage::loadLayout(const Domain::PartitionLayout &layout)
 void PartitionPage::setStructureLocked(bool locked)
 {
     m_structureLocked = locked;
-    m_add->setVisible(!locked || m_paramOnlyAdd);
+    // v2.66 定盘：锁结构 = 锁「现有分区的类型/名字/删除」，添加（三类型，
+    // BOOT≤2/App≤2 上限）与行重排（上移/下移）仍开放——位置与数量在允许
+    // 结构内可调，多 target 产物链按行现状动态生成。
+    m_add->setVisible(true);
     m_remove->setVisible(!locked);
     for (QPushButton *btn : std::as_const(m_presets))
         btn->setVisible(!locked);
@@ -460,13 +609,6 @@ void PartitionPage::setStructureLocked(bool locked)
         if (auto *w = m_table->cellWidget(r, 1))
             w->setEnabled(!locked);
     }
-}
-
-// L4 方案 A：锁结构下只开放「添加分区」，且新分区类型限定参数区（贴顶）。
-void PartitionPage::setParamOnlyAdd(bool paramOnly)
-{
-    m_paramOnlyAdd = paramOnly;
-    m_add->setVisible(!m_structureLocked || paramOnly);
 }
 
 void PartitionPage::setRamPreset(quint32 ramSizeOverrideBytes, bool useRam2)
@@ -590,11 +732,20 @@ void PartitionPage::applyEdgeMove(int row, bool startEdge, quint32 addr)
         addr = std::min(std::max(addr, lo), end - PartitionBar::kMinSize);
         if (addr < lo)   // 对齐下取可能低于下限（邻居起始未对齐的瞬态）：直接钉回
             addr = lo;
-        thisAddrItem->setText(hexAddr(addr));
-        thisSize->setValue(int((end - addr) / 1024));
-        if (leftNb >= 0) {
-            if (auto *nb = qobject_cast<QSpinBox *>(m_table->cellWidget(leftNb, 3)))
-                nb->setValue(int((addr - leftStart) / 1024));
+        // 原子写表：逐个写会各自触发一次带中间态的重排（BOOT 已改、APP 起始
+        // 未改 → 瞬态越界 → 误钳制）。全部屏蔽信号写完（块作用域结束自动
+        // 解锁），最后一次重排到位。
+        {
+            const QSignalBlocker tableBlocker(m_table);
+            const QSignalBlocker thisSizeBlocker(thisSize);
+            thisAddrItem->setText(hexAddr(addr));
+            thisSize->setValue(int((end - addr) / 1024));
+            if (leftNb >= 0) {
+                if (auto *nb = qobject_cast<QSpinBox *>(m_table->cellWidget(leftNb, 3))) {
+                    const QSignalBlocker nbBlocker(nb);
+                    nb->setValue(int((addr - leftStart) / 1024));
+                }
+            }
         }
     } else {
         const quint32 hi = rightNb >= 0 ? rightEnd - PartitionBar::kMinSize
@@ -602,26 +753,30 @@ void PartitionPage::applyEdgeMove(int row, bool startEdge, quint32 addr)
         addr = std::min(std::max(addr, start + PartitionBar::kMinSize), hi);
         if (addr > hi)
             addr = hi;
-        thisSize->setValue(int((addr - start) / 1024));
-        if (rightNb >= 0) {
-            m_table->item(rightNb, 2)->setText(hexAddr(addr));
-            if (auto *nb = qobject_cast<QSpinBox *>(m_table->cellWidget(rightNb, 3)))
-                nb->setValue(int((rightEnd - addr) / 1024));
+        {
+            const QSignalBlocker tableBlocker(m_table);
+            const QSignalBlocker thisSizeBlocker(thisSize);
+            thisSize->setValue(int((addr - start) / 1024));
+            if (rightNb >= 0) {
+                m_table->item(rightNb, 2)->setText(hexAddr(addr));
+                if (auto *nb = qobject_cast<QSpinBox *>(m_table->cellWidget(rightNb, 3))) {
+                    const QSignalBlocker nbBlocker(nb);
+                    nb->setValue(int((rightEnd - addr) / 1024));
+                }
+            }
         }
     }
-    // 拖完不只落两行：从被拖行起向后紧贴重排（param 贴顶），表格/条/校验一起刷新
+    // 拖完不只落两行：从被拖行起向后紧贴重排（行序 = 地址序），
+    // 表格/条/校验一起刷新——只在全部写完后做这一次
     relayoutFrom(row);
 }
 
-// M70-⑤-b：编辑一处（拖边界/改容量）→ 其余分区自动重排。规则：
+// M70-⑤-b：编辑一处（拖边界/改容量）→ 其余分区自动重排。规则（v2.66 定盘）：
 //  - 第一行 start 不动（一般是 0x08000000 的 boot）；
-//  - 非参数行按表格顺序依次紧贴前一行结束（不留缝不留叠）；
-//  - 参数区始终贴代码区顶（与预设布局共识）。
-// L4 用户定盘 v2：容量编辑后若总占用超出代码区/压进参数区——
-//  1) 优先让「最后一个可让位的非参数分区」（非被编辑行）自动缩小让位，
-//     被编辑行的新容量原样保留（改 BOOT 48 = BOOT 48，尾部 App 让出 32K）；
-//  2) 没有任何分区能让位（如只有一行、或尾部已到 1 KB 下限）才把被编辑行
-//     钳制到最大可用容量（禁止超出），并在状态行提示可用范围。
+//  - 所有分区（含 param）按表格行序依次紧贴前一行结束——行序 = 地址序，
+//    上移/下移即位置调整；预设布局 param 在最后一行，紧贴后恰为贴顶，行为不变；
+//  - 越界处理两级：优先让尾部行（非被编辑行）缩小让位保住编辑值；
+//    没人能让位才把被编辑行钳制到最大可用容量并提示范围。
 void PartitionPage::relayoutFrom(int changedRow)
 {
     if (!m_hasDevice)
@@ -631,19 +786,15 @@ void PartitionPage::relayoutFrom(int changedRow)
         return;
 
     struct Row {
-        bool param = false;
         quint32 start = 0;
         quint32 sizeKb = 0;
     };
-    // 收集 + 全表重排 + 写回。返回非参数区推进终点（cursor）。
-    auto doRelayout = [this, &code]() {
+    // 收集 + 全表重排 + 写回。返回推进终点（最后一行的结束地址）。
+    auto doRelayout = [this]() {
         QVector<Row> rows;
         rows.reserve(m_table->rowCount());
         for (int r = 0; r < m_table->rowCount(); ++r) {
             Row row;
-            if (const auto *kc = qobject_cast<const QComboBox *>(m_table->cellWidget(r, 1)))
-                row.param = Domain::PartitionKind(kc->currentData().toInt())
-                            == Domain::PartitionKind::Param;
             if (!m_table->item(r, 2))
                 continue;
             QString hex = m_table->item(r, 2)->text().trimmed();
@@ -659,16 +810,9 @@ void PartitionPage::relayoutFrom(int changedRow)
 
         quint32 cursor = rows.at(0).start;
         for (int r = 0; r < rows.size(); ++r) {
-            if (rows.at(r).param)
-                continue;
             if (r > 0)
                 rows[r].start = cursor;
             cursor = rows.at(r).start + rows.at(r).sizeKb * 1024u;
-        }
-        const quint32 top = code->start + code->size;
-        for (int r = 0; r < rows.size(); ++r) {
-            if (rows.at(r).param)
-                rows[r].start = top - rows.at(r).sizeKb * 1024u;
         }
 
         for (int r = 0; r < rows.size(); ++r) {
@@ -680,47 +824,28 @@ void PartitionPage::relayoutFrom(int changedRow)
 
     quint32 cursorEnd = doRelayout();
 
-    // 越界处理：非参数区终点超出代码区，或压进贴顶的参数区。
+    // 越界处理：推进终点超出代码区。
     const quint32 limit = code->start + code->size;
-    quint32 effectiveLimit = limit;
-    for (int r = 0; r < m_table->rowCount(); ++r) {
-        const auto *kc = qobject_cast<const QComboBox *>(m_table->cellWidget(r, 1));
-        if (!kc || Domain::PartitionKind(kc->currentData().toInt()) != Domain::PartitionKind::Param)
-            continue;
-        const auto *box = qobject_cast<const QSpinBox *>(m_table->cellWidget(r, 3));
-        if (!box)
-            continue;
-        const quint32 paramBytes = quint32(box->value()) * 1024u;
-        // 参数区贴顶后的下沿就是非参数区的天花板（参数区异常大时钳到基址，
-        // 真正的裁决交给 refreshState 的校验）
-        const quint32 paramStart = paramBytes >= code->size ? code->start : limit - paramBytes;
-        effectiveLimit = std::min(effectiveLimit, paramStart);
-    }
+    if (cursorEnd > limit) {
+        const quint32 overflowKb = (cursorEnd - limit + 1023u) / 1024u;
 
-    if (cursorEnd > effectiveLimit) {
-        const quint32 overflowKb = (cursorEnd - effectiveLimit + 1023u) / 1024u;
-
-        // ① 优先让尾部非参数分区让位（跳过被编辑行自身），保住编辑值
+        // ① 优先让尾部分区让位（跳过被编辑行自身），保住编辑值
         int tailRow = -1;
         quint32 tailSizeKb = 0;
         QString tailName;
         for (int r = m_table->rowCount() - 1; r >= 0; --r) {
             if (r == changedRow)
                 continue;
-            const auto *kc = qobject_cast<const QComboBox *>(m_table->cellWidget(r, 1));
-            if (!kc || Domain::PartitionKind(kc->currentData().toInt())
-                           == Domain::PartitionKind::Param)
-                continue;
             const auto *box = qobject_cast<const QSpinBox *>(m_table->cellWidget(r, 3));
             if (!box)
-                break;
+                continue;
             tailSizeKb = quint32(box->value());
             if (tailSizeKb > overflowKb) {   // 让位后仍 >= 1 KB 才算让得动
                 tailRow = r;
                 if (auto *item = m_table->item(r, 0))
                     tailName = item->text().trimmed();
             }
-            break;   // 只看最后一个非参数行：不让位就走钳制，不做多级缩水
+            break;   // 只看最后一行：不让位就走钳制，不做多级缩水
         }
         if (tailRow >= 0) {
             if (auto *box = qobject_cast<QSpinBox *>(m_table->cellWidget(tailRow, 3))) {
@@ -862,19 +987,31 @@ void PartitionPage::refreshState()
         else if (p.kind == Domain::PartitionKind::App)
             ++appCount;
     }
-    // M70-④：BOOT + 恰两个 App → 单工程多 target（boot/app_a/app_b），产物无歧义，
-    // 「启动镜像」下拉的语义被三目标取代——禁用并在状态行说明
-    const bool multiTarget = bootCount >= 1 && appCount == 2;
+    // M70-④ / v2.66 泛化定盘：多 target = BOOT≥1 且 App≥1 且（出现第二个
+    // BOOT 或第二个 App）；恰好 1 BOOT + 1 App 保持分区单镜像（启动镜像下拉
+    // 有语义）。多 target 时下拉语义被多目标取代——禁用并在状态行说明
+    const bool multiTarget =
+        bootCount >= 1 && appCount >= 1 && (bootCount > 1 || appCount > 1);
     m_active->setEnabled(!multiTarget);
     m_layoutOk = true;
     if (multiTarget) {
-        m_state->setText(tr("🟢 %1 个分区共 %2 KB / 代码区 %3 KB；多 target：boot.elf /"
-                            " app_a.elf / app_b.elf 一次编出（应用源码同时链两个 App 槽，"
-                            "产物无歧义，启动镜像不用选）。用户代码只放 src/boot/ 与"
-                            " src/app/ 两个目录。")
+        QStringList bootNames;
+        QStringList appNames;
+        for (const auto &p : std::as_const(layout.partitions)) {
+            if (p.kind == Domain::PartitionKind::Boot)
+                bootNames << p.name.toLower();
+            else if (p.kind == Domain::PartitionKind::App)
+                appNames << p.name.toLower();
+        }
+        QStringList targets;
+        targets << bootNames << appNames;
+        m_state->setText(tr("🟢 %1 个分区共 %2 KB / 代码区 %3 KB；多 target：%4 一次编出"
+                            "（每 BOOT/App 分区一个目标，用户代码放 src/boot/ 与 src/app/，"
+                            "启动镜像不用选）。")
                              .arg(layout.partitions.size())
                              .arg(total / 1024)
-                             .arg(m_device.codeSizeBytes() / 1024));
+                             .arg(m_device.codeSizeBytes() / 1024)
+                             .arg(targets.join(QStringLiteral(".elf / ")) + QStringLiteral(".elf")));
     } else {
         m_state->setText(tr("🟢 %1 个分区共 %2 KB / 代码区 %3 KB；启动镜像 %4。"
                             "生成时链接脚本按分区改写，并额外产出 src/partitions.h。")

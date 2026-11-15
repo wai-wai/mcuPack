@@ -46,6 +46,7 @@ bool PartitionLayoutValidator::validate(const PartitionLayout &layout,
     };
 
     int appCount = 0;
+    int bootCount = 0;
     bool activeValid = false;
     for (int i = 0; i < layout.partitions.size(); ++i) {
         const MemoryPartition &p = layout.partitions.at(i);
@@ -64,6 +65,8 @@ bool PartitionLayoutValidator::validate(const PartitionLayout &layout,
 
         if (p.kind == PartitionKind::App)
             ++appCount;
+        else if (p.kind == PartitionKind::Boot)
+            ++bootCount;
 
         if (p.size == 0 || p.start % kAlign != 0 || p.size % kAlign != 0) {
             return fail(QStringLiteral("分区 %1 起止必须 512 字节对齐且长度 > 0"
@@ -95,6 +98,12 @@ bool PartitionLayoutValidator::validate(const PartitionLayout &layout,
 
     if (appCount == 0)
         return fail(QStringLiteral("分区布局至少需要一个 App 分区"));
+    if (appCount > 2)
+        return fail(QStringLiteral("App 分区最多 2 个（当前 %1 个）——OTA 双槽语义只覆盖两个应用槽")
+                        .arg(appCount));
+    if (bootCount > 2)
+        return fail(QStringLiteral("BOOT 分区最多 2 个（当前 %1 个）——引导双 bank 冗余上限")
+                        .arg(bootCount));
     if (!activeValid) {
         return fail(QStringLiteral("activeImage「%1」必须是布局内某个 Boot/App 分区的名称")
                         .arg(layout.activeImage.isEmpty() ? QStringLiteral("(空)")

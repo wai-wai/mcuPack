@@ -250,10 +250,15 @@ UpgradeArtifactsResult buildUpgradeArtifacts(const QString &projectDir,
         return fail(QStringLiteral("器件描述里没有 compileHeader，"
                                    "无法确定 src/boot/main 要包含哪个器件头"));
 
-    QStringList slotNames;
-    slotNames << Domain::PartitionLayoutValidator::regionName(structure.bootName)
-              << Domain::PartitionLayoutValidator::regionName(structure.appAName)
-              << Domain::PartitionLayoutValidator::regionName(structure.appBName);
+    // v2.66 泛化：target 列表由布局现状动态推导（升级目标固定 1 boot + 2 app，
+    // specs 即 boot/app_a/app_b；将来放宽目标结构时这里无需再改）
+    const QVector<ProjectRenderer::MultiTargetSpec> specs =
+        ProjectRenderer::multiTargetSpecs([&] {
+            Domain::PartitionLayout l;
+            l.partitions = structure.layout;
+            l.activeImage = structure.activeImage;
+            return l;
+        }());
 
     // 与 project_generator.cpp:700-730 同源：分区表恒归 boot；有参数区再加运行期表
     // 读/写实现，F1 家族补内置 Flash 驱动（强符号覆盖 store 的 weak 钩子）。
@@ -264,7 +269,7 @@ UpgradeArtifactsResult buildUpgradeArtifacts(const QString &projectDir,
             bootExtraSources << QStringLiteral("src/partition_flash_f1.c");
     }
     const QString cmakeLists = ProjectRenderer::cmakeListsMultiTargetSource(
-        projectName, defines, includeDirs, bootExtraSources, appExtraSources, slotNames,
+        projectName, defines, includeDirs, bootExtraSources, appExtraSources, specs,
         project.cpp, project.gccDir);
 
     out.artifacts.files = {

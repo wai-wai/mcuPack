@@ -167,6 +167,11 @@ if ($Test) {
                 @{ id = 'm70-multi-f1'; base = 'reg'; pack = $RealPack; cube = $null; peri = $null; dev = 'STM32F103ZE'; elf = 'boot.elf'; syshdr = 'system_stm32f10x.h';
                    partitions = @('BOOT:boot:0x08000000:0x4000', 'OTA_A:app:0x08004000:0x3C000', 'OTA_B:app:0x08040000:0x3C000', 'PARAM:param:0x0807C000:0x4000'); active = 'BOOT';
                    multiElf = @('boot.elf', 'stm32f103ze.elf', 'app_b.elf'); multiBin = @('boot.bin', 'stm32f103ze.bin', 'app_b.bin') },
+                # v2.66 泛化真编译——双 BOOT + 双 App + 参数区（行序=地址序：BOOT2 夹在
+                # 两个 App 之间），四目标 boot_a/boot_b/app_a/app_b 各链各的 ld
+                @{ id = 'v266-dualboot-f1'; base = 'reg'; pack = $RealPack; cube = $null; peri = $null; dev = 'STM32F103ZE'; elf = 'boot_a.elf'; syshdr = 'system_stm32f10x.h';
+                   partitions = @('BOOT:boot:0x08000000:0x4000', 'APP_A:app:0x08004000:0x38000', 'BOOT2:boot:0x0803C000:0x4000', 'APP_B:app:0x08040000:0x38000', 'PARAM:param:0x0807C000:0x4000'); active = 'BOOT';
+                   multiElf = @('boot_a.elf', 'boot_b.elf', 'stm32f103ze.elf', 'app_b.elf'); multiBin = @('boot_a.bin', 'boot_b.bin', 'stm32f103ze.bin', 'app_b.bin') },
                 # v2.63 M49：C++ 工程变体真编译——main.cpp 进 CXX 语言编译 + __libc_init_array
                 # 跑静态构造（reg 快速门 + HAL 库模板门：库模式下 C++ 一样得编过链过）
                 @{ id = 'reg-cpp'; base = 'reg'; pack = $SimPack; cube = $null; peri = $null; dev = 'STM32F103ZE'; elf = 'stm32f103ze.elf'; syshdr = 'system_stm32f10x.h'; cpp = $true },

@@ -46,12 +46,16 @@ struct AdjustPartitionsPlan
 };
 
 // 由新布局计算待重写的生成物集——**不落盘**。校验（几何/器件上界）与 ld 生成
-// 任一失败整体放弃（调用方一个文件都不该写）。多 target 重写五件（三 ld +
-// partitions.h/.c），单 target 重写三件（ld/<link.script> + partitions.h/.c）。
-// 分区数量/类型/启动镜像必须与 facts 现状一致（对话框侧锁死结构，这里再挡一道）。
+// 任一失败整体放弃（调用方一个文件都不该写）。多 target 重写：每 target 一份
+// ld + partitions.h/.c；target 集变化（v2.66 泛化：新增 BOOT/App 分区）再加
+// CMakeLists.txt 与 mcupack/mcu_project.json。单 target 重写三件
+//（ld/<link.script> + partitions.h/.c）。
+// 结构规则（v2.66）：既有分区必须保留且类型不变；顺序/几何自由；允许新增
+//（BOOT≤2/App≤2 由校验器把关）；删除/改名/改类型仍拒绝。
 std::optional<AdjustPartitionsPlan> computeAdjustPartitionsFiles(
-    const AdjustPartitionsFacts &facts, const Domain::DeviceDescriptor &device,
-    const QVector<OtaPartition> &newPartitions, QString *error);
+    const QString &projectDir, const AdjustPartitionsFacts &facts,
+    const Domain::DeviceDescriptor &device, const QVector<OtaPartition> &newPartitions,
+    QString *error);
 
 // 落盘（覆盖写；文件清单来自 compute，不会碰到用户代码路径）
 bool applyAdjustPartitions(const QString &projectDir, const QVector<Infra::TextFile> &files,

@@ -102,9 +102,15 @@ void TestRenderer::cppVariantSwitchesExtensionAndGuardsC()
     QVERIFY(cpp.contains(QStringLiteral("    src/startup.c")));
 
     // 多 target：boot/app 的 glob 与显式 main 同步切换
+    Domain::PartitionLayout mtLayout;
+    mtLayout.partitions = {
+        { QStringLiteral("BOOT"), Domain::PartitionKind::Boot, 0x08000000u, 0x4000u },
+        { QStringLiteral("A"), Domain::PartitionKind::App, 0x08004000u, 0x3C000u },
+        { QStringLiteral("B"), Domain::PartitionKind::App, 0x08040000u, 0x3C000u },
+    };
     const QString mt = ProjectRenderer::cmakeListsMultiTargetSource(
-        QStringLiteral("p"), {}, {}, {}, {}, { QStringLiteral("BOOT"), QStringLiteral("A"),
-                                               QStringLiteral("B") }, true);
+        QStringLiteral("p"), {}, {}, {}, {},
+        ProjectRenderer::multiTargetSpecs(mtLayout), true);
     QVERIFY(mt.contains(QStringLiteral("project(p LANGUAGES C CXX ASM)")));
     QVERIFY(mt.contains(QStringLiteral("src/boot/main.cpp")));
     QVERIFY(mt.contains(QStringLiteral("src/app/main.cpp")));
@@ -465,11 +471,15 @@ void TestRenderer::cmakeCarriesSlotDefine()
     const QString plain = ProjectRenderer::cmakeListsSource(QStringLiteral("p"), {});
     QVERIFY(!plain.contains(QStringLiteral("MCUPACK_SLOT_NAME")));
 
-    // 多 target：boot/app_a/app_b 各一条，各指各的分区真名
-    const QStringList slotNames = {QStringLiteral("BOOT"), QStringLiteral("OTA_A"),
-                                   QStringLiteral("OTA_B")};
+    // 多 target：boot/app_a/app_b 各一条，各指各的分区真名（v2.66 泛化：specs 动态推导）
+    Domain::PartitionLayout mtLayout;
+    mtLayout.partitions = {
+        { QStringLiteral("BOOT"), Domain::PartitionKind::Boot, 0x08000000u, 0x4000u },
+        { QStringLiteral("OTA_A"), Domain::PartitionKind::App, 0x08004000u, 0x3C000u },
+        { QStringLiteral("OTA_B"), Domain::PartitionKind::App, 0x08040000u, 0x3C000u },
+    };
     const QString multi = ProjectRenderer::cmakeListsMultiTargetSource(
-        QStringLiteral("p"), {}, {}, {}, {}, slotNames);
+        QStringLiteral("p"), {}, {}, {}, {}, ProjectRenderer::multiTargetSpecs(mtLayout));
     QVERIFY(multi.contains(QStringLiteral(
         "target_compile_definitions(boot PRIVATE MCUPACK_SLOT_NAME=\\\"BOOT\\\")")));
     QVERIFY(multi.contains(QStringLiteral(

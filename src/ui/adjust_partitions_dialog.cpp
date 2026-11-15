@@ -103,9 +103,10 @@ AdjustPartitionsDialog::AdjustPartitionsDialog(const QString &projectDir, QWidge
     }
     m_page->loadLayout(current);
     m_page->setStructureLocked(true);
-    // L4 方案 A：可在剩余空间新增参数区（类型限定 param），boot/app 结构不动
-    m_page->setParamOnlyAdd(true);
-    m_state->setText(tr("当前布局已载入（启动镜像 = %1）。改容量或「添加分区」加参数区，"
+    // v2.66 定盘：添加分区三类型（BOOT≤2/App≤2/PARAM 不限）+ 行上移/下移——
+    // 位置与数量在允许结构内可调
+    m_state->setText(tr("当前布局已载入（启动镜像 = %1）。改容量、拖边界、上移/下移调位置，"
+                        "「添加分区」可加 boot/app/param（boot≤2、app≤2），"
                         "点「应用新布局」写回生成物。")
                          .arg(m_facts.activeImage.isEmpty() ? tr("(未记录)") : m_facts.activeImage));
 }
@@ -137,7 +138,8 @@ void AdjustPartitionsDialog::apply()
     }
 
     QString error;
-    const auto plan = App::computeAdjustPartitionsFiles(m_facts, *device, newPartitions, &error);
+    const auto plan = App::computeAdjustPartitionsFiles(m_projectDir, m_facts, *device,
+                                                        newPartitions, &error);
     if (!plan) {
         QMessageBox::warning(this, tr("调整分区"), error);
         return;

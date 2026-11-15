@@ -71,6 +71,7 @@ private slots:
     void overLimitResizeIsClampedWithRangeHint();
     void addedPartitionAutoPlacesAfterLastNonParam();
     void paramOnlyAddGluesToTopWhenStructureLocked();
+    void moveRowReordersAddressesAndRelayouts();
     void liveSizesVisibleDuringDrag();
     void loadLayoutRoundTripsAndLocksStructure();
 };
@@ -206,7 +207,7 @@ void TestPartitionPage::badHexAddressIsFlagged()
     PartitionPage page;
     const DeviceDescriptor dev = f103ze();
     page.setDevice(&dev);
-    page.findChild<QPushButton *>(QStringLiteral("partitionAdd"))->click();
+    page.addPartition(PartitionKind::App);
     QVERIFY(page.isComplete());
 
     auto *tbl = page.findChild<QTableWidget *>();
@@ -279,8 +280,8 @@ void TestPartitionPage::edgeDragResizesGluedNeighboursAndWritesBackTable()
     QCOMPARE(layout.partitions.at(1).size, 0x76000u);
     QVERIFY(page.isComplete());
 
-    // M70-⑤-b：容量旋钮编辑同样联动——APP 缩到 256K，后面没有紧邻行可排，
-    // PARAM 仍贴顶（0x0807C000）不动；表格 start 由 relayoutFrom 全表重排
+    // M70-⑤-b / v2.66 定盘：容量旋钮编辑同样联动——APP 缩到 256K，行序=地址序
+    // 全表紧贴，PARAM 跟随 APP 终点（0x08046000），不再强制贴顶锚死
     auto *tbl = page.findChild<QTableWidget *>();
     QVERIFY(tbl);
     auto *appSize = qobject_cast<QSpinBox *>(tbl->cellWidget(1, 3));
@@ -289,7 +290,7 @@ void TestPartitionPage::edgeDragResizesGluedNeighboursAndWritesBackTable()
     layout = page.partitionLayout();
     QCOMPARE(layout.partitions.at(1).start, 0x08006000u);
     QCOMPARE(layout.partitions.at(1).size, 256u * 1024u);
-    QCOMPARE(layout.partitions.at(2).start, 0x0807C000u);
+    QCOMPARE(layout.partitions.at(2).start, 0x08046000u);
     QCOMPARE(layout.partitions.at(2).size, 0x4000u);
     QVERIFY(page.isComplete());
 }
@@ -427,9 +428,7 @@ void TestPartitionPage::overLimitResizeIsClampedWithRangeHint()
     page.setDevice(&dev);
 
     // 单行布局：只有 APP 一个分区，没人能让位
-    auto *addBtn = page.findChild<QPushButton *>(QStringLiteral("partitionAdd"));
-    QVERIFY(addBtn);
-    addBtn->click();
+    QVERIFY(page.addPartition(PartitionKind::App));
     auto *tbl = page.findChild<QTableWidget *>();
     QVERIFY(tbl);
     auto *appSize = qobject_cast<QSpinBox *>(tbl->cellWidget(0, 3));
@@ -455,8 +454,8 @@ void TestPartitionPage::overLimitResizeIsClampedWithRangeHint()
     QVERIFY(state->text().contains(QStringLiteral("0 KB")));   // 其余分区占用
 }
 
-// L4 方案 A 回归：手动添加分区自动落位——紧贴最后一个非参数分区、容量钳到
-// 剩余空间；不再落到代码区基址与 BOOT 重叠等手改才联动。剩余 <1 KB 拒绝。
+// v2.66 回归：三类型添加的落位与拒绝路径——App 上限（≤2）、剩余空间不足、
+// 缩行后自动落位（紧贴最后一行终点、容量钳到剩余空间）。
 void TestPartitionPage::addedPartitionAutoPlacesAfterLastNonParam()
 {
     PartitionPage page;
@@ -467,28 +466,33 @@ void TestPartitionPage::addedPartitionAutoPlacesAfterLastNonParam()
     otaPreset->click();   // BOOT 16 + OTA_A 248 + OTA_B 248 = 512K，满
     QVERIFY(page.isComplete());
 
-    // 满布局直接加 → 拒绝并提示
-    auto *addBtn = page.findChild<QPushButton *>(QStringLiteral("partitionAdd"));
-    QVERIFY(addBtn);
     auto *tbl = page.findChild<QTableWidget *>();
     QVERIFY(tbl);
-    addBtn->click();
-    QCOMPARE(tbl->rowCount(), 3);
     auto *state = page.findChild<QLabel *>(QStringLiteral("partitionState"));
     QVERIFY(state);
+
+    // 已有 2 个 App → 第三个被类型上限拦下（OTA 双槽语义边界）
+    QVERIFY(!page.addPartition(PartitionKind::App));
+    QCOMPARE(tbl->rowCount(), 3);
+    QVERIFY2(state->text().contains(QStringLiteral("已达上限")),
+             qPrintable(state->text()));
+
+    // 满布局加 param（类型不限）→ 剩余空间不足拒绝
+    QVERIFY(!page.addPartition(PartitionKind::Param));
+    QCOMPARE(tbl->rowCount(), 3);
     QVERIFY2(state->text().contains(QStringLiteral("剩余空间不足")),
              qPrintable(state->text()));
 
-    // 缩 OTA_A 248→232：OTA_B 紧贴到 0x0803E000，尾部空出 16K
+    // 缩 OTA_A 248→232：OTA_B 紧贴到 0x0803E000，OTA_B 尾后空出 16K
     auto *appASize = qobject_cast<QSpinBox *>(tbl->cellWidget(1, 3));
     QVERIFY(appASize);
     appASize->setValue(232);
     QCOMPARE(tbl->item(2, 2)->text(), QStringLiteral("0X0803E000"));
 
-    // 添加 → 新 APP 行自动落在 0x0807C000、容量钳到 16
-    addBtn->click();
+    // 添加 param → 自动落在 0x0807C000、容量钳到 16
+    QVERIFY(page.addPartition(PartitionKind::Param));
     QCOMPARE(tbl->rowCount(), 4);
-    QCOMPARE(tbl->item(3, 0)->text(), QStringLiteral("APP"));
+    QCOMPARE(tbl->item(3, 0)->text(), QStringLiteral("PARAM"));
     QCOMPARE(tbl->item(3, 2)->text(), QStringLiteral("0X0807C000"));
     auto *newSize = qobject_cast<QSpinBox *>(tbl->cellWidget(3, 3));
     QVERIFY(newSize);
@@ -496,8 +500,8 @@ void TestPartitionPage::addedPartitionAutoPlacesAfterLastNonParam()
     QVERIFY(page.isComplete());
 }
 
-// L4 方案 A 回归：锁结构 + param-only 模式——「添加分区」可见、删除/预设隐藏，
-// 新分区只能是参数区且贴顶；boot/app 几何不动，多 target 语义保持。
+// L4 方案 A 回归（v2.66 升级为三类型添加）：锁结构下「添加分区」仍开放，
+// 删除/预设隐藏；加参数区自动贴顶落位；boot/app 几何不动，多 target 语义保持。
 void TestPartitionPage::paramOnlyAddGluesToTopWhenStructureLocked()
 {
     PartitionPage page;
@@ -512,18 +516,17 @@ void TestPartitionPage::paramOnlyAddGluesToTopWhenStructureLocked()
         {QStringLiteral("OTA_B"), PartitionKind::App, 0x08046000u, 216u * 1024u},
     };
     page.loadLayout(seed);
-    page.setStructureLocked(true);
-    page.setParamOnlyAdd(true);   // 剩余空间 16K
+    page.setStructureLocked(true);   // 剩余空间 16K
 
     auto *addBtn = page.findChild<QPushButton *>(QStringLiteral("partitionAdd"));
     auto *removeBtn = page.findChild<QPushButton *>(QStringLiteral("partitionRemove"));
     QVERIFY(addBtn && removeBtn);
-    QVERIFY2(addBtn->isVisibleTo(&page), "添加分区按钮在 param-only 下应可见");
+    QVERIFY2(addBtn->isVisibleTo(&page), "添加分区按钮在锁结构下应可见");
     QVERIFY2(!removeBtn->isVisibleTo(&page), "删除按钮在锁结构下应隐藏");
 
     auto *tbl = page.findChild<QTableWidget *>();
     QVERIFY(tbl);
-    addBtn->click();
+    QVERIFY(page.addPartition(PartitionKind::Param));
     QCOMPARE(tbl->rowCount(), 4);
     QCOMPARE(tbl->item(3, 0)->text(), QStringLiteral("PARAM"));
     // 参数区贴顶：0x08080000 - 16K
@@ -538,6 +541,43 @@ void TestPartitionPage::paramOnlyAddGluesToTopWhenStructureLocked()
     QCOMPARE(layout.partitions.at(1).start, 0x0800C000u);
     QCOMPARE(layout.partitions.at(2).start, 0x08046000u);
     QVERIFY(page.isComplete());   // 1 BOOT + 2 App + 1 参数区 → 多 target 语义保持
+}
+
+// v2.66 定盘：行序 = 地址序，上移/下移即位置调整——移完整表重排，起始列自动重算。
+void TestPartitionPage::moveRowReordersAddressesAndRelayouts()
+{
+    PartitionPage page;
+    const DeviceDescriptor dev = f103ze();   // 512 KB
+    page.setDevice(&dev);
+
+    PartitionLayout seed;
+    seed.activeImage = QStringLiteral("OTA_A");
+    seed.partitions = {
+        {QStringLiteral("BOOT"), PartitionKind::Boot, 0x08000000u, 16u * 1024u},
+        {QStringLiteral("OTA_A"), PartitionKind::App, 0x08004000u, 232u * 1024u},
+        {QStringLiteral("PARAM"), PartitionKind::Param, 0x0807C000u, 16u * 1024u},
+    };
+    page.loadLayout(seed);
+    QVERIFY(page.isComplete());
+
+    auto *tbl = page.findChild<QTableWidget *>();
+    QVERIFY(tbl);
+    auto *up = page.findChild<QPushButton *>(QStringLiteral("partitionMoveUp"));
+    QVERIFY(up);
+
+    // PARAM 行上移一行：行序变 BOOT → PARAM → OTA_A，地址按新行序紧贴重排
+    tbl->selectRow(2);
+    up->click();
+    QCOMPARE(tbl->item(1, 0)->text(), QStringLiteral("PARAM"));
+    QCOMPARE(tbl->item(1, 2)->text(), QStringLiteral("0X08004000"));
+    QCOMPARE(tbl->item(2, 0)->text(), QStringLiteral("OTA_A"));
+    QCOMPARE(tbl->item(2, 2)->text(), QStringLiteral("0X08008000"));
+
+    PartitionLayout layout = page.partitionLayout();
+    QCOMPARE(layout.partitions.at(1).name, QStringLiteral("PARAM"));
+    QCOMPARE(layout.partitions.at(1).start, 0x08004000u);
+    QCOMPARE(layout.partitions.at(2).start, 0x08008000u);
+    QVERIFY(page.isComplete());
 }
 
 // v2.57：拖动中 liveBlocks() 就要给出新容量（不用等松手回写表格）——
@@ -646,10 +686,10 @@ void TestPartitionPage::loadLayoutRoundTripsAndLocksStructure()
     QCOMPARE(page.findChild<QLineEdit *>(QStringLiteral("partitionRamKb"))->text(),
              QStringLiteral("64"));
 
-    // 结构锁死：增删/预设隐藏、启动镜像禁用、名字列不可编辑——几何照常可动
+    // 结构锁死：删除/预设隐藏、启动镜像禁用、名字列不可编辑——添加与几何照常可动
     page.setStructureLocked(true);
-    QVERIFY(!page.findChild<QPushButton *>(QStringLiteral("partitionAdd"))->isVisible());
-    QVERIFY(!page.findChild<QPushButton *>(QStringLiteral("partitionRemove"))->isVisible());
+    QVERIFY(page.findChild<QPushButton *>(QStringLiteral("partitionAdd"))->isVisibleTo(&page));
+    QVERIFY(!page.findChild<QPushButton *>(QStringLiteral("partitionRemove"))->isVisibleTo(&page));
     QVERIFY(!page.findChild<QPushButton *>(QStringLiteral("partitionPreset1"))->isVisible());
     QVERIFY(!page.findChild<QComboBox *>(QStringLiteral("partitionActive"))->isEnabled());
     auto *table = page.findChild<QTableWidget *>();
