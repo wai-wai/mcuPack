@@ -549,9 +549,45 @@ void PartitionPage::removeSelectedRows()
         rowIdx << idx.row();
     if (rowIdx.isEmpty() && m_table->currentRow() >= 0)
         rowIdx << m_table->currentRow();
+    if (rowIdx.isEmpty()) {
+        m_state->setText(tr("🟡 先选中要删除的分区行（或点进某一行），再点「删除选中行」。"));
+        m_state->setStyleSheet(QStringLiteral("color:#b8860b;"));
+        return;
+    }
+
+    // v2.67 删除开放（与添加对称）：至少保留 1 BOOT + 1 APP——多 target 产物
+    // 链（ld/CMakeLists/target 集）的最小形态，删空了 compute/校验器都会拒
+    int bootAfter = 0;
+    int appAfter = 0;
+    for (int r = 0; r < m_table->rowCount(); ++r) {
+        if (rowIdx.contains(r))
+            continue;
+        const auto *kc = qobject_cast<const QComboBox *>(m_table->cellWidget(r, 1));
+        if (!kc)
+            continue;
+        const auto kind = Domain::PartitionKind(kc->currentData().toInt());
+        if (kind == Domain::PartitionKind::Boot)
+            ++bootAfter;
+        else if (kind == Domain::PartitionKind::App)
+            ++appAfter;
+    }
+    if (bootAfter == 0 || appAfter == 0) {
+        const QString msg = tr("至少要保留 1 个 BOOT 分区与 1 个 App 分区"
+                               "（多 target 工程的最小形态）——当前选择会删空其中一类。");
+        m_state->setText(tr("🟡 %1").arg(msg));
+        m_state->setStyleSheet(QStringLiteral("color:#b8860b;"));
+        if (m_addRejectPopup)
+            QMessageBox::information(this, tr("无法删除分区"), msg);
+        return;
+    }
+
+    const QSignalBlocker blocker(m_table);
     std::sort(rowIdx.begin(), rowIdx.end(), std::greater<int>());
     for (int r : rowIdx)
         m_table->removeRow(r);
+    // 删行留缝 → 全表补缝重排（行序 = 地址序，与 moveRow 同口径），不然
+    // 中间行删除后下半区悬空，下一次「添加分区」的落位会跟着悬空地址走
+    relayoutFrom(-1);
     refreshState();
 }
 
@@ -692,11 +728,11 @@ void PartitionPage::loadLayout(const Domain::PartitionLayout &layout,
 void PartitionPage::setStructureLocked(bool locked)
 {
     m_structureLocked = locked;
-    // v2.66 定盘：锁结构 = 锁「现有分区的类型/名字/删除」，添加（三类型，
-    // BOOT≤2/App≤2 上限）与行重排（上移/下移）仍开放——位置与数量在允许
-    // 结构内可调，多 target 产物链按行现状动态生成。
+    // v2.67 定盘：锁结构 = 锁「现有分区的类型/名字」，添加（三类型，BOOT≤2/
+    // App≤2 上限）与删除（守卫保底 ≥1 BOOT + ≥1 APP）与行重排（上移/下移）
+    // 仍开放——数量与位置在允许结构内可调，多 target 产物链按行现状动态生成。
     m_add->setVisible(true);
-    m_remove->setVisible(!locked);
+    m_remove->setVisible(true);
     for (QPushButton *btn : std::as_const(m_presets))
         btn->setVisible(!locked);
     m_active->setEnabled(!locked);

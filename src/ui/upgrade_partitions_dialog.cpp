@@ -72,7 +72,8 @@ UpgradePartitionsDialog::UpgradePartitionsDialog(const QString &projectDir, QWid
         "src/app/（内容一字不改），新建 src/boot/ 跳转样板，删除旧链接脚本，并重写 "
         "CMakeLists.txt / CMakePresets.json / mcupack/mcu_project.json。\n"
         "目标结构为 1 BOOT + 2 App，可勾选「包含参数区」再加 1 个 PARAM（运行期活动镜像表，"
-        "OTA 才可用）；结构本身不可增删，只能调整容量与基址。切换参数区会重算默认几何。"
+        "OTA 才可用）；类型/名字锁定，分区行可增删（至少留 1 BOOT + 1 App）与调容量基址。"
+        "切换参数区会重算默认布局。"
         "落盘前请先核对下方清单，任一校验失败会整体放弃、不留半拉子工程。"));
 
     m_page = new PartitionPage(this);
@@ -182,8 +183,9 @@ UpgradePartitionsDialog::UpgradePartitionsDialog(const QString &projectDir, QWid
         return;
     }
     m_page->loadLayout(defaultLayout(), facts.project.ramSizeOverride, facts.project.useRam2);
-    // 这里的「结构锁」含义是目标结构不可变：隐藏增删/预设、禁用名字与类型列，
-    // 几何（容量/起始/拖动）仍可改。与「调整分区…」的锁是同一套控件行为。
+    // 这里的「结构锁」含义是类型/名字列不可变：隐藏预设、禁用名字与类型列，
+    // 增删（v2.67：守卫保底 ≥1 BOOT + 1 App）与几何（容量/起始/拖动）仍可改。
+    // 与「调整分区…」的锁是同一套控件行为。
     m_page->setStructureLocked(true);
 
     refreshPreview();

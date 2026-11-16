@@ -76,6 +76,7 @@ private slots:
     void editAfterMoveTargetsCorrectRow();
     void moveWithoutSelectionShowsHint();
     void focusOnCellWidgetSelectsRow();
+    void removeSelectedRowsGuardsAndRelayouts();
     void liveSizesVisibleDuringDrag();
     void loadLayoutRoundTripsAndLocksStructure();
 };
@@ -526,7 +527,7 @@ void TestPartitionPage::paramOnlyAddGluesToTopWhenStructureLocked()
     auto *removeBtn = page.findChild<QPushButton *>(QStringLiteral("partitionRemove"));
     QVERIFY(addBtn && removeBtn);
     QVERIFY2(addBtn->isVisibleTo(&page), "添加分区按钮在锁结构下应可见");
-    QVERIFY2(!removeBtn->isVisibleTo(&page), "删除按钮在锁结构下应隐藏");
+    QVERIFY2(removeBtn->isVisibleTo(&page), "删除按钮在锁结构下也应可见（v2.67 删除开放）");
 
     auto *tbl = page.findChild<QTableWidget *>();
     QVERIFY(tbl);
@@ -698,6 +699,50 @@ void TestPartitionPage::focusOnCellWidgetSelectsRow()
     QCOMPARE(tbl->currentRow(), 1);
 }
 
+// v2.67 删除开放（L4 实测「只有增加没有删除」）：删行收缩 + 补缝重排；
+// 守卫保底至少 1 BOOT + 1 APP，无选中给提示不动行。
+// 注意不要 setAddRejectPopup(true)：守卫拒绝走模态弹窗会阻塞测试。
+void TestPartitionPage::removeSelectedRowsGuardsAndRelayouts()
+{
+    PartitionPage page;
+    const DeviceDescriptor dev = f103ze();
+    page.setDevice(&dev);
+    PartitionLayout seed;
+    seed.activeImage = QStringLiteral("OTA_A");
+    seed.partitions = {
+        {QStringLiteral("BOOT"), PartitionKind::Boot, 0x08000000u, 48u * 1024u},
+        {QStringLiteral("OTA_A"), PartitionKind::App, 0x0800C000u, 232u * 1024u},
+        {QStringLiteral("OTA_B"), PartitionKind::App, 0x08046000u, 216u * 1024u},
+    };
+    page.loadLayout(seed);
+    page.setStructureLocked(true);
+
+    auto *removeBtn = page.findChild<QPushButton *>(QStringLiteral("partitionRemove"));
+    auto *tbl = page.findChild<QTableWidget *>();
+    QVERIFY(removeBtn && tbl);
+
+    // 无选中 → 状态行提示，行数不变
+    removeBtn->click();
+    QCOMPARE(tbl->rowCount(), 3);
+
+    // 删中间行 OTA_A → 行数收缩 + 补缝重排（OTA_B 贴住 BOOT 终点 0x0800C000）
+    tbl->selectRow(1);
+    removeBtn->click();
+    QCOMPARE(tbl->rowCount(), 2);
+    QCOMPARE(tbl->item(1, 0)->text(), QStringLiteral("OTA_B"));
+    QCOMPARE(tbl->item(1, 2)->text(), QStringLiteral("0X0800C000"));
+    // 启动镜像下拉不再含被删分区（refreshActiveCombo 清掉失效项）
+    auto *active = page.findChild<QComboBox *>(QStringLiteral("partitionActive"));
+    QVERIFY(active);
+    QCOMPARE(active->findText(QStringLiteral("OTA_A")), -1);
+    QVERIFY(page.isComplete());
+
+    // 守卫：再删唯一的 App → 拒绝（状态行报「至少要保留」），行数不变
+    tbl->selectRow(1);
+    removeBtn->click();
+    QCOMPARE(tbl->rowCount(), 2);
+}
+
 // v2.57：拖动中 liveBlocks() 就要给出新容量（不用等松手回写表格）——
 // 真按下并移动后断言被拖块与粘连邻居的活尺寸，松手后确认表格回写契约不变。
 // 像素→地址有 ±1px 整型量化，期望值按同一几何共识复算（对齐 1KB 后比对）。
@@ -803,10 +848,10 @@ void TestPartitionPage::loadLayoutRoundTripsAndLocksStructure()
     QCOMPARE(page.findChild<QLineEdit *>(QStringLiteral("partitionRamKb"))->text(),
              QStringLiteral("64"));
 
-    // 结构锁死：删除/预设隐藏、启动镜像禁用、名字列不可编辑——添加与几何照常可动
+    // 结构锁死：预设隐藏、启动镜像禁用、名字列不可编辑——添加/删除与几何照常可动
     page.setStructureLocked(true);
     QVERIFY(page.findChild<QPushButton *>(QStringLiteral("partitionAdd"))->isVisibleTo(&page));
-    QVERIFY(!page.findChild<QPushButton *>(QStringLiteral("partitionRemove"))->isVisibleTo(&page));
+    QVERIFY(page.findChild<QPushButton *>(QStringLiteral("partitionRemove"))->isVisibleTo(&page));
     QVERIFY(!page.findChild<QPushButton *>(QStringLiteral("partitionPreset1"))->isVisible());
     QVERIFY(!page.findChild<QComboBox *>(QStringLiteral("partitionActive"))->isEnabled());
     auto *table = page.findChild<QTableWidget *>();

@@ -43,22 +43,26 @@ AdjustPartitionsFacts readAdjustPartitionsFacts(const QString &projectDir);
 struct AdjustPartitionsPlan
 {
     QVector<Infra::TextFile> files;  // 待重写的生成物（相对 projectDir）
+    QStringList deletes;             // 待删除的生成物（相对 projectDir；删除 target 的 ld 等）
 };
 
 // 由新布局计算待重写的生成物集——**不落盘**。校验（几何/器件上界）与 ld 生成
 // 任一失败整体放弃（调用方一个文件都不该写）。多 target 重写：每 target 一份
-// ld + partitions.h/.c；target 集变化（v2.66 泛化：新增 BOOT/App 分区）再加
-// CMakeLists.txt 与 mcupack/mcu_project.json。单 target 重写三件
-//（ld/<link.script> + partitions.h/.c）。
-// 结构规则（v2.66）：既有分区必须保留且类型不变；顺序/几何自由；允许新增
-//（BOOT≤2/App≤2 由校验器把关）；删除/改名/改类型仍拒绝。
+// ld + partitions.h/.c；target 集变化（v2.67：新增或删除 BOOT/App 分区）再加
+// CMakeLists.txt 与 mcupack/mcu_project.json，被删 target 的 ld 进 deletes。
+// 单 target 重写三件（ld/<link.script> + partitions.h/.c）。
+// 结构规则（v2.67 定盘）：类型不可改；顺序/几何自由；允许新增（BOOT≤2/App≤2
+// 由校验器把关）与删除（至少保留 1 BOOT + 1 APP，UI 守卫 + 校验器双道闸）；
+// 参数区增删 = 运行期表源在 CMakeLists 里的增删（与生成器/升级同口径）。
 std::optional<AdjustPartitionsPlan> computeAdjustPartitionsFiles(
     const QString &projectDir, const AdjustPartitionsFacts &facts,
     const Domain::DeviceDescriptor &device, const QVector<OtaPartition> &newPartitions,
     QString *error);
 
-// 落盘（覆盖写；文件清单来自 compute，不会碰到用户代码路径）
+// 落盘（覆盖写；文件清单来自 compute，不会碰到用户代码路径；deletes 里的
+// 文件先挪成 *.adjust-del.bak 备份再删，尽力而为）
 bool applyAdjustPartitions(const QString &projectDir, const QVector<Infra::TextFile> &files,
-                           QString *error = nullptr);
+                           QString *error = nullptr,
+                           const QStringList &deletes = {});
 
 } // namespace McuPack::App

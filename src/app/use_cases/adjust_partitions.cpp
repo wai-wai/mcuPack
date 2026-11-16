@@ -73,6 +73,7 @@ QString rerenderMultiTargetCMakeLists(const QString &projectDir,
                                       const QVector<ProjectRenderer::MultiTargetSpec> &specsNew,
                                       const QVector<ProjectRenderer::MultiTargetSpec> &specsOld,
                                       const QStringList &ensureBootSources,
+                                      const QStringList &stripBootSources,
                                       QString *error)
 {
     const auto fail = [error](const QString &msg) {
@@ -146,6 +147,9 @@ QString rerenderMultiTargetCMakeLists(const QString &projectDir,
         if (!bootExtraSources.contains(src))
             bootExtraSources << src;
     }
+    // 反向跃迁（v2.67）：参数区被删，把运行期表源从 boot 源清单里摘掉
+    for (const QString &src : stripBootSources)
+        bootExtraSources.removeAll(src);
     const QStringList appExtraSources = extraSourcesOf(specsOld, false);
 
     return ProjectRenderer::cmakeListsMultiTargetSource(
@@ -251,6 +255,33 @@ QString insertMissingSourcesIntoSingleCMake(const QString &cmakeText,
     return out.join(QStringLiteral("\r\n"));
 }
 
+// 单 target CMakeLists 定点摘源行：从 add_executable(${PROJECT_NAME} 块里删掉
+// 与 sources 匹配的行（反向跃迁用，v2.67 删除开放）。文本按生成器惯例出 CRLF；
+// 没删到东西返回空串（调用方据此跳过）。
+QString removeSourcesFromSingleCMake(const QString &cmakeText, const QStringList &sources,
+                                     bool *changed)
+{
+    if (changed)
+        *changed = false;
+    if (sources.isEmpty())
+        return {};
+    const QStringList lines = cmakeText.split(QLatin1Char('\n'));
+    QStringList out;
+    bool removed = false;
+    for (const QString &line : lines) {
+        if (sources.contains(line.trimmed())) {
+            removed = true;
+            continue;
+        }
+        out << line;
+    }
+    if (!removed)
+        return {};
+    if (changed)
+        *changed = true;
+    return out.join(QStringLiteral("\r\n"));
+}
+
 } // namespace
 
 AdjustPartitionsFacts readAdjustPartitionsFacts(const QString &projectDir)
@@ -310,10 +341,10 @@ std::optional<AdjustPartitionsPlan> computeAdjustPartitionsFiles(
         return std::nullopt;
     };
 
-    // 结构规则（v2.66 定盘）：既有分区必须保留（名字大小写不敏感 + 类型不变）；
-    // 顺序与几何自由（行序 = 地址序，重排即位置调整）；允许新增 boot/app/param
-    //（上限 BOOT≤2 / App≤2 由校验器把关）。删除/改名/改类型 = 工程形态变化，
-    // 仍要重新生成工程。（对话框已锁 UI，编排层不能信任调用方）
+    // 结构规则（v2.67 定盘）：类型不可改（名字大小写不敏感）；顺序与几何自由
+    //（行序 = 地址序，重排即位置调整）；允许新增 boot/app/param（上限 BOOT≤2 /
+    // App≤2 由校验器把关）与删除（至少保留 1 BOOT + 1 APP——UI 守卫拦截，
+    // 编排层不能信任调用方，这里再验一道）。（对话框已锁类型/名字列）
     for (const OtaPartition &old : facts.partitions) {
         const OtaPartition *now = nullptr;
         for (const OtaPartition &p : newPartitions) {
@@ -322,11 +353,23 @@ std::optional<AdjustPartitionsPlan> computeAdjustPartitionsFiles(
                 break;
             }
         }
-        if (!now)
-            return fail(QStringLiteral("分区 %1 被删除：删分区要重新生成工程").arg(old.name));
-        if (now->kind != old.kind)
+        if (now && now->kind != old.kind)
             return fail(QStringLiteral("分区 %1 的类型变了：类型变化要重新生成工程")
                             .arg(old.name));
+    }
+    {
+        // 删除守卫（UI 已拦，编排层不信任调用方）：多 target 产物链的最小形态
+        int bootCount = 0;
+        int appCount = 0;
+        for (const OtaPartition &p : newPartitions) {
+            if (p.kind == OtaPartitionKindBoot)
+                ++bootCount;
+            else if (p.kind == OtaPartitionKindApp)
+                ++appCount;
+        }
+        if (bootCount == 0 || appCount == 0)
+            return fail(QStringLiteral("至少要保留 1 个 BOOT 分区与 1 个 App 分区"
+                                       "（多 target 工程的最小形态）"));
     }
     QString activeImage = facts.activeImage;
     if (activeImage.isEmpty()) {
@@ -341,6 +384,32 @@ std::optional<AdjustPartitionsPlan> computeAdjustPartitionsFiles(
     }
     if (activeImage.isEmpty())
         return fail(QStringLiteral("还原不出发起镜像（src/partitions.h 缺 MCUPACK_ACTIVE_IMAGE 行）"));
+
+    // 启动镜像分区被删除（v2.67 删除开放）：回落到第一个 BOOT，没有 BOOT 才
+    // 回落第一个 App——再没有就是上面的删除守卫拦下来的形态
+    const auto activeExists = [&newPartitions](const QString &name) {
+        for (const OtaPartition &p : newPartitions) {
+            if (p.name.compare(name, Qt::CaseInsensitive) == 0)
+                return true;
+        }
+        return false;
+    };
+    if (!activeExists(activeImage)) {
+        for (const OtaPartition &p : newPartitions) {
+            if (p.kind == OtaPartitionKindBoot) {
+                activeImage = p.name;
+                break;
+            }
+        }
+        if (!activeExists(activeImage)) {
+            for (const OtaPartition &p : newPartitions) {
+                if (p.kind == OtaPartitionKindApp) {
+                    activeImage = p.name;
+                    break;
+                }
+            }
+        }
+    }
 
     const Domain::PartitionLayout layout = toLayout(newPartitions, activeImage);
     QString vError;
@@ -357,6 +426,7 @@ std::optional<AdjustPartitionsPlan> computeAdjustPartitionsFiles(
     // ①缺实现件补实现件（partition_store.c 与布局无关，内容恒定，覆盖写幂等）；
     // ②CMakeLists 缺引用补引用（多 target 重渲染注入 boot 源 / 单 target 定点补行）。
     const bool hasParamNew = hasParamPartition(newPartitions);
+    const bool hasParamOld = hasParamPartition(facts.partitions);
     if (hasParamNew) {
         const QString headerName = QFileInfo(device.compileHeader).fileName();
         for (const QString &rel : rtTableSourceFiles(device)) {
@@ -372,6 +442,11 @@ std::optional<AdjustPartitionsPlan> computeAdjustPartitionsFiles(
         readTextFile(projectDir + QStringLiteral("/CMakeLists.txt"), nullptr);
     const bool cmakeMissingRt = hasParamNew && !cmakeText.isEmpty()
                                 && !cmakeText.contains(QStringLiteral("src/partition_store.c"));
+    // 反向跃迁（v2.67 删除开放）：参数区被删而 CMakeLists 还挂着运行期表源
+    // ——partitions.h 不再定义 MCUPACK_RT_BASE，main.c 的 rt 分支关闭，挂着
+    // 的 partition_store.c 会因宏缺失编不过（生成物只会加不会自己摘）
+    const bool cmakeStaleRt = !hasParamNew && hasParamOld && !cmakeText.isEmpty()
+                              && cmakeText.contains(QStringLiteral("src/partition_store.c"));
 
     if (facts.multiTarget) {
         // 与生成器 M70-④/v2.66 泛化同源：每 BOOT/App 分区一个 target、一份 ld，
@@ -414,11 +489,18 @@ std::optional<AdjustPartitionsPlan> computeAdjustPartitionsFiles(
                 break;
             }
         }
-        if (oldNames != newNames || cmakeMissingRt) {
+        if (oldNames != newNames || cmakeMissingRt || cmakeStaleRt) {
+            // 删除 target 的 ld 进 deletes（ld/<t>.ld 只在 target 存在时有意义，
+            // 残留文件会让用户误以为目标还在）
+            for (const auto &s : specsOld) {
+                if (!newNames.contains(s.target))
+                    plan.deletes << QStringLiteral("ld/") + s.target + QStringLiteral(".ld");
+            }
             QString cmakeError;
             const QString cmakeLists = rerenderMultiTargetCMakeLists(
                 projectDir, facts, specsNew, specsOld,
-                cmakeMissingRt ? rtTableSourceFiles(device) : QStringList(), &cmakeError);
+                cmakeMissingRt ? rtTableSourceFiles(device) : QStringList(),
+                cmakeStaleRt ? rtTableSourceFiles(device) : QStringList(), &cmakeError);
             if (cmakeLists.isEmpty())
                 return fail(cmakeError);
             plan.files.append({QStringLiteral("CMakeLists.txt"), cmakeLists});
@@ -463,7 +545,7 @@ std::optional<AdjustPartitionsPlan> computeAdjustPartitionsFiles(
             return fail(QStringLiteral("生成链接脚本失败：%1").arg(ldError));
         plan.files.append({QStringLiteral("ld/") + ldFile, ld});
         // 单 target 的参数区跃迁：CMakeLists 不重渲染（target 名不变），只定点
-        // 补缺失的运行期表源行
+        // 补缺失的运行期表源行（参数区新增）/摘失效的运行期表源行（参数区删除）
         if (cmakeMissingRt) {
             bool changed = false;
             const QString edited = insertMissingSourcesIntoSingleCMake(
@@ -472,6 +554,15 @@ std::optional<AdjustPartitionsPlan> computeAdjustPartitionsFiles(
                 return fail(QStringLiteral("CMakeLists.txt 里找不到 "
                                            "add_executable(${PROJECT_NAME} 块，"
                                            "无法补运行期表源；请重新生成工程"));
+            if (changed)
+                plan.files.append({QStringLiteral("CMakeLists.txt"), edited});
+        } else if (cmakeStaleRt) {
+            bool changed = false;
+            const QString edited = removeSourcesFromSingleCMake(
+                cmakeText, rtTableSourceFiles(device), &changed);
+            if (edited.isEmpty())
+                return fail(QStringLiteral("CMakeLists.txt 里定位不到运行期表源行，"
+                                           "无法摘除；请重新生成工程"));
             if (changed)
                 plan.files.append({QStringLiteral("CMakeLists.txt"), edited});
         }
@@ -484,10 +575,21 @@ std::optional<AdjustPartitionsPlan> computeAdjustPartitionsFiles(
 }
 
 bool applyAdjustPartitions(const QString &projectDir, const QVector<Infra::TextFile> &files,
-                           QString *error)
+                           QString *error, const QStringList &deletes)
 {
     if (!Infra::writeTextFiles(projectDir, files, true, error))
         return false;
+    // 删除 target 的 ld 等生成物：先挪成 *.adjust-del.bak（与写路径的备份同
+    // 风格），删失败静默放过（不致命——残留文件只是没人引用）
+    for (const QString &rel : deletes) {
+        const QString abs = QDir(projectDir).filePath(rel);
+        if (!QFileInfo::exists(abs))
+            continue;
+        const QString bak = abs + QStringLiteral(".adjust-del.bak");
+        QFile::remove(bak);
+        if (!QFile::rename(abs, bak))
+            QFile::remove(abs);
+    }
     // 重写了 CMakeLists（target 集变化）时重置 build 缓存：CMakeCache 是
     // sticky 的（见 upgrade_project_structure 的同款注释），残留的
     // MCU_LD_SCRIPT / CMAKE_EXE_LINKER_FLAGS 会让链接带着已不存在的旧

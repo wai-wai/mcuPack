@@ -87,6 +87,7 @@ private slots:
     void adjustPartitionsRewritesCMakeWhenTargetsChange();
     // L4 回归（stm321038888）：调整新增参数区必须补运行期表实现件 + CMakeLists 引用
     void adjustPartitionsAddsRtSourcesWhenParamAdded();
+    void adjustPartitionsDeletesPartitionsAndCleansUp();
 };
 
 void TestUseCases::createProjectReportsEntryFile()
@@ -674,17 +675,20 @@ void TestUseCases::adjustPartitionsRejectsStructureAndBadGeometry()
     const App::AdjustPartitionsFacts facts = App::readAdjustPartitionsFacts(dir);
     QVERIFY(facts.ok);
 
-    // 删分区 → 人话拒绝（v2.66：删除/改名/改类型仍要重新生成工程）
+    // 类型变了 → 人话拒绝（v2.67：类型仍锁死；删除/改名（= 删+增）已随
+    // 删除开放放行，见 adjustPartitionsDeletesPartitionsAndCleansUp）
     QString error;
-    QVERIFY(!App::computeAdjustPartitionsFiles(dir, facts, *device, parts.mid(0, 3),
-                                               &error).has_value());
-    QVERIFY(error.contains(QStringLiteral("删除")));
+    QVector<App::OtaPartition> retyped = parts;
+    retyped[1].kind = App::OtaPartitionKindBoot;
+    QVERIFY(!App::computeAdjustPartitionsFiles(dir, facts, *device, retyped, &error).has_value());
+    QVERIFY(error.contains(QStringLiteral("类型")));
 
-    // 名字/类型变了 → 人话拒绝（改名 = 旧名消失，按删除拦）
-    QVector<App::OtaPartition> renamed = parts;
-    renamed[2].name = QStringLiteral("OTA_C");
-    QVERIFY(!App::computeAdjustPartitionsFiles(dir, facts, *device, renamed, &error).has_value());
-    QVERIFY(error.contains(QStringLiteral("删除")));
+    // 删空 BOOT/App → 删除守卫拦（多 target 产物链的最小形态）
+    QVector<App::OtaPartition> noBoot;
+    noBoot << parts.mid(1);
+    QVERIFY(!App::computeAdjustPartitionsFiles(dir, facts, *device, noBoot,
+                                               &error).has_value());
+    QVERIFY(error.contains(QStringLiteral("至少要保留")));
 
     // 几何非法（OTA_A 起始撞进 BOOT）→ 校验器拦
     QVector<App::OtaPartition> overlapped = parts;
@@ -698,6 +702,151 @@ void TestUseCases::adjustPartitionsRejectsStructureAndBadGeometry()
     const App::AdjustPartitionsFacts none = App::readAdjustPartitionsFacts(empty.path());
     QVERIFY(!none.ok);
     QVERIFY(none.error.contains(QStringLiteral("McuPack")));
+}
+
+// v2.67 删除开放：删分区放行，产物链跟着收缩——删 PARAM 摘运行期表源（单
+// target 定点摘行）、删 App 收 target 集（CMakeLists 重渲染 + 残留 ld 进
+// deletes）、删启动镜像分区回落第一个 BOOT
+void TestUseCases::adjustPartitionsDeletesPartitionsAndCleansUp()
+{
+    const App::DeviceIndexOutcome dev = App::loadDeviceIndex(miniPack());
+    const Domain::DeviceDescriptor *device = dev.index.find(QStringLiteral("STM32F103ZE"));
+    QVERIFY(device != nullptr);
+
+    // ---- 单 target：删 PARAM → CMakeLists 定点摘运行期表源行 ----
+    QVector<App::OtaPartition> parts;
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QString dir = root.path();
+        makeProjectTree(dir, false, &parts);
+        const QString cmakeText = QStringLiteral(
+            "cmake_minimum_required(VERSION 3.20)\n"
+            "project(adjtest C)\n"
+            "add_executable(${PROJECT_NAME}\n"
+            "    src/user/main.c\n"
+            "    src/startup.c\n"
+            "    src/partitions.c\n"
+            "    src/partition_store.c\n"
+            "    src/partition_flash_f1.c\n"
+            "    ${MCU_USER_SOURCES}\n"
+            ")\n");
+        {
+            QFile f(dir + QStringLiteral("/CMakeLists.txt"));
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+            f.write(cmakeText.toUtf8());
+        }
+
+        QString error;
+        const auto plan = App::computeAdjustPartitionsFiles(
+            dir, App::readAdjustPartitionsFacts(dir), *device, parts.mid(0, 3), &error);
+        QVERIFY2(plan.has_value(), qPrintable(error));
+        QStringList paths;
+        for (const auto &f : plan->files)
+            paths << f.relativePath;
+        const int cmakeIdx = paths.indexOf(QStringLiteral("CMakeLists.txt"));
+        QVERIFY2(cmakeIdx >= 0, "删 PARAM 必须定点摘 CMakeLists 的运行期表源行");
+        const QString edited = plan->files[cmakeIdx].text;
+        QVERIFY(!edited.contains(QStringLiteral("src/partition_store.c")));
+        QVERIFY(!edited.contains(QStringLiteral("src/partition_flash_f1.c")));
+        QVERIFY(edited.contains(QStringLiteral("    src/partitions.c\r\n"
+                                               "    ${MCU_USER_SOURCES}")));
+        QVERIFY(!plan->files.isEmpty());
+        // partitions.h 不再定义 rt 宏（partitionsHeader 按布局渲染）
+        const int hIdx = paths.indexOf(QStringLiteral("src/partitions.h"));
+        QVERIFY(hIdx >= 0);
+        QVERIFY(!plan->files[hIdx].text.contains(QStringLiteral("MCUPACK_RT_BASE")));
+        QVERIFY(error.isEmpty());
+    }
+
+    // ---- 多 target：删 OTA_B → CMakeLists 重渲染收缩 target + ld/app_b.ld 进 deletes ----
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QString dir = root.path();
+        QVector<App::OtaPartition> multiParts;
+        makeProjectTree(dir, true, &multiParts);
+        Domain::PartitionLayout base;
+        base.activeImage = QStringLiteral("OTA_A");
+        for (const auto &p : std::as_const(multiParts)) {
+            Domain::MemoryPartition mp;
+            mp.name = p.name;
+            mp.kind = p.kind == App::OtaPartitionKindBoot
+                          ? Domain::PartitionKind::Boot
+                          : p.kind == App::OtaPartitionKindParam ? Domain::PartitionKind::Param
+                                                                 : Domain::PartitionKind::App;
+            mp.start = p.start;
+            mp.size = p.size;
+            base.partitions << mp;
+        }
+        const QVector<App::ProjectRenderer::MultiTargetSpec> baseSpecs =
+            App::ProjectRenderer::multiTargetSpecs(base);
+        QVERIFY(baseSpecs.size() == 3);
+        // 现状三 target 的 ld 都在盘上（makeProjectTree 只造 boot.ld，
+        // 残留 app_b.ld 的删除行为是本用例的验证点之一）
+        for (const QString &name : {QStringLiteral("ld/app_a.ld"),
+                                    QStringLiteral("ld/app_b.ld")}) {
+            QFile f(dir + QLatin1Char('/') + name);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+            f.write("/* fake ld */\n");
+        }
+        {
+            QFile f(dir + QStringLiteral("/CMakeLists.txt"));
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+            f.write(App::ProjectRenderer::cmakeListsMultiTargetSource(
+                        QStringLiteral("adjtest"), {}, QStringList{QStringLiteral("src")},
+                        QStringList{QStringLiteral("src/partitions.c")}, {}, baseSpecs,
+                        false, QString())
+                        .toUtf8());
+        }
+
+        // 删 OTA_B，PARAM 下移贴住 OTA_A 终点（不留缝，几何天然合法）
+        QVector<App::OtaPartition> next;
+        next << multiParts[0] << multiParts[1] << multiParts[3];
+        next[2].start = 0x08040000u;
+        QString error;
+        const auto plan = App::computeAdjustPartitionsFiles(
+            dir, App::readAdjustPartitionsFacts(dir), *device, next, &error);
+        QVERIFY2(plan.has_value(), qPrintable(error));
+        QStringList paths;
+        for (const auto &f : plan->files)
+            paths << f.relativePath;
+        const int cmakeIdx = paths.indexOf(QStringLiteral("CMakeLists.txt"));
+        QVERIFY2(cmakeIdx >= 0, "删 App 收缩 target 集必须重渲染 CMakeLists");
+        const QString newCMake = plan->files[cmakeIdx].text;
+        QVERIFY(newCMake.contains(QStringLiteral("add_executable(app_a")));
+        QVERIFY(!newCMake.contains(QStringLiteral("app_b")));
+        QCOMPARE(plan->deletes, QStringList{QStringLiteral("ld/app_b.ld")});
+        // ld 清单里不再有 app_b
+        QVERIFY(paths.contains(QStringLiteral("ld/app_a.ld")));
+        QVERIFY(!paths.contains(QStringLiteral("ld/app_b.ld")));
+
+        QVERIFY(App::applyAdjustPartitions(dir, plan->files, &error, plan->deletes));
+        QVERIFY(!QFileInfo::exists(dir + QStringLiteral("/ld/app_b.ld")));
+        QVERIFY(QFileInfo::exists(dir + QStringLiteral("/ld/app_b.ld.adjust-del.bak")));
+    }
+
+    // ---- 删启动镜像分区 → activeImage 回落第一个 BOOT ----
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QString dir = root.path();
+        QVector<App::OtaPartition> drop;
+        makeProjectTree(dir, false, &drop);
+        QVector<App::OtaPartition> next;
+        next << drop[0] << drop[2] << drop[3];   // 删 OTA_A（当前启动镜像）
+        next[1].start = 0x08004000u;             // OTA_B 贴住 BOOT 终点
+        QString error;
+        const auto plan = App::computeAdjustPartitionsFiles(
+            dir, App::readAdjustPartitionsFacts(dir), *device, next, &error);
+        QVERIFY2(plan.has_value(), qPrintable(error));
+        for (const auto &f : plan->files) {
+            if (f.relativePath == QStringLiteral("src/partitions.h")) {
+                QVERIFY2(f.text.contains(QStringLiteral("MCUPACK_ACTIVE_IMAGE_BOOT 1")),
+                         "启动镜像被删必须回落第一个 BOOT");
+            }
+        }
+    }
 }
 
 // v2.66 泛化：新增 BOOT 分区 → boot target 改名（boot→boot_a）+ 新目标 boot_b

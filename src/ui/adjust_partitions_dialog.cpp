@@ -107,7 +107,8 @@ AdjustPartitionsDialog::AdjustPartitionsDialog(const QString &projectDir, QWidge
     // 位置与数量在允许结构内可调
     m_state->setText(tr("当前布局已载入（启动镜像 = %1）。改容量、拖边界、上移/下移调位置，"
                         "「添加分区」可加 boot/app/param（boot≤2、app≤2），"
-                        "点「应用新布局」写回生成物。")
+                        "「删除选中行」删分区（至少留 1 boot + 1 app，删参数区会同步摘掉"
+                        "运行期表源），点「应用新布局」写回生成物。")
                          .arg(m_facts.activeImage.isEmpty() ? tr("(未记录)") : m_facts.activeImage));
 }
 
@@ -145,7 +146,7 @@ void AdjustPartitionsDialog::apply()
         return;
     }
 
-    if (!App::applyAdjustPartitions(m_projectDir, plan->files, &error)) {
+    if (!App::applyAdjustPartitions(m_projectDir, plan->files, &error, plan->deletes)) {
         QMessageBox::critical(this, tr("调整分区"), error);
         return;
     }

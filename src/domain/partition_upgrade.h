@@ -4,8 +4,9 @@
 // Trae 需求⑦：单 App → Boot+双 App「结构升级」的领域规则（纯数据 + 纯函数，无 IO）。
 //
 // 与 v2.61 ⑦「调整分区…」是两条独立链路，刻意不复用 AdjustPartitionsFacts /
-// computeAdjustPartitionsFiles，也不放开那里的结构锁：
-//   - 调整分区 = 只改几何，重写 ld + partitions.h/.c，用户代码零接触（§6.4.5 M70-⑤ ⑦）
+// computeAdjustPartitionsFiles（v2.67 起调整链也开放分区增删，但用户代码仍零接触）：
+//   - 调整分区 = 改几何 + 分区行增删（≥1 BOOT + ≥1 APP），重写 ld + partitions.h/.c，
+//     用户代码零接触（§6.4.5 M70-⑤ ⑦）
 //   - 结构升级 = 改工程形态（单 target ↔ 多 target、src/user ↔ src/app），需要重写
 //     CMakeLists/mcu_project.json 并迁移用户代码，风险面完全不同（规划「Trae 需求⑦ 定盘」）
 //
