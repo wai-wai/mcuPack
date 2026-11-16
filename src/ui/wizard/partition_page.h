@@ -77,16 +77,30 @@ public:
 public:
     // v2.61 ⑦「调整分区」对话框：清表后逐行还原已有布局（含启动镜像）——
     // 向导页本来只从空表/预设出发，对话框要的是"从工程现状出发"。
-    void loadLayout(const Domain::PartitionLayout &layout);
+    // RAM 覆写与第二 RAM 块同源于工程存档（v2.48 M64-④⑤），随行还原——
+    // 也是 noGodClasses 的接口面收敛：页面公有方法恒 ≤12。
+    void loadLayout(const Domain::PartitionLayout &layout, quint32 ramSizeOverrideBytes = 0,
+                    bool useRam2 = false);
     // 结构锁死：隐藏删除/预设按钮、禁用启动镜像下拉与名字/类型列——几何编辑
     // （容量/拖动/行重排）与「添加分区」（三类型，BOOT≤2/App≤2 上限）仍开放。
     void setStructureLocked(bool locked);
+    // v2.66 L4：添加分区被拒时用模态弹窗代替状态行小字。默认关（向导页的
+    // 状态行就在页脚，够醒目）；对话框宿主（升级/调整）里状态行远离视线，
+    // 且连续操作时提示互相覆盖，用户感知 =「点了没反应」。
+    void setAddRejectPopup(bool on);
     // v2.61 ⑦：按工程存档预填 RAM 覆写与第二 RAM 块（调整分区对话框只读展示，
     // ld 重建参数以 mcu_project.json 存档为准，与页面值无关）。
-    void setRamPreset(quint32 ramSizeOverrideBytes, bool useRam2);
 
 private:
     void updateBar();
+
+    // 运行时反查 cellWidget 所在行——valueChanged 等连接不再捕获构造时的行号
+    // （moveRow/删行/重建会让行号偏移，旧捕获 = relayoutFrom 指错行 = 满布局
+    // 时钳错行、「改了弹回」；L4 实测）。找不到返回 -1（relayoutFrom 只重排）。
+    int rowOfWidget(const QWidget *w) const;
+    // 点单元格控件（容量框/类型下拉）不会更新 currentRow——FocusIn 时选中
+    // 所在行，上移/下移与视觉反馈都以选中行为准
+    bool eventFilter(QObject *obj, QEvent *ev) override;
 
     PartitionBar *m_bar = nullptr;
     QTableWidget *m_table = nullptr;
@@ -104,6 +118,7 @@ private:
     bool m_hasDevice = false;
     bool m_layoutOk = true;
     bool m_structureLocked = false;
+    bool m_addRejectPopup = false;
 };
 
 } // namespace McuPack::Ui

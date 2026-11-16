@@ -11,11 +11,13 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QSpinBox>
 #include <QTableWidget>
 #include <QVBoxLayout>
 
+#include <QEvent>
 #include <algorithm>
 
 namespace McuPack::Ui {
@@ -169,12 +171,25 @@ PartitionPage::PartitionPage(QWidget *parent)
     // 行序 = 地址序：上移/下移即位置调整；移完整表重排（起始列自动重算）
     connect(m_moveUp, &QPushButton::clicked, this, [this] {
         const int r = m_table->currentRow();
+        if (r < 0) {
+            // 点击容量框/类型框不更新 currentRow——eventFilter 已把 FocusIn
+            // 映射成选中行；走到这里说明真没有选中，给提示不再静默（L4 实测
+            // 「上下移动没反应」= 无选中行静默 return）
+            m_state->setText(tr("🟡 先点选要移动的分区（点该行的容量框即可选中），再上移。"));
+            m_state->setStyleSheet(QStringLiteral("color:#b8860b;"));
+            return;
+        }
         if (r > 0)
             moveRow(r, r - 1);
     });
     connect(m_moveDown, &QPushButton::clicked, this, [this] {
         const int r = m_table->currentRow();
-        if (r >= 0 && r < m_table->rowCount() - 1)
+        if (r < 0) {
+            m_state->setText(tr("🟡 先点选要移动的分区（点该行的容量框即可选中），再下移。"));
+            m_state->setStyleSheet(QStringLiteral("color:#b8860b;"));
+            return;
+        }
+        if (r < m_table->rowCount() - 1)
             moveRow(r, r + 1);
     });
 
@@ -279,6 +294,31 @@ void PartitionPage::addRow(const QString &name, Domain::PartitionKind kind, quin
 // v2.66：按类型添加分区。上限 BOOT≤2 / App≤2（OTA 双槽与引导双 bank 的语义
 // 上限，校验器同口径再挡一道）；自动落位 = 表尾追加（行序即地址序），紧贴
 // 最后一行终点，容量默认 16 KB 钳到剩余空间。false = 拒绝并给状态行提示。
+void PartitionPage::setAddRejectPopup(bool on)
+{
+    m_addRejectPopup = on;
+}
+
+namespace {
+
+// 当前布局一览（名称 类型 大小），给拒绝弹窗用——用户要知道「满在哪」才能决定缩谁
+QString layoutSummary(const QTableWidget *table)
+{
+    QStringList lines;
+    for (int r = 0; r < table->rowCount(); ++r) {
+        const auto *kind = qobject_cast<const QComboBox *>(table->cellWidget(r, 1));
+        const auto *box = qobject_cast<const QSpinBox *>(table->cellWidget(r, 3));
+        if (!table->item(r, 0) || !kind || !box)
+            continue;
+        lines << QStringLiteral("· %1（%2）%3 KB")
+                     .arg(table->item(r, 0)->text().trimmed(), kind->currentText())
+                     .arg(box->value());
+    }
+    return lines.join(QLatin1Char('\n'));
+}
+
+} // namespace
+
 bool PartitionPage::addPartition(Domain::PartitionKind kind)
 {
     QString base;
@@ -306,11 +346,14 @@ bool PartitionPage::addPartition(Domain::PartitionKind kind)
                 ++count;
         }
         if (count >= limit) {
-            m_state->setText(tr("🟡 %1 类型分区已达上限（%2 个）——OTA 双槽/引导双 bank"
-                                "的语义边界，请先删除或重新生成工程。")
-                                 .arg(base)
-                                 .arg(limit));
+            const QString msg = tr("%1 类型分区已达上限（%2 个）——OTA 双槽/引导双 bank"
+                                   "的语义边界，请先删除或重新生成工程。")
+                                    .arg(base)
+                                    .arg(limit);
+            m_state->setText(tr("🟡 %1").arg(msg));
             m_state->setStyleSheet(QStringLiteral("color:#b8860b;"));
+            if (m_addRejectPopup)
+                QMessageBox::information(this, tr("无法添加分区"), msg);
             return false;
         }
     }
@@ -353,10 +396,17 @@ bool PartitionPage::addPartition(Domain::PartitionKind kind)
     }
     const quint32 codeEnd = code->start + code->size;
     if (cursor >= codeEnd || codeEnd - cursor < 1024u) {
+        const QString msg = tr("当前布局已占满代码区，剩余空间不足 1 KB，无法新增分区。\n\n"
+                               "现布局：\n%1\n\n"
+                               "请先把某个分区改小腾出空间，再点「添加分区」；"
+                               "要参数区也可以直接勾选上方「含参数区」，自动从 App 尾部切出。")
+                               .arg(layoutSummary(m_table));
         m_state->setText(tr("🟡 剩余空间不足 1 KB，无法新增分区（已用到 %1，"
                             "代码区上限 %2）——请先缩小某个分区。")
                              .arg(hexAddr(cursor), hexAddr(codeEnd)));
         m_state->setStyleSheet(QStringLiteral("color:#b8860b;"));
+        if (m_addRejectPopup)
+            QMessageBox::information(this, tr("代码区已满，无法添加分区"), msg);
         return false;
     }
     const quint32 sizeKb = std::min<quint32>(16u, (codeEnd - cursor) / 1024u);
@@ -404,6 +454,7 @@ void PartitionPage::addRowAt(int row, const QString &name, Domain::PartitionKind
         kindCombo->setCurrentIndex(int(kind));
     }
     connect(kindCombo, &QComboBox::currentIndexChanged, this, [this](int) { refreshState(); });
+    kindCombo->installEventFilter(this);   // 点类型下拉也选中所在行
     m_table->setCellWidget(row, 1, kindCombo);
 
     auto *sizeBox = new QSpinBox(m_table);
@@ -413,8 +464,49 @@ void PartitionPage::addRowAt(int row, const QString &name, Domain::PartitionKind
         const QSignalBlocker blocker(sizeBox);
         sizeBox->setValue(int(sizeKb));
     }
-    connect(sizeBox, &QSpinBox::valueChanged, this, [this, row](int) { relayoutFrom(row); });
+    // 行号必须运行时反查：捕获构造时的行会在 moveRow/删行/重建后过期
+    // （relayoutFrom 指错行 → 满布局钳错行、「改了弹回」，L4 实测）。
+    // 点击容量框同时选中所在行（FocusIn eventFilter），上移/下移与高亮一致。
+    connect(sizeBox, &QSpinBox::valueChanged, this, [this, sizeBox](int) {
+        relayoutFrom(rowOfWidget(sizeBox));
+    });
+    sizeBox->installEventFilter(this);
+    // 真正接收键盘焦点的是内部 QLineEdit（lineEdit() 是 protected，findChild 取）
+    if (auto *editor = sizeBox->findChild<QLineEdit *>())
+        editor->installEventFilter(this);
     m_table->setCellWidget(row, 3, sizeBox);
+}
+
+int PartitionPage::rowOfWidget(const QWidget *w) const
+{
+    if (!w)
+        return -1;
+    for (int r = 0; r < m_table->rowCount(); ++r) {
+        for (int c = 0; c < m_table->columnCount(); ++c) {
+            if (m_table->cellWidget(r, c) == w)
+                return r;
+        }
+    }
+    return -1;
+}
+
+bool PartitionPage::eventFilter(QObject *obj, QEvent *ev)
+{
+    if (ev->type() == QEvent::FocusIn) {
+        // 焦点可能落在 cellWidget 或其内部子控件（spinbox 的 QLineEdit）——
+        // 沿父链找到 cellWidget 再映射行
+        for (const QObject *o = obj; o; o = o->parent()) {
+            const auto *w = qobject_cast<const QWidget *>(o);
+            if (!w)
+                break;
+            const int r = rowOfWidget(w);
+            if (r >= 0) {
+                m_table->selectRow(r);
+                break;
+            }
+        }
+    }
+    return QWizardPage::eventFilter(obj, ev);
 }
 
 // 行重排 = 位置调整：行序即地址序，移完整表重排把起始列重算一遍。
@@ -526,8 +618,14 @@ void PartitionPage::setActiveImage(const QString &name)
     m_active->setCurrentIndex(idx);
 }
 
-void PartitionPage::loadLayout(const Domain::PartitionLayout &layout)
+void PartitionPage::loadLayout(const Domain::PartitionLayout &layout,
+                               quint32 ramSizeOverrideBytes, bool useRam2)
 {
+    // RAM 覆写与第二 RAM 块同源于工程存档（v2.48 M64-④⑤），随布局一起还原
+    if (ramSizeOverrideBytes > 0)
+        m_ramKb->setText(QString::number(ramSizeOverrideBytes / 1024u));
+    if (useRam2 && m_ram2Enabled->isEnabled())
+        m_ram2Enabled->setChecked(true);
     {
         const QSignalBlocker blocker(m_table);
         m_table->clearContents();
@@ -609,14 +707,6 @@ void PartitionPage::setStructureLocked(bool locked)
         if (auto *w = m_table->cellWidget(r, 1))
             w->setEnabled(!locked);
     }
-}
-
-void PartitionPage::setRamPreset(quint32 ramSizeOverrideBytes, bool useRam2)
-{
-    if (ramSizeOverrideBytes > 0)
-        m_ramKb->setText(QString::number(ramSizeOverrideBytes / 1024u));
-    if (useRam2 && m_ram2Enabled->isEnabled())
-        m_ram2Enabled->setChecked(true);
 }
 
 bool PartitionPage::collectLayout(Domain::PartitionLayout *out, QString *error) const

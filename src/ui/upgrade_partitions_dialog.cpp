@@ -156,7 +156,7 @@ UpgradePartitionsDialog::UpgradePartitionsDialog(const QString &projectDir, QWid
     }
     m_device = *found;
     m_page->setDevice(&m_device);
-    m_page->setRamPreset(facts.project.ramSizeOverride, facts.project.useRam2);
+    m_page->setAddRejectPopup(true);
 
     // ---- 代码区放不下默认布局时直接禁用，不把非法布局灌进分区页 ----
     const Domain::MemoryRegion *code = m_device.codeMemory();
@@ -164,7 +164,7 @@ UpgradePartitionsDialog::UpgradePartitionsDialog(const QString &projectDir, QWid
         disable(tr("器件的代码区放不下 16 KB BOOT + 两个 App 分区，无法自动给出目标布局。"));
         return;
     }
-    m_page->loadLayout(defaultLayout());
+    m_page->loadLayout(defaultLayout(), facts.project.ramSizeOverride, facts.project.useRam2);
     // 这里的「结构锁」含义是目标结构不可变：隐藏增删/预设、禁用名字与类型列，
     // 几何（容量/起始/拖动）仍可改。与「调整分区…」的锁是同一套控件行为。
     m_page->setStructureLocked(true);

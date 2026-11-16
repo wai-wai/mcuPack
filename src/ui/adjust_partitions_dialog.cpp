@@ -86,9 +86,9 @@ AdjustPartitionsDialog::AdjustPartitionsDialog(const QString &projectDir, QWidge
         return;
     }
 
-    // ---- 回填现状：器件 → RAM 存档 → 布局 → 结构锁死 ----
+    // ---- 回填现状：器件 → 布局（含 RAM 存档）→ 结构锁死 ----
     m_page->setDevice(device);
-    m_page->setRamPreset(m_facts.project.ramSizeOverride, m_facts.project.useRam2);
+    m_page->setAddRejectPopup(true);
     Domain::PartitionLayout current;
     current.activeImage = m_facts.activeImage;
     for (const OtaPartition &p : std::as_const(m_facts.partitions)) {
@@ -101,7 +101,7 @@ AdjustPartitionsDialog::AdjustPartitionsDialog(const QString &projectDir, QWidge
         mp.size = p.size;
         current.partitions.append(mp);
     }
-    m_page->loadLayout(current);
+    m_page->loadLayout(current, m_facts.project.ramSizeOverride, m_facts.project.useRam2);
     m_page->setStructureLocked(true);
     // v2.66 定盘：添加分区三类型（BOOT≤2/App≤2/PARAM 不限）+ 行上移/下移——
     // 位置与数量在允许结构内可调

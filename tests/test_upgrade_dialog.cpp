@@ -8,6 +8,7 @@
 
 #include "upgrade_partitions_dialog.h"
 
+#include "wizard/partition_page.h"
 #include "project_renderer.h"
 
 #include <QApplication>
@@ -18,6 +19,8 @@
 #include <QLabel>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QSpinBox>
+#include <QTableWidget>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -88,6 +91,8 @@ private slots:
     void paramCheckboxAddsRuntimeTableToPreview();
     void disablesWhenAppDirectoryAlreadyHasFiles();
     void reportsMissingDevicePack();
+    void sizeEditsStillWorkAfterClamp();
+    void typedEditsStillWorkAfterClamp();
 };
 
 void TestUpgradeDialog::previewsFullUpgradeForSingleAppProject()
@@ -181,6 +186,102 @@ void TestUpgradeDialog::reportsMissingDevicePack()
     QVERIFY(applyBtn);
     QVERIFY(!applyBtn->isEnabled());
     QVERIFY(state->text().contains(QStringLiteral("器件描述")));
+}
+
+// L4 回归：钳位发生后再改小 / 再添加，任何操作都无效（用户实测）。
+// 复现用户操作序列：BOOT 16→48（尾部让位）→ OTA_A 232→280（钳到上限）
+// → 之后改小 OTA_A、再点添加分区，必须仍然生效。
+namespace {
+
+QSpinBox *sizeBoxAt(QTableWidget *table, int row)
+{
+    return qobject_cast<QSpinBox *>(table->cellWidget(row, 3));
+}
+
+} // namespace
+
+void TestUpgradeDialog::sizeEditsStillWorkAfterClamp()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    makeSingleAppProject(dir.path(), miniPack());
+
+    McuPack::Internal::UpgradePartitionsDialog dialog(dir.path());
+    auto *table = dialog.findChild<QTableWidget *>();
+    auto *addBtn = dialog.findChild<QPushButton *>(QStringLiteral("partitionAdd"));
+    auto *page = dialog.findChild<McuPack::Ui::PartitionPage *>();
+    QVERIFY(table);
+    QVERIFY(addBtn);
+    QVERIFY(page);
+    QCOMPARE(table->rowCount(), 3);
+
+    // 初始默认布局：BOOT 16 / OTA_A 248 / OTA_B 248（代码区 512 KB）
+    QCOMPARE(sizeBoxAt(table, 0)->value(), 16);
+    QCOMPARE(sizeBoxAt(table, 1)->value(), 248);
+    QCOMPARE(sizeBoxAt(table, 2)->value(), 248);
+
+    // ① BOOT 16→48：尾部 OTA_B 让位 248→216
+    sizeBoxAt(table, 0)->setValue(48);
+    QCOMPARE(sizeBoxAt(table, 2)->value(), 216);
+
+    // ② OTA_A 248→280：尾部 OTA_B 再让位 216→184
+    sizeBoxAt(table, 1)->setValue(280);
+    QCOMPARE(sizeBoxAt(table, 2)->value(), 184);
+
+    // ③ 超大值触发钳制：OTA_A 钳回 280（其余已占 232）
+    sizeBoxAt(table, 1)->setValue(1000);
+    QCOMPARE(sizeBoxAt(table, 1)->value(), 280);
+
+    // ④ 钳位后再改小：必须仍然生效（L4 实测改小无效）
+    sizeBoxAt(table, 1)->setValue(100);
+    QVERIFY2(sizeBoxAt(table, 1)->value() == 100,
+             qPrintable(QStringLiteral("改小后 OTA_A=%1").arg(sizeBoxAt(table, 1)->value())));
+
+    // ⑤ 钳位后再添加分区：必须仍然生效（L4 实测添加无反应）
+    QVERIFY2(addBtn->isEnabled(), "添加分区按钮应可用");
+    QVERIFY2(page->addPartition(McuPack::Domain::PartitionKind::Param),
+             "钳位后添加 param 分区应成功");
+    QCOMPARE(table->rowCount(), 4);
+}
+
+// L4 补充：键盘真实键入路径（keyboardTracking 逐字符触发重排），钳位后仍要活着
+void TestUpgradeDialog::typedEditsStillWorkAfterClamp()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    makeSingleAppProject(dir.path(), miniPack());
+
+    McuPack::Internal::UpgradePartitionsDialog dialog(dir.path());
+    auto *table = dialog.findChild<QTableWidget *>();
+    QVERIFY(table);
+    QCOMPARE(table->rowCount(), 3);
+
+    // 复现用户前置操作：BOOT 16→48（尾行让位）、OTA_A 248→280（尾行再让位）
+    sizeBoxAt(table, 0)->setValue(48);
+    QCOMPARE(sizeBoxAt(table, 2)->value(), 216);
+    sizeBoxAt(table, 1)->setValue(280);
+    QCOMPARE(sizeBoxAt(table, 2)->value(), 184);
+
+    // ① 键盘键入超大值触发钳制（逐字符：1→10→100→1000），应钳回 280
+    auto *box = sizeBoxAt(table, 1);
+    QVERIFY(box);
+    box->selectAll();
+    QTest::keyClicks(box, QStringLiteral("1000"));
+    QVERIFY2(box->value() == 280,
+             qPrintable(QStringLiteral("键入 1000 后应钳到 280，实际 %1").arg(box->value())));
+
+    // ② 键入小值改小：钳位后必须仍然生效
+    box->selectAll();
+    QTest::keyClicks(box, QStringLiteral("100"));
+    QVERIFY2(box->value() == 100,
+             qPrintable(QStringLiteral("钳位后键入 100 应生效，实际 %1").arg(box->value())));
+
+    // ③ 键入再加大：尾行让位路径也要活着
+    box->selectAll();
+    QTest::keyClicks(box, QStringLiteral("300"));
+    QVERIFY2(box->value() == 300,
+             qPrintable(QStringLiteral("钳位后键入 300 应生效（尾行让位），实际 %1").arg(box->value())));
+    QCOMPARE(sizeBoxAt(table, 2)->value(), 164);   // 512-48-300
 }
 
 int main(int argc, char *argv[])

@@ -12,6 +12,7 @@
 
 #include <QApplication>
 #include <QComboBox>
+#include <QDebug>
 #include <QLineEdit>
 #include <QPushButton>
 #include <QScrollArea>
@@ -72,6 +73,9 @@ private slots:
     void addedPartitionAutoPlacesAfterLastNonParam();
     void paramOnlyAddGluesToTopWhenStructureLocked();
     void moveRowReordersAddressesAndRelayouts();
+    void editAfterMoveTargetsCorrectRow();
+    void moveWithoutSelectionShowsHint();
+    void focusOnCellWidgetSelectsRow();
     void liveSizesVisibleDuringDrag();
     void loadLayoutRoundTripsAndLocksStructure();
 };
@@ -580,6 +584,109 @@ void TestPartitionPage::moveRowReordersAddressesAndRelayouts()
     QVERIFY(page.isComplete());
 }
 
+// L4 回归：moveRow/删行会让行号偏移，valueChanged 若捕获构造时行号，
+// 移动后编辑 relayoutFrom 指错行 → 满布局钳错行、「改了弹回」。
+// 修法 = 运行时反查 cellWidget 所在行。
+void TestPartitionPage::editAfterMoveTargetsCorrectRow()
+{
+    PartitionPage page;
+    const DeviceDescriptor dev = f103ze();   // 512 KB
+    page.setDevice(&dev);
+
+    PartitionLayout seed;
+    seed.activeImage = QStringLiteral("OTA_A");
+    // 满布局：16 + 248 + 248 = 512 KB，任何一行都无让位/新增余量
+    seed.partitions = {
+        {QStringLiteral("BOOT"), PartitionKind::Boot, 0x08000000u, 16u * 1024u},
+        {QStringLiteral("OTA_A"), PartitionKind::App, 0x08004000u, 248u * 1024u},
+        {QStringLiteral("OTA_B"), PartitionKind::App, 0x08042000u, 248u * 1024u},
+    };
+    page.loadLayout(seed);
+    QVERIFY(page.isComplete());
+
+    auto *tbl = page.findChild<QTableWidget *>();
+    QVERIFY(tbl);
+    auto *down = page.findChild<QPushButton *>(QStringLiteral("partitionMoveDown"));
+    QVERIFY(down);
+
+    // BOOT 下移：行序变 OTA_A → BOOT → OTA_B，其余行号全部偏移
+    tbl->selectRow(0);
+    down->click();
+    QCOMPARE(tbl->item(1, 0)->text(), QStringLiteral("BOOT"));
+
+    // BOOT 下移 = 排到 OTA_A 之后，几何按新行序重排：第一行 OTA_A start 不动
+    // （0x08004000），BOOT 紧随其后，总占用超 16K → 尾行 OTA_B 自动缩 248→232
+    // （行序 = 地址序的自动腾挪，状态行有黄字提示）
+    QCOMPARE(qobject_cast<QSpinBox *>(tbl->cellWidget(2, 3))->value(), 232);
+
+    // 改 BOOT（行 1）超大：必须钳 BOOT 自己到 512-248-232=32（其余两行占 480）
+    auto *bootBox = qobject_cast<QSpinBox *>(tbl->cellWidget(1, 3));
+    QVERIFY(bootBox);
+    bootBox->setValue(99999);
+    QCOMPARE(bootBox->value(), 32);
+    // 邻行不许被误钳（旧捕获 bug 会在 BOOT 行编辑时把 OTA_A/OTA_B 钳掉）
+    QCOMPARE(qobject_cast<QSpinBox *>(tbl->cellWidget(0, 3))->value(), 248);
+    QCOMPARE(qobject_cast<QSpinBox *>(tbl->cellWidget(2, 3))->value(), 232);
+
+    // 改小也要活着：BOOT 32→8，紧贴重排
+    bootBox->setValue(8);
+    QCOMPARE(bootBox->value(), 8);
+    QVERIFY(page.isComplete());
+}
+
+// L4 回归：点容量框/类型框不更新 currentRow，无选中行点上下移曾静默无反应
+void TestPartitionPage::moveWithoutSelectionShowsHint()
+{
+    PartitionPage page;
+    const DeviceDescriptor dev = f103ze();
+    page.setDevice(&dev);
+    PartitionLayout seed;
+    seed.partitions = {
+        {QStringLiteral("BOOT"), PartitionKind::Boot, 0x08000000u, 16u * 1024u},
+        {QStringLiteral("OTA_A"), PartitionKind::App, 0x08004000u, 232u * 1024u},
+    };
+    page.loadLayout(seed);
+
+    auto *tbl = page.findChild<QTableWidget *>();
+    auto *down = page.findChild<QPushButton *>(QStringLiteral("partitionMoveDown"));
+    auto *state = page.findChild<QLabel *>(QStringLiteral("partitionState"));
+    QVERIFY(tbl && down && state);
+
+    tbl->clearSelection();
+    down->click();   // 无选中行：不再静默，给出指路提示
+    QVERIFY2(state->text().contains(QStringLiteral("点选")),
+             qPrintable(state->text()));
+}
+
+// 点容量框（cellWidget）应选中所在行：FocusIn 反查行号 → selectRow，
+// 上移/下移的 currentRow 语义因此对「点过容量框」的用户成立
+void TestPartitionPage::focusOnCellWidgetSelectsRow()
+{
+    PartitionPage page;
+    const DeviceDescriptor dev = f103ze();
+    page.setDevice(&dev);
+    PartitionLayout seed;
+    seed.partitions = {
+        {QStringLiteral("BOOT"), PartitionKind::Boot, 0x08000000u, 16u * 1024u},
+        {QStringLiteral("OTA_A"), PartitionKind::App, 0x08004000u, 232u * 1024u},
+    };
+    page.loadLayout(seed);
+
+    page.resize(600, 300);
+    page.show();
+    QTest::qWait(50);
+
+    auto *tbl = page.findChild<QTableWidget *>();
+    QVERIFY(tbl);
+    tbl->clearSelection();
+
+    auto *appBox = qobject_cast<QSpinBox *>(tbl->cellWidget(1, 3));
+    QVERIFY(appBox);
+    appBox->setFocus();
+    QTest::qWait(50);
+    QCOMPARE(tbl->currentRow(), 1);
+}
+
 // v2.57：拖动中 liveBlocks() 就要给出新容量（不用等松手回写表格）——
 // 真按下并移动后断言被拖块与粘连邻居的活尺寸，松手后确认表格回写契约不变。
 // 像素→地址有 ±1px 整型量化，期望值按同一几何共识复算（对齐 1KB 后比对）。
@@ -667,8 +774,7 @@ void TestPartitionPage::loadLayoutRoundTripsAndLocksStructure()
     layout.partitions << mk("BOOT", PartitionKind::Boot, 0x08000000u, 0x8000u)
                       << mk("OTA_A", PartitionKind::App, 0x08008000u, 0x38000u)
                       << mk("PARAM", PartitionKind::Param, 0x0807C000u, 0x4000u);
-    page.loadLayout(layout);
-    page.setRamPreset(64 * 1024, true);
+    page.loadLayout(layout, 64 * 1024, true);
 
     // 回填 = 现状：名字/几何/启动镜像一个不差（对话框的全部事实来源）
     const auto round = page.partitionLayout();
