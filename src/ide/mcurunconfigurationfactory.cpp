@@ -213,18 +213,50 @@ McuRunConfigurationFactory::McuRunConfigurationFactory()
     // RC 列表变化时清理——用户此后手选谁都绝不干预。
     connect(ProjectExplorer::ProjectManager::instance(),
             &ProjectExplorer::ProjectManager::projectAdded, this,
-            [this](ProjectExplorer::Project *project) {
-        for (ProjectExplorer::Target *target : project->targets())
-            watchTargetForActiveRc(target);
-    });
+            [this](ProjectExplorer::Project *project) { watchProject(project); });
     // 插件加载晚于会话（重启 QtC）：已打开的工程也要接管
     for (ProjectExplorer::Project *project : ProjectExplorer::ProjectManager::projects())
-        for (ProjectExplorer::Target *target : project->targets())
-            watchTargetForActiveRc(target);
+        watchProject(project);
+}
+
+void McuRunConfigurationFactory::watchProject(ProjectExplorer::Project *project)
+{
+    if (!project)
+        return;
+    // projectAdded 与启动循环可能对同一工程各来一次（生成流程的挂接回调也
+    // 会再触发 projectAdded 类信号），lambda 不支持 UniqueConnection，打属性防重
+    if (project->property("mcupackRcWatched").toBool())
+        return;
+    project->setProperty("mcupackRcWatched", true);
+    connect(project, &ProjectExplorer::Project::addedTarget, this,
+            [this](ProjectExplorer::Target *target) { watchTargetForActiveRc(target); });
+    // v2.70 L4：RC 创建发生在连接建立之前——生成流程里 QtC 打开工程即建 RC，
+    // postGenerate 才 attach；重启恢复同理。addedRunConfiguration 只覆盖
+    // 「连接后新建」的 RC，一开局那批永远清不到（实测 stm32f103cc6t 多出
+    // 3 条原生 CMake RC）。可靠入口 = 每次 CMake parse 完成后清一次：
+    // parse 是 RC 批量创建的触发源，parse 完 RC 列表必然稳定。
+    connect(project, &ProjectExplorer::Project::anyParsingFinished, this,
+            [this, project](bool success) {
+        if (!success)
+            return;
+        for (ProjectExplorer::Target *target : project->targets()) {
+            for (ProjectExplorer::BuildConfiguration *bc : target->buildConfigurations()) {
+                QTimer::singleShot(0, bc, [this, bc] { cleanupRunConfigurations(bc); });
+            }
+        }
+    });
+    // parse 可能已结束（attach 晚于 parse），立即兜底清一次 + 接管存量 target
+    for (ProjectExplorer::Target *target : project->targets())
+        watchTargetForActiveRc(target);
 }
 
 void McuRunConfigurationFactory::watchTargetForActiveRc(ProjectExplorer::Target *target)
 {
+    if (!target)
+        return;
+    if (target->property("mcupackRcWatched").toBool())
+        return;
+    target->setProperty("mcupackRcWatched", true);
     connect(target, &ProjectExplorer::Target::addedRunConfiguration, this,
             [this](ProjectExplorer::RunConfiguration *rc) {
         if (!rc)
@@ -236,6 +268,15 @@ void McuRunConfigurationFactory::watchTargetForActiveRc(ProjectExplorer::Target 
         // 调用栈里发出来的，当场改 RC 列表会重入 QtC 迭代（v2.39 删 BC 崩溃同类坑）
         QTimer::singleShot(0, bc, [this, bc] { cleanupRunConfigurations(bc); });
     });
+    // target 的 BC 可能后建（presets 接管重建）：每个新 BC 到位后也清一轮
+    connect(target, &ProjectExplorer::Target::addedBuildConfiguration, this,
+            [this](ProjectExplorer::BuildConfiguration *bc) {
+        if (!bc)
+            return;
+        QTimer::singleShot(0, bc, [this, bc] { cleanupRunConfigurations(bc); });
+    });
+    for (ProjectExplorer::BuildConfiguration *bc : target->buildConfigurations())
+        QTimer::singleShot(0, bc, [this, bc] { cleanupRunConfigurations(bc); });
 }
 
 // v2.59 M70-⑤-c：MCU 工程的运行配置只留我们自己的（用户拍板「不能用的直接不显示」）：

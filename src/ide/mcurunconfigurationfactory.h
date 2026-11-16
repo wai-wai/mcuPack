@@ -25,6 +25,7 @@ protected:
     availableCreators(ProjectExplorer::BuildConfiguration *bc) const override;
 
 private:
+    void watchProject(ProjectExplorer::Project *project);
     void watchTargetForActiveRc(ProjectExplorer::Target *target);
     void cleanupRunConfigurations(ProjectExplorer::BuildConfiguration *bc);
     // 每会话一次：清理把原生 RC 删掉后 QtC 可能重指派活动 RC 到 boot/app_b
