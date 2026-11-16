@@ -15,6 +15,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QFileInfoList>
+#include <QDirIterator>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSet>
@@ -272,6 +273,32 @@ UpgradeOutcome planProjectUpgrade(const QString &projectDir,
     for (const Domain::MigrationItem &item : migration.items) {
         out.ops.append({Infra::FileOpKind::Move, item.from, item.to, {}});
         ++out.moves;
+    }
+    // build 缓存必须重置（L4 实测 stm32f103666aaa 编不过）：单 app 工程首次
+    // configure 时 toolchain 把 preset 的 MCU_LD_SCRIPT 拼进
+    // CMAKE_EXE_LINKER_FLAGS_INIT 固化到 CMakeCache——这个 cache 变量是
+    // sticky 的，升级删掉 preset 里的 MCU_LD_SCRIPT 也不会让它消失。升级后
+    // 旧 ld 文件改名/删除，链接命令却还带着 -T"旧脚本" → ld 报
+    // "cannot open linker script file ... Invalid argument"。
+    // 删掉 CMakeCache.txt 让 IDE 下次构建重新 configure（toolchain INIT 在
+    // 无 MCU_LD_SCRIPT 分支下重建正确的 flags）。只删 cache 一份文件，
+    // 生成物目录其余内容不动，代价 = 下次构建全量重编。
+    {
+        const QString buildRoot = QDir(projectDir).filePath(QStringLiteral("build"));
+        if (QFileInfo::exists(buildRoot)) {
+            QDirIterator it(buildRoot, {QStringLiteral("CMakeCache.txt")}, QDir::Files,
+                            QDirIterator::Subdirectories);
+            while (it.hasNext()) {
+                const QString rel =
+                    QDir(projectDir).relativeFilePath(QFileInfo(it.next()).absoluteFilePath());
+                if (!rel.startsWith(QStringLiteral("build/")))
+                    continue;   // 只认 build/ 下（QDirIterator 不会越界，防御性兜底）
+                out.ops.append({Infra::FileOpKind::Delete, rel, {}, {}});
+                ++out.deletes;
+                out.warnings.append(QStringLiteral("已重置构建缓存 %1（链接脚本体系变了，"
+                                                    "下次构建全量重编）").arg(rel));
+            }
+        }
     }
     for (const Infra::TextFile &file : artifacts.files) {
         out.ops.append(writeOp(file.relativePath, file.text));

@@ -10,12 +10,15 @@
 #include "domain/ld_script_builder.h"
 
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonParseError>
 #include <QRegularExpression>
+
+#include <algorithm>
 
 namespace McuPack::App {
 
@@ -355,7 +358,28 @@ std::optional<AdjustPartitionsPlan> computeAdjustPartitionsFiles(
 bool applyAdjustPartitions(const QString &projectDir, const QVector<Infra::TextFile> &files,
                            QString *error)
 {
-    return Infra::writeTextFiles(projectDir, files, true, error);
+    if (!Infra::writeTextFiles(projectDir, files, true, error))
+        return false;
+    // 重写了 CMakeLists（target 集变化）时重置 build 缓存：CMakeCache 是
+    // sticky 的（见 upgrade_project_structure 的同款注释），残留的
+    // MCU_LD_SCRIPT / CMAKE_EXE_LINKER_FLAGS 会让链接带着已不存在的旧
+    // -T 脚本 → "cannot open linker script file ... Invalid argument"。
+    // 删掉 CMakeCache.txt，IDE 下次构建重新 configure。删除失败不致命
+    // （缓存正被占用时删不掉，用户手动「重新配置」也能解），静默放过。
+    const bool cmakeRewritten =
+        std::any_of(files.cbegin(), files.cend(), [](const Infra::TextFile &f) {
+            return f.relativePath == QLatin1String("CMakeLists.txt");
+        });
+    if (cmakeRewritten) {
+        const QString buildRoot = QDir(projectDir).filePath(QStringLiteral("build"));
+        if (QFileInfo::exists(buildRoot)) {
+            QDirIterator it(buildRoot, {QStringLiteral("CMakeCache.txt")}, QDir::Files,
+                            QDirIterator::Subdirectories);
+            while (it.hasNext())
+                QFile::remove(it.next());
+        }
+    }
+    return true;
 }
 
 } // namespace McuPack::App

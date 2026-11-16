@@ -646,7 +646,9 @@ void TestUseCases::adjustPartitionsReadsFactsAndComputesFiles()
     QFile written(dir + QStringLiteral("/src/partitions.h"));
     QVERIFY(written.open(QIODevice::ReadOnly));
     const QString h = QString::fromUtf8(written.readAll());
+    written.close();   // Windows 下开着不关，第二次 apply 备份会报占用
     QVERIFY(h.contains(QStringLiteral("MCUPACK_REGION_BOOT_SIZE 0x00008000")));
+
 }
 
 void TestUseCases::adjustPartitionsRejectsStructureAndBadGeometry()
@@ -764,6 +766,19 @@ void TestUseCases::adjustPartitionsRewritesCMakeWhenTargetsChange()
     const int jsonIdx = paths.indexOf(QStringLiteral("mcupack/mcu_project.json"));
     QVERIFY(jsonIdx >= 0);
     QVERIFY(plan->files[jsonIdx].text.contains(QStringLiteral("ld/boot_a.ld")));
+
+    // L4 回归：重写 CMakeLists（target 集变化）必须重置 build 缓存——
+    // CMakeCache 是 sticky 的，残留 MCU_LD_SCRIPT / CMAKE_EXE_LINKER_FLAGS
+    // 会让链接带已不存在的旧 -T 脚本 → Invalid argument
+    QDir().mkpath(dir + QStringLiteral("/build/release"));
+    QFile cache(dir + QStringLiteral("/build/release/CMakeCache.txt"));
+    QVERIFY(cache.open(QIODevice::WriteOnly | QIODevice::Text));
+    cache.write("MCU_LD_SCRIPT:UNINITIALIZED=C:/x/ld/stm32f103666aaa.ld\n");
+    cache.close();
+    QVERIFY2(App::applyAdjustPartitions(dir, plan->files, &error),
+             qPrintable(error));
+    QVERIFY2(!QFileInfo::exists(dir + QStringLiteral("/build/release/CMakeCache.txt")),
+             "target 集变化的 apply 必须删掉 build/*/CMakeCache.txt");
 }
 
 #include "test_usecases.moc"

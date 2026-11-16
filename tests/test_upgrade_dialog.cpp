@@ -8,6 +8,12 @@
 
 #include "upgrade_partitions_dialog.h"
 
+#include "devicedescriptor.h"
+#include "fs/file_writer.h"
+#include "partitions.h"
+#include "use_cases/build_upgrade_artifacts.h"
+#include "use_cases/scan_devices.h"
+#include "use_cases/upgrade_project_structure.h"
 #include "wizard/partition_page.h"
 #include "project_renderer.h"
 
@@ -23,6 +29,8 @@
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <QtTest>
+
+using namespace McuPack;
 
 namespace {
 
@@ -94,6 +102,7 @@ private slots:
     void sizeEditsStillWorkAfterClamp();
     void typedEditsStillWorkAfterClamp();
     void addPartitionAutoRefreshesPreviewAndApply();
+    void upgradeApplyResetsBuildCache();
 };
 
 void TestUpgradeDialog::previewsFullUpgradeForSingleAppProject()
@@ -275,6 +284,60 @@ void TestUpgradeDialog::addPartitionAutoRefreshesPreviewAndApply()
              qPrintable(QStringLiteral("预览应含 PARAM，实际：%1").arg(text.left(200))));
     QVERIFY2(applyBtn->isEnabled(),
              qPrintable(QStringLiteral("布局变化后 apply 应保持可用，状态行：")));
+}
+
+// L4 实测 stm32f103666aaa 升级后编不过：单 app 首次 configure 时 toolchain 把
+// preset 的 MCU_LD_SCRIPT 固化进 CMakeCache 的 CMAKE_EXE_LINKER_FLAGS（sticky），
+// 升级删 preset/改 ld 名都清不掉 → 链接带 -T"旧脚本" → Invalid argument。
+// 修 = 升级计划里删 build/*/CMakeCache.txt，IDE 下次构建重新 configure。
+void TestUpgradeDialog::upgradeApplyResetsBuildCache()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    makeSingleAppProject(dir.path(), miniPack());
+
+    // 脏 build 缓存：首次 configure 固化的全局链接参数还指着旧 ld
+    const QString cacheRel = QStringLiteral("build/debug/CMakeCache.txt");
+    put(dir.path(), cacheRel,
+        QStringLiteral("CMAKE_EXE_LINKER_FLAGS:STRING=-nostartfiles "
+                       "-Wl,-T\"C:/x/ld/uptest.ld\"\n"
+                       "MCU_LD_SCRIPT:UNINITIALIZED=C:/x/ld/uptest.ld\n"));
+
+    const QString pack = miniPack();
+    const App::DeviceIndexOutcome dev = App::loadDeviceIndex(pack);
+    QVERIFY(dev.ok);
+    const Domain::DeviceDescriptor *device = dev.index.find(QStringLiteral("STM32F103ZE"));
+    QVERIFY(device);
+
+    // 目标布局 = 升级对话框默认：16K BOOT + 两个 248K App（铺满 512K）
+    QVector<Domain::MemoryPartition> target = {
+        {QStringLiteral("BOOT"), Domain::PartitionKind::Boot, 0x08000000u, 0x4000u},
+        {QStringLiteral("OTA_A"), Domain::PartitionKind::App, 0x08004000u, 0x3E000u},
+        {QStringLiteral("OTA_B"), Domain::PartitionKind::App, 0x08042000u, 0x3E000u},
+    };
+    const auto artifacts = App::buildUpgradeArtifacts(dir.path(), *device, target);
+    QVERIFY2(artifacts.ok, qPrintable(artifacts.error));
+
+    const auto outcome = App::planProjectUpgrade(dir.path(), *device, target,
+                                                 artifacts.artifacts, QStringLiteral("BOOT"));
+    QVERIFY2(outcome.ok, qPrintable(outcome.error));
+    bool cacheDeleteInPlan = false;
+    QString cacheWarn;
+    for (const auto &op : outcome.ops) {
+        if (op.kind == McuPack::Infra::FileOpKind::Delete
+            && op.path.endsWith(QStringLiteral("CMakeCache.txt"))) {
+            cacheDeleteInPlan = true;
+        }
+    }
+    QVERIFY2(cacheDeleteInPlan, "升级计划必须包含删除 build/*/CMakeCache.txt");
+    QVERIFY2(!outcome.warnings.isEmpty(), "缓存重置要写进 warnings 让预览可见");
+
+    QString err;
+    QVERIFY2(App::applyProjectUpgrade(dir.path(), *device, target, artifacts.artifacts, &err,
+                                      QStringLiteral("BOOT")),
+             qPrintable(err));
+    QVERIFY2(!QFileInfo::exists(QDir(dir.path()).filePath(cacheRel)),
+             "apply 后脏缓存必须真的被删掉");
 }
 
 // L4 补充：键盘真实键入路径（keyboardTracking 逐字符触发重排），钳位后仍要活着
