@@ -1617,7 +1617,8 @@ QString cmakeListsSource(const QString &projectName, const QStringList &defines,
     return out.join(kCrLf) + kCrLf;
 }
 
-// v2.70 L4：构建缓存自愈段——两个 CMakeLists 模板共用，插在 project() 之后。
+// v2.70 L4：构建缓存自愈段 + 链接期静音段——两个 CMakeLists 模板共用，插在
+// project() 之后。
 // QtC 把 BC 初始 CMake 参数固化在 .qtcreator/CMakeLists.txt.user 里，升级删掉
 // preset 的 MCU_LD_SCRIPT 后旧值仍会每次 configure 注回 CMakeCache（sticky），
 // toolchain 再把 -T 旧脚本拼进全局链接参数，而旧 ld 已不存在 → ld 报
@@ -1646,6 +1647,15 @@ QStringList ProjectRenderer::linkerFlagsSelfHealLines()
         QStringLiteral("endif()"),
         QStringLiteral("unset(_mcupack_flags)"),
         QStringLiteral("unset(_mcupack_ts)"),
+        // L4 实测（删分区验收）：binutils 2.39+ 对裸机固件的 LOAD segment RWX
+        // 提示是噪音（startup/向量表段天然读+写+执行），每 target 三条刷屏。
+        // GNU ld 2.39 起认识 --no-warn-rwx-segments，按 GCC 版本闸（插件自带
+        // gcc-12.3 的 binutils ≥2.39；老 GCC 的 ld 不认识这选项会直接报错）。
+        QStringLiteral("# ---- binutils 2.39+ 的 RWX 段提示对裸机固件是噪音，统一静默 ----"),
+        QStringLiteral("if(CMAKE_C_COMPILER_ID STREQUAL \"GNU\" AND CMAKE_C_COMPILER_VERSION "
+                       "VERSION_GREATER_EQUAL 12.2)"),
+        QStringLiteral("    add_link_options(-Wl,--no-warn-rwx-segments)"),
+        QStringLiteral("endif()"),
     };
 }
 
