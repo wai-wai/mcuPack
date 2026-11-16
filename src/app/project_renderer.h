@@ -139,6 +139,16 @@ QVector<MultiTargetSpec> multiTargetSpecs(const Domain::PartitionLayout &layout)
 // v2.70 L4：构建缓存自愈段（两个 CMakeLists 模板共用，插在 project() 之后）。
 QStringList linkerFlagsSelfHealLines();
 
+// RWX 静音段的行清单（自愈段的组成部分，也可单独注入存量 CMakeLists）。
+QStringList rwxSilenceLines();
+
+// v2.72 存量迁移：给「McuPack 生成的 CMakeLists」补 RWX 静音段——binutils
+// 2.39+ 的 LOAD segment RWX 提示是裸机固件噪音（L4 实测）。已含该段（新模板
+// 生成的都含）原样返回空串（changed=false）；锚点优先自愈段末尾
+//（unset(_mcupack_ts) 行后），缺自愈段的老生成物退回 project( 行后插入；
+// 连锚点都找不到（非 McuPack 生成物/手写 CMakeLists）不动。文本出 CRLF。
+QString ensureRwxSilenceInCMake(const QString &cmakeText, bool *changed = nullptr);
+
 QString cmakeListsMultiTargetSource(const QString &projectName, const QStringList &defines,
                                     const QStringList &extraIncludeDirs,
                                     const QStringList &bootExtraSources,

@@ -1626,9 +1626,24 @@ QString cmakeListsSource(const QString &projectName, const QStringList &defines,
 // 一次（重新 configure 又被注回，实测）。根治 = 每次 configure 都把指向
 // 不存在文件的 -T 剔除并写回 cache。必须放 project() 之后：toolchain 在
 // project() 里加载，MCU_LD_SCRIPT 注入发生在那时。
+QStringList ProjectRenderer::rwxSilenceLines()
+{
+    // L4 实测（删分区验收）：binutils 2.39+ 对裸机固件的 LOAD segment RWX
+    // 提示是噪音（startup/向量表段天然读+写+执行），每 target 三条刷屏。
+    // GNU ld 2.39 起认识 --no-warn-rwx-segments，按 GCC 版本闸（插件自带
+    // gcc-12.3 的 binutils ≥2.39；老 GCC 的 ld 不认识这选项会直接报错）。
+    return {
+        QStringLiteral("# ---- binutils 2.39+ 的 RWX 段提示对裸机固件是噪音，统一静默 ----"),
+        QStringLiteral("if(CMAKE_C_COMPILER_ID STREQUAL \"GNU\" AND CMAKE_C_COMPILER_VERSION "
+                       "VERSION_GREATER_EQUAL 12.2)"),
+        QStringLiteral("    add_link_options(-Wl,--no-warn-rwx-segments)"),
+        QStringLiteral("endif()"),
+    };
+}
+
 QStringList ProjectRenderer::linkerFlagsSelfHealLines()
 {
-    return {
+    QStringList out = {
         QStringLiteral("# ---- McuPack 构建缓存自愈：剔除指向已不存在文件的 -T 链接参数 ----"),
         QStringLiteral("set(_mcupack_flags \"${CMAKE_EXE_LINKER_FLAGS}\")"),
         QStringLiteral("string(REGEX MATCHALL \"-Wl,-T\\\"[^\\\"]+\\\"\" "
@@ -1647,16 +1662,58 @@ QStringList ProjectRenderer::linkerFlagsSelfHealLines()
         QStringLiteral("endif()"),
         QStringLiteral("unset(_mcupack_flags)"),
         QStringLiteral("unset(_mcupack_ts)"),
-        // L4 实测（删分区验收）：binutils 2.39+ 对裸机固件的 LOAD segment RWX
-        // 提示是噪音（startup/向量表段天然读+写+执行），每 target 三条刷屏。
-        // GNU ld 2.39 起认识 --no-warn-rwx-segments，按 GCC 版本闸（插件自带
-        // gcc-12.3 的 binutils ≥2.39；老 GCC 的 ld 不认识这选项会直接报错）。
-        QStringLiteral("# ---- binutils 2.39+ 的 RWX 段提示对裸机固件是噪音，统一静默 ----"),
-        QStringLiteral("if(CMAKE_C_COMPILER_ID STREQUAL \"GNU\" AND CMAKE_C_COMPILER_VERSION "
-                       "VERSION_GREATER_EQUAL 12.2)"),
-        QStringLiteral("    add_link_options(-Wl,--no-warn-rwx-segments)"),
-        QStringLiteral("endif()"),
     };
+    out << rwxSilenceLines();
+    return out;
+}
+
+QString ProjectRenderer::ensureRwxSilenceInCMake(const QString &cmakeText, bool *changed)
+{
+    if (changed)
+        *changed = false;
+    if (cmakeText.isEmpty()
+        || cmakeText.contains(QStringLiteral("--no-warn-rwx-segments")))
+        return {};
+
+    // readTextFile 走 QIODevice::Text，盘上 CRLF 读进来已是 LF；出 CRLF 与
+    // 生成器惯例一致（同 insertMissingSourcesIntoSingleCMake）。防御式剥掉
+    // 行尾 '\r'（上游直接传盘上原文时 split 会留 '\r'，不剥 join 出 \r\r\n）
+    QStringList lines;
+    for (const QString &raw : cmakeText.split(QLatin1Char('\n')))
+        lines << (raw.endsWith(QLatin1Char('\r')) ? raw.left(raw.size() - 1) : raw);
+    int anchor = -1;
+    bool afterSelfHeal = false;
+    for (int i = 0; i < lines.size(); ++i) {
+        if (lines.at(i).trimmed() == QLatin1String("unset(_mcupack_ts)")) {
+            anchor = i;
+            afterSelfHeal = true;
+            break;
+        }
+    }
+    if (anchor < 0) {
+        for (int i = 0; i < lines.size(); ++i) {
+            if (lines.at(i).startsWith(QLatin1String("project("))) {
+                anchor = i;
+                break;
+            }
+        }
+    }
+    if (anchor < 0)   // 非 McuPack 生成物，不动
+        return {};
+
+    QStringList out;
+    for (int i = 0; i <= anchor; ++i)
+        out << lines.at(i);
+    if (!afterSelfHeal)
+        out << QString();
+    out << rwxSilenceLines();
+    if (!afterSelfHeal)
+        out << QString();
+    for (int i = anchor + 1; i < lines.size(); ++i)
+        out << lines.at(i);
+    if (changed)
+        *changed = true;
+    return out.join(kCrLf);
 }
 
 // M70-④ / v2.66 泛化：多 target 顶层 CMakeLists——N boot + M app 个可执行目标。

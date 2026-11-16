@@ -756,6 +756,15 @@ void TestUseCases::adjustPartitionsDeletesPartitionsAndCleansUp()
         const int hIdx = paths.indexOf(QStringLiteral("src/partitions.h"));
         QVERIFY(hIdx >= 0);
         QVERIFY(!plan->files[hIdx].text.contains(QStringLiteral("MCUPACK_RT_BASE")));
+        // v2.72 存量迁移：RWX 静音段兜底（该夹具 CMakeLists 没有自愈段，
+        // 锚点退回 project( 行）+ 盘上 rt 死文件扫除
+        QVERIFY(edited.contains(QStringLiteral("--no-warn-rwx-segments")));
+        QCOMPARE(plan->deletes.size(), 2);
+        QVERIFY(plan->deletes.contains(QStringLiteral("src/partition_store.c")));
+        QVERIFY(plan->deletes.contains(QStringLiteral("src/partition_flash_f1.c")));
+        QVERIFY(App::applyAdjustPartitions(dir, plan->files, &error, plan->deletes));
+        QVERIFY(!QFileInfo::exists(dir + QStringLiteral("/src/partition_store.c")));
+        QVERIFY(!QFileInfo::exists(dir + QStringLiteral("/src/partition_flash_f1.c")));
         QVERIFY(error.isEmpty());
     }
 
@@ -783,9 +792,13 @@ void TestUseCases::adjustPartitionsDeletesPartitionsAndCleansUp()
             App::ProjectRenderer::multiTargetSpecs(base);
         QVERIFY(baseSpecs.size() == 3);
         // 现状三 target 的 ld 都在盘上（makeProjectTree 只造 boot.ld，
-        // 残留 app_b.ld 的删除行为是本用例的验证点之一）
+        // 残留 app_b.ld 的删除行为是本用例的验证点之一）；再放一个生成器
+        // 命名形态的孤儿 ld（app_c.ld，target 不存在）和一个用户自放的
+        // custom.ld——前者该被扫除，后者必须保留
         for (const QString &name : {QStringLiteral("ld/app_a.ld"),
-                                    QStringLiteral("ld/app_b.ld")}) {
+                                    QStringLiteral("ld/app_b.ld"),
+                                    QStringLiteral("ld/app_c.ld"),
+                                    QStringLiteral("ld/custom.ld")}) {
             QFile f(dir + QLatin1Char('/') + name);
             QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
             f.write("/* fake ld */\n");
@@ -816,7 +829,10 @@ void TestUseCases::adjustPartitionsDeletesPartitionsAndCleansUp()
         const QString newCMake = plan->files[cmakeIdx].text;
         QVERIFY(newCMake.contains(QStringLiteral("add_executable(app_a")));
         QVERIFY(!newCMake.contains(QStringLiteral("app_b")));
-        QCOMPARE(plan->deletes, QStringList{QStringLiteral("ld/app_b.ld")});
+        QCOMPARE(plan->deletes.size(), 2);
+        QVERIFY(plan->deletes.contains(QStringLiteral("ld/app_b.ld")));
+        QVERIFY(plan->deletes.contains(QStringLiteral("ld/app_c.ld")));
+        QVERIFY(!plan->deletes.contains(QStringLiteral("ld/custom.ld")));
         // ld 清单里不再有 app_b
         QVERIFY(paths.contains(QStringLiteral("ld/app_a.ld")));
         QVERIFY(!paths.contains(QStringLiteral("ld/app_b.ld")));
@@ -824,6 +840,8 @@ void TestUseCases::adjustPartitionsDeletesPartitionsAndCleansUp()
         QVERIFY(App::applyAdjustPartitions(dir, plan->files, &error, plan->deletes));
         QVERIFY(!QFileInfo::exists(dir + QStringLiteral("/ld/app_b.ld")));
         QVERIFY(QFileInfo::exists(dir + QStringLiteral("/ld/app_b.ld.adjust-del.bak")));
+        QVERIFY(!QFileInfo::exists(dir + QStringLiteral("/ld/app_c.ld")));
+        QVERIFY(QFileInfo::exists(dir + QStringLiteral("/ld/custom.ld")));
     }
 
     // ---- 删启动镜像分区 → activeImage 回落第一个 BOOT ----
@@ -846,6 +864,49 @@ void TestUseCases::adjustPartitionsDeletesPartitionsAndCleansUp()
                          "启动镜像被删必须回落第一个 BOOT");
             }
         }
+    }
+
+    // ---- 自愈段锚点：带自愈块的老 CMakeLists 只缺 RWX 段 → 补在 unset(_mcupack_ts) 后 ----
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QString dir = root.path();
+        QVector<App::OtaPartition> parts4;
+        makeProjectTree(dir, false, &parts4);
+        const QString cmakeText = QStringLiteral(
+            "cmake_minimum_required(VERSION 3.20)\n"
+            "project(adjtest C)\n"
+            "\n"
+            "# ---- McuPack 构建缓存自愈：剔除指向已不存在文件的 -T 链接参数 ----\n"
+            "set(_mcupack_flags \"${CMAKE_EXE_LINKER_FLAGS}\")\n"
+            "unset(_mcupack_ts)\n"
+            "\n"
+            "add_executable(${PROJECT_NAME}\n"
+            "    src/user/main.c\n"
+            ")\n");
+        {
+            QFile f(dir + QStringLiteral("/CMakeLists.txt"));
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+            f.write(cmakeText.toUtf8());
+        }
+        QString error;
+        const auto plan = App::computeAdjustPartitionsFiles(
+            dir, App::readAdjustPartitionsFacts(dir), *device, resizedParts(parts4), &error);
+        QVERIFY2(plan.has_value(), qPrintable(error));
+        QStringList paths;
+        for (const auto &f : plan->files)
+            paths << f.relativePath;
+        const int cmakeIdx = paths.indexOf(QStringLiteral("CMakeLists.txt"));
+        QVERIFY2(cmakeIdx >= 0, "缺 RWX 段的存量 CMakeLists 必须被补丁");
+        const QString patched = plan->files[cmakeIdx].text;
+        QVERIFY(patched.contains(QStringLiteral("--no-warn-rwx-segments")));
+        QVERIFY(patched.contains(QStringLiteral("unset(_mcupack_ts)\r\n"
+                                                 "# ---- binutils 2.39+")));
+        QVERIFY(plan->deletes.isEmpty());   // 几何调整 + 无残留 → 零删除
+        // 已含静音段的（新模板产物）不再重复补
+        bool changed = true;
+        QVERIFY(App::ProjectRenderer::ensureRwxSilenceInCMake(patched, &changed).isEmpty());
+        QVERIFY(!changed);
     }
 }
 

@@ -448,6 +448,9 @@ std::optional<AdjustPartitionsPlan> computeAdjustPartitionsFiles(
     const bool cmakeStaleRt = !hasParamNew && hasParamOld && !cmakeText.isEmpty()
                               && cmakeText.contains(QStringLiteral("src/partition_store.c"));
 
+    // 新布局的「合法 ld 集合」（失效扫除的比对基准，v2.72）：多 target =
+    // specsNew 逐 target 一份；单 target = mcu_project.json link.script 一份
+    QStringList expectedLds;
     if (facts.multiTarget) {
         // 与生成器 M70-④/v2.66 泛化同源：每 BOOT/App 分区一个 target、一份 ld，
         // 锚点各指各的分区；target 列表由布局现状动态推导（boot|boot_a / app_a…）
@@ -463,6 +466,8 @@ std::optional<AdjustPartitionsPlan> computeAdjustPartitionsFiles(
         if (specsNew.isEmpty())
             return fail(QStringLiteral("多 target 工程必须至少一个 BOOT 与一个 App 分区"
                                        "（工程现状与布局不符）"));
+        for (const auto &spec : specsNew)
+            expectedLds << QStringLiteral("ld/") + spec.target + QStringLiteral(".ld");
         QString ldError;
         for (const auto &spec : specsNew) {
             const QString ld = Domain::LdScriptBuilder::buildForLayout(
@@ -544,6 +549,7 @@ std::optional<AdjustPartitionsPlan> computeAdjustPartitionsFiles(
         if (ld.isEmpty())
             return fail(QStringLiteral("生成链接脚本失败：%1").arg(ldError));
         plan.files.append({QStringLiteral("ld/") + ldFile, ld});
+        expectedLds << QStringLiteral("ld/") + ldFile;
         // 单 target 的参数区跃迁：CMakeLists 不重渲染（target 名不变），只定点
         // 补缺失的运行期表源行（参数区新增）/摘失效的运行期表源行（参数区删除）
         if (cmakeMissingRt) {
@@ -567,6 +573,74 @@ std::optional<AdjustPartitionsPlan> computeAdjustPartitionsFiles(
                 plan.files.append({QStringLiteral("CMakeLists.txt"), edited});
         }
     }
+    // ---- CMakeLists 兜底补丁（v2.72 存量迁移）----
+    // ① RWX 静音段：早期生成物没有这段（binutils 2.39+ 每条链接刷一条
+    // "LOAD segment with RWX permissions"），重渲染才会带上——这里兜底：
+    // 已有补丁的（重渲染产物/已被补过）原样放过，缺的定点插入。在分支里
+    // 已写过的 CMakeLists 最新文本上补，没写过的用盘上原文。
+    {
+        int cmakeEntry = -1;
+        for (int i = 0; i < plan.files.size(); ++i) {
+            if (plan.files.at(i).relativePath == QLatin1String("CMakeLists.txt")) {
+                cmakeEntry = i;
+                break;
+            }
+        }
+        const QString baseCmake =
+            cmakeEntry >= 0 ? plan.files.at(cmakeEntry).text : cmakeText;
+        bool rwxChanged = false;
+        const QString patched = ProjectRenderer::ensureRwxSilenceInCMake(baseCmake,
+                                                                         &rwxChanged);
+        if (rwxChanged) {
+            if (cmakeEntry >= 0)
+                plan.files[cmakeEntry].text = patched;
+            else
+                plan.files.append({QStringLiteral("CMakeLists.txt"), patched});
+        }
+    }
+
+    // ② 失效生成物扫除：target 改名/收缩、删参数区后，盘上可能残留无人引用
+    // 的 ld / rt 源（L4 实测 888 的 ld/boot.ld——加 BOOT2 后旧 boot 目标改名，
+    // 残留 ld 没人清）。只扫生成器命名形态（boot(_x)?.ld / app_x.ld）且
+    // CMakeLists 不再提及的文件，用户自放的 ld 一律不碰。
+    QString cmakeForScan = cmakeText;
+    for (const auto &f : plan.files) {
+        if (f.relativePath == QLatin1String("CMakeLists.txt")) {
+            cmakeForScan = f.text;   // 分支里已重写过的用最新文本比对
+            break;
+        }
+    }
+    const auto addDelete = [&plan](const QString &rel) {
+        if (!plan.deletes.contains(rel))
+            plan.deletes << rel;
+    };
+    const QRegularExpression genLdRe(
+        QStringLiteral("^(boot(_[a-z])?|app_[a-z])\\.ld$"));
+    const QStringList ldEntries = QDir(projectDir + QStringLiteral("/ld"))
+                                      .entryList(QStringList{QStringLiteral("*.ld")},
+                                                 QDir::Files);
+    for (const QString &entry : ldEntries) {
+        if (!genLdRe.match(entry).hasMatch())
+            continue;
+        const QString rel = QStringLiteral("ld/") + entry;
+        if (expectedLds.contains(rel))
+            continue;
+        if (cmakeForScan.contains(rel))
+            continue;
+        addDelete(rel);
+    }
+    // 参数区没了且 CMakeLists 已摘引用 → 盘上的 rt 源也是死文件（生成器所有，
+    // 内容恒定，留着只会误导「是不是还在用」）
+    if (!hasParamNew && hasParamOld) {
+        for (const QString &rel : rtTableSourceFiles(device)) {
+            if (!QFileInfo::exists(QDir(projectDir).filePath(rel)))
+                continue;
+            if (cmakeForScan.contains(rel))
+                continue;
+            addDelete(rel);
+        }
+    }
+
     plan.files.append({QStringLiteral("src/partitions.h"),
                        ProjectRenderer::partitionsHeader(layout)});
     plan.files.append({QStringLiteral("src/partitions.c"),
