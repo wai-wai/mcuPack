@@ -136,6 +136,9 @@ struct MultiTargetSpec
 // 第一个 app 目标即主应用（输出名 = 工程名，F5 零适配，A1 约定）。
 QVector<MultiTargetSpec> multiTargetSpecs(const Domain::PartitionLayout &layout);
 
+// v2.70 L4：构建缓存自愈段（两个 CMakeLists 模板共用，插在 project() 之后）。
+QStringList linkerFlagsSelfHealLines();
+
 QString cmakeListsMultiTargetSource(const QString &projectName, const QStringList &defines,
                                     const QStringList &extraIncludeDirs,
                                     const QStringList &bootExtraSources,

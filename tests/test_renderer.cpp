@@ -119,6 +119,17 @@ void TestRenderer::cppVariantSwitchesExtensionAndGuardsC()
     // 多 target 版同样兜底在 project() 之前
     QVERIFY(mt.indexOf(QStringLiteral("set(CMAKE_TOOLCHAIN_FILE"))
             < mt.indexOf(QStringLiteral("project(")));
+    // v2.70 构建缓存自愈：两个模板都要有，且必须在 project() 之后
+    //（toolchain 在 project() 里注入 MCU_LD_SCRIPT，自愈只能修它之后的事）
+    QVERIFY(mt.contains(QStringLiteral("剔除失效链接脚本参数")));
+    QVERIFY(mt.contains(QStringLiteral("set(CMAKE_EXE_LINKER_FLAGS \"${_mcupack_flags}\" CACHE STRING \"\" FORCE)")));
+    QVERIFY(mt.indexOf(QStringLiteral("project(p LANGUAGES C CXX ASM)"))
+            < mt.indexOf(QStringLiteral("剔除失效链接脚本参数")));
+    const QString singleHeal = ProjectRenderer::cmakeListsSource(
+        QStringLiteral("p"), {}, {}, {}, QString(), false);
+    QVERIFY(singleHeal.contains(QStringLiteral("剔除失效链接脚本参数")));
+    QVERIFY(singleHeal.indexOf(QStringLiteral("project(p LANGUAGES C ASM)"))
+            < singleHeal.indexOf(QStringLiteral("剔除失效链接脚本参数")));
 
     // 四套 main + boot 样板：跨文件符号声明区包 extern "C"（C++ TU 保 C 链接）
     GenerationRequest cppReq;

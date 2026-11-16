@@ -1548,6 +1548,9 @@ QString cmakeListsSource(const QString &projectName, const QStringList &defines,
     out << QStringLiteral("project(%1 LANGUAGES %2 ASM)")
                .arg(projectName, cpp ? QStringLiteral("C CXX") : QStringLiteral("C"));
     out << QString();
+    for (const QString &line : linkerFlagsSelfHealLines())
+        out << line;
+    out << QString();
     // 用户代码区：右键往 src/user/ 加 .c/.cpp 即自动进编译，不需要手改本文件。
     // CONFIGURE_DEPENDS 让 Ninja 在重跑时重新 glob（新增/删除文件都会被看见）。
     // 生成物（startup/system_clock/syscalls）与 vendor 库仍走显式列表——它们归
@@ -1612,6 +1615,38 @@ QString cmakeListsSource(const QString &projectName, const QStringList &defines,
     out << QStringLiteral("    COMMAND ${CMAKE_SIZE} $<TARGET_FILE:${PROJECT_NAME}>");
     out << QStringLiteral("    COMMENT \"生成 hex/bin 并打印 size\")");
     return out.join(kCrLf) + kCrLf;
+}
+
+// v2.70 L4：构建缓存自愈段——两个 CMakeLists 模板共用，插在 project() 之后。
+// QtC 把 BC 初始 CMake 参数固化在 .qtcreator/CMakeLists.txt.user 里，升级删掉
+// preset 的 MCU_LD_SCRIPT 后旧值仍会每次 configure 注回 CMakeCache（sticky），
+// toolchain 再把 -T 旧脚本拼进全局链接参数，而旧 ld 已不存在 → ld 报
+// "cannot open linker script file ... Invalid argument"。删 CMakeCache 只好
+// 一次（重新 configure 又被注回，实测）。根治 = 每次 configure 都把指向
+// 不存在文件的 -T 剔除并写回 cache。必须放 project() 之后：toolchain 在
+// project() 里加载，MCU_LD_SCRIPT 注入发生在那时。
+QStringList ProjectRenderer::linkerFlagsSelfHealLines()
+{
+    return {
+        QStringLiteral("# ---- McuPack 构建缓存自愈：剔除指向已不存在文件的 -T 链接参数 ----"),
+        QStringLiteral("set(_mcupack_flags \"${CMAKE_EXE_LINKER_FLAGS}\")"),
+        QStringLiteral("string(REGEX MATCHALL \"-Wl,-T\\\"[^\\\"]+\\\"\" "
+                       "_mcupack_ts \"${_mcupack_flags}\")"),
+        QStringLiteral("foreach(_t IN LISTS _mcupack_ts)"),
+        QStringLiteral("    string(REGEX REPLACE \"^-Wl,-T\\\"|\\\"$\" \"\" _p \"${_t}\")"),
+        QStringLiteral("    if(NOT EXISTS \"${_p}\")"),
+        QStringLiteral("        string(REPLACE \"${_t}\" \"\" _mcupack_flags "
+                       "\"${_mcupack_flags}\")"),
+        QStringLiteral("        message(STATUS \"McuPack: 剔除失效链接脚本参数 ${_p}\")"),
+        QStringLiteral("    endif()"),
+        QStringLiteral("endforeach()"),
+        QStringLiteral("if(NOT _mcupack_flags STREQUAL \"${CMAKE_EXE_LINKER_FLAGS}\")"),
+        QStringLiteral("    set(CMAKE_EXE_LINKER_FLAGS \"${_mcupack_flags}\" CACHE STRING "
+                       "\"\" FORCE)"),
+        QStringLiteral("endif()"),
+        QStringLiteral("unset(_mcupack_flags)"),
+        QStringLiteral("unset(_mcupack_ts)"),
+    };
 }
 
 // M70-④ / v2.66 泛化：多 target 顶层 CMakeLists——N boot + M app 个可执行目标。
@@ -1686,6 +1721,9 @@ QString cmakeListsMultiTargetSource(const QString &projectName, const QStringLis
     out << QStringLiteral("endif ()");
     out << QStringLiteral("project(%1 LANGUAGES %2 ASM)")
                .arg(projectName, cpp ? QStringLiteral("C CXX") : QStringLiteral("C"));
+    out << QString();
+    for (const QString &line : linkerFlagsSelfHealLines())
+        out << line;
     out << QString();
     // 用户代码区：boot 只收 src/boot/*.c，app 收 src/app/*.c（a/b 两个目标共用同一份源码，
     // CMake 会各自编译成各自的 .o——改一处代码，两个槽的镜像同步更新）
