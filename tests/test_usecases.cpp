@@ -85,6 +85,8 @@ private slots:
     void adjustPartitionsReadsFactsAndComputesFiles();
     void adjustPartitionsRejectsStructureAndBadGeometry();
     void adjustPartitionsRewritesCMakeWhenTargetsChange();
+    // L4 回归（stm321038888）：调整新增参数区必须补运行期表实现件 + CMakeLists 引用
+    void adjustPartitionsAddsRtSourcesWhenParamAdded();
 };
 
 void TestUseCases::createProjectReportsEntryFile()
@@ -562,6 +564,14 @@ void makeProjectTree(const QString &root, bool multiTarget, QVector<App::OtaPart
         QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
         f.write("#define MCUPACK_ACTIVE_IMAGE_OTA_A 1\n");
     }
+    // 布局带参数区（M68-③）：真实生成物必带运行期表实现件，adjust 的
+    // 「缺件才补」以它们存在为前提
+    for (const QString &name : {QStringLiteral("src/partition_store.c"),
+                                QStringLiteral("src/partition_flash_f1.c")}) {
+        QFile f(root + QLatin1Char('/') + name);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+        f.write("/* fake rt table implementation */\n");
+    }
     if (multiTarget) {
         QFile f(root + QStringLiteral("/ld/boot.ld"));
         QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
@@ -721,7 +731,9 @@ void TestUseCases::adjustPartitionsRewritesCMakeWhenTargetsChange()
         App::ProjectRenderer::multiTargetSpecs(base);
     const QString cmakeLists = App::ProjectRenderer::cmakeListsMultiTargetSource(
         QStringLiteral("adjtest"), QStringList{QStringLiteral("MCU_DEF=1")},
-        QStringList{QStringLiteral("src")}, QStringList{QStringLiteral("src/partitions.c")},
+        QStringList{QStringLiteral("src")},
+        QStringList{QStringLiteral("src/partitions.c"), QStringLiteral("src/partition_store.c"),
+                    QStringLiteral("src/partition_flash_f1.c")},
         QStringList{QStringLiteral("src/vendor.c")}, baseSpecs, false, QString());
     QVERIFY(!cmakeLists.isEmpty());
     {
@@ -779,6 +791,204 @@ void TestUseCases::adjustPartitionsRewritesCMakeWhenTargetsChange()
              qPrintable(error));
     QVERIFY2(!QFileInfo::exists(dir + QStringLiteral("/build/release/CMakeCache.txt")),
              "target 集变化的 apply 必须删掉 build/*/CMakeCache.txt");
+}
+
+// L4 回归（stm321038888）：旧布局无参数区（BOOT+双 App 占满），调整新增 PARAM
+// → partitions.h 激活 MCUPACK_RT_BASE → main.c 的 rt 分支要链接
+// mcupack_rt_load。生成器/升级都会带 partition_store.c（+F1 Flash 驱动）并挂进
+// boot 目标源，调整此前漏了 → 链接报 undefined reference。
+// 这里验：多 target 重渲染补引用 + 缺文件补文件；单 target 定点补行。
+void TestUseCases::adjustPartitionsAddsRtSourcesWhenParamAdded()
+{
+    QTemporaryDir root;
+    QVERIFY(root.isValid());
+    const QString dir = root.path();
+    QDir().mkpath(dir + QStringLiteral("/mcupack"));
+    QDir().mkpath(dir + QStringLiteral("/src"));
+    QDir().mkpath(dir + QStringLiteral("/ld"));
+    const App::DeviceIndexOutcome dev = App::loadDeviceIndex(miniPack());
+    const Domain::DeviceDescriptor *device = dev.index.find(QStringLiteral("STM32F103ZE"));
+    QVERIFY(device != nullptr);
+
+    // 旧布局：BOOT 16K + OTA_A 240K + OTA_B 240K（无参数区，占满 512K）
+    QVector<App::OtaPartition> old = {
+        {QStringLiteral("BOOT"), App::OtaPartitionKindBoot, 0x08000000u, 0x4000u},
+        {QStringLiteral("OTA_A"), App::OtaPartitionKindApp, 0x08004000u, 0x3C000u},
+        {QStringLiteral("OTA_B"), App::OtaPartitionKindApp, 0x08040000u, 0x3C000u}};
+    // 新布局：OTA_B 缩 16K 让位，尾部补 PARAM 16K（参数区从无到有）
+    QVector<App::OtaPartition> next = old;
+    next[2].size = 0x38000u;
+    next.append({QStringLiteral("PARAM"), App::OtaPartitionKindParam,
+                 0x08078000u, 0x4000u});
+
+    auto writeJson = [dir]() {
+        QFile f(dir + QStringLiteral("/mcupack/mcu_project.json"));
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+        f.write(QStringLiteral(R"({
+  "schema": "mcupack/1",
+  "projectName": "adjtest",
+  "device": { "name": "STM32F103ZE", "pack": "Keil.STM32F1xx_DFP", "packPath": "%1", "svd": "" },
+  "link": { "script": "ld/adjtest.ld", "stackSize": 1024, "heapSize": 512,
+            "ramSizeOverride": 0, "useRam2": false }
+})")
+                     .arg(miniPack())
+                     .toUtf8());
+    };
+
+    // ---- 多 target：boot/app_a/app_b 三目标、boot 源缺运行期表件（现状 = L4 现场）----
+    {
+        QDir(dir).remove(QStringLiteral("src/partition_store.c"));
+        QDir(dir).remove(QStringLiteral("src/partition_flash_f1.c"));
+        writeJson();
+        {
+            QFile f(dir + QStringLiteral("/src/partitions.c"));
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+            f.write(QStringLiteral(
+                "const mcupack_partition_t mcupack_partition_table[] = {\n"
+                "    { MCUPACK_PARTITION_MAGIC, \"BOOT\", MCUPACK_PARTITION_KIND_BOOT, 0x08000000u, 0x4000u },\n"
+                "    { MCUPACK_PARTITION_MAGIC, \"OTA_A\", MCUPACK_PARTITION_KIND_APP, 0x08004000u, 0x3C000u },\n"
+                "    { MCUPACK_PARTITION_MAGIC, \"OTA_B\", MCUPACK_PARTITION_KIND_APP, 0x08040000u, 0x3C000u },\n"
+                "};\n").toUtf8());
+        }
+        {
+            QFile f(dir + QStringLiteral("/src/partitions.h"));
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+            f.write("#define MCUPACK_ACTIVE_IMAGE_BOOT 1\n");
+        }
+        {
+            QFile f(dir + QStringLiteral("/ld/boot.ld"));
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+            f.write("/* fake boot ld */\n");
+        }
+        Domain::PartitionLayout base;
+        base.activeImage = QStringLiteral("BOOT");
+        for (const auto &p : old) {
+            Domain::MemoryPartition mp;
+            mp.name = p.name;
+            mp.kind = p.kind == App::OtaPartitionKindBoot
+                          ? Domain::PartitionKind::Boot
+                          : p.kind == App::OtaPartitionKindParam ? Domain::PartitionKind::Param
+                                                                 : Domain::PartitionKind::App;
+            mp.start = p.start;
+            mp.size = p.size;
+            base.partitions << mp;
+        }
+        const QVector<App::ProjectRenderer::MultiTargetSpec> baseSpecs =
+            App::ProjectRenderer::multiTargetSpecs(base);
+        QVERIFY(baseSpecs.size() == 3);
+        const QString cmakeLists = App::ProjectRenderer::cmakeListsMultiTargetSource(
+            QStringLiteral("adjtest"), {}, QStringList{QStringLiteral("src")},
+            QStringList{QStringLiteral("src/partitions.c")}, {}, baseSpecs, false, QString());
+        QVERIFY(!cmakeLists.contains(QStringLiteral("partition_store")));
+        {
+            QFile f(dir + QStringLiteral("/CMakeLists.txt"));
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+            f.write(cmakeLists.toUtf8());
+        }
+
+        QString error;
+        const auto plan = App::computeAdjustPartitionsFiles(
+            dir, App::readAdjustPartitionsFacts(dir), *device, next, &error);
+        QVERIFY2(plan.has_value(), qPrintable(error));
+
+        QStringList paths;
+        for (const auto &f : plan->files)
+            paths << f.relativePath;
+        // 缺实现件 → 补文件（F1 家族两件都补）
+        QVERIFY(paths.contains(QStringLiteral("src/partition_store.c")));
+        QVERIFY(paths.contains(QStringLiteral("src/partition_flash_f1.c")));
+        // CMakeLists 缺引用 → 重渲染补引用，且只进 boot 目标
+        const int cmakeIdx = paths.indexOf(QStringLiteral("CMakeLists.txt"));
+        QVERIFY2(cmakeIdx >= 0, "参数区跃迁必须重渲染 CMakeLists（target 集没变也要补源）");
+        const QString newCMake = plan->files[cmakeIdx].text;
+        QVERIFY(newCMake.contains(QStringLiteral("src/partition_store.c")));
+        QVERIFY(newCMake.contains(QStringLiteral("src/partition_flash_f1.c")));
+        QVERIFY(newCMake.contains(QStringLiteral("add_executable(boot\r\n    src/boot/main.c\r\n"
+                                                 "    src/partitions.c\r\n"
+                                                 "    src/partition_store.c")));
+        QVERIFY(!newCMake.contains(QStringLiteral("add_executable(app_a\r\n"
+                                                 "    src/app/main.c\r\n    src/partition_store.c")));
+        // 新头激活 rt 分支
+        const int hIdx = paths.indexOf(QStringLiteral("src/partitions.h"));
+        QVERIFY(hIdx >= 0);
+        QVERIFY(plan->files[hIdx].text.contains(QStringLiteral("MCUPACK_RT_BASE")));
+
+        QVERIFY(App::applyAdjustPartitions(dir, plan->files, &error));
+        QVERIFY(QFileInfo::exists(dir + QStringLiteral("/src/partition_store.c")));
+        QVERIFY(QFileInfo::exists(dir + QStringLiteral("/src/partition_flash_f1.c")));
+    }
+
+    // ---- 单 target：add_executable(${PROJECT_NAME} 块定点补行 ----
+    // （独立目录：上一个块 apply 过 ld/boot.ld，会污染 multiTarget 判定）
+    {
+        QTemporaryDir root2;
+        QVERIFY(root2.isValid());
+        const QString dir2 = root2.path();
+        QDir().mkpath(dir2 + QStringLiteral("/mcupack"));
+        QDir().mkpath(dir2 + QStringLiteral("/src"));
+        QDir().mkpath(dir2 + QStringLiteral("/ld"));
+        QFile jsonOut(dir2 + QStringLiteral("/mcupack/mcu_project.json"));
+        QVERIFY(jsonOut.open(QIODevice::WriteOnly | QIODevice::Text));
+        jsonOut.write(QStringLiteral(R"({
+  "schema": "mcupack/1",
+  "projectName": "adjtest",
+  "device": { "name": "STM32F103ZE", "pack": "Keil.STM32F1xx_DFP", "packPath": "%1", "svd": "" },
+  "link": { "script": "ld/adjtest.ld", "stackSize": 1024, "heapSize": 512,
+            "ramSizeOverride": 0, "useRam2": false }
+})")
+                         .arg(miniPack())
+                         .toUtf8());
+        jsonOut.close();
+        {
+            QFile f(dir2 + QStringLiteral("/src/partitions.c"));
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+            f.write(QStringLiteral(
+                "const mcupack_partition_t mcupack_partition_table[] = {\n"
+                "    { MCUPACK_PARTITION_MAGIC, \"BOOT\", MCUPACK_PARTITION_KIND_BOOT, 0x08000000u, 0x4000u },\n"
+                "    { MCUPACK_PARTITION_MAGIC, \"OTA_A\", MCUPACK_PARTITION_KIND_APP, 0x08004000u, 0x3C000u },\n"
+                "    { MCUPACK_PARTITION_MAGIC, \"OTA_B\", MCUPACK_PARTITION_KIND_APP, 0x08040000u, 0x3C000u },\n"
+                "};\n").toUtf8());
+        }
+        {
+            QFile f(dir2 + QStringLiteral("/src/partitions.h"));
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+            f.write("#define MCUPACK_ACTIVE_IMAGE_OTA_A 1\n");
+        }
+        // 单 target 无 boot*.ld → facts.multiTarget = false
+        //（写入用 \n，QFile Text 模式落盘自动转 CRLF；断言的是 plan 文本，恒 CRLF）
+        const QString cmakeText = QStringLiteral(
+            "cmake_minimum_required(VERSION 3.20)\n"
+            "project(adjtest C)\n"
+            "add_executable(${PROJECT_NAME}\n"
+            "    src/user/main.c\n"
+            "    src/startup.c\n"
+            "    src/partitions.c\n"
+            "    ${MCU_USER_SOURCES}\n"
+            ")\n");
+        {
+            QFile f(dir2 + QStringLiteral("/CMakeLists.txt"));
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+            f.write(cmakeText.toUtf8());
+        }
+
+        QString error;
+        const auto plan = App::computeAdjustPartitionsFiles(
+            dir2, App::readAdjustPartitionsFacts(dir2), *device, next, &error);
+        QVERIFY2(plan.has_value(), qPrintable(error));
+        QStringList paths;
+        for (const auto &f : plan->files)
+            paths << f.relativePath;
+        QVERIFY(paths.contains(QStringLiteral("src/partition_store.c")));
+        QVERIFY(paths.contains(QStringLiteral("src/partition_flash_f1.c")));
+        const int cmakeIdx = paths.indexOf(QStringLiteral("CMakeLists.txt"));
+        QVERIFY2(cmakeIdx >= 0, "单 target 参数区跃迁必须定点补 CMakeLists 源行");
+        const QString edited = plan->files[cmakeIdx].text;
+        QVERIFY(edited.contains(QStringLiteral("    src/partition_store.c\r\n"
+                                               "    src/partition_flash_f1.c\r\n"
+                                               "    ${MCU_USER_SOURCES}")));
+        QVERIFY(!edited.contains(QStringLiteral("    src/partition_store.c\r\n"
+                                                "    src/startup.c")));
+    }
 }
 
 #include "test_usecases.moc"

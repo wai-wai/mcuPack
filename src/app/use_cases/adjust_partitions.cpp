@@ -5,6 +5,7 @@
 
 #include "project_layout_record.h"
 #include "project_renderer.h"
+#include "template_catalog.h"
 
 #include "domain/partitions.h"
 #include "domain/ld_script_builder.h"
@@ -71,6 +72,7 @@ QString rerenderMultiTargetCMakeLists(const QString &projectDir,
                                       const AdjustPartitionsFacts &facts,
                                       const QVector<ProjectRenderer::MultiTargetSpec> &specsNew,
                                       const QVector<ProjectRenderer::MultiTargetSpec> &specsOld,
+                                      const QStringList &ensureBootSources,
                                       QString *error)
 {
     const auto fail = [error](const QString &msg) {
@@ -136,7 +138,14 @@ QString rerenderMultiTargetCMakeLists(const QString &projectDir,
         }
         return out;
     };
-    const QStringList bootExtraSources = extraSourcesOf(specsOld, true);
+    QStringList bootExtraSources = extraSourcesOf(specsOld, true);
+    // 参数区在而 CMakeLists 缺运行期表源（旧版本生成物，L4 实测）：重渲染时补进
+    // boot 源清单——缺了它，main.c 的 #ifdef MCUPACK_RT_BASE 分支链接报
+    // mcupack_rt_load 未定义
+    for (const QString &src : ensureBootSources) {
+        if (!bootExtraSources.contains(src))
+            bootExtraSources << src;
+    }
     const QStringList appExtraSources = extraSourcesOf(specsOld, false);
 
     return ProjectRenderer::cmakeListsMultiTargetSource(
@@ -161,6 +170,85 @@ Domain::PartitionLayout toLayout(const QVector<OtaPartition> &partitions,
         layout.partitions.append(mp);
     }
     return layout;
+}
+
+// M68-③：参数区 = 运行期活动镜像表的存在前提（partitions.h 的 MCUPACK_RT_*
+// 宏、main.c 的 #ifdef MCUPACK_RT_BASE 分支都随它开关）
+bool hasParamPartition(const QVector<OtaPartition> &partitions)
+{
+    for (const OtaPartition &p : partitions) {
+        if (p.kind == OtaPartitionKindParam)
+            return true;
+    }
+    return false;
+}
+
+// 运行期表的实现件清单（与生成器 project_generator 的 bootExtraSources /
+// 升级 planProjectUpgrade 的 hasParam 分支同口径）：有参数区 →
+// src/partition_store.c；F1 家族再加内置 Flash 驱动（强符号覆盖 weak 钩子）
+QStringList rtTableSourceFiles(const Domain::DeviceDescriptor &device)
+{
+    QStringList out;
+    out << QStringLiteral("src/partition_store.c");
+    if (familyTraitsFor(device.name).key == QLatin1String("f1"))
+        out << QStringLiteral("src/partition_flash_f1.c");
+    return out;
+}
+
+// 单 target CMakeLists 定点补源行：向 add_executable(${PROJECT_NAME} 块里插
+// 缺失的源行（插在第一个 ${glob} 变量行之前，保持生成物形状）。文本按生成器
+// 惯例出 CRLF；找不到块/没有缺行返回空串（调用方据此跳过）。
+QString insertMissingSourcesIntoSingleCMake(const QString &cmakeText,
+                                            const QStringList &sources, bool *changed)
+{
+    if (changed)
+        *changed = false;
+    const QStringList lines = cmakeText.split(QLatin1Char('\n'));
+    int blockStart = -1;
+    for (int i = 0; i < lines.size(); ++i) {
+        if (lines.at(i).contains(QStringLiteral("add_executable(${PROJECT_NAME}"))) {
+            blockStart = i;
+            break;
+        }
+    }
+    if (blockStart < 0)
+        return {};
+    int blockEnd = -1;
+    for (int i = blockStart + 1; i < lines.size(); ++i) {
+        if (lines.at(i).trimmed().startsWith(QLatin1Char(')'))) {
+            blockEnd = i;
+            break;
+        }
+    }
+    if (blockEnd < 0)
+        return {};
+    int insertAt = blockEnd;
+    for (int i = blockStart + 1; i < blockEnd; ++i) {
+        if (lines.at(i).trimmed().startsWith(QStringLiteral("${"))) {
+            insertAt = i;
+            break;
+        }
+    }
+    QStringList out = lines;
+    int added = 0;
+    for (const QString &src : sources) {
+        bool present = false;
+        for (int i = blockStart + 1; i < blockEnd; ++i) {
+            if (lines.at(i).trimmed() == src) {
+                present = true;
+                break;
+            }
+        }
+        if (present)
+            continue;
+        out.insert(insertAt + added, QStringLiteral("    ") + src);
+        ++added;
+    }
+    if (added == 0)
+        return {};
+    if (changed)
+        *changed = true;
+    return out.join(QStringLiteral("\r\n"));
 }
 
 } // namespace
@@ -260,6 +348,31 @@ std::optional<AdjustPartitionsPlan> computeAdjustPartitionsFiles(
         return fail(QStringLiteral("分区布局不合法：%1").arg(vError));
 
     AdjustPartitionsPlan plan;
+
+    // M68-③ 配套（L4 实测 stm321038888）：调整允许新增分区，参数区从无到有是
+    // 唯一的形态跃迁——partitions.h 随新布局定义 MCUPACK_RT_BASE，main.c 的
+    // 运行期表分支被激活，boot 必须链上运行期表实现件（partition_store.c +
+    // F1 Flash 驱动）。生成器/升级流程都有这一层，调整此前漏了 → 链接报
+    // mcupack_rt_load 未定义。这里补齐两件事：
+    // ①缺实现件补实现件（partition_store.c 与布局无关，内容恒定，覆盖写幂等）；
+    // ②CMakeLists 缺引用补引用（多 target 重渲染注入 boot 源 / 单 target 定点补行）。
+    const bool hasParamNew = hasParamPartition(newPartitions);
+    if (hasParamNew) {
+        const QString headerName = QFileInfo(device.compileHeader).fileName();
+        for (const QString &rel : rtTableSourceFiles(device)) {
+            if (QFileInfo::exists(QDir(projectDir).filePath(rel)))
+                continue;
+            plan.files.append(
+                {rel, rel.endsWith(QLatin1String("partition_flash_f1.c"))
+                          ? ProjectRenderer::partitionFlashF1Source(headerName)
+                          : ProjectRenderer::partitionStoreSource()});
+        }
+    }
+    const QString cmakeText =
+        readTextFile(projectDir + QStringLiteral("/CMakeLists.txt"), nullptr);
+    const bool cmakeMissingRt = hasParamNew && !cmakeText.isEmpty()
+                                && !cmakeText.contains(QStringLiteral("src/partition_store.c"));
+
     if (facts.multiTarget) {
         // 与生成器 M70-④/v2.66 泛化同源：每 BOOT/App 分区一个 target、一份 ld，
         // 锚点各指各的分区；target 列表由布局现状动态推导（boot|boot_a / app_a…）
@@ -285,8 +398,9 @@ std::optional<AdjustPartitionsPlan> computeAdjustPartitionsFiles(
             plan.files.append({QStringLiteral("ld/") + spec.target + QStringLiteral(".ld"), ld});
         }
 
-        // target 集变化（新增 BOOT/App 引入改名/加目标）→ CMakeLists 必须跟着
-        // 重渲染；boot target 改名时 json 的 link.script 同步，layout 段同步现状。
+        // target 集变化（新增 BOOT/App 引入改名/加目标）或参数区新加而 CMakeLists
+        // 缺运行期表源 → CMakeLists 必须重渲染；boot target 改名时 json 的
+        // link.script 同步，layout 段同步现状。
         QStringList oldNames;
         for (const auto &s : specsOld)
             oldNames << s.target;
@@ -300,10 +414,11 @@ std::optional<AdjustPartitionsPlan> computeAdjustPartitionsFiles(
                 break;
             }
         }
-        if (oldNames != newNames) {
+        if (oldNames != newNames || cmakeMissingRt) {
             QString cmakeError;
             const QString cmakeLists = rerenderMultiTargetCMakeLists(
-                projectDir, facts, specsNew, specsOld, &cmakeError);
+                projectDir, facts, specsNew, specsOld,
+                cmakeMissingRt ? rtTableSourceFiles(device) : QStringList(), &cmakeError);
             if (cmakeLists.isEmpty())
                 return fail(cmakeError);
             plan.files.append({QStringLiteral("CMakeLists.txt"), cmakeLists});
@@ -347,6 +462,19 @@ std::optional<AdjustPartitionsPlan> computeAdjustPartitionsFiles(
         if (ld.isEmpty())
             return fail(QStringLiteral("生成链接脚本失败：%1").arg(ldError));
         plan.files.append({QStringLiteral("ld/") + ldFile, ld});
+        // 单 target 的参数区跃迁：CMakeLists 不重渲染（target 名不变），只定点
+        // 补缺失的运行期表源行
+        if (cmakeMissingRt) {
+            bool changed = false;
+            const QString edited = insertMissingSourcesIntoSingleCMake(
+                cmakeText, rtTableSourceFiles(device), &changed);
+            if (edited.isEmpty())
+                return fail(QStringLiteral("CMakeLists.txt 里找不到 "
+                                           "add_executable(${PROJECT_NAME} 块，"
+                                           "无法补运行期表源；请重新生成工程"));
+            if (changed)
+                plan.files.append({QStringLiteral("CMakeLists.txt"), edited});
+        }
     }
     plan.files.append({QStringLiteral("src/partitions.h"),
                        ProjectRenderer::partitionsHeader(layout)});
