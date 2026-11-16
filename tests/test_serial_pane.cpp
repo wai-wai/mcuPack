@@ -16,11 +16,14 @@
 
 #include <QCheckBox>
 #include <QComboBox>
+#include <QElapsedTimer>
 #include <QLabel>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QtTest>
+
+#include <functional>
 
 using McuPack::App::ScratchSettingsStore;
 using McuPack::Ide::SerialPaneWidget;
@@ -29,9 +32,26 @@ using McuPack::Infra::serialErrorText;
 
 namespace {
 
-// 攒批窗口 30ms：测试里给足余量，等窗口过半 + 到点各一段
-constexpr int kFlushWaitMs = 60;
+// 攒批窗口 30ms：负断言（窗口内不上屏）用窗口过半的短等待，见各用例
 constexpr int kMidWindowMs = 10;
+
+// 产品的 flush 是 30ms SingleShot 定时器，到点依赖事件循环调度——固定短等待
+// 在负载抖动下会错过到点（实测约 1/7 触发率，见 verify-L1 观察项）。正断言
+// 一律轮询等条件成立（2s 超时才算失败）：断言语义不变，只修掉「60ms 必然
+// 够」的错误时序假设，不放宽任何断言。
+bool waitUntil(const std::function<bool()> &cond, int timeoutMs = 2000)
+{
+    if (cond())
+        return true;
+    QElapsedTimer timer;
+    timer.start();
+    while (timer.elapsed() < timeoutMs) {
+        QTest::qWait(10);
+        if (cond())
+            return true;
+    }
+    return false;
+}
 
 // 假链路：open/close 只翻状态、bytesReceived 手动推、端口名单固定——不碰任何硬件
 class FakeLink final : public ISerialLink
@@ -132,7 +152,7 @@ void TestSerialPane::rendersLinesAcrossChunks()
     link.push("[mcupack] ti");
     link.push("ck\r\n");           // 一行拆两个 chunk
     link.push(QByteArray("P5=0x") + QByteArray(1, char(0xE5)) + "\r\n");
-    QTest::qWait(kFlushWaitMs);
+    QVERIFY(waitUntil([&] { return text->toPlainText().contains(QLatin1String("P5=0x")); }));
 
     const QString body = text->toPlainText();
     QCOMPARE(body.count(QLatin1String("[mcupack] tick")), 2);
@@ -189,7 +209,7 @@ void TestSerialPane::longLineBufferStaysBounded()
 
     link.push(QByteArray(8192, 'x'));   // 无换行长流
     link.push(QByteArray("\r\nafter\r\n"));
-    QTest::qWait(kFlushWaitMs);
+    QVERIFY(waitUntil([&] { return text->toPlainText().endsWith(QLatin1String("after")); }));
 
     QVERIFY(text->toPlainText().endsWith(QLatin1String("after")));
 }
@@ -203,7 +223,7 @@ void TestSerialPane::ringBufferTruncates()
 
     for (int i = 0; i < 20500; ++i)
         link.push(QByteArray::number(i) + "\r\n");
-    QTest::qWait(kFlushWaitMs + 50);
+    QVERIFY(waitUntil([&] { return text->toPlainText().contains(QLatin1String("20499")); }));
 
     QVERIFY(text->blockCount() <= 20001);   // 上限 20000 块
     QVERIFY(text->toPlainText().contains(QLatin1String("20499")));   // 最新行在
@@ -226,7 +246,7 @@ void TestSerialPane::debounceBatchesWithinWindow()
     QTest::qWait(kMidWindowMs);
     QVERIFY(text->toPlainText().isEmpty());
 
-    QTest::qWait(kFlushWaitMs);   // 到点：两行一起上
+    QVERIFY(waitUntil([&] { return text->toPlainText().contains(QLatin1String("[mcupack] more")); }));
     const QString body = text->toPlainText();
     QVERIFY(body.contains(QLatin1String("[mcupack] tick")));
     QVERIFY(body.contains(QLatin1String("[mcupack] more")));
@@ -243,7 +263,7 @@ void TestSerialPane::hexModeRendersBytes()
 
     modeCombo->setCurrentIndex(modeCombo->findData(QStringLiteral("hex")));
     link.push("hello\r\n");
-    QTest::qWait(kFlushWaitMs);
+    QVERIFY(waitUntil([&] { return text->toPlainText().contains(QLatin1String("68 65 6C 6C 6F 0D 0A")); }));
 
     const QString body = text->toPlainText();
     QVERIFY(body.contains(QLatin1String("68 65 6C 6C 6F 0D 0A")));   // "hello\r\n"
@@ -251,7 +271,7 @@ void TestSerialPane::hexModeRendersBytes()
     // 切回文本：后续数据按行渲染（不重放历史 hex 行）
     modeCombo->setCurrentIndex(modeCombo->findData(QStringLiteral("text")));
     link.push("[mcupack] back\r\n");
-    QTest::qWait(kFlushWaitMs);
+    QVERIFY(waitUntil([&] { return text->toPlainText().contains(QLatin1String("[mcupack] back")); }));
     QVERIFY(text->toPlainText().contains(QLatin1String("[mcupack] back")));
 }
 
@@ -311,12 +331,15 @@ void TestSerialPane::timestampPrefixAndMemory()
         QVERIFY(stamp && !stamp->isChecked());   // 默认关
 
         link.push("[mcupack] bare\r\n");
-        QTest::qWait(kFlushWaitMs);
+        QVERIFY(waitUntil([&] { return text->toPlainText().contains(QLatin1String("[mcupack] bare")); }));
         QVERIFY(text->toPlainText().contains(QStringLiteral("[mcupack] bare")));
 
         stamp->setChecked(true);
         link.push("[mcupack] tick\r\n");
-        QTest::qWait(kFlushWaitMs);
+        QVERIFY(waitUntil([&] {
+            return text->toPlainText().contains(
+                QRegularExpression(QStringLiteral("\\d{2}:\\d{2}:\\d{2}\\.\\d{3} \\[mcupack\\] tick")));
+        }));
 
         // 行首 = HH:mm:ss.zzz + 空格 + 原行
         static const QRegularExpression re(
