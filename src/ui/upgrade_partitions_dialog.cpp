@@ -18,6 +18,7 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QTimer>
 #include <QVBoxLayout>
 
 namespace McuPack::Internal {
@@ -91,6 +92,22 @@ UpgradePartitionsDialog::UpgradePartitionsDialog(const QString &projectDir, QWid
     m_state = new QLabel(this);
     m_state->setWordWrap(true);
     m_state->setObjectName(QStringLiteral("upgradePartitionsState"));
+
+    // L4 实测「添加分区后点应用升级没反应」：预览/apply 状态只在构造和手动
+    // 「刷新预览」时重算——分区页任何变化（添加/移动/改容量/拖边界/参数勾选）
+    // 之后 apply 仍停留在旧状态（初始失败即永久禁用）。refreshState 是分区页
+    // 所有变化的汇聚点且每条路径 emit completeChanged，接上它 + 150ms 防抖
+    // （拖边界时 relayout 高频触发，避免每次重扫文件系统）。
+    m_previewDebounce = new QTimer(this);
+    m_previewDebounce->setSingleShot(true);
+    m_previewDebounce->setInterval(150);
+    connect(m_previewDebounce, &QTimer::timeout, this,
+            &UpgradePartitionsDialog::refreshPreview);
+    connect(m_page, &QWizardPage::completeChanged, this, [this] {
+        if (!m_page->isEnabled())
+            return;
+        m_previewDebounce->start();
+    });
 
     auto *refreshBtn = new QPushButton(tr("刷新预览"), this);
     refreshBtn->setObjectName(QStringLiteral("upgradePartitionsRefresh"));

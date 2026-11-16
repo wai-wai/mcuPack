@@ -533,6 +533,10 @@ void PartitionPage::moveRow(int from, int to)
     m_table->removeRow(from);
     addRowAt(to, name, kind, start, int(sizeKb));
     relayoutFrom(-1);
+    // 选中跟随分区移动：removeRow 移的正是当前选中行，Qt 会把 current 清成
+    // -1 或挪到邻近行——不显式选回 to，第二次点按钮就作用在错位行上，
+    // 表现为「再点一次分区又回去了」（L4 实测）。
+    m_table->selectRow(to);
 }
 
 void PartitionPage::removeSelectedRows()

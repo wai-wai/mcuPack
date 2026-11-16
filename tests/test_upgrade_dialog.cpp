@@ -93,6 +93,7 @@ private slots:
     void reportsMissingDevicePack();
     void sizeEditsStillWorkAfterClamp();
     void typedEditsStillWorkAfterClamp();
+    void addPartitionAutoRefreshesPreviewAndApply();
 };
 
 void TestUpgradeDialog::previewsFullUpgradeForSingleAppProject()
@@ -242,6 +243,38 @@ void TestUpgradeDialog::sizeEditsStillWorkAfterClamp()
     QVERIFY2(page->addPartition(McuPack::Domain::PartitionKind::Param),
              "钳位后添加 param 分区应成功");
     QCOMPARE(table->rowCount(), 4);
+}
+
+// L4 实测「添加分区后点应用升级没反应」：预览/apply 状态只在构造和手动
+// 「刷新预览」时重算，分区页变化后从不自动跟进。修 = 连 completeChanged
+// → 150ms 防抖 → refreshPreview。本用例验证改容量 + 添加分区后预览自动重算。
+void TestUpgradeDialog::addPartitionAutoRefreshesPreviewAndApply()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    makeSingleAppProject(dir.path(), miniPack());
+
+    McuPack::Internal::UpgradePartitionsDialog dialog(dir.path());
+    auto *applyBtn = dialog.findChild<QPushButton *>(QStringLiteral("upgradePartitionsApply"));
+    auto *preview = dialog.findChild<QPlainTextEdit *>(QStringLiteral("upgradePartitionsPreview"));
+    auto *table = dialog.findChild<QTableWidget *>();
+    auto *page = dialog.findChild<McuPack::Ui::PartitionPage *>();
+    QVERIFY(applyBtn && preview && table && page);
+    QVERIFY(applyBtn->isEnabled());
+    QCOMPARE(table->rowCount(), 3);
+
+    // 腾空间：OTA_B 248→232（预留 16K param），再添加 param 分区
+    sizeBoxAt(table, 2)->setValue(232);
+    QVERIFY(page->addPartition(McuPack::Domain::PartitionKind::Param));
+    QCOMPARE(table->rowCount(), 4);
+
+    // 防抖 150ms 后预览必须自动重算（不点「刷新预览」）
+    QTest::qWait(400);
+    const QString text = preview->toPlainText();
+    QVERIFY2(text.contains(QStringLiteral("PARAM")),
+             qPrintable(QStringLiteral("预览应含 PARAM，实际：%1").arg(text.left(200))));
+    QVERIFY2(applyBtn->isEnabled(),
+             qPrintable(QStringLiteral("布局变化后 apply 应保持可用，状态行：")));
 }
 
 // L4 补充：键盘真实键入路径（keyboardTracking 逐字符触发重排），钳位后仍要活着

@@ -582,6 +582,17 @@ void TestPartitionPage::moveRowReordersAddressesAndRelayouts()
     QCOMPARE(layout.partitions.at(1).start, 0x08004000u);
     QCOMPARE(layout.partitions.at(2).start, 0x08008000u);
     QVERIFY(page.isComplete());
+
+    // L4 回归：选中必须跟随分区移动。removeRow 移的正是当前选中行，Qt 会把
+    // current 清成 -1 或挪到邻近行——不显式选回新位置，第二次点按钮就作用在
+    // 错位行上，表现为「再点一次分区又回去了」。
+    QCOMPARE(tbl->currentRow(), 1);
+    up->click();   // 同一分区（PARAM）继续上移到行 0
+    QCOMPARE(tbl->item(0, 0)->text(), QStringLiteral("PARAM"));
+    QCOMPARE(tbl->currentRow(), 0);
+    up->click();   // 已到顶：边界不动，仍在行 0
+    QCOMPARE(tbl->item(0, 0)->text(), QStringLiteral("PARAM"));
+    QCOMPARE(tbl->currentRow(), 0);
 }
 
 // L4 回归：moveRow/删行会让行号偏移，valueChanged 若捕获构造时行号，

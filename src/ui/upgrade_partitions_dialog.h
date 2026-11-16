@@ -25,6 +25,7 @@ class QCheckBox;
 class QLabel;
 class QPlainTextEdit;
 class QPushButton;
+class QTimer;
 
 namespace McuPack::Ui {
 class PartitionPage;
@@ -50,6 +51,7 @@ private:
     QLabel *m_state = nullptr;
     QPushButton *m_applyBtn = nullptr;
     QCheckBox *m_paramCheck = nullptr;
+    QTimer *m_previewDebounce = nullptr;
     Domain::DeviceDescriptor m_device;
     App::UpgradeArtifacts m_artifacts;
     App::UpgradeOutcome m_outcome;
