@@ -16,7 +16,7 @@ quint32 rtCrc32(const quint8 *data, quint32 len)
     return crc ^ 0xFFFFFFFFu;
 }
 
-QByteArray assembleRtRecord(quint32 seq, const QString &activeName)
+QByteArray assembleRtRecord(quint32 seq, const QString &activeName, quint32 attempts)
 {
     QByteArray rec(RtRecordSize, 0);
     auto put32 = [&rec](int offset, quint32 value) {
@@ -32,7 +32,8 @@ QByteArray assembleRtRecord(quint32 seq, const QString &activeName)
     // active[24]：最多 23 字符 + NUL，剩余补 0
     const QByteArray name = activeName.toLatin1().left(23);
     rec.replace(12, name.size(), name);
-    put32(36, rtCrc32(reinterpret_cast<const quint8 *>(rec.constData()), RtCrcLen));
+    put32(36, attempts);
+    put32(40, rtCrc32(reinterpret_cast<const quint8 *>(rec.constData()), RtCrcLen));
     return rec;
 }
 
@@ -46,11 +47,12 @@ std::optional<RtRecordView> decodeRtRecord(const QByteArray &slotBytes)
                | (quint32(p[3]) << 24);
     };
     if (get32(0) != RtMagic || get32(4) != RtVersion)
-        return std::nullopt;   // 空槽（0xFF）或异版本记录
-    if (get32(36) != rtCrc32(reinterpret_cast<const uchar *>(slotBytes.constData()), RtCrcLen))
+        return std::nullopt;   // 空槽（0xFF）/ v1 旧记录（无 attempts）/ 异版本
+    if (get32(40) != rtCrc32(reinterpret_cast<const uchar *>(slotBytes.constData()), RtCrcLen))
         return std::nullopt;   // 写一半断电 / 位翻转：这个槽不可信
     RtRecordView view;
     view.seq = get32(8);
+    view.attempts = get32(36);
     view.active = QString::fromLatin1(slotBytes.mid(12, 24));
     // 名字是 NUL 结尾的（生成侧保证）；截到第一个 NUL
     const int nul = view.active.indexOf(QLatin1Char('\0'));

@@ -1116,8 +1116,11 @@ void TestUseCases::adjustPartitionsAddsRtSourcesWhenParamAdded()
         QVERIFY(newCMake.contains(QStringLiteral("add_executable(boot\r\n    src/boot/main.c\r\n"
                                                  "    src/partitions.c\r\n"
                                                  "    src/partition_store.c")));
-        QVERIFY(!newCMake.contains(QStringLiteral("add_executable(app_a\r\n"
-                                                 "    src/app/main.c\r\n    src/partition_store.c")));
+        // M70-⑤：app 目标同样挂 rt 源（confirm/switch_to 写表），partitions.c 连带
+        QVERIFY(newCMake.contains(QStringLiteral("add_executable(app_a\r\n"
+                                                 "    src/app/main.c\r\n"
+                                                 "    src/partitions.c\r\n"
+                                                 "    src/partition_store.c")));
         // 新头激活 rt 分支
         const int hIdx = paths.indexOf(QStringLiteral("src/partitions.h"));
         QVERIFY(hIdx >= 0);

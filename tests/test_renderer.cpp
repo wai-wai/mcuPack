@@ -36,6 +36,7 @@ private slots:
     void mainPrintfKeepsDeviceOutOfFormatString();
     void uartBrrUsesTheRightClockDomain();
     void partitionsHeaderEmitsRegionMacros();
+    void rtTemplatesCarryRollbackAndAppApis();
     void splMainUsesSplApis();
     void llMainUsesLlApis();
     void halMainDefinesSysTickHandler();
@@ -520,6 +521,53 @@ void TestRenderer::mainTickGuardsSlotName()
     const QString hal = ProjectRenderer::halMainSource(
         profile, QStringLiteral("stm32f10x.h"), QStringLiteral("STM32F103ZE"), req);
     QVERIFY(hal.contains(QStringLiteral("printf(\"[\" MCUPACK_SLOT_NAME \"] tick\\r\\n\");")));
+}
+
+// ---- M70-⑤：运行期表 v2——设备侧回滚 + App 侧 confirm/switch_to ----
+// 三件生成物（partitions.h / partition_store.c / boot main.c）一次看全：
+// 记录格式（attempts 字段 + CRC_LEN 40）、新 API 面、boot 决策链的计数与判死。
+void TestRenderer::rtTemplatesCarryRollbackAndAppApis()
+{
+    Domain::PartitionLayout layout;
+    layout.partitions = {{QStringLiteral("boot"), Domain::PartitionKind::Boot, 0x08000000u, 0x4000u},
+                         {QStringLiteral("OTA_A"), Domain::PartitionKind::App, 0x08004000u, 0x3C000u},
+                         {QStringLiteral("OTA_B"), Domain::PartitionKind::App, 0x08040000u, 0x3C000u},
+                         {QStringLiteral("param"), Domain::PartitionKind::Param, 0x0807C000u, 0x4000u}};
+    layout.activeImage = QStringLiteral("boot");
+
+    // partitions.h：v2 记录 + 新 API 声明 + 计数上限
+    const QString h = ProjectRenderer::partitionsHeader(layout);
+    QVERIFY(h.contains(QStringLiteral("#define MCUPACK_RT_VERSION     2u")));
+    QVERIFY(h.contains(QStringLiteral("uint32_t attempts;")));
+    QVERIFY(h.contains(QStringLiteral("#define MCUPACK_RT_CRC_LEN 40u")));
+    QVERIFY(h.contains(QStringLiteral("#define MCUPACK_RT_MAX_ATTEMPTS 3u")));
+    QVERIFY(h.contains(QStringLiteral("int mcupack_rt_bump_attempts(void);")));
+    QVERIFY(h.contains(QStringLiteral("int mcupack_rt_attempts_ge_limit(void);")));
+    QVERIFY(h.contains(QStringLiteral("int mcupack_rt_confirm(void);")));
+    QVERIFY(h.contains(QStringLiteral("int mcupack_rt_switch_to(const char *app_name);")));
+
+    // partition_store.c：统一写路径 + PRIMASK 保存/恢复 + 三个新 API 实现
+    const QString store = ProjectRenderer::partitionStoreSource();
+    QVERIFY(store.contains(QStringLiteral("static int rt_write(const char *active_name, uint32_t attempts)")));
+    QVERIFY(store.contains(QStringLiteral("rt_primask_get()")));
+    QVERIFY(store.contains(QStringLiteral("cpsid i")));
+    QVERIFY(store.contains(QStringLiteral("rec.attempts = attempts;")));
+    QVERIFY(store.contains(QStringLiteral("return rt_write(active_name, 0u);")));
+    QVERIFY(store.contains(QStringLiteral("return rt_write(rt.active, rt.attempts + 1u);")));
+    QVERIFY(store.contains(QStringLiteral("#ifdef MCUPACK_SLOT_NAME")));
+    QVERIFY(store.contains(QStringLiteral("rt.attempts >= MCUPACK_RT_MAX_ATTEMPTS ? 1 : 0")));
+    // confirm 幂等：已确认（attempts=0）不写
+    QVERIFY(store.contains(QStringLiteral("if (rt.attempts == 0u)")));
+    // switch_to：名字必须命中分区表 APP
+    QVERIFY(store.contains(QStringLiteral("int mcupack_rt_switch_to(const char *app_name)")));
+    QVERIFY(store.contains(QStringLiteral("p->kind != MCUPACK_PARTITION_KIND_APP")));
+
+    // boot main.c：未确认计数 + 判死回退（M70-⑤ 决策链）
+    const QString boot = ProjectRenderer::bootMainSource(QStringLiteral("stm32f10x.h"), false);
+    QVERIFY(boot.contains(QStringLiteral("mcupack_rt_attempts_ge_limit()")));
+    QVERIFY(boot.contains(QStringLiteral("mcupack_rt_bump_attempts();")));
+    QVERIFY(boot.contains(QStringLiteral("mcupack_rt_save(other->name)")));
+    QVERIFY(boot.contains(QStringLiteral("p->kind != MCUPACK_PARTITION_KIND_APP || p == app")));
 }
 
 QTEST_GUILESS_MAIN(TestRenderer)

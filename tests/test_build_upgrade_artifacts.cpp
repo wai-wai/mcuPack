@@ -269,8 +269,13 @@ void TestBuildUpgradeArtifacts::buildsArtifactsWithParamPartition()
     const int appStart = cmake.indexOf(QStringLiteral("add_executable(app_a"));
     const int appEnd = cmake.indexOf(QLatin1Char(')'), appStart);
     QVERIFY(appStart >= 0 && appEnd > appStart);
-    QVERIFY(!cmake.mid(appStart, appEnd - appStart)
-                 .contains(QStringLiteral("src/partition_store.c")));
+    // M70-⑤：app 目标同样挂 rt 源（confirm/switch_to 写表），partitions.c 连带
+    QVERIFY(cmake.mid(appStart, appEnd - appStart)
+                .contains(QStringLiteral("src/partitions.c")));
+    QVERIFY(cmake.mid(appStart, appEnd - appStart)
+                .contains(QStringLiteral("src/partition_store.c")));
+    QVERIFY(cmake.mid(appStart, appEnd - appStart)
+                .contains(QStringLiteral("src/partition_flash_f1.c")));
 
     // layout 段回写四项，PARAM 的 kind 与几何都在
     const QString json = artifactText(r.artifacts, QStringLiteral("mcupack/mcu_project.json"));

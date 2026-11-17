@@ -711,9 +711,11 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
         if (!extraIncludeDirs.contains(QStringLiteral("src")))
             extraIncludeDirs << QStringLiteral("src");
         if (multiTarget) {
-            // M70-④：分区三件套只归 boot 目标（app 不查表不写表）；
-            // vendor 源（hal_msp 等）留在 extraSources 归 app 目标
+            // M70-⑤：partitions.c boot + app 双侧都挂——app 侧的
+            // mcupack_rt_switch_to/confirm（partition_store.c）要读编译期分区表
+            // 校验名字/自报告；vendor 源（hal_msp 等）留在 extraSources 归 app 目标
             bootExtraSources << QStringLiteral("src/partitions.c");
+            extraSources << QStringLiteral("src/partitions.c");
         } else {
             extraSources << QStringLiteral("src/partitions.c");
         }
@@ -728,15 +730,16 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
             }
         }
         if (hasParam) {
-            if (multiTarget) {
-                bootExtraSources << QStringLiteral("src/partition_store.c");
+            // M70-⑤：rt 实现件 boot + app 双侧都挂——boot 查表/计数/回退，
+            // app 侧 confirm/switch_to 也要写表（同一 store，写路径自带关中断）。
+            const QStringList rtSources = [&family] {
+                QStringList s{QStringLiteral("src/partition_store.c")};
                 if (family.key == QStringLiteral("f1"))
-                    bootExtraSources << QStringLiteral("src/partition_flash_f1.c");
-            } else {
-                extraSources << QStringLiteral("src/partition_store.c");
-                if (family.key == QStringLiteral("f1"))
-                    extraSources << QStringLiteral("src/partition_flash_f1.c");
-            }
+                    s << QStringLiteral("src/partition_flash_f1.c");
+                return s;
+            }();
+            bootExtraSources << rtSources;
+            extraSources << rtSources;
         }
     }
 

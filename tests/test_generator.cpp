@@ -707,9 +707,13 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
         QVERIFY(ph.contains(QStringLiteral("#define MCUPACK_RT_BASE MCUPACK_REGION_PARAM_BASE")));
         QVERIFY(ph.contains(QStringLiteral("mcupack_rt_record_t")));
         QVERIFY(ph.contains(QStringLiteral("uint32_t seq;")));
-        QVERIFY(ph.contains(QStringLiteral("#define MCUPACK_RT_CRC_LEN 36u")));
+        QVERIFY(ph.contains(QStringLiteral("uint32_t attempts;")));
+        QVERIFY(ph.contains(QStringLiteral("#define MCUPACK_RT_CRC_LEN 40u")));
+        QVERIFY(ph.contains(QStringLiteral("#define MCUPACK_RT_MAX_ATTEMPTS 3u")));
         QVERIFY(ph.contains(QStringLiteral("int mcupack_rt_load(mcupack_rt_record_t *out);")));
         QVERIFY(ph.contains(QStringLiteral("int mcupack_rt_save(const char *active_name);")));
+        QVERIFY(ph.contains(QStringLiteral("int mcupack_rt_confirm(void);")));
+        QVERIFY(ph.contains(QStringLiteral("int mcupack_rt_switch_to(const char *app_name);")));
         QVERIFY(ph.contains(QStringLiteral("int mcupack_partition_flash_erase(uint32_t addr, uint32_t size);")));
         QVERIFY(ph.contains(QStringLiteral("int mcupack_partition_flash_program(uint32_t addr, const uint8_t *data, uint32_t len);")));
 

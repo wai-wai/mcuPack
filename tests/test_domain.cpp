@@ -1186,7 +1186,7 @@ void DomainTests::rtCrc32MatchesKnownVector()
 void DomainTests::rtRecordLayoutIsLittleEndian()
 {
     const QByteArray rec = assembleRtRecord(7u, QStringLiteral("OTA_B"));
-    QCOMPARE(rec.size(), 40);
+    QCOMPARE(rec.size(), 48);
     // magic 0x4D505452（"MPTR" 的 u32 常量）小端落内存：52 54 50 4D
     QCOMPARE(quint8(rec[0]), quint8(0x52));
     QCOMPARE(quint8(rec[1]), quint8(0x54));
@@ -1199,38 +1199,51 @@ void DomainTests::rtRecordLayoutIsLittleEndian()
     QVERIFY(rec.mid(12, 6) == QByteArray("OTA_B\0", 6));
     QCOMPARE(quint8(rec[18]), quint8(0));
     QCOMPARE(quint8(rec[35]), quint8(0));
-    // crc 在偏移 36，等于前 36 字节的 rtCrc32
-    const quint32 expect = rtCrc32(reinterpret_cast<const quint8 *>(rec.constData()), 36);
-    const quint32 got = quint32(quint8(rec[36])) | (quint32(quint8(rec[37])) << 8)
-                        | (quint32(quint8(rec[38])) << 16) | (quint32(quint8(rec[39])) << 24);
+    // attempts 默认 0，小端在偏移 36（探针切表写 0 = 切换即确认，M70-⑤）
+    QCOMPARE(quint8(rec[36]), quint8(0));
+    const QByteArray recAttempt = assembleRtRecord(7u, QStringLiteral("OTA_B"), 2u);
+    QCOMPARE(quint8(recAttempt[36]), quint8(2));
+    // crc 在偏移 40，等于前 40 字节的 rtCrc32
+    const quint32 expect = rtCrc32(reinterpret_cast<const quint8 *>(rec.constData()), 40);
+    const quint32 got = quint32(quint8(rec[40])) | (quint32(quint8(rec[41])) << 8)
+                        | (quint32(quint8(rec[42])) << 16) | (quint32(quint8(rec[43])) << 24);
     QCOMPARE(got, expect);
     // 超长名截到 23 字符（active[24] 留 NUL）
     const QByteArray longRec = assembleRtRecord(1u, QStringLiteral("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"));
-    QCOMPARE(longRec.size(), 40);
+    QCOMPARE(longRec.size(), 48);
     QCOMPARE(longRec.mid(12, 24).indexOf(char(0)), 23);
 }
 
 void DomainTests::rtRecordDecodeGatesThreeChecks()
 {
-    const QByteArray good = assembleRtRecord(3u, QStringLiteral("OTA_A"));
+    const QByteArray good = assembleRtRecord(3u, QStringLiteral("OTA_A"), 2u);
     const auto view = decodeRtRecord(good);
     QVERIFY(view.has_value());
     QCOMPARE(view->seq, 3u);
     QCOMPARE(view->active, QStringLiteral("OTA_A"));
+    QCOMPARE(view->attempts, 2u);
 
     // 短数据：直接拒
     QVERIFY(!decodeRtRecord(good.left(30)).has_value());
     // 空槽（全 0xFF）：magic 不过
-    QByteArray empty(40, char(0xFF));
+    QByteArray empty(48, char(0xFF));
     QVERIFY(!decodeRtRecord(empty).has_value());
+    // v1 旧记录（版本位=1，无 attempts 字段）：拒——视为无效槽回落兜底
+    QByteArray v1 = good;
+    v1[4] = char(1);
+    QVERIFY(!decodeRtRecord(v1).has_value());
     // 版本位篡改：拒
     QByteArray badVersion = good;
-    badVersion[4] = char(2);
+    badVersion[4] = char(3);
     QVERIFY(!decodeRtRecord(badVersion).has_value());
     // 数据位篡改（CRC 不过）：拒——写一半断电/位翻转的槽不可信
     QByteArray badCrc = good;
     badCrc[13] = 'X';
     QVERIFY(!decodeRtRecord(badCrc).has_value());
+    // attempts 位篡改（CRC 不过）：拒
+    QByteArray badAttempts = good;
+    badAttempts[37] = char(9);
+    QVERIFY(!decodeRtRecord(badAttempts).has_value());
 }
 
 void DomainTests::rtSlotChoiceHandlesEmptyAndWrap()

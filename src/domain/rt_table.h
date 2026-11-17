@@ -3,11 +3,13 @@
 //
 // M70-③（v2.56）：运行期活动镜像表的记录拼装/解码与槽选择——OTA 第一期的纯函数田。
 //
-// 与生成器渲染的 src/partition_store.c（M68-③，v2.50）逐字对齐：
-//   记录 40 字节 = magic(4,LE) + version(4,LE) + seq(4,LE) + active[24] + crc(4,LE)，
-//   CRC-32 覆盖前 36 字节（反射 poly 0xEDB88320，初值/终值 0xFFFFFFFF）。
+// 与生成器渲染的 src/partition_store.c（M68-③，v2.50；M70-⑤ 起 v2）逐字对齐：
+//   记录 48 字节 = magic(4,LE) + version(4,LE) + seq(4,LE) + active[24]
+//                + attempts(4,LE) + crc(4,LE)，
+//   CRC-32 覆盖前 40 字节（反射 poly 0xEDB88320，初值/终值 0xFFFFFFFF）。
 //   读 = 双槽过 magic+version+CRC 三关、seq 带符号差取最新；
 //   写 = 永远只写「最旧」槽（最新槽^1，全无效写槽 0、seq=1）——写一半断电只伤旧槽。
+//   v1 记录（无 attempts 字段）被 version 闸拒收：视为无效槽回落编译期兜底。
 // 这里不认识任何器件寄存器（防断电不变量在生成物侧把关），只做字节与判定。
 
 #pragma once
@@ -20,21 +22,23 @@ namespace McuPack::Domain {
 
 // 与 partitions.h 的 MCUPACK_RT_MAGIC（"MPTR"）/ VERSION / 记录几何一致
 constexpr quint32 RtMagic = 0x4D505452u;
-constexpr quint32 RtVersion = 1u;
-constexpr int RtRecordSize = 40;   // 4+4+4+24+4
-constexpr int RtCrcLen = 36;       // crc 字段之前的全部字节
+constexpr quint32 RtVersion = 2u;
+constexpr int RtRecordSize = 48;   // 4+4+4+24+4+4
+constexpr int RtCrcLen = 40;       // crc 字段之前的全部字节
 
 // CRC-32（反射 poly 0xEDB88320，无表逐位）——与 partition_store.c 的 rt_crc32 同源同值
 quint32 rtCrc32(const quint8 *data, quint32 len);
 
-// 拼一条 40 字节记录：active 名按分区名惯例（大写、NUL 结尾、最多 23 字符），
-// 超长截断——与生成物侧的拷贝循环同语义。
-QByteArray assembleRtRecord(quint32 seq, const QString &activeName);
+// 拼一条 48 字节记录：active 名按分区名惯例（大写、NUL 结尾、最多 23 字符），
+// 超长截断——与生成物侧的拷贝循环同语义。attempts：探针切表一律写 0
+//（切换即确认，新槽从零计数——与生成物侧 mcupack_rt_save 同语义）。
+QByteArray assembleRtRecord(quint32 seq, const QString &activeName, quint32 attempts = 0);
 
 struct RtRecordView
 {
     quint32 seq = 0;
     QString active;
+    quint32 attempts = 0;
 };
 
 // 解码一个槽（≥40 字节，只看前 40）：magic/version/CRC 任一关不过返回 nullopt

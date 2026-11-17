@@ -120,7 +120,8 @@ UpgradeArtifactsResult buildUpgradeArtifacts(const QString &projectDir,
         return fail(structure.check.error);
 
     // 第 4 项：目标可带 1 个参数区。有 PARAM 就按生成器同口径把运行期表读/写实现
-    // 挂到 boot 目标（app 目标不查表不写表），F1 家族再带内置 Flash 驱动。
+    // 挂到 boot + app 双侧（M70-⑤：app 侧 confirm/switch_to 写表），F1 家族再带
+    // 内置 Flash 驱动。
     bool hasParam = false;
     QString paramName;
     for (const Domain::MemoryPartition &p : structure.layout) {
@@ -264,9 +265,16 @@ UpgradeArtifactsResult buildUpgradeArtifacts(const QString &projectDir,
     // 读/写实现，F1 家族补内置 Flash 驱动（强符号覆盖 store 的 weak 钩子）。
     QStringList bootExtraSources{QStringLiteral("src/partitions.c")};
     if (hasParam) {
-        bootExtraSources << QStringLiteral("src/partition_store.c");
-        if (isF1)
-            bootExtraSources << QStringLiteral("src/partition_flash_f1.c");
+        // M70-⑤：rt 实现件 boot + app 双侧都挂——app 侧 confirm/switch_to 也要
+        // 写表（store.c 引用编译期分区表，partitions.c 连带双侧；生成器同口径）
+        const QStringList rtSources = [isF1] {
+            QStringList s{QStringLiteral("src/partition_store.c")};
+            if (isF1)
+                s << QStringLiteral("src/partition_flash_f1.c");
+            return s;
+        }();
+        bootExtraSources << rtSources;
+        appExtraSources << QStringLiteral("src/partitions.c") << rtSources;
     }
     const QString cmakeLists = ProjectRenderer::cmakeListsMultiTargetSource(
         projectName, defines, includeDirs, bootExtraSources, appExtraSources, specs,
@@ -283,8 +291,8 @@ UpgradeArtifactsResult buildUpgradeArtifacts(const QString &projectDir,
                                    : QStringLiteral("（无参数区）"),
                           structure.bootName);
     if (hasParam) {
-        out.notes << QStringLiteral("参数区 %1：boot 目标新增 src/partition_store.c%2，"
-                                    "app 目标不查表不写表")
+        out.notes << QStringLiteral("参数区 %1：boot 与 app 目标都挂 src/partition_store.c%2"
+                                    "（M70-⑤：app 侧可调 mcupack_rt_confirm/switch_to 写表）")
                          .arg(paramName,
                               isF1 ? QStringLiteral(" + src/partition_flash_f1.c（F1 Flash 驱动）")
                                    : QString());

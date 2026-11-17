@@ -72,8 +72,8 @@ QString rerenderMultiTargetCMakeLists(const QString &projectDir,
                                       const AdjustPartitionsFacts &facts,
                                       const QVector<ProjectRenderer::MultiTargetSpec> &specsNew,
                                       const QVector<ProjectRenderer::MultiTargetSpec> &specsOld,
-                                      const QStringList &ensureBootSources,
-                                      const QStringList &stripBootSources,
+                                      const QStringList &ensureRtSources,
+                                      const QStringList &stripRtSources,
                                       QString *error)
 {
     const auto fail = [error](const QString &msg) {
@@ -140,17 +140,28 @@ QString rerenderMultiTargetCMakeLists(const QString &projectDir,
         return out;
     };
     QStringList bootExtraSources = extraSourcesOf(specsOld, true);
-    // 参数区在而 CMakeLists 缺运行期表源（旧版本生成物，L4 实测）：重渲染时补进
-    // boot 源清单——缺了它，main.c 的 #ifdef MCUPACK_RT_BASE 分支链接报
-    // mcupack_rt_load 未定义
-    for (const QString &src : ensureBootSources) {
+    QStringList appExtraSources = extraSourcesOf(specsOld, false);
+    // M70-⑤：rt 源 boot + app 双侧同补/同摘——app 侧 confirm/switch_to 也要
+    // 写表，store.c 引用编译期分区表，partitions.c 同样双侧必备（生成器同口径）。
+    // 存量工程（旧生成物）app 侧没有 partitions.c，补 rt 源时连带补上；
+    // 摘除时 partitions.c 留守（几十字节常量，用户代码可能直接引用，不碰）
+    if (!ensureRtSources.isEmpty()) {
+        if (!bootExtraSources.contains(QStringLiteral("src/partitions.c")))
+            bootExtraSources << QStringLiteral("src/partitions.c");
+        if (!appExtraSources.contains(QStringLiteral("src/partitions.c")))
+            appExtraSources << QStringLiteral("src/partitions.c");
+    }
+    for (const QString &src : ensureRtSources) {
         if (!bootExtraSources.contains(src))
             bootExtraSources << src;
+        if (!appExtraSources.contains(src))
+            appExtraSources << src;
     }
-    // 反向跃迁（v2.67）：参数区被删，把运行期表源从 boot 源清单里摘掉
-    for (const QString &src : stripBootSources)
+    // 反向跃迁（v2.67/M70-⑤）：参数区被删，把运行期表源从两侧源清单里摘掉
+    for (const QString &src : stripRtSources) {
         bootExtraSources.removeAll(src);
-    const QStringList appExtraSources = extraSourcesOf(specsOld, false);
+        appExtraSources.removeAll(src);
+    }
 
     return ProjectRenderer::cmakeListsMultiTargetSource(
         projectName, defines, includeDirs, bootExtraSources, appExtraSources, specsNew,
@@ -187,9 +198,10 @@ bool hasParamPartition(const QVector<OtaPartition> &partitions)
     return false;
 }
 
-// 运行期表的实现件清单（与生成器 project_generator 的 bootExtraSources /
+// 运行期表的实现件清单（与生成器 project_generator 的 rtSources /
 // 升级 planProjectUpgrade 的 hasParam 分支同口径）：有参数区 →
-// src/partition_store.c；F1 家族再加内置 Flash 驱动（强符号覆盖 weak 钩子）
+// src/partition_store.c；F1 家族再加内置 Flash 驱动（强符号覆盖 weak 钩子）。
+// M70-⑤：boot + app 双侧都要挂（app 侧 confirm/switch_to 写表）
 QStringList rtTableSourceFiles(const Domain::DeviceDescriptor &device)
 {
     QStringList out;
