@@ -534,18 +534,30 @@ QtTaskTree::Group mcuDebugRecipe(ProjectExplorer::RunControl *rc)
             // pyocd.exe 在 <toolRoot>/sdk/pyocd/，上溯两级到 toolRoot
             const QString pyocdToolRoot =
                 QFileInfo(plan.executable).absolutePath() + QStringLiteral("/../..");
-            Infra::ProbeDetector detector(Infra::ProbeDetector::defaultBackends(pyocdToolRoot));
-            for (const Infra::ProbeScanResult &r : detector.scanAll()) {
-                if (!r.ok)
-                    continue;
-                for (const Infra::ProbeInfo &p : r.probes) {
-                    if (p.kind == Infra::ProbeKind::PyOcd && !p.uniqueId.isEmpty()) {
-                        eraseUid = p.uniqueId;
-                        break;
+            // D30：本段在 F5 调用栈（UI 线程）上同步跑，原来 scanAll() 连 J-Link
+            // 一起扫——这里只需要 pyOCD 的 uid，两个后端各 20s 超时 = 最坏冻 UI
+            // 40s。改为只扫 pyOCD 一个后端，且超时收到 8s（pyocd list 正常
+            // 1-3s；20s 默认留给设置页的显式诊断按钮）。探测失败保持原回退：
+            // 无 uid 的区域擦除 + postMessage 提示，不拦 F5。
+            QList<Infra::ProbeBackend> pyocdOnly;
+            for (Infra::ProbeBackend b :
+                 Infra::ProbeDetector::defaultBackends(pyocdToolRoot)) {
+                if (b.kind != Infra::ProbeKind::PyOcd)
+                    continue;   // D30：J-Link 与本兜底无关，扫它是纯阻塞浪费
+                b.timeoutMs = 8000;
+                pyocdOnly.append(b);
+            }
+            if (!pyocdOnly.isEmpty()) {
+                const Infra::ProbeDetector detector(pyocdOnly);
+                const Infra::ProbeScanResult scan = detector.scan(pyocdOnly.first());
+                if (scan.ok) {
+                    for (const Infra::ProbeInfo &p : scan.probes) {
+                        if (p.kind == Infra::ProbeKind::PyOcd && !p.uniqueId.isEmpty()) {
+                            eraseUid = p.uniqueId;
+                            break;
+                        }
                     }
                 }
-                if (!eraseUid.isEmpty())
-                    break;
             }
             if (eraseUid.isEmpty())
                 rc->postMessage(McuPack::Tr::tr(

@@ -228,6 +228,7 @@ private slots:
     void p3SecondBatchGuardSourcePatterns();  // D25/D27/D45/D48/D63
     void p3ThirdBatchGuardSourcePatterns();   // D22/D23/D26/D29
     void threadUiWrapUpGuardSourcePatterns(); // D24/D28 线程/UI 收尾批
+    void f5ProbeFallbackGuardSourcePatterns(); // D30 F5 探针兜底只扫 pyOCD + 短超时
 
 private:
     QString repoRoot() const;
@@ -696,6 +697,25 @@ void TestLayering::threadUiWrapUpGuardSourcePatterns()
                  "D24：下载缓存文件名必须 UUID 唯一化，防并发同名互踩");
         QVERIFY2(code.contains(QStringLiteral("m_cancelled = true")),
                  "D28：run() 取消出口必须置位 m_cancelled（三处出口同步）");
+    }
+}
+
+void TestLayering::f5ProbeFallbackGuardSourcePatterns()
+{
+    // D30：pyOCD 全芯片擦除的探针兜底在 F5 调用栈（UI 线程）同步跑——
+    // 不得用 scanAll()（pyocd+J-Link 两后端 × 20s = 最坏冻 UI 40s），
+    // 必须过滤成只扫 pyOCD，且该后端超时必须短于默认 20000
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/ide/mcurunconfigurationfactory.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
+                 "读不到 mcurunconfigurationfactory.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(!code.contains(QStringLiteral("detector.scanAll()")),
+                 "D30：F5 调用栈禁止 scanAll() 全后端同步扫描（J-Link 与 uid 兜底无关）");
+        QVERIFY2(code.contains(QStringLiteral("b.kind != Infra::ProbeKind::PyOcd")),
+                 "D30：探针兜底必须过滤成只扫 pyOCD 后端");
+        QVERIFY2(code.contains(QStringLiteral("timeoutMs = 8000")),
+                 "D30：F5 探针兜底超时必须收到 8s（默认 20s 是给设置页显式诊断的）");
     }
 }
 
