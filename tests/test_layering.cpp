@@ -221,6 +221,7 @@ private slots:
     void generatorStartsNoProcess();   // A9
     void kitSetupAdoptionIsBounded();  // A15/A16
     void aria2CliFallbackCutsRpcTraffic();   // D11
+    void windowLogOpensPerAppendWithRotation();   // D9
 
 private:
     QString repoRoot() const;
@@ -435,6 +436,22 @@ void TestLayering::aria2CliFallbackCutsRpcTraffic()
     // ③ download() 复位要清旧轮询定时器，避免上一轮残留与新定时器双轮询
     QVERIFY2(code.contains(QStringLiteral("m_pollTimer = nullptr")),
              "D11：轮询定时器句柄必须复位");
+}
+
+void TestLayering::windowLogOpensPerAppendWithRotation()
+{
+    // D9（2026-11-18）：appendWindowLog 不能再持有函数级 static QFile 写句柄——
+    // 诊断导出因共享冲突永远缺这份日志、双开 QtC 第二实例写不进、无轮转。
+    QFile f(repoRoot() + QStringLiteral("/src/ide/peripherals_panel.cpp"));
+    QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到外设面板源码");
+    const QString code = QString::fromUtf8(f.readAll());
+
+    QVERIFY2(!code.contains(QStringLiteral("static QFile logFile")),
+             "D9：appendWindowLog 不得持有 static QFile 长期写句柄");
+    QVERIFY2(code.contains(QStringLiteral("QIODevice::Append")),
+             "D9：日志写入须走 open-append-close");
+    QVERIFY2(code.contains(QStringLiteral("kWindowLogMaxBytes")),
+             "D9：日志须有轮转上限");
 }
 
 QTEST_GUILESS_MAIN(TestLayering)

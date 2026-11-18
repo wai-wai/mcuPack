@@ -327,6 +327,8 @@
 > **D7 处置（2026-11-18）**：补 `errorOccurred` → `onProcessError` 连接。只把 `FailedToStart` 当终态归位（step 回 Idle、恢复「检测槽」、summary/日志报"工具打不开"、弹告警）；`Crashed/Timedout` 会随后发 `finished`（failed=true），仍走 `onProcessFinished` 正常失败路径，避免双弹窗。回归测试新增 `tests/test_ota_dialog.cpp`（offscreen 真建控件树）：`MCUPACK_DEBUG_TOOL` 指向**存在但非法**的伪工具（exists() 过、CreateProcess 必败）触发 FailedToStart，断言「检测槽」按钮归位 + 日志含 `[error]`。测试坑：FailedToStart 的 errorOccurred 在 `start()` 内**同步**发出，模态告警会阻塞 `click()` 本身——预排 `QTimer` 在嵌套事件循环里关模态。门禁 ctest 24/24 + 交叉编译 20/20。
 | D8 | 设置页 5 个 SettingsTab 子页对象无 parent、widget 无析构不 delete，选项框每开一次泄漏 5 个对象 | `ui/settings_page/mcupack_settings_widget.cpp:54-58` + `settings_tabs.h:35-50` | 加析构逐个 delete；或 SettingsTab 继承 QObject 挂父子 |
 | D9 | `appendWindowLog` 用函数级 static QFile 长期持写句柄：诊断包导出该日志因共享冲突**永远缺失**、双开 QtC 第二实例日志失效、文件无轮转 | `ide/peripherals_panel.cpp:140-153` + `ide/menu_actions.cpp:209-217`（导出只读打开失败静默跳过） | 改"每次 open-append-close"；诊断导出加独立读取路径；补轮转上限 |
+
+> **D9 处置（2026-11-18）**：`appendWindowLog` 改**每次 open-append-close**（无常驻句柄 → 诊断导出的普通只读打开不再有共享冲突，menu_actions 读取路径即天然恢复）；写入前按 **1 MiB 轮转一代**（`.1`），日志体量有上限；路径换 `toFSPathString()` 消 C4996 弃用警告。护栏：`test_layering::windowLogOpensPerAppendWithRotation()` 源码级断言（禁 static QFile 句柄 / 必须有 Append / 必须有轮转上限）。门禁 ctest 24/24 + 交叉编译 20/20。
 | D10 | kit 接管末尾 `setActiveBuildConfiguration(bc.first())` 可能钉到接管前已存在的旧 BC（待验证：向导全新工程不受影响） | `ide/kit_setup/mcu_kit_setup.cpp:313-316` | 按 id 后缀匹配本次新建的首条 preset BC 再 set；或记录 addBuildConfiguration 返回顺序 |
 | D11 | aria2 RPC→CLI 降级后 500ms 残留轮询与 addUri 重试链不停止，`m_pollTries>10` 触发 rpcFailed → `stopProcess()` **杀死健康的 CLI 下载**，调用方再回退 QtDownloader 重下 | `infra/pack_downloader/aria2_downloader.cpp:247-353`（降级不清轮询定时器/m_gid） | 进 CLI 时停轮询清 m_gid；rpcCall 错误分支加 `if(m_cliMode) return` 闸门 |
 
