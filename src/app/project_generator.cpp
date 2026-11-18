@@ -357,17 +357,13 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
         return res;
     }
 
-    // ---- 4.5 工具链能力（M60）----
-    // 一次探测同时决定 preset 里的 MCU_USE_NANO / MCU_USE_NOSYS：工具链缺 specs 就当场关掉，
-    // 别让用户拿着"配置通过、链接报 _write 未定义"的工程去猜。探不到（没设 gccDir）时保持默认开。
-    const Domain::ToolchainProfile tcProfile = Domain::ToolchainProfile::gccArm();
-    Infra::ToolchainReport tcReport;
-    bool tcProbed = false;
-    const QString tcGcc = QDir(req.gccDir).filePath(QStringLiteral("bin/arm-none-eabi-gcc.exe"));
-    if (!req.gccDir.isEmpty() && QFileInfo(tcGcc).isFile()) {
-        tcReport = Infra::ToolchainProbe::probe(req.gccDir, tcProfile, 10000);
-        tcProbed = !tcReport.programPaths.value(QStringLiteral("cc")).isEmpty();
-    }
+    // ---- 4.5 工具链能力（M60 / A9）----
+    // A9（2026-11-18）：这里**不再起进程**。探测报告由调用方传入——向导用
+    // ToolchainProbeTask 在后台线程探完再生成，CLI 显式同步探测；未探测时保持
+    // 历史默认（nano/nosys 都开），与没有 gccDir 的旧行为一致。
+    const Domain::ToolchainProfile tcProfile = Domain::ToolchainProfile::gccArm();  // JSON 留档用，不探测
+    const Infra::ToolchainReport &tcReport = req.toolchainReport;
+    const bool tcProbed = req.toolchainProbed;
     const bool useNano = tcProbed
                              ? tcReport.capabilities.contains(QStringLiteral("nanoSpecs"))
                              : true;
@@ -410,6 +406,10 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
             defines << QStringLiteral("USE_FULL_LL_DRIVER");
     }
 
+    // A10：过滤后的用户配置留档——JSON 也写这份，恶意项不能靠"重新生成"复活。
+    QStringList safeUserDefines;
+    QStringList safeUserIncludeDirs;
+
     // ---- v2.48 M64-①：用户全局宏（Keil C/C++ → Define 对标）----
     // 与 pdsc 的 compile@define 合并；空项丢弃、去重（重复的 warning 一句收口）。
     {
@@ -418,6 +418,13 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
             const QString d = raw.trimmed();
             if (d.isEmpty())
                 continue;
+            // A10：这里是 CLI / JSON 导入的入口，恶意宏 token 必须在此拒绝并留痕，
+            // 不能只靠渲染层静默丢弃（用户需要知道为什么没生效）。
+            if (!ProjectRenderer::isSafeCMakeDefine(d)) {
+                res.warnings << QStringLiteral("用户宏 %1 含非法字符，已忽略（只允许 NAME 或 NAME=VALUE）")
+                                    .arg(d.left(80));
+                continue;
+            }
             if (!cleaned.contains(d))
                 cleaned << d;
         }
@@ -427,6 +434,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
             else
                 res.warnings << QStringLiteral("用户宏 %1 与器件/模板宏重复，已合并为一").arg(d);
         }
+        safeUserDefines = cleaned;
     }
 
     // ---- M64-③：警告等级归一化（认不出的回落 all = 历史行为）----
@@ -452,10 +460,17 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
         QString dir = ProjectRenderer::toSlash(raw.trimmed());
         if (dir.isEmpty())
             continue;
+        // A10：换行 / 引号 / $ / 分号会断句或展开，直接拒绝并记 warning。
+        if (!ProjectRenderer::isSafeCMakeDir(dir)) {
+            res.warnings << QStringLiteral("头目录 %1 含非法字符，已忽略").arg(dir.left(80));
+            continue;
+        }
         while (dir.endsWith(QLatin1Char('/')) && dir.size() > 1)
             dir.chop(1);
         if (!extraIncludeDirs.contains(dir))
             extraIncludeDirs << dir;
+        if (!safeUserIncludeDirs.contains(dir))
+            safeUserIncludeDirs << dir;
     }
     QVector<Infra::TextFile> vendorFiles;
 
@@ -1049,8 +1064,8 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
     // v2.46-B：勾选的外设 key 留档（重新生成时可以回显，后续版本回读）
     root[QStringLiteral("peripherals")] = QJsonArray::fromStringList(req.selectedPeripherals);
     // v2.48 M64：目标配置留档（重新生成回显用）
-    root[QStringLiteral("userDefines")] = QJsonArray::fromStringList(req.userDefines);
-    root[QStringLiteral("userIncludeDirs")] = QJsonArray::fromStringList(req.userIncludeDirs);
+    root[QStringLiteral("userDefines")] = QJsonArray::fromStringList(safeUserDefines);
+    root[QStringLiteral("userIncludeDirs")] = QJsonArray::fromStringList(safeUserIncludeDirs);
     root[QStringLiteral("extraLinkFlags")] = QJsonArray::fromStringList(req.extraLinkFlags);
 
     const QString json = QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Indented))

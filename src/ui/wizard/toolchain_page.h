@@ -39,8 +39,9 @@ public:
     QString warnLevel() const;
 
     bool probed() const { return m_probed; }
-    bool probeOk() const { return m_probeOk; }
     QString probeSummary() const { return m_probeSummary; }
+    // A9：探测报告留一份给生成器（避免 render 内再同步起进程）
+    Infra::ToolchainReport toolchainReport() const { return m_report; }
 
     bool isComplete() const override;
 
@@ -60,6 +61,7 @@ private:
     QComboBox *m_warnLevel = nullptr;        // M64-③
     QLabel *m_probeState = nullptr;
     App::ToolchainProbeTask *m_task = nullptr;
+    Infra::ToolchainReport m_report;  // A9
     QString m_probeSummary;
     bool m_probeOk = false;
     bool m_probed = false;

@@ -13,6 +13,7 @@
 
 #include "fs/file_writer.h"
 #include "partitions.h"
+#include "toolchain_probe.h"
 
 #include <QString>
 #include <QStringList>
@@ -29,6 +30,10 @@ struct GenerationRequest
 
     QString projectName;   // 空则用器件名小写
     QString gccDir;        // tools/sdk/gcc-12.3（写进 preset 的 MCU_GCC_DIR）
+    // A9：工具链能力由调用方探测后传入（向导走 ToolchainProbeTask 异步，CLI 显式同步）。
+    // 生成器本身不再起进程——toolchainProbed=false 时保持历史默认（nano/nosys 都开）。
+    Infra::ToolchainReport toolchainReport;
+    bool toolchainProbed = false;
     QString toolchainFile; // 仓库的 cmake/arm-none-eabi.cmake（会拷进工程）
     QString cmsisIncludeDir; // tools/sdk/cmsis/Include
     QString cubeDir;       // tools/sdk/cube（LL/HAL 模板的 STM32Cube 资产根，空 = 缺失）

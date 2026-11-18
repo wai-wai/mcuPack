@@ -30,6 +30,7 @@ private slots:
     void ldScriptWithoutMemoryFails();
     void partitionLayoutAcceptsValidLayouts();
     void partitionLayoutRejectsBadLayouts();
+    void partitionPageAlignmentFollowsDevice();   // A12
     void ldScriptForLayoutLinksActiveRegion();
     void ldScriptRamOverrideAndRam2();
     void svdInterruptsParsedAndDeduped();

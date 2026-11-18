@@ -26,6 +26,70 @@ QString toSlash(QString p)
     return p;
 }
 
+// A10：用户宏进 target_compile_definitions 前的安全检查。宏名必须是 C 标识符，
+// 宏值只允许常见字面量字符；引号 / 括号 / 分号 / $ / 反斜杠 / 空白 / 换行一律拒绝，
+// 因为它们能闭合 CMake 参数或注入命令。空值（NAME=）合法。
+bool isSafeCMakeDefine(const QString &raw)
+{
+    if (raw.isEmpty() || raw.size() > 128)
+        return false;
+    const qsizetype eq = raw.indexOf(QLatin1Char('='));
+    const QString name = eq < 0 ? raw : raw.left(eq);
+    const QString value = eq < 0 ? QString() : raw.mid(eq + 1);
+    if (name.isEmpty())
+        return false;
+    auto nameChar = [](QChar c) {
+        return c.isLetterOrNumber() || c == QLatin1Char('_');
+    };
+    if (!nameChar(name.at(0)) || (!name.at(0).isLetter() && name.at(0) != QLatin1Char('_')))
+        return false;
+    for (const QChar c : name)
+        if (!nameChar(c))
+            return false;
+    for (const QChar c : value) {
+        if (c.isLetterOrNumber())
+            continue;
+        switch (c.unicode()) {
+        case '_': case '.': case '+': case '-': case '/': case ':':
+            break;
+        default:
+            return false;
+        }
+    }
+    return true;
+}
+
+bool isSafeCMakeDir(const QString &raw)
+{
+    if (raw.isEmpty() || raw.size() > 1024)
+        return false;
+    for (const QChar c : raw) {
+        if (c.isLetterOrNumber() || c.isMark() || c.unicode() > 127)
+            continue;  // 中文 / 全角路径合法
+        switch (c.unicode()) {
+        case '_': case '.': case '/': case '\\': case ':':
+        case '-': case '+': case ' ': case '@': case '~': case ',':
+            break;
+        case '"': case '$': case ';': case '\'': case '\n': case '\r': case '\t':
+            return false;  // 能断句 / 展开 / 注入的元字符
+        default:
+            break;
+        }
+    }
+    return true;
+}
+
+QString cmakeQuotedString(const QString &raw, bool escapeDollar)
+{
+    QString s = raw;
+    s.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
+    s.replace(QLatin1Char('"'), QStringLiteral("\\\""));
+    if (escapeDollar)
+        s.replace(QLatin1Char('$'), QStringLiteral("\\$"));  // 工程内变量前缀要保留展开
+    s.replace(QLatin1Char(';'), QStringLiteral("\\;"));
+    return QStringLiteral("\"%1\"").arg(s);
+}
+
 QString sanitizeIdentifier(const QString &raw)
 {
     QString out;
@@ -1594,6 +1658,22 @@ QString partitionFlashF1Source(const QString &deviceHeader)
     out << QStringLiteral("#define RT_FLASH_CR_STRT  (1u << 6)");
     out << QStringLiteral("#define RT_FLASH_CR_LOCK  (1u << 7)");
     out << QStringLiteral("#define RT_FLASH_SR_BSY   (1u << 0)");
+    out << QStringLiteral("#define RT_FLASH_SR_PGERR (1u << 2)      /* 编程/校验错误 */");
+    out << QStringLiteral("#define RT_FLASH_SR_WRPRTERR (1u << 4) /* 写保护错误 */");
+    out << QString();
+    // A12：等 BSY 清后读 SR 错误位；出错时清标志并返回负值。
+    out << QStringLiteral("static int rt_wait_done(void)");
+    out << QStringLiteral("{");
+    out << QStringLiteral("    while (FLASH->SR & RT_FLASH_SR_BSY)");
+    out << QStringLiteral("        ;");
+    out << QStringLiteral("    const uint32_t sr = FLASH->SR;");
+    out << QStringLiteral("    if (sr & (RT_FLASH_SR_PGERR | RT_FLASH_SR_WRPRTERR)) {");
+    out << QStringLiteral("        /* 写 1 清标志（F1 SR 错误位 rc_w1） */");
+    out << QStringLiteral("        FLASH->SR = sr & (RT_FLASH_SR_PGERR | RT_FLASH_SR_WRPRTERR);");
+    out << QStringLiteral("        return -1;");
+    out << QStringLiteral("    }");
+    out << QStringLiteral("    return 0;");
+    out << QStringLiteral("}");
     out << QString();
     out << QStringLiteral("static void rt_unlock(void)");
     out << QStringLiteral("{");
@@ -1622,9 +1702,12 @@ QString partitionFlashF1Source(const QString &deviceHeader)
     out << QStringLiteral("        FLASH->CR |= RT_FLASH_CR_PER;");
     out << QStringLiteral("        FLASH->AR = page;");
     out << QStringLiteral("        FLASH->CR |= RT_FLASH_CR_STRT;");
-    out << QStringLiteral("        while (FLASH->SR & RT_FLASH_SR_BSY)");
-    out << QStringLiteral("            ;");
+    out << QStringLiteral("        const int rc = rt_wait_done();");
     out << QStringLiteral("        FLASH->CR &= ~RT_FLASH_CR_PER;");
+    out << QStringLiteral("        if (rc != 0) {");
+    out << QStringLiteral("            rt_lock();");
+    out << QStringLiteral("            return rc;   /* A12：擦除失败不再假装成功 */");
+    out << QStringLiteral("        }");
     out << QStringLiteral("    }");
     out << QStringLiteral("    rt_lock();");
     out << QStringLiteral("    return 0;");
@@ -1643,8 +1726,12 @@ QString partitionFlashF1Source(const QString &deviceHeader)
     out << QStringLiteral("        const uint16_t half = (uint16_t)data[i]");
     out << QStringLiteral("            | (uint16_t)((i + 1u < len) ? data[i + 1u] : 0xFFu) << 8;");
     out << QStringLiteral("        *(volatile uint16_t *)(uintptr_t)(addr + i) = half;");
-    out << QStringLiteral("        while (FLASH->SR & RT_FLASH_SR_BSY)");
-    out << QStringLiteral("            ;");
+    out << QStringLiteral("        const int rc = rt_wait_done();");
+    out << QStringLiteral("        if (rc != 0) {");
+    out << QStringLiteral("            FLASH->CR &= ~RT_FLASH_CR_PG;");
+    out << QStringLiteral("            rt_lock();");
+    out << QStringLiteral("            return rc;   /* A12：写保护/校验错不再假装成功 */");
+    out << QStringLiteral("        }");
     out << QStringLiteral("    }");
     out << QStringLiteral("    FLASH->CR &= ~RT_FLASH_CR_PG;");
     out << QStringLiteral("    rt_lock();");
@@ -1671,7 +1758,8 @@ QString cmakeListsSource(const QString &projectName, const QStringList &defines,
     out << QStringLiteral("            CACHE FILEPATH \"McuPack 交叉工具链（工程内自带）\" FORCE)");
     if (!gccDir.isEmpty()) {
         out << QStringLiteral("        if (NOT MCU_GCC_DIR)");
-        out << QStringLiteral("            set(MCU_GCC_DIR \"%1\"").arg(toSlash(gccDir));
+        out << QStringLiteral("            set(MCU_GCC_DIR %1")
+                    .arg(cmakeQuotedString(toSlash(gccDir)));
         out << QStringLiteral("                CACHE PATH \"arm-none-eabi 工具链根目录（生成时默认）\" FORCE)");
         out << QStringLiteral("        endif ()");
     }
@@ -1720,25 +1808,34 @@ QString cmakeListsSource(const QString &projectName, const QStringList &defines,
     out << QStringLiteral("    ${CMAKE_CURRENT_SOURCE_DIR}/include");
     // M64-②：相对路径拼工程根；绝对路径（盘符或 / 开头）原样透传。
     for (const QString &dir : extraIncludeDirs) {
+        if (!isSafeCMakeDir(dir))
+            continue;  // A10：注入值丢弃（生成器侧已记 warning）
         const bool absolute = dir.startsWith(QLatin1Char('/'))
                               || (dir.size() > 1 && dir.at(1) == QLatin1Char(':'));
-        if (absolute)
-            out << QStringLiteral("    %1").arg(dir);
-        else
-            out << QStringLiteral("    ${CMAKE_CURRENT_SOURCE_DIR}/%1").arg(dir);
+        out << QStringLiteral("    %1").arg(
+            absolute ? cmakeQuotedString(dir)
+                     : cmakeQuotedString(QStringLiteral("${CMAKE_CURRENT_SOURCE_DIR}/") + dir,
+                                         false));
     }
     out << QStringLiteral(")");
     // 器件头靠宏分派（stm32f10x.h 的 STM32F10X_HD）：宏必须来自 pdsc 的 compile@define，
     // 漏了就会报 "Please select first the target STM32F10x device"（实测）
     // v2.61 ⑥：分区工程再带上启动镜像槽名（main.c 的 tick 打印用，#ifdef 兜底）
-    QStringList allDefines = defines;
-    if (!slotName.isEmpty())
-        allDefines << QStringLiteral("MCUPACK_SLOT_NAME=\\\"%1\\\"").arg(slotName);
-    if (!allDefines.isEmpty()) {
+    // A10：槽名来自分区表（regionName 已归一为标识符），单独校验后走带引号宏；
+    // 带引号宏本身含 \"，不能跟用户宏一起过白名单。
+    QString slotDefine;
+    if (!slotName.isEmpty() && isSafeCMakeDefine(slotName))
+        slotDefine = QStringLiteral("MCUPACK_SLOT_NAME=\\\"%1\\\"").arg(slotName);
+    if (!defines.isEmpty() || !slotDefine.isEmpty()) {
         out << QString();
         out << QStringLiteral("target_compile_definitions(${PROJECT_NAME} PRIVATE");
-        for (const QString &d : allDefines)
+        for (const QString &d : defines) {
+            if (!isSafeCMakeDefine(d))
+                continue;  // A10：只接受安全宏 token
             out << QStringLiteral("    %1").arg(d);
+        }
+        if (!slotDefine.isEmpty())
+            out << QStringLiteral("    %1").arg(slotDefine);
         out << QStringLiteral(")");
     }
     out << QString();
@@ -1914,7 +2011,8 @@ QString cmakeListsMultiTargetSource(const QString &projectName, const QStringLis
     out << QStringLiteral("            CACHE FILEPATH \"McuPack 交叉工具链（工程内自带）\" FORCE)");
     if (!gccDir.isEmpty()) {
         out << QStringLiteral("        if (NOT MCU_GCC_DIR)");
-        out << QStringLiteral("            set(MCU_GCC_DIR \"%1\"").arg(toSlash(gccDir));
+        out << QStringLiteral("            set(MCU_GCC_DIR %1")
+                    .arg(cmakeQuotedString(toSlash(gccDir)));
         out << QStringLiteral("                CACHE PATH \"arm-none-eabi 工具链根目录（生成时默认）\" FORCE)");
         out << QStringLiteral("        endif ()");
     }
@@ -1990,7 +2088,7 @@ QString cmakeListsMultiTargetSource(const QString &projectName, const QStringLis
             out << QStringLiteral("set_target_properties(%1 PROPERTIES SUFFIX \".elf\")").arg(t);
         out << QStringLiteral("target_link_options(%1 PRIVATE -T \"${CMAKE_CURRENT_SOURCE_DIR}/ld/%1.ld\")")
                 .arg(t);
-        if (!spec.slotName.isEmpty()) {
+        if (!spec.slotName.isEmpty() && isSafeCMakeDefine(spec.slotName)) {
             // CMake 的带引号宏惯用法（\\\" 进 CMake 字面量）：gcc 收到 -DNAME="值"，
             // 宏值带引号，main.c 里 "[" MCUPACK_SLOT_NAME "]" 才是合法字符串拼接
             out << QStringLiteral("target_compile_definitions(%1 PRIVATE MCUPACK_SLOT_NAME=\\\"%2\\\")")
@@ -2003,18 +2101,23 @@ QString cmakeListsMultiTargetSource(const QString &projectName, const QStringLis
     out << QStringLiteral("    target_include_directories(${t} PRIVATE");
     out << QStringLiteral("        ${CMAKE_CURRENT_SOURCE_DIR}/include");
     for (const QString &dir : extraIncludeDirs) {
+        if (!isSafeCMakeDir(dir))
+            continue;  // A10：注入值丢弃（生成器侧已记 warning）
         const bool absolute = dir.startsWith(QLatin1Char('/'))
                               || (dir.size() > 1 && dir.at(1) == QLatin1Char(':'));
-        if (absolute)
-            out << QStringLiteral("        %1").arg(dir);
-        else
-            out << QStringLiteral("        ${CMAKE_CURRENT_SOURCE_DIR}/%1").arg(dir);
+        out << QStringLiteral("        %1").arg(
+            absolute ? cmakeQuotedString(dir)
+                     : cmakeQuotedString(QStringLiteral("${CMAKE_CURRENT_SOURCE_DIR}/") + dir,
+                                         false));
     }
     out << QStringLiteral("    )");
     if (!defines.isEmpty()) {
         out << QStringLiteral("    target_compile_definitions(${t} PRIVATE");
-        for (const QString &d : defines)
+        for (const QString &d : defines) {
+            if (!isSafeCMakeDefine(d))
+                continue;  // A10：只接受安全宏 token
             out << QStringLiteral("        %1").arg(d);
+        }
         out << QStringLiteral("    )");
     }
     out << QStringLiteral("    add_custom_command(TARGET ${t} POST_BUILD");

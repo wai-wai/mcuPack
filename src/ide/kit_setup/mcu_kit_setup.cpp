@@ -46,6 +46,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QPointer>
+#include <QSet>
 #include <QStandardPaths>
 #include <QTemporaryFile>
 #include <QTimer>
@@ -227,9 +228,28 @@ void adoptPresetBuildConfigurations(Target *target, const Utils::FilePath &proje
     }
     SetupLog::write(QStringLiteral("[presets] 发现 %1 个 preset，准备重建构建配置").arg(presets.size()));
 
-    const QList<BuildConfiguration *> stale = target->buildConfigurations();
-    for (BuildConfiguration *bc : stale)
+    // A15（2026-11-18）：只移除插件自己按 preset 建过的构建配置（id 带 .<preset> 后缀）。
+    // 旧实现无差别清空 target 的 BC，用户自建的自定义配置会在重新生成后凭空消失。
+    QSet<QString> presetNames;
+    for (const QJsonValue &v : presets) {
+        const QString name = v.toObject().value(QStringLiteral("name")).toString();
+        if (!name.isEmpty())
+            presetNames.insert(name);
+    }
+    QList<BuildConfiguration *> stale;
+    for (BuildConfiguration *bc : target->buildConfigurations()) {
+        const QString id = bc->id().toString();
+        for (const QString &name : presetNames) {
+            if (id.endsWith(QStringLiteral(".") + name)) {
+                stale << bc;
+                break;
+            }
+        }
+    }
+    for (BuildConfiguration *bc : stale) {
+        SetupLog::write(QStringLiteral("[presets] 移除旧接管构建配置 %1").arg(bc->displayName()));
         target->removeBuildConfiguration(bc);
+    }
 
     for (const QJsonValue &v : presets) {
         const QJsonObject preset = v.toObject();
@@ -423,16 +443,26 @@ void selectMcuRunConfiguration(QPointer<Target> guard, int tries = 0)
 //    CMakeBuildSystem 会崩在 Qt6TaskTree（v2.39 实测闪退）。所以一律经事件循环
 //    轮询，等解析结束且回调栈退干净后再动手。
 void attemptAdopt(QPointer<Project> guard, Kit *kit, const Utils::FilePath &projectFile,
-                  bool waited = false, bool activateEdit = false)
+                  bool waited = false, bool activateEdit = false, int waitedMs = 0)
 {
     if (!guard)
         return;
     if (guard->isParsing()) {
+        // A16（2026-11-18）：旧实现 200 ms 无限重试，工程一直 parse（大工程/坏 CMake）
+        // 就永远占着一个定时器回调链。15 s 后明确放弃并留日志。
+        constexpr int kMaxWaitMs = 15000;
+        if (waitedMs >= kMaxWaitMs) {
+            SetupLog::write(QStringLiteral(
+                "[attach] 工程解析超过 15 s，放弃自动接管（可重新打开工程再试）"));
+            return;
+        }
         if (!waited)
             SetupLog::write(QStringLiteral("[attach] 工程解析中，延后接管"));
-        QTimer::singleShot(200, guard.data(), [guard, kit, projectFile, activateEdit]() {
-            attemptAdopt(guard, kit, projectFile, true, activateEdit);
-        });
+        const int nextMs = qMin(waitedMs + 200, kMaxWaitMs);
+        QTimer::singleShot(200, guard.data(),
+                           [guard, kit, projectFile, activateEdit, nextMs]() {
+                               attemptAdopt(guard, kit, projectFile, true, activateEdit, nextMs);
+                           });
         return;
     }
     Target *target = guard->target(kit);
@@ -474,7 +504,7 @@ void McuKitSetup::attachWhenOpened(const Utils::FilePath &projectFile, Kit *kit,
     };
     if (attach(ProjectTree::currentProject()))
         return;
-    auto *ctx = new QObject;
+    auto *ctx = new QObject(ProjectTree::instance());  // A17：有父对象，工程永不打开也不泄漏
     QObject::connect(ProjectTree::instance(), &ProjectTree::currentProjectChanged, ctx,
                      [ctx, attach](Project *p) {
                          if (attach(p))

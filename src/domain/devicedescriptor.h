@@ -64,6 +64,11 @@ struct DeviceDescriptor
     const MemoryRegion *dataMemory() const;
     quint32 codeSizeBytes() const;
     quint32 dataSizeBytes() const;
+    // A12：Flash 擦除页大小。从 pdsc 的 compileDefines 密度宏推导，与生成的
+    // partition_flash_f1.c 的 RT_PAGE_SIZE 判定同源（校验口径 == 运行期擦除口径）。
+    // F1 高密度/互联/XL=2048、其余 F1=1024；非 F1 或密度未知返回 0（=不强制页对齐，
+    // 由调用方退回共识粒度），避免对没有按页擦驱动的家族误加约束。
+    quint32 flashPageSize() const;
     bool isValid() const { return !name.isEmpty(); }
 
     // CMSIS 包（非芯片包）的"器件"是模板核：vendor 一律 ARM:82，family 是

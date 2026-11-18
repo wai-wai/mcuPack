@@ -240,6 +240,10 @@ void GeneratorTests::generateF103Ze()
     req.gccDir = repoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
     req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
     req.cmsisIncludeDir = cmsisInclude();
+    // A9：能力/版本由调用方探测后传入（这里模拟 12.3.1 的探测结果）
+    req.toolchainProbed = true;
+    req.toolchainReport.compilerVersion = QStringLiteral("12.3.1");
+    req.toolchainReport.capabilities = {QStringLiteral("nanoSpecs"), QStringLiteral("nosysSpecs")};
 
     const App::GenerationResult res = App::ProjectGenerator::generate(req);
     QVERIFY2(res.ok, qPrintable(res.message));
@@ -358,6 +362,36 @@ void GeneratorTests::generateF103Ze()
 }
 
 // M49：C++ 工程变体端到端——main 换 .cpp、CMakeLists 开 CXX、json 落 language
+void GeneratorTests::toolchainReportIsConsumedFromRequest()
+{
+    // A9：生成器不再自己起进程——能力开关只认调用方传入的报告。
+    const QString pack = f1Pack();
+    QVERIFY2(QFileInfo::exists(pack), qPrintable(QStringLiteral("夹具缺失：") + pack));
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+
+    App::GenerationRequest req;
+    req.packPath = pack;
+    req.deviceName = QStringLiteral("STM32F103ZE");
+    req.outputDir = tmp.path();
+    req.gccDir = repoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+    req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+    req.cmsisIncludeDir = cmsisInclude();
+    // 故意指向有 specs 的真实工具链，却传一份"只有 nosys"的报告：
+    // 若生成器还在自己探测，这里会探到 nano → 断言必然红。
+    req.toolchainProbed = true;
+    req.toolchainReport.capabilities = {QStringLiteral("nosysSpecs")};
+    req.toolchainReport.programPaths.insert(QStringLiteral("cc"), QStringLiteral("fake-gcc"));
+
+    const App::GenerationResult res = App::ProjectGenerator::generate(req);
+    QVERIFY2(res.ok, qPrintable(res.message));
+    QVERIFY(res.warnings.join(QLatin1Char('\n'))
+                .contains(QStringLiteral("没有 nano.specs")));
+    const QString presets = readFile(tmp.path() + QStringLiteral("/CMakePresets.json"));
+    QVERIFY(presets.contains(QStringLiteral("\"MCU_USE_NANO\": \"OFF\"")));
+    QVERIFY(presets.contains(QStringLiteral("\"MCU_USE_NOSYS\": \"ON\"")));
+}
+
 void GeneratorTests::generateF103ZeCpp()
 {
     const QString pack = f1Pack();
@@ -420,8 +454,10 @@ void GeneratorTests::m64TargetOptions()
     req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
     req.cmsisIncludeDir = cmsisInclude();
     // M64-①②③⑥
-    req.userDefines = {QStringLiteral("BOOTLOADER"), QStringLiteral("APP_VERSION=2")};
-    req.userIncludeDirs = {QStringLiteral("src/user"), QStringLiteral("D:/libs/mw/include")};
+    req.userDefines = {QStringLiteral("BOOTLOADER"), QStringLiteral("APP_VERSION=2"),
+                       QStringLiteral("EVIL);message(FATAL_ERROR injected)#")};
+    req.userIncludeDirs = {QStringLiteral("src/user"), QStringLiteral("D:/libs/mw/include"),
+                           QStringLiteral("evil\");message(FATAL_ERROR injected)#")};
     req.warnLevel = QStringLiteral("werror");
     req.extraLinkFlags = {QStringLiteral("-Wl,--cref")};
     // M64-④⑤：F103ZE 只有 IRAM1（64 KB）——放大被忽略 + RAM2 勾选被忽略，双 warning
@@ -437,6 +473,8 @@ void GeneratorTests::m64TargetOptions()
                  .contains(QStringLiteral("只允许缩小")),
              qPrintable(res.warnings.join(QLatin1Char('; '))));
     QVERIFY(res.warnings.join(QLatin1Char('\n')).contains(QStringLiteral("IRAM2")));
+    // A10：CLI/JSON 入口的注入载荷被拒绝并留痕，不静默丢弃
+    QVERIFY(res.warnings.join(QLatin1Char('\n')).contains(QStringLiteral("已忽略")));
 
     const QString out = tmp.path();
     // M64-①：宏进 target_compile_definitions（reg 模板的 defines 段）
@@ -448,6 +486,8 @@ void GeneratorTests::m64TargetOptions()
     QVERIFY(cmakeLists.contains(
         QStringLiteral("${CMAKE_CURRENT_SOURCE_DIR}/src/user")));
     QVERIFY(cmakeLists.contains(QStringLiteral("D:/libs/mw/include")));
+    // A10：注入载荷不能进 CMakeLists（宏与目录两处都要挡住）
+    QVERIFY(!cmakeLists.contains(QStringLiteral("FATAL_ERROR injected")));
 
     // M64-③⑥：警告等级 + 附加链接参数进 preset（debug/release 两份都要有）
     const QString presets = readFile(out + QStringLiteral("/CMakePresets.json"));
@@ -475,6 +515,8 @@ void GeneratorTests::m64TargetOptions()
                  .value(QStringLiteral("warnLevel"))
                  .toString(),
              QStringLiteral("werror"));
+    // A10：恶意项不落 mcu_project.json（重新生成也不会复活）
+    QCOMPARE(doc.object().value(QStringLiteral("userDefines")).toArray().size(), 2);
     QCOMPARE(doc.object()
                  .value(QStringLiteral("userDefines"))
                  .toArray()

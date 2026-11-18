@@ -131,7 +131,7 @@ void SummaryPage::initializePage()
     // ---- 工具链 ----
     lines << tr("gcc：%1（%2）")
                  .arg(QDir::toNativeSeparators(m_toolchain->gccDir()),
-                      m_toolchain->probeOk() ? tr("已探测可用")
+                      m_toolchain->toolchainReport().ok ? tr("已探测可用")
                                              : (m_toolchain->probed() ? tr("探测不可用")
                                                                       : tr("未探测，生成器会再探一次")));
     lines << tr("优化：debug %1 / release %2；C 标准 %3；语言 %4")

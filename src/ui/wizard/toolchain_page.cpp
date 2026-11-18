@@ -3,6 +3,7 @@
 
 #include "wizard/toolchain_page.h"
 
+#include "project_renderer.h"
 #include "settings_store.h"
 #include "toolchain_probe_task.h"
 
@@ -67,11 +68,16 @@ ToolchainPage::ToolchainPage(App::SettingsStore &settings, QWidget *parent)
     // v2.48 M64-①：用户全局宏（Keil C/C++ → Define）。空格分隔，宏名或 宏=值。
     m_userDefines = new QLineEdit(this);
     m_userDefines->setPlaceholderText(tr("可选，空格分隔，如：BOOTLOADER APP_VERSION=2"));
+    // A10：源头上过滤，非法 token 不进 GenerationRequest；生成器/渲染器还有两道。
+    m_userDefines->setToolTip(tr("只允许标识符或 NAME=VALUE；含引号、括号、$、分号、"
+                                 "空白或换行的项会被忽略（防止注入 CMakeLists）。"));
 
     // M64-②：用户头目录（Keil Include Paths）。分号分隔，相对工程根或绝对路径。
     m_userIncludeDirs = new QLineEdit(this);
     m_userIncludeDirs->setPlaceholderText(
         tr("可选，分号分隔，如：src/user;D:/libs/middleware/include"));
+    m_userIncludeDirs->setToolTip(tr("支持中文/空格与绝对路径；含引号、$、分号或"
+                                     "换行的目录会被忽略（防止注入 CMakeLists）。"));
 
     // M64-③：警告等级。默认「全部」= v2.47 之前的行为（-Wall -Wextra）。
     m_warnLevel = new QComboBox(this);
@@ -113,6 +119,7 @@ ToolchainPage::ToolchainPage(App::SettingsStore &settings, QWidget *parent)
     connect(m_gccDir, &QLineEdit::textChanged, this, [this] {
         m_probed = false;
         m_probeOk = false;
+        m_report = Infra::ToolchainReport();
         m_probeSummary.clear();
         m_probeState->setText(tr("路径变了，需要重新探测。"));
         refreshState();
@@ -157,12 +164,22 @@ bool ToolchainPage::cppLanguage() const
 
 QStringList ToolchainPage::userDefines() const
 {
-    return m_userDefines->text().split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    QStringList out;
+    for (const QString &s : m_userDefines->text().split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
+        if (App::ProjectRenderer::isSafeCMakeDefine(s))
+            out << s;
+    }
+    return out;
 }
 
 QStringList ToolchainPage::userIncludeDirs() const
 {
-    return m_userIncludeDirs->text().split(QLatin1Char(';'), Qt::SkipEmptyParts);
+    QStringList out;
+    for (const QString &s : m_userIncludeDirs->text().split(QLatin1Char(';'), Qt::SkipEmptyParts)) {
+        if (App::ProjectRenderer::isSafeCMakeDir(s))
+            out << s;
+    }
+    return out;
 }
 
 QString ToolchainPage::warnLevel() const
@@ -203,6 +220,7 @@ void ToolchainPage::startProbe()
         if (!m_task)
             return;
         const Infra::ToolchainReport report = m_task->report();
+        m_report = report;
         m_probeOk = report.ok;
         m_probed = true;
 

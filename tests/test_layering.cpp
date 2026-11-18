@@ -218,6 +218,8 @@ private slots:
     void sideLayersExist();
     void noGodClasses();
     void pluginEntryStaysAssemblyOnly();
+    void generatorStartsNoProcess();   // A9
+    void kitSetupAdoptionIsBounded();  // A15/A16
 
 private:
     QString repoRoot() const;
@@ -361,6 +363,48 @@ void TestLayering::pluginEntryStaysAssemblyOnly()
     QVERIFY2(!stripCommentsAndStrings(raw.join(QLatin1Char('\n')))
                   .contains(QStringLiteral("new QThread")),
              "插件入口不该自己起 QThread");
+}
+
+void TestLayering::generatorStartsNoProcess()
+{
+    // A9（2026-11-18）：生成器只消费调用方给的工具链报告。谁把同步探测 / 进程
+    // 调用写回 render 路径，这里立刻红——避免"向导卡死数十秒"回归。
+    static const QStringList forbidden{
+        QStringLiteral("QProcess"), QStringLiteral("ToolchainProbe::probe"),
+        QStringLiteral("waitForFinished"), QStringLiteral("waitForStarted")};
+
+    QFile f(repoRoot() + QStringLiteral("/src/app/project_generator.cpp"));
+    QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到生成器源码");
+    const QString code = stripCommentsAndStrings(
+        QString::fromUtf8(f.readAll()).replace(QStringLiteral("\r\n"), QStringLiteral("\n")));
+    QStringList hits;
+    for (const QString &bad : forbidden) {
+        if (code.contains(bad))
+            hits << bad;
+    }
+    QVERIFY2(hits.isEmpty(), qPrintable(QStringLiteral(
+                                 "生成器不该起进程/同步探测，命中：%1")
+                                            .arg(hits.join(QStringLiteral(", ")))));
+}
+
+void TestLayering::kitSetupAdoptionIsBounded()
+{
+    // A15/A16（2026-11-18）：IDE 接管的两个无边界行为要有源码级护栏——
+    // 不能退回「删光所有 BC」，也不能退回「解析中无限 200 ms 重投」。
+    QFile f(repoRoot() + QStringLiteral("/src/ide/kit_setup/mcu_kit_setup.cpp"));
+    QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 kit 接管源码");
+    const QString code = QString::fromUtf8(f.readAll());
+
+    QVERIFY2(!code.contains(QStringLiteral(
+                 "const QList<BuildConfiguration *> stale = target->buildConfigurations();")),
+             "A15：不能无差别清空 target 的全部构建配置（用户自定义 BC 会丢）");
+    QVERIFY2(code.contains(QStringLiteral("id.endsWith(QStringLiteral(\".\") + name)")),
+             "A15：只应移除 id 带 preset 后缀的插件生成物");
+
+    QVERIFY2(code.contains(QStringLiteral("waitedMs >= kMaxWaitMs")),
+             "A16：解析等待必须有上限判断");
+    QVERIFY2(code.contains(QStringLiteral("kMaxWaitMs = 15000")),
+             "A16：解析等待上限应明确写在源码里");
 }
 
 QTEST_GUILESS_MAIN(TestLayering)

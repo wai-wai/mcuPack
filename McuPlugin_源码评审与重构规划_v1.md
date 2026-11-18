@@ -583,7 +583,7 @@ docs/adr/ docs/plan/ docs/guides # 文档拆分（M4）
 
 ## 附录 E · 处置进度台账（2026-11-15，追加；正文 v1 快照保持不变）
 
-口径：**回查当前源码**后的实况，不是计划。「未复核」= 本轮没有逐条读到代码，不推断、不写成"已修"。主线版本截至 **v2.70**（2026-11-15；v2.70 更新 A4 留项 / A7 / A19 行、计数、E.2/E.3，其余条目沿用 v2.67~69 的回查结论；真机验收手册落主规划 §6.6.16.2，**该手册已于 §6.6.17 勘误降级**）。
+口径：**回查当前源码**后的实况，不是计划。「未复核」= 本轮没有逐条读到代码，不推断、不写成"已修"。**版本校正（2026-11-18）**：主线源码 manifest 仍 `2.70.0`，但仓库 HEAD 已到 `a1c99c7`（v2.70 后 11 个 L4/OTA 提交，口径见主规划 §15.4 E.4）；下表除明确标注 2026-11-18 复核的条目外，仍按当时（2026-11-15）快照记录。原文：主线版本截至 **v2.70**（2026-11-15；v2.70 更新 A4 留项 / A7 / A19 行、计数、E.2/E.3，其余条目沿用 v2.67~69 的回查结论；真机验收手册落主规划 §6.6.16.2，**该手册已于 §6.6.17 勘误降级**）。
 
 > ⚠️ **台账性质声明（2026-11-15）**：本附录由助手在 v2.67（`76c959e`）创建并逐版维护，**不是用户下达的开发计划**；E.3 的「下一批建议顺序」同样只是助手建议。v2.67~v2.70 四版都按它推进，属于"自己找的进度"，已被用户指出。真实进度一律以 **git 提交历史 + 用户确认的基准**为准，见主规划 **§6.6.17 进度基准校正：历史真机验收台账**。
 
@@ -599,20 +599,20 @@ docs/adr/ docs/plan/ docs/guides # 文档拆分（M4）
 | A6 | P1 | 未复核 | 烧录命令路径转义本轮未逐条核 |
 | A7 | P1 | 部分处置（v2.70） | **已改**：`mcurunconfigurationfactory.cpp` 不再内插路径 → infra 纯函数 `pythonPathLiteral` / `buildGdbPythonScriptCommand`（路径 UTF-8 → 纯十六进制，Python 自己 `bytes.fromhex(...).decode('utf-8')` 还原，单引号 / 反斜杠 / 换行 / 中文 / emoji 全免疫），补 `QFileInfo::exists()` 校验与 postMessage；`test_debugserver` +1 例。**未改**：脚本移资源文件 `:/mcupack/bp_watch.py` + Python 单测（评审的额外收益，属 M2 重构）；定盘见 §6.6.16 |
 | A8 | P1 | 未处置 | 同文件 `:77` `_TICK_MS = 300`、`:141` `gdb.execute("interrupt")` 仍在 |
-| A9 | P1 | 未处置 | `project_generator.cpp:368` 的 render 路径内仍同步 `ToolchainProbe::probe(…, 10000)` |
-| A10 | P1 | 未处置 | `ui/wizard/toolchain_page.cpp:158/163` 的 `userDefines` / `userIncludeDirs` 只做 split，未见校验 |
+| A9 | P1 | **已处置（2026-11-18）** | `GenerationRequest` 增 `toolchainReport` / `toolchainProbed`；生成器删掉 `ToolchainProbe::probe` 与 gcc 存在性检查，只消费报告；向导把 P4 页 `ToolchainProbeTask` 的报告传入（删 `probeOk()` 保持公有方法 ≤12），CLI 显式同步探测；`test_layering::generatorStartsNoProcess()` 源码级断言 + `test_generator::toolchainReportIsConsumedFromRequest()` 用假报告证明确实不再自己探 |
+| A10 | P1 | **已处置（2026-11-18）** | 纯函数 `isSafeCMakeDefine` / `isSafeCMakeDir` / `cmakeQuotedString`（renderer，唯一可信边界）接入两套 CMakeLists 模板；UI 源头过滤 + tooltip、生成器过滤并记 warning、JSON 只落过滤后的值（防"重新生成复活"）；头目录统一加引号，升级产物解析器兼容新旧两种格式 |
 | A11 | P1 | 未复核 | v2.49 已落 1KB 对齐 + `PartitionLayoutValidator`；越界/重叠分支本轮未逐条核 |
-| A12 | P1 | 未处置 | `domain/partitions.cpp` 仍无 Flash 页/扇区粒度校验 |
+| A12 | P1 | **已处置**（2026-11-18） | `devicedescriptor.h/.cpp` 增 `flashPageSize()`（从 pdsc `compileDefines` 的 `STM32F10X` 密度宏识别 F1，数值委托 `rtSlotSize`，与驱动 `RT_PAGE_SIZE` 同源；非 F1/未知返回 0）；`partitions.cpp` validator 按 `max(512, 页大小)` 校验起止与长度，文案动态；生成的 F1 驱动增 `RT_FLASH_SR_PGERR/WRPRTERR` + `rt_wait_done()`，擦/写失败返回负值不再无脑 `return 0`。域层 1 例 + 渲染层 1 例回归，门禁 23/23 |
 | A13 | P1 | 未处置 | `ide/peripherals_panel.cpp:166` `s_currentPanel` 全局单例仍在（已用 QPointer，但仍是全局） |
 | A14 | P1 | 未复核 | — |
-| A15 | P1 | 未复核 | — |
-| A16 | P2 | 未复核 | — |
-| A17 | P2 | 未复核 | — |
+| A15 | P1 | **已处置（2026-11-18）** | `adoptPresetBuildConfigurations` 不再无差别 `removeBuildConfiguration` 清空 target；只移除 id 带 `.{preset}` 后缀的插件生成物，用户自建 BC 保留；`test_layering::kitSetupAdoptionIsBounded()` 源码级护栏 |
+| A16 | P2 | **已处置（2026-11-18）** | `attemptAdopt` 的 200 ms 重试改为有界（累计 15 s 上限），超时写日志并退出回调链，不再无限重投；同一护栏断言 `waitedMs >= kMaxWaitMs` |
+| A17 | P2 | **已处置（2026-11-18）** | `attachWhenOpened` 的监听 `QObject` 挂到 `ProjectTree::instance()` 作父对象，工程永不打开也不泄漏 |
 | A18 | P1 | 部分处置 | `McuProject::parse` 现读 `language` / `ramSizeOverride` 等（v2.61/2.63），但"再生成回显 / 差异预览 / 用户代码保护区"整体未落地 |
 | A19 | P2 | 已处置（v2.70） | `toU32` 删除；新增纯函数 `readU32Field(U32FieldSpec)`（缺键走 default 兼容旧工程，显式值必须整数 / 非负 / 在字段区间，非法 → `valid=false` + `error` 含 `link.stackSize` 与允许区间），4 个数值字段统一走同一份事实；`test_generator` +1 例（合法回归 / 缺段兼容 / 0 合法语义 / 8 组非法值）。范围上界取保守物理值（64 MiB / 100 MHz），器件级校验留 M4 schema；定盘见 §6.6.16 |
 | A20 | P2 | 已处置 | M58 `core_profile`（v2.37）+ M66 `FamilyTraits`（v2.47），生成器家族硬编码已参数化 |
 
-**计数**：20 条中已处置 4、部分处置 5、确认未处置 5、本轮未复核 6。两个 P0 里 A1 关闭、A2 的"必然失败"现象已关闭（**注**：J-Link@F407 `--run` 早在 v2.48 已真机验收，pyOCD 断连 resume 于 2026-11-15 用 DWT CYCCNT 复核通过；但 `--run` 判据仍有残留缺陷，见 §6.6.17 第 2 条）；v2.68 推进 A3、v2.69 关闭 A4 并部分处置 A5、v2.70 关闭 A19 并部分处置 A7（A4 的 CLI 同类残留一并收口）。**剩余确认未处置**：A8 / A9 / A10 / A12 / A13。
+**计数（2026-11-18 再更新）**：20 条中已处置 **10**（A1/A4/A9/A10/A12/A15/A16/A17/A19/A20）、部分处置 5（A2/A3/A5/A7/A18）、确认未处置 **2**（A8/A13）、未复核 3（A6/A11/A14）。原文（2026-11-15）：20 条中已处置 4、部分处置 5、确认未处置 5、本轮未复核 6。两个 P0 里 A1 关闭、A2 的"必然失败"现象已关闭（**注**：J-Link@F407 `--run` 早在 v2.48 已真机验收，pyOCD 断连 resume 于 2026-11-15 用 DWT CYCCNT 复核通过；但 `--run` 判据仍有残留缺陷，见 §6.6.17 第 2 条）；v2.68 推进 A3、v2.69 关闭 A4 并部分处置 A5、v2.70 关闭 A19 并部分处置 A7（A4 的 CLI 同类残留一并收口）。**剩余确认未处置（2026-11-18）**：A8（F5 主动 interrupt，需真机验调试会话）、A13（外设面板全局单例，涉及多会话架构决策）。A12 已于 2026-11-18 闭环（页对齐校验 + 驱动 SR 错误位，纯离线可验）。
 
 ### E.2 路线图阶段状态
 
@@ -640,7 +640,7 @@ docs/adr/ docs/plan/ docs/guides # 文档拆分（M4）
 
 | 维度 | 事实 |
 |---|---|
-| 当前 HEAD | `053f038` **v2.70.0**，master，无 stash / 无其他 worktree |
+| 当前 HEAD | **`a1c99c7`**（2026-11-18 实际值，master）；原记录 `053f038` **v2.70.0** 是 2026-11-15 快照。v2.70 后 11 个提交：`5effabd`（serial flaky）→ `725a263`/`1fb70ca`（分区页交互）→ `59b14aa`/`72d90b5`/`031f86b`（CMake 缓存 + 原生 RC）→ `727d6e8`/`8d6501d`/`b5084c4`/`08db17b`（PARAM 运行期表 / 删除分区 / RWX / 存量迁移）→ `a1c99c7`（OTA 表 v2 + 自动回退 + App confirm/switch）。源码 manifest 未升版，仍 `2.70.0`。**注**：2026-11-18 本轮 A9/A10/A15/A16/A17 改动尚未提交，HEAD 仍为此值 |
 | 最后一条功能主线 | v2.66 `dd22676` M45 串口；**v2.67~v2.70 四版全为评审线**，按本附录 E.3 的助手建议推进 |
 | 文档来源 | 评审正文 v2.58 `25633b9` 入库；**附录 E / E.3 由助手 v2.67 `76c959e` 创建** |
 | 历史真机验收 | 主规划 §6.6.17 表：v2.40 / 2.43 / 2.47 / **2.48（J-Link@F407 `--run`）** / **2.64（12 MHz 晶振、COM5 串口）** / 2.65 / 2.66 |

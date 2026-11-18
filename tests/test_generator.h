@@ -32,6 +32,7 @@ private slots:
     void missingCmsisRequiredHeaderFails();
     void missingDeviceHeaderFails();
     void generationDefaultsFindToolchain();
+    void toolchainReportIsConsumedFromRequest();   // A9
     void generationDefaultsResolveNinja();
     void generatedProjectJsonReadsBack();
     void updateDebugRewritesOnlyDebugSection();

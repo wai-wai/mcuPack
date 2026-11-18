@@ -168,7 +168,8 @@ void TestBuildUpgradeArtifacts::buildsArtifactsByMinimalEdits()
     QVERIFY(cmake.contains(QStringLiteral("src/spl/stm32f10x_gpio.c")));
     QVERIFY(cmake.contains(QStringLiteral("src/spl/stm32f10x_usart.c")));
     QVERIFY(cmake.contains(QStringLiteral("${CMAKE_CURRENT_SOURCE_DIR}/src/driver")));
-    QVERIFY(cmake.contains(QStringLiteral("${CMAKE_CURRENT_SOURCE_DIR}/src\r\n")));
+    // A10：头目录在新模板里带引号（防空格/注入），旧格式裸写——这里断言新格式
+    QVERIFY(cmake.contains(QStringLiteral("\"${CMAKE_CURRENT_SOURCE_DIR}/src\"\r\n")));
     QVERIFY(cmake.contains(QStringLiteral("STM32F10X_HD")));
     QVERIFY(cmake.contains(QStringLiteral("USE_STDPERIPH_DRIVER")));
     QVERIFY(cmake.contains(QStringLiteral("MCUPACK_SLOT_NAME=\\\"BOOT\\\"")));

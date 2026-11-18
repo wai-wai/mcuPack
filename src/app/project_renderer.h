@@ -106,6 +106,16 @@ QString partitionFlashF1Source(const QString &deviceHeader);
 // Reset 向量 → VTOR → 换栈跳转。cpp：C++ 变体注释随语言（M49）。
 QString bootMainSource(const QString &deviceHeader, bool cpp = false);
 
+// A10（2026-11-18）：用户宏 / 头目录直接进入 CMakeLists，必须在这里（唯一可信边界）
+// 拦住注入（如 `"); add_custom_command(...); #`）。纯函数，UI / 生成器 / 测试共用。
+// 宏：只接受 C 标识符 NAME 或 NAME=VALUE，VALUE 限 [A-Za-z0-9_.+/:-]；其余拒绝。
+bool isSafeCMakeDefine(const QString &raw);
+// 目录：拒绝换行、引号、美元、分号（可断句或展开的元字符），其余（含中文/空格）放行；
+// 渲染时统一走 cmakeQuotedString。
+bool isSafeCMakeDir(const QString &raw);
+// CMake 引号内字符串转义（反斜杠 / 双引号 / $ / ;），用于 gccDir 与头目录。
+QString cmakeQuotedString(const QString &raw, bool escapeDollar = true);
+
 // slotName：分区工程的启动镜像分区名——进 MCUPACK_SLOT_NAME 编译定义，
 // main.c 的 tick 打印带槽名（v2.61 ⑥）；非分区工程传空（tick 走 #ifdef 兜底）。
 // cpp：C++ 变体（M49）——project() 开 CXX、用户区 glob 加收 .cpp、main 换 .cpp；

@@ -45,6 +45,8 @@ private slots:
     void cmakeCarriesSlotDefine();
     void mainTickGuardsSlotName();
     void cppVariantSwitchesExtensionAndGuardsC();   // M49
+    void cmakeRejectsUserTokenInjection();          // A10
+    void flashDriverReportsErrors();                // A12
 };
 
 void TestRenderer::cmakeListsCarriesElfSuffix()
@@ -568,6 +570,71 @@ void TestRenderer::rtTemplatesCarryRollbackAndAppApis()
     QVERIFY(boot.contains(QStringLiteral("mcupack_rt_bump_attempts();")));
     QVERIFY(boot.contains(QStringLiteral("mcupack_rt_save(other->name)")));
     QVERIFY(boot.contains(QStringLiteral("p->kind != MCUPACK_PARTITION_KIND_APP || p == app")));
+}
+
+void TestRenderer::cmakeRejectsUserTokenInjection()
+{
+    // A10：白名单纯函数——合法 token 放行，注入载荷拒绝
+    QVERIFY(ProjectRenderer::isSafeCMakeDefine(QStringLiteral("BOOTLOADER")));
+    QVERIFY(ProjectRenderer::isSafeCMakeDefine(QStringLiteral("APP_VERSION=2")));
+    QVERIFY(!ProjectRenderer::isSafeCMakeDefine(
+        QStringLiteral("FOO);add_custom_command(TARGET p POST_BUILD COMMAND calc)#")));
+    QVERIFY(!ProjectRenderer::isSafeCMakeDefine(QStringLiteral("FOO=\"x\"")));
+    QVERIFY(ProjectRenderer::isSafeCMakeDir(QStringLiteral("src/user")));
+    QVERIFY(ProjectRenderer::isSafeCMakeDir(QStringLiteral("D:/libs/含 空格/include")));
+    QVERIFY(!ProjectRenderer::isSafeCMakeDir(
+        QStringLiteral("x\"); message(FATAL_ERROR injected) #")));
+    QVERIFY(!ProjectRenderer::isSafeCMakeDir(QStringLiteral("a\nb")));
+
+    const QStringList evilDefines = {
+        QStringLiteral("BOOTLOADER"),
+        QStringLiteral("FOO);add_custom_command(TARGET p POST_BUILD COMMAND calc)#"),
+    };
+    const QStringList evilDirs = {
+        QStringLiteral("src/user"),
+        QStringLiteral("x\"); message(FATAL_ERROR injected) #"),
+    };
+    const QString single = ProjectRenderer::cmakeListsSource(
+        QStringLiteral("p"), evilDefines, {}, evilDirs, {}, false,
+        QStringLiteral("C:/tools/gcc with space"));
+    QVERIFY(single.contains(QStringLiteral("BOOTLOADER")));
+    QVERIFY(!single.contains(QStringLiteral("add_custom_command(TARGET p POST_BUILD COMMAND calc)")));
+    QVERIFY(!single.contains(QStringLiteral("FATAL_ERROR injected")));
+    QVERIFY(single.contains(QStringLiteral("${CMAKE_CURRENT_SOURCE_DIR}/src/user")));
+    // gccDir 带空格要加引号且能安全抵达 CMakeLists
+    QVERIFY(single.contains(QStringLiteral("set(MCU_GCC_DIR \"C:/tools/gcc with space\"")));
+
+    // 多 target 模板同样挡住（两套 CMakeLists 模板共用同一份事实）
+    Domain::PartitionLayout mt;
+    mt.partitions = {
+        { QStringLiteral("BOOT"), Domain::PartitionKind::Boot, 0x08000000u, 0x4000u },
+        { QStringLiteral("OTA_A"), Domain::PartitionKind::App, 0x08004000u, 0x3C000u },
+    };
+    const QString multi = ProjectRenderer::cmakeListsMultiTargetSource(
+        QStringLiteral("p"), evilDefines, evilDirs, {}, {},
+        ProjectRenderer::multiTargetSpecs(mt));
+    QVERIFY(multi.contains(QStringLiteral("BOOTLOADER")));
+    QVERIFY(!multi.contains(QStringLiteral("add_custom_command(TARGET p POST_BUILD COMMAND calc)")));
+    QVERIFY(!multi.contains(QStringLiteral("FATAL_ERROR injected")));
+}
+
+void TestRenderer::flashDriverReportsErrors()
+{
+    const QString drv = ProjectRenderer::partitionFlashF1Source(QStringLiteral("stm32f10x.h"));
+
+    // A12：页大小宏仍在（与 validator 的 flashPageSize 推导同源）
+    QVERIFY(drv.contains(QStringLiteral("#define RT_PAGE_SIZE 2048u")));
+    QVERIFY(drv.contains(QStringLiteral("#define RT_PAGE_SIZE 1024u")));
+    // 错误位宏 + 等 BSY 后读 SR 并写 1 清标志
+    QVERIFY(drv.contains(QStringLiteral("#define RT_FLASH_SR_PGERR")));
+    QVERIFY(drv.contains(QStringLiteral("#define RT_FLASH_SR_WRPRTERR")));
+    QVERIFY(drv.contains(QStringLiteral("static int rt_wait_done(void)")));
+    QVERIFY(drv.contains(QStringLiteral("FLASH->SR = sr & (RT_FLASH_SR_PGERR | RT_FLASH_SR_WRPRTERR);")));
+    // 擦/写两条路径都把失败向上返回，不再无条件 return 0
+    QVERIFY(drv.contains(QStringLiteral("擦除失败不再假装成功")));
+    QVERIFY(drv.contains(QStringLiteral("写保护/校验错不再假装成功")));
+    // 擦除与编程各调用一次 rt_wait_done（函数定义签名带 void，不计入空括号）
+    QCOMPARE(drv.count(QStringLiteral("rt_wait_done()")), 2);
 }
 
 QTEST_GUILESS_MAIN(TestRenderer)

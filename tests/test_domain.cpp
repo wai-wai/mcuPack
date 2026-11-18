@@ -1296,4 +1296,60 @@ void DomainTests::rtSlotSizeFollowsDensityLetter()
     QCOMPARE(rtSlotSize(QString()), 1024u);
 }
 
+void DomainTests::partitionPageAlignmentFollowsDevice()
+{
+    DeviceDescriptor d;
+    d.name = QStringLiteral("STM32F103ZET6");        // E = 高密度 → 2 KB 页
+    d.compileDefines = {QStringLiteral("STM32F10X_HD")};
+    d.memories = {{QStringLiteral("IROM1"), 0x08000000, 0x80000, true, true},
+                  {QStringLiteral("IRAM1"), 0x20000000, 0x10000, false, false}};
+
+    // 页大小派生：F1 高密度 2 KB、中密度 1 KB、非 F1 与未知 = 0（不强制）
+    QCOMPARE(d.flashPageSize(), 2048u);
+    DeviceDescriptor md = d;
+    md.name = QStringLiteral("STM32F103C8T6");
+    md.compileDefines = {QStringLiteral("STM32F10X_MD")};
+    QCOMPARE(md.flashPageSize(), 1024u);
+    DeviceDescriptor f4 = d;
+    f4.name = QStringLiteral("STM32F407ZGT6");
+    f4.compileDefines = {QStringLiteral("STM32F407xx")};
+    QCOMPARE(f4.flashPageSize(), 0u);
+    DeviceDescriptor unknown;
+    unknown.name = QStringLiteral("STM32F103ZE");   // 有 F1 名但无 compileDefines
+    unknown.memories = {{QStringLiteral("IROM1"), 0x08000000, 0x80000, true, true},
+                        {QStringLiteral("IRAM1"), 0x20000000, 0x10000, false, false}};
+    QCOMPARE(unknown.flashPageSize(), 0u);
+
+    // A12 核心：高密度 F1 上 1 KB 参数区未按 2 KB 页对齐 → 必须被拒
+    // （否则运行期擦除向下取整，会擦掉紧邻 App 的首页）
+    PartitionLayout bad;
+    bad.partitions = {{QStringLiteral("APP"), PartitionKind::App, 0x08000000, 0x7F000},
+                      {QStringLiteral("PARAM"), PartitionKind::Param, 0x0807F000, 0x400}};
+    bad.activeImage = QStringLiteral("APP");
+    QString err;
+    QVERIFY(!PartitionLayoutValidator::validate(bad, d, &err));
+    QVERIFY2(err.contains(QStringLiteral("2048")), qPrintable(err));
+
+    // 改成 2 KB 倍数后通过
+    PartitionLayout good;
+    good.partitions = {{QStringLiteral("APP"), PartitionKind::App, 0x08000000, 0x7E000},
+                       {QStringLiteral("PARAM"), PartitionKind::Param, 0x0807E000, 0x2000}};
+    good.activeImage = QStringLiteral("APP");
+    QVERIFY2(PartitionLayoutValidator::validate(good, d, &err), qPrintable(err));
+
+    // 无 compileDefines 的器件仍按 512：0x100 起点对齐但长度 0x300 非 512 倍数 → 拒
+    PartitionLayout legacy;
+    legacy.partitions = {{QStringLiteral("APP"), PartitionKind::App, 0x08000000, 0x300}};
+    legacy.activeImage = QStringLiteral("APP");
+    QVERIFY(!PartitionLayoutValidator::validate(legacy, unknown, &err));
+    QVERIFY2(err.contains(QStringLiteral("512")), qPrintable(err));
+
+    // 非 F1（无按页擦驱动）不被强加 2 KB：1 KB 参数区合法，仍只查 512
+    PartitionLayout f4Layout;
+    f4Layout.partitions = {{QStringLiteral("APP"), PartitionKind::App, 0x08000000, 0x7F000},
+                           {QStringLiteral("PARAM"), PartitionKind::Param, 0x0807F000, 0x400}};
+    f4Layout.activeImage = QStringLiteral("APP");
+    QVERIFY2(PartitionLayoutValidator::validate(f4Layout, f4, &err), qPrintable(err));
+}
+
 QTEST_MAIN(DomainTests)

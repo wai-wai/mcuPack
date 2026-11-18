@@ -122,6 +122,11 @@ Utils::Result<Core::GeneratedFiles> WizardFactoryAdapter::generateFiles(const QW
 
     // P4 / P5 的数据一律从页面读：设置页只是它们的默认值来源。
     req.gccDir = toolPage->gccDir();
+    // A9：P4 页的探测跑在后台线程，报告在这里交给生成器；没探测就走历史默认。
+    if (toolPage->probed()) {
+        req.toolchainProbed = true;
+        req.toolchainReport = toolPage->toolchainReport();
+    }
     req.ninjaPath = App::GenerationDefaults::resolveNinja(m_settings->env().toolsRoot());
     req.cmsisIncludeDir = m_settings->env().cmsisIncludeDir();
     req.cubeDir = m_settings->env().cubeDir();   // ll/hal 模板用；缺了由生成器门槛拒绝

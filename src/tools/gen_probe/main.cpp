@@ -12,6 +12,7 @@
 
 #include "project_generator.h"
 #include "template_catalog.h"
+#include "toolchain_profile.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -250,6 +251,13 @@ int main(int argc, char **argv)
     req.ramSizeOverride = ramSizeOverride;
     req.useRam2 = useRam2;
     req.extraLinkFlags = extraLinkFlags;
+
+    // A9：CLI 允许同步探测（命令行本来就在等），但必须显式做——生成器已变成纯消费者。
+    if (!req.gccDir.isEmpty()) {
+        req.toolchainReport = Infra::ToolchainProbe::probe(
+            req.gccDir, Domain::ToolchainProfile::gccArm(), 10000);
+        req.toolchainProbed = true;
+    }
 
     const App::GenerationResult res = App::ProjectGenerator::generate(req);
     if (!res.ok) {

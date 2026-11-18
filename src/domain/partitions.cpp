@@ -45,6 +45,15 @@ bool PartitionLayoutValidator::validate(const PartitionLayout &layout,
         return false;
     };
 
+    // A12：对齐粒度取共识粒度与器件 Flash 页大小的较大者。F1 驱动按整页擦除，
+    // 分区起点/长度若不按页对齐，擦除会向下取整越界、静默擦掉相邻分区的首页。
+    // 页大小从 pdsc 密度宏推导（与驱动 RT_PAGE_SIZE 同源）；非 F1/未知退回 512。
+    const quint32 pageSize = dev.flashPageSize();
+    const quint32 align = qMax(kAlign, pageSize);
+    const QString alignNote = (pageSize > kAlign)
+                                  ? QStringLiteral("%1 字节（器件 Flash 页大小）").arg(align)
+                                  : QStringLiteral("512 字节");
+
     int appCount = 0;
     int bootCount = 0;
     bool activeValid = false;
@@ -68,10 +77,10 @@ bool PartitionLayoutValidator::validate(const PartitionLayout &layout,
         else if (p.kind == PartitionKind::Boot)
             ++bootCount;
 
-        if (p.size == 0 || p.start % kAlign != 0 || p.size % kAlign != 0) {
-            return fail(QStringLiteral("分区 %1 起止必须 512 字节对齐且长度 > 0"
-                                       "（当前 start=0x%2 size=0x%3）")
-                            .arg(p.name)
+        if (p.size == 0 || p.start % align != 0 || p.size % align != 0) {
+            return fail(QStringLiteral("分区 %1 起止必须按 %2对齐且长度 > 0"
+                                       "（当前 start=0x%3 size=0x%4）")
+                            .arg(p.name, alignNote)
                             .arg(p.start, 8, 16, QLatin1Char('0'))
                             .arg(p.size, 8, 16, QLatin1Char('0')));
         }

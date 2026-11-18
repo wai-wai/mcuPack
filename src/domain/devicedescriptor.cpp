@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "devicedescriptor.h"
+#include "rt_table.h"
+
+#include <algorithm>
 
 namespace McuPack::Domain {
 
@@ -48,6 +51,19 @@ quint32 DeviceDescriptor::dataSizeBytes() const
 {
     const MemoryRegion *ram = dataMemory();
     return ram ? ram->size : 0;
+}
+
+quint32 DeviceDescriptor::flashPageSize() const
+{
+    // A12：只有 F1 家族生成按页擦的 Flash 驱动（partition_flash_f1.c）。
+    // 用 compileDefines 的 STM32F10X 密度宏识别 F1（与驱动 #if 同条件）；
+    // 具体页大小委托 rtSlotSize（器件名推导，同一 F1 规则），避免两处重复推导分歧。
+    // 非 F1（F4 等，当前没有按页擦驱动）返回 0 → 调用方退回共识粒度 512。
+    const bool isF1 = std::any_of(compileDefines.cbegin(), compileDefines.cend(),
+                                  [](const QString &d) {
+                                      return d.startsWith(QLatin1String("STM32F10X"));
+                                  });
+    return isF1 ? rtSlotSize(name) : 0u;
 }
 
 QString DeviceDescriptor::summary() const

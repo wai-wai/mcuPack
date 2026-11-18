@@ -183,9 +183,14 @@ UpgradeArtifactsResult buildUpgradeArtifacts(const QString &projectDir,
     QStringList includeDirs;
     for (const QString &line : blockLines(
              cmakeText, QStringLiteral("target_include_directories(${PROJECT_NAME} PRIVATE"))) {
-        if (line == prefix + QStringLiteral("include"))
+        // A10：新版模板把头目录引起来（防空格/注入），旧版裸写——两种格式都要读回来，
+        // 否则「先生成 → 再升级」会把带引号的整行当路径，又被白名单拒掉。
+        QString dir = line.trimmed();
+        if (dir.size() >= 2 && dir.startsWith(QLatin1Char('"')) && dir.endsWith(QLatin1Char('"')))
+            dir = dir.mid(1, dir.size() - 2);
+        if (dir == prefix + QStringLiteral("include"))
             continue;
-        includeDirs << (line.startsWith(prefix) ? line.mid(prefix.size()) : line);
+        includeDirs << (dir.startsWith(prefix) ? dir.mid(prefix.size()) : dir);
     }
     // partitions.h 落在 src/，boot 跳转样板和用户代码都直接 include 它。
     if (!includeDirs.contains(QStringLiteral("src")))
