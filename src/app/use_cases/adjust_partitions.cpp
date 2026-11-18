@@ -270,6 +270,9 @@ QString insertMissingSourcesIntoSingleCMake(const QString &cmakeText,
 // 单 target CMakeLists 定点摘源行：从 add_executable(${PROJECT_NAME} 块里删掉
 // 与 sources 匹配的行（反向跃迁用，v2.67 删除开放）。文本按生成器惯例出 CRLF；
 // 没删到东西返回空串（调用方据此跳过）。
+// D21：只允许块内删行——旧实现对全文件每行 contains(trimmed) 删，用户在块外
+// （子目录 CMake 场景或自定义目标）写的独立同名源行会被误删；触发条件
+// cmakeStaleRt 也是整文件 contains() 级别的粗判定，双重误伤面收敛到块内。
 QString removeSourcesFromSingleCMake(const QString &cmakeText, const QStringList &sources,
                                      bool *changed)
 {
@@ -278,14 +281,32 @@ QString removeSourcesFromSingleCMake(const QString &cmakeText, const QStringList
     if (sources.isEmpty())
         return {};
     const QStringList lines = cmakeText.split(QLatin1Char('\n'));
+    int blockStart = -1;
+    for (int i = 0; i < lines.size(); ++i) {
+        if (lines.at(i).contains(QStringLiteral("add_executable(${PROJECT_NAME}"))) {
+            blockStart = i;
+            break;
+        }
+    }
+    if (blockStart < 0)
+        return {};
+    int blockEnd = -1;
+    for (int i = blockStart + 1; i < lines.size(); ++i) {
+        if (lines.at(i).trimmed().startsWith(QLatin1Char(')'))) {
+            blockEnd = i;
+            break;
+        }
+    }
+    if (blockEnd < 0)
+        return {};
     QStringList out;
     bool removed = false;
-    for (const QString &line : lines) {
-        if (sources.contains(line.trimmed())) {
+    for (int i = 0; i < lines.size(); ++i) {
+        if (i > blockStart && i < blockEnd && sources.contains(lines.at(i).trimmed())) {
             removed = true;
             continue;
         }
-        out << line;
+        out << lines.at(i);
     }
     if (!removed)
         return {};
@@ -450,8 +471,18 @@ std::optional<AdjustPartitionsPlan> computeAdjustPartitionsFiles(
                           : ProjectRenderer::partitionStoreSource()});
         }
     }
+    // D20：读失败不再静默吞——空串可能是"文件不存在/读不了"而非"没有"，
+    // 下面的 cmakeMissingRt/cmakeStaleRt 都以 !cmakeText.isEmpty() 为前提，
+    // 静默继续 = 参数区跃迁补丁整体跳过，落盘产物缺 rt 源挂载（编不过）。
+    // 分区工程由生成器产出、CMakeLists.txt 必在，fail-safe 拦停。
+    QString cmakeReadError;
     const QString cmakeText =
-        readTextFile(projectDir + QStringLiteral("/CMakeLists.txt"), nullptr);
+        readTextFile(projectDir + QStringLiteral("/CMakeLists.txt"), &cmakeReadError);
+    if (cmakeText.isEmpty()) {
+        return fail(cmakeReadError.isEmpty()
+                        ? QStringLiteral("CMakeLists.txt 为空（损坏？），拒绝自动调整分区")
+                        : QStringLiteral("读 CMakeLists.txt 失败：%1").arg(cmakeReadError));
+    }
     const bool cmakeMissingRt = hasParamNew && !cmakeText.isEmpty()
                                 && !cmakeText.contains(QStringLiteral("src/partition_store.c"));
     // 反向跃迁（v2.67 删除开放）：参数区被删而 CMakeLists 还挂着运行期表源

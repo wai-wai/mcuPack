@@ -38,19 +38,32 @@ bool isSafeCMakeDefine(const QString &raw)
     const QString value = eq < 0 ? QString() : raw.mid(eq + 1);
     if (name.isEmpty())
         return false;
-    auto nameChar = [](QChar c) {
-        return c.isLetterOrNumber() || c == QLatin1Char('_');
+    // D15：必须 ASCII 白名单——QChar::isLetterOrNumber 是 Unicode 感知的，
+    // CJK 全角字符也算 letter，中文宏名/宏值能过这里，错误推迟到用户构建期
+    // （CMake/编译器才报）。C 宏语义就是 ASCII，这里就拦死。
+    auto asciiIdent = [](QChar c) {
+        const ushort u = c.unicode();
+        return (u >= QLatin1Char('0').unicode() && u <= QLatin1Char('9').unicode())
+               || (u >= QLatin1Char('a').unicode() && u <= QLatin1Char('z').unicode())
+               || (u >= QLatin1Char('A').unicode() && u <= QLatin1Char('Z').unicode())
+               || u == QLatin1Char('_').unicode();
     };
-    if (!nameChar(name.at(0)) || (!name.at(0).isLetter() && name.at(0) != QLatin1Char('_')))
+    const ushort first = name.at(0).unicode();
+    const bool firstOk = (first >= QLatin1Char('a').unicode()
+                          && first <= QLatin1Char('z').unicode())
+                         || (first >= QLatin1Char('A').unicode()
+                             && first <= QLatin1Char('Z').unicode())
+                         || first == QLatin1Char('_').unicode();
+    if (!firstOk)
         return false;
     for (const QChar c : name)
-        if (!nameChar(c))
+        if (!asciiIdent(c))
             return false;
     for (const QChar c : value) {
-        if (c.isLetterOrNumber())
+        if (asciiIdent(c))
             continue;
         switch (c.unicode()) {
-        case '_': case '.': case '+': case '-': case '/': case ':':
+        case '.': case '+': case '-': case '/': case ':':
             break;
         default:
             return false;

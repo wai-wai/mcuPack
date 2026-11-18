@@ -580,6 +580,47 @@ void makeProjectTree(const QString &root, bool multiTarget, QVector<App::OtaPart
         QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
         f.write("/* fake rt table implementation */\n");
     }
+    // D20：adjust 现在要求 CMakeLists.txt 存在（读失败 fail-safe 拦停）——
+    // 夹具补一份与真实生成物同形状的最小件：RWX 静音段（避免触发 v2.72
+    // 兜底补丁改变 files.size）、rt 源挂载（避免触发 cmakeMissingRt），
+    // 多 target 块供重渲染抽上下文
+    {
+        QFile f(root + QStringLiteral("/CMakeLists.txt"));
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+        f.write(QStringLiteral(
+            "cmake_minimum_required(VERSION 3.20)\n"
+            "project(adjtest C)\n"
+            "set(CMAKE_EXE_LINKER_FLAGS \"${CMAKE_EXE_LINKER_FLAGS} "
+            "-Wl,--no-warn-rwx-segments\")\n"
+            "foreach(t boot app_a app_b app_c)\n"
+            "    target_compile_definitions(${t} PRIVATE BOOTLOADER=1)\n"
+            "    target_include_directories(${t} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)\n"
+            "endforeach()\n"
+            "add_executable(boot\n"
+            "    src/boot/main.c\n"
+            "    src/partitions.c\n"
+            "    src/partition_store.c\n"
+            "    src/partition_flash_f1.c\n"
+            ")\n"
+            "add_executable(app_a\n"
+            "    src/app/main.c\n"
+            "    src/partitions.c\n"
+            "    src/partition_store.c\n"
+            "    src/partition_flash_f1.c\n"
+            ")\n"
+            "add_executable(app_b\n"
+            "    src/app/main.c\n"
+            "    src/partitions.c\n"
+            "    src/partition_store.c\n"
+            "    src/partition_flash_f1.c\n"
+            ")\n"
+            "add_executable(app_c\n"
+            "    src/app/main.c\n"
+            "    src/partitions.c\n"
+            "    src/partition_store.c\n"
+            "    src/partition_flash_f1.c\n"
+            ")\n").toUtf8());
+    }
     if (multiTarget) {
         QFile f(root + QStringLiteral("/ld/boot.ld"));
         QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));

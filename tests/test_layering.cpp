@@ -230,6 +230,7 @@ private slots:
     void threadUiWrapUpGuardSourcePatterns(); // D24/D28 线程/UI 收尾批
     void f5ProbeFallbackGuardSourcePatterns(); // D30 F5 探针兜底只扫 pyOCD + 短超时
     void debugViewsAutonomyGuardSourcePatterns(); // D32/D33 寄存器清单自治 + 格式 setData 闸门
+    void partitionAdjustGuardSourcePatterns();    // D20/D21 分区调整 CMake 证据与摘源边界
 
 private:
     QString repoRoot() const;
@@ -745,6 +746,33 @@ void TestLayering::debugViewsAutonomyGuardSourcePatterns()
         const QString code = QString::fromUtf8(f.readAll());
         QVERIFY2(code.contains(QStringLiteral("current.toInt() == format")),
                  "D33：applyGlobalValueFormat 必须先比对现有格式再 setData");
+    }
+}
+
+void TestLayering::partitionAdjustGuardSourcePatterns()
+{
+    // D20：CMakeLists 读取失败必须 fail-safe 拦停（空串 ≠ "没有"），不得让
+    // cmakeMissingRt/cmakeStaleRt 以静默 false 跳过参数区跃迁补丁
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/app/use_cases/adjust_partitions.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
+                 "读不到 adjust_partitions.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(
+                     QStringLiteral("readTextFile(projectDir + QStringLiteral(\"/CMakeLists.txt\"), &cmakeReadError)")),
+                 "D20：CMakeLists.txt 读取必须带 err 出参");
+        QVERIFY2(!code.contains(
+                     QStringLiteral("readTextFile(projectDir + QStringLiteral(\"/CMakeLists.txt\"), nullptr)")),
+                 "D20：CMakeLists.txt 读取禁止传 nullptr 吞错");
+        // D21：摘源行必须限定在 add_executable(${PROJECT_NAME} 块内，块外行不碰
+        QVERIFY2(code.contains(QStringLiteral("removeSourcesFromSingleCMake")),
+                 "D21：removeSourcesFromSingleCMake 必须存在");
+        const int fnAt = code.indexOf(QStringLiteral(
+            "QString removeSourcesFromSingleCMake(const QString &cmakeText"));
+        QVERIFY2(fnAt >= 0, "D21：找不到 removeSourcesFromSingleCMake 定义");
+        const QString fn = code.mid(fnAt);
+        QVERIFY2(fn.contains(QStringLiteral("add_executable(${PROJECT_NAME}")),
+                 "D21：摘源必须先定位 add_executable(${PROJECT_NAME} 块");
     }
 }
 

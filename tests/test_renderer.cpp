@@ -621,6 +621,11 @@ void TestRenderer::cmakeRejectsUserTokenInjection()
     QVERIFY(!ProjectRenderer::isSafeCMakeDefine(
         QStringLiteral("FOO);add_custom_command(TARGET p POST_BUILD COMMAND calc)#")));
     QVERIFY(!ProjectRenderer::isSafeCMakeDefine(QStringLiteral("FOO=\"x\"")));
+    // D15：白名单必须 ASCII——Unicode 感知的 isLetterOrNumber 会让 CJK 当
+    // letter 放行，错误推迟到构建期
+    QVERIFY(!ProjectRenderer::isSafeCMakeDefine(QStringLiteral("启动加载")));
+    QVERIFY(!ProjectRenderer::isSafeCMakeDefine(QStringLiteral("BOOT_启动=1")));
+    QVERIFY(!ProjectRenderer::isSafeCMakeDefine(QStringLiteral("FOO=版本1")));
     QVERIFY(ProjectRenderer::isSafeCMakeDir(QStringLiteral("src/user")));
     QVERIFY(ProjectRenderer::isSafeCMakeDir(QStringLiteral("D:/libs/含 空格/include")));
     QVERIFY(!ProjectRenderer::isSafeCMakeDir(
