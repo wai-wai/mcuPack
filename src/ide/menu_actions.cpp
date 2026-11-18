@@ -14,6 +14,9 @@
 #include "pack_parse_task.h"
 #include "settings_store.h"
 #include "thread_stop.h"
+#include "mcupack_version.h"
+#include "diagnostic_bundle.h"
+#include "setup_log.h"
 #include "tool_center_dialog.h"
 #include "pack_updates_dialog.h"
 #include "use_cases/check_pack_updates.h"
@@ -33,9 +36,12 @@
 #include <QApplication>
 #include <QDebug>
 #include <QDir>
+#include <QFile>
 #include <QFileDialog>
 #include <QMenu>
 #include <QMessageBox>
+#include <QSaveFile>
+#include <QSysInfo>
 #include <QThread>
 
 namespace McuPack::Internal {
@@ -160,9 +166,90 @@ void MenuActions::registerActions()
             return;
         }
         UpgradePartitionsDialog dialog(project->projectDirectory().toFSPathString(),
-                                       Core::ICore::dialogParent());
+                                      Core::ICore::dialogParent());
         dialog.exec();
     });
+
+    // §6.x M8：一键导出诊断包（版本 + 平台 + 设置快照 + 诊断缓存 + 日志）。
+    // 采集与打包分离：这里只采磁盘/设置数据，打包走 infra 纯函数（离线可测）。
+    Core::ActionBuilder exportDiag(this, "McuPack.ExportDiagnosticBundle");
+    exportDiag.setText(Tr::tr("导出诊断包…"));
+    exportDiag.setContext(Core::Context(Core::Constants::C_GLOBAL));
+    exportDiag.addToContainer(menuId);
+    exportDiag.addOnTriggered(this, [this] { exportDiagnosticBundle(); });
+}
+
+void MenuActions::exportDiagnosticBundle()
+{
+    if (!m_settings)
+        return;
+
+    const QString path = QFileDialog::getSaveFileName(
+        Core::ICore::dialogParent(), Tr::tr("导出诊断包"),
+        QDir::homePath() + QStringLiteral("/mcupack-diagnostic.zip"),
+        Tr::tr("Zip 压缩包 (*.zip)"));
+    if (path.isEmpty())
+        return;
+
+    // 采集（IDE 层职责）：设置快照脱敏 + 诊断缓存 + 两个日志文件
+    QVector<McuPack::Infra::DiagnosticFile> files;
+
+    const QByteArray snapshot = m_settings->snapshot();
+    if (!snapshot.isEmpty())
+        files << McuPack::Infra::DiagnosticFile{
+            QStringLiteral("config/settings.snapshot"),
+            McuPack::Infra::redactSettingsSnapshot(snapshot)};
+
+    const QString diagText = m_settings->log().read().lastDiagCheck;
+    if (!diagText.trimmed().isEmpty())
+        files << McuPack::Infra::DiagnosticFile{
+            QStringLiteral("diagnostics/last_selfcheck.txt"), diagText.toUtf8()};
+
+    // 窗口/调试 dock 诊断日志（userResourcePath 下，appendWindowLog 写）
+    const QString winLog = Core::ICore::userResourcePath()
+                               .stringAppended(QStringLiteral("/mcupack_windows.log"))
+                               .toFSPathString();
+    {
+        QFile f(winLog);
+        if (f.open(QIODevice::ReadOnly))
+            files << McuPack::Infra::DiagnosticFile{
+                QStringLiteral("logs/mcupack_windows.log"), f.readAll()};
+    }
+    // 当前工程的向导自动配置日志（SetupLog 写）
+    if (const ProjectExplorer::Project *project =
+            ProjectExplorer::ProjectTree::currentProject()) {
+        const QString setupLog = QDir(project->projectDirectory().toFSPathString())
+                                     .filePath(QStringLiteral("mcupack/setup_log.txt"));
+        QFile f(setupLog);
+        if (f.open(QIODevice::ReadOnly))
+            files << McuPack::Infra::DiagnosticFile{
+                QStringLiteral("logs/setup_log.txt"), f.readAll()};
+    }
+
+    const QString platform = QSysInfo::prettyProductName() + QStringLiteral(" / ")
+                             + QSysInfo::buildAbi();
+    const QString version = QString::fromLatin1(McuPack::kPluginVersion)
+                            + QStringLiteral(" (") + QString::fromLatin1(McuPack::kBuildStamp)
+                            + QLatin1Char(')');
+    const McuPack::Infra::DiagnosticBundleResult r =
+        McuPack::Infra::buildDiagnosticBundle(files, version, platform);
+    if (!r.ok) {
+        QMessageBox::warning(Core::ICore::dialogParent(), Tr::tr("导出诊断包"), r.error);
+        return;
+    }
+
+    QSaveFile out(path);
+    if (!out.open(QIODevice::WriteOnly) || out.write(r.zipBytes) != r.zipBytes.size()
+        || !out.commit()) {
+        QMessageBox::warning(Core::ICore::dialogParent(), Tr::tr("导出诊断包"),
+                             Tr::tr("写入失败：%1").arg(path));
+        return;
+    }
+    QMessageBox::information(
+        Core::ICore::dialogParent(), Tr::tr("导出诊断包"),
+        Tr::tr("已导出 %1 个文件到：\n%2\n\n请确认内容后发送（设置里的敏感项已脱敏）。")
+            .arg(r.entries.size())
+            .arg(path));
 }
 
 void MenuActions::runSelfCheck()

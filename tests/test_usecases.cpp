@@ -13,6 +13,7 @@
 #include "use_cases/ota_slots.h"
 #include "use_cases/render_project.h"
 #include "use_cases/run_selfcheck.h"
+#include "diagnostic_bundle.h"
 #include "pack_report.h"
 #include "project_renderer.h"
 #include "rt_table.h"
@@ -23,6 +24,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QTemporaryDir>
+#include <QtCore/private/qzipreader_p.h>
 #include <QtTest>
 
 using namespace McuPack;
@@ -88,6 +90,10 @@ private slots:
     // L4 回归（stm321038888）：调整新增参数区必须补运行期表实现件 + CMakeLists 引用
     void adjustPartitionsAddsRtSourcesWhenParamAdded();
     void adjustPartitionsDeletesPartitionsAndCleansUp();
+    // M8 诊断包
+    void diagnosticBundleZipsFilesWithManifest();
+    void diagnosticBundleRejectsUnsafePaths();
+    void diagnosticSnapshotRedactsSensitiveKeys();
 };
 
 void TestUseCases::createProjectReportsEntryFile()
@@ -1205,5 +1211,70 @@ void TestUseCases::adjustPartitionsAddsRtSourcesWhenParamAdded()
 }
 
 #include "test_usecases.moc"
+
+void TestUseCases::diagnosticBundleZipsFilesWithManifest()
+{
+    QVector<Infra::DiagnosticFile> files;
+    files << Infra::DiagnosticFile{QStringLiteral("logs/setup_log.txt"), "setup log line\n"};
+    files << Infra::DiagnosticFile{QStringLiteral("config/settings.snapshot"), "McuPack/Key\037val\036"};
+
+    const Infra::DiagnosticBundleResult r =
+        Infra::buildDiagnosticBundle(files, QStringLiteral("2.72.0"), QStringLiteral("win64"));
+    QVERIFY2(r.ok, qPrintable(r.error));
+    QVERIFY(!r.zipBytes.isEmpty());
+    QCOMPARE(r.entries.size(), 3);
+    QCOMPARE(r.entries.first(), QStringLiteral("manifest.txt"));
+
+    // 用 QZipReader 读回，逐条断言内容与 manifest
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString path = tmp.filePath(QStringLiteral("diag.zip"));
+    QFile f(path);
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    f.write(r.zipBytes);
+    f.close();
+
+    QZipReader zip(path);
+    QVERIFY(zip.exists());
+    const QByteArray manifest = zip.fileData(QStringLiteral("manifest.txt"));
+    QVERIFY(manifest.contains("plugin-version: 2.72.0"));
+    QVERIFY(manifest.contains("platform: win64"));
+    QVERIFY(manifest.contains("logs/setup_log.txt"));
+    QVERIFY(zip.fileData(QStringLiteral("logs/setup_log.txt")) == "setup log line\n");
+    QVERIFY(zip.fileData(QStringLiteral("config/settings.snapshot")) == "McuPack/Key\037val\036");
+    zip.close();
+}
+
+void TestUseCases::diagnosticBundleRejectsUnsafePaths()
+{
+    const QVector<QVector<Infra::DiagnosticFile>> badSets{
+        {{QStringLiteral("../evil.txt"), "x"}},
+        {{QStringLiteral("/abs.txt"), "x"}},
+        {{QStringLiteral("a\\b.txt"), "x"}},
+        {{QStringLiteral("a/../b.txt"), "x"}},
+        {{QStringLiteral("manifest.txt"), "x"}},  // 保留名不可占用
+    };
+    for (const auto &files : badSets) {
+        const Infra::DiagnosticBundleResult r =
+            Infra::buildDiagnosticBundle(files, QStringLiteral("2.72.0"), QStringLiteral("win64"));
+        QVERIFY(!r.ok);
+        QVERIFY(!r.error.isEmpty());
+        QVERIFY(r.zipBytes.isEmpty());
+    }
+}
+
+void TestUseCases::diagnosticSnapshotRedactsSensitiveKeys()
+{
+    const QByteArray raw = "McuPack/ApiToken\037SUPERSECRET123\036"
+                           "McuPack/Password\037hunter2\036"
+                           "McuPack/ToolsRoot\037D:/tools\036";
+    const QByteArray out = Infra::redactSettingsSnapshot(raw);
+    QVERIFY(!out.contains("SUPERSECRET123"));
+    QVERIFY(!out.contains("hunter2"));
+    QVERIFY(out.contains("<redacted>"));
+    QVERIFY(out.contains("D:/tools"));   // 非敏感键值保留（排障要看路径）
+    QVERIFY(out.contains("McuPack/ApiToken"));
+    QVERIFY(out.contains("McuPack/ToolsRoot"));
+}
 
 QTEST_GUILESS_MAIN(TestUseCases)

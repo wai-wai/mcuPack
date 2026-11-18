@@ -44,6 +44,7 @@ private:
     void runSelfCheck();
     void parseSelectedPack();
     void checkPackUpdates();
+    void exportDiagnosticBundle();   // M8：一键导出诊断包
 
     App::SettingsStore *m_settings = nullptr;
     QPointer<WizardFactoryAdapter> m_wizard;

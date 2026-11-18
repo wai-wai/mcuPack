@@ -97,6 +97,16 @@ add_test(NAME core_profile COMMAND test_core_profile)
 # 这一组是"把编排从 UI 里拉出来"的直接回报：以前只能靠点向导验，现在能断言。
 add_executable(test_usecases test_usecases.cpp)
 target_link_libraries(test_usecases PRIVATE mcupack_app Qt6::Test Qt6::Core)
+# M8：诊断包测试用 QZipReader 读回验证（与 test_packstore 同法推算 Qt6Core 私有头）
+get_target_property(_qt6_core_includes_uc Qt6::Core INTERFACE_INCLUDE_DIRECTORIES)
+foreach (_inc IN LISTS _qt6_core_includes_uc)
+  if (_inc MATCHES "QtCore$")
+    set(_qt6_core_inc_uc "${_inc}")
+  endif ()
+endforeach ()
+if (_qt6_core_inc_uc)
+  target_include_directories(test_usecases PRIVATE "${_qt6_core_inc_uc}/${Qt6_VERSION}")
+endif ()
 add_test(NAME usecases COMMAND test_usecases)
 
 # 分层纪律的可执行版本（v2.32）：扫源码断言 ui/ 不 include IDE、页面不碰 QSettings。

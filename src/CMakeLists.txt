@@ -80,6 +80,9 @@ add_library(mcupack_infra STATIC
   # v2.64 M45 串口终端：ISerialLink 抽象（测试注入 FakeLink）+ QSerialPort 包装（§6.6.10）
   infra/serial/serial_link.h
   infra/serial/serial_link.cpp
+  # M8：一键诊断包（zip I/O 归 infra，与 pack_archive 同层复用 QtCore 私有头）
+  infra/diagnostic_bundle.h
+  infra/diagnostic_bundle.cpp
 )
 target_include_directories(mcupack_infra PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/infra)
 target_link_libraries(mcupack_infra PUBLIC mcupack_domain Qt6::Core Qt6::Network Qt6::SerialPort)   # SerialPort：v2.64 M45 串口终端
