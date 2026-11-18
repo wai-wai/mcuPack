@@ -1,0 +1,67 @@
+# =============================================================================
+# McuPack 主干构建门禁（M11b 远端 CI）
+# -----------------------------------------------------------------------------
+# 现实约束（务必先读，否则流水线必然失败）：
+#   1. 本插件是 Windows + MSVC + Qt Creator 20 外部插件，Gitee Go 公共 runner
+#      是 Linux，无法构建。必须在 Gitee Go「设置 → 流水线 → 自有主机」接入
+#      一台 Windows 主机，建主机组，把组 ID 填到下方 hostGroupID。
+#   2. 主机需预置：VS2026（含 14.44 工具集）、Windows SDK 10.0.26100.0、
+#      Qt 6.11.3 msvc2022_64、Qt Creator 20.0.2、CMake/Ninja。
+#      各路径已由 build.ps1 参数化，按主机实际位置改下方 variables。
+#   3. 仓库 .gitignore 不收 tools/sdk/gcc、*.pack、cube 资产（约 4 GB），
+#      因此默认 -NoCompile -NoSim（只跑 ctest 23 组）。若自有主机已预置这些
+#      资产并把它们放到源码根的 tools/ 下，把 EXTRA_ARGS 里的开关去掉即可
+#      开启 19 组真交叉编译 + host_sim。
+#   4. 只做构建与测试门禁，不 Install（不覆盖任何人的 IDE）。
+# =============================================================================
+version: '1.0'
+name: mcupack-master
+displayName: McuPack 主干构建门禁
+
+triggers:
+  push:
+    branches:
+      precise:
+        - master
+
+# -----------------------------------------------------------------------------
+# 按自有 Windows 主机实际情况填写。build.ps1 的 MCUPACK_* 环境变量覆盖同名
+# 默认值；这里的值会作为环境变量注入 shell。hostGroupID 无法用变量代填
+# （Gitee Go 的限制），必须直接改 steps 里的占位符。
+# -----------------------------------------------------------------------------
+variables:
+  MCUPACK_SRC: 'C:\gitee\mcu-pack'                  # 自有主机上仓库 clone 路径（cd 与 build.ps1 共用）
+  MCUPACK_VCVARS: 'C:\Program Files\Microsoft Visual Studio\18\Insiders\VC\Auxiliary\Build\vcvars64.bat'
+  MCUPACK_MSVC_VER: '14.44'
+  MCUPACK_SDK_ROOT: 'C:\Program Files (x86)\Windows Kits\10'
+  MCUPACK_SDK_VER: '10.0.26100.0'
+  MCUPACK_QTC_ROOT: 'D:\Qt\qtcreator-20.0.2'
+  MCUPACK_QT_ROOT: 'D:\Qt\6.11.3\msvc2022_64'
+  MCUPACK_CMAKE: 'D:\Qt\Tools\CMake_64\bin\cmake.exe'
+  MCUPACK_NINJA: 'D:\Qt\Tools\Ninja\ninja.exe'
+  # ctest 必跑；资产不在库里时关掉真交叉编译与 host_sim（见文件头第 3 条）
+  EXTRA_ARGS: '-NoCompile -NoSim'
+
+stages:
+  - stage: build
+    displayName: 编译 + 单测
+    strategy: fast
+    trigger: auto
+    steps:
+      - step: shell@agent
+        name: build_and_test
+        displayName: build.ps1 -Clean -Test
+        hostGroupID: REPLACE_WITH_YOUR_WINDOWS_HOST_GROUP   # ← 必填：自有 Windows 主机组 ID
+        script: |
+          setlocal
+          cd /d %MCUPACK_SRC%
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Clean -Test %EXTRA_ARGS%
+          if errorlevel 1 exit /b 1
+          rem 冒烟：列出夹具 pack 的器件数，非 0 即失败（验证 CLI 产物可用）
+          .\build\src\mcupack_packs.exe .\tests\data\packs
+          if errorlevel 1 exit /b 1
+          echo BUILD_OK
+        artifacts:
+          - name: MCUPACK_DLL
+            path:
+              - ./build/lib/qtcreator/plugins/McuPack.dll

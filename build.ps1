@@ -23,6 +23,14 @@
     默认不跳：ctest 只断言生成文本，`system_stm32f10x.h` 缺头这类问题它照不出来（M63）。
 .EXAMPLE
     .\build.ps1 -Install -Test
+.PARAMETER 环境变量（CI / 换机器用）
+    MCUPACK_SRC / MCUPACK_BUILD       源码根与构建目录（SRC 默认取脚本所在目录）
+    MCUPACK_VCVARS / MCUPACK_MSVC_VER vcvars64.bat 路径与 -vcvars_ver
+    MCUPACK_CMD                       cmd.exe 绝对路径
+    MCUPACK_SDK_ROOT / MCUPACK_SDK_VER Windows SDK 根与版本
+    MCUPACK_QTC_ROOT / MCUPACK_QT_ROOT Qt Creator 与 Qt 工具链根
+    MCUPACK_CMAKE / MCUPACK_NINJA     cmake.exe 与 ninja.exe 绝对路径
+    例（CI）：$env:MCUPACK_QTC_ROOT='C:\Qt\qc20'; .\build.ps1 -Clean -Test
 #>
 param(
     [switch]$Install,
@@ -34,19 +42,27 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-# ---- 路径配置（换机器只改这一段）--------------------------------------------
-$VcVars   = 'C:\Program Files\Microsoft Visual Studio\18\Insiders\VC\Auxiliary\Build\vcvars64.bat'
-$MsvcVer  = '14.44'                        # 19.44 >= 19.30；与 Qt 6.11.3 构建工具集一致
-$CmdExe   = 'C:\Windows\System32\cmd.exe'  # PATH 不含 System32，必须绝对路径
-$SdkVer   = '10.0.26100.0'
-$SdkRoot  = 'C:\Program Files (x86)\Windows Kits\10'
+# ---- 路径配置：环境变量 > 本机默认值 ----------------------------------------
+# M11b：换机器/CI runner 只设环境变量，不改脚本源码。默认值与参数化前逐字一致，
+# 直接 .\build.ps1 的行为不变；SrcDir 默认取脚本所在目录（clone 到任意盘均可）。
+function Env-Or {
+    param([string]$Name, [string]$Fallback)
+    $v = [Environment]::GetEnvironmentVariable($Name)
+    if ([string]::IsNullOrWhiteSpace($v)) { return $Fallback }
+    return $v
+}
+$SrcDir   = Env-Or 'MCUPACK_SRC'      $PSScriptRoot
+$BuildDir = Env-Or 'MCUPACK_BUILD'    (Join-Path $SrcDir 'build')
+$VcVars   = Env-Or 'MCUPACK_VCVARS'   'C:\Program Files\Microsoft Visual Studio\18\Insiders\VC\Auxiliary\Build\vcvars64.bat'
+$MsvcVer  = Env-Or 'MCUPACK_MSVC_VER' '14.44'   # 19.44 >= 19.30；与 Qt 6.11.3 构建工具集一致
+$CmdExe   = Env-Or 'MCUPACK_CMD'      (Join-Path $env:SystemRoot 'System32\cmd.exe')
+$SdkVer   = Env-Or 'MCUPACK_SDK_VER'  '10.0.26100.0'
+$SdkRoot  = Env-Or 'MCUPACK_SDK_ROOT' 'C:\Program Files (x86)\Windows Kits\10'
 $SdkBin   = "$SdkRoot\bin\$SdkVer\x64"
-$QtcRoot  = 'D:\Qt\qtcreator-20.0.2'
-$QtRoot   = 'D:\Qt\6.11.3\msvc2022_64'
-$CMake    = 'D:\Qt\Tools\CMake_64\bin\cmake.exe'
-$Ninja    = 'D:\Qt\Tools\Ninja\ninja.exe'
-$SrcDir   = 'E:\work\mcuPlugin'            # 顶层 CMakeLists（src/ 与 tests/ 在其下）
-$BuildDir = 'E:\work\mcuPlugin\build'
+$QtcRoot  = Env-Or 'MCUPACK_QTC_ROOT' 'D:\Qt\qtcreator-20.0.2'
+$QtRoot   = Env-Or 'MCUPACK_QT_ROOT'  'D:\Qt\6.11.3\msvc2022_64'
+$CMake    = Env-Or 'MCUPACK_CMAKE'    'D:\Qt\Tools\CMake_64\bin\cmake.exe'
+$Ninja    = Env-Or 'MCUPACK_NINJA'    'D:\Qt\Tools\Ninja\ninja.exe'
 # ---------------------------------------------------------------------------
 
 foreach ($p in @($VcVars, $CmdExe, $CMake, $Ninja, "$SdkBin\rc.exe", "$SdkBin\mt.exe")) {
@@ -67,7 +83,7 @@ foreach ($line in $envLines) {
 }
 # 注册表 SDK 根目录是坏的（指向没有 bin 的 C:\Program Files\Windows Kits\10），vcvars 因此
 # 没设 WindowsSdkDir → INCLUDE/LIB/PATH 全缺 SDK 部分。这里显式补齐，不改注册表。
-$env:Path = "$SdkBin;C:\Windows\System32;" + $env:Path
+$env:Path = "$SdkBin;$(Split-Path -Parent $CmdExe);" + $env:Path
 $env:INCLUDE = "$SdkRoot\Include\$SdkVer\ucrt;$SdkRoot\Include\$SdkVer\um;$SdkRoot\Include\$SdkVer\shared;$SdkRoot\Include\$SdkVer\winrt;" + $env:INCLUDE
 $env:LIB = "$SdkRoot\Lib\$SdkVer\um\x64;$SdkRoot\Lib\$SdkVer\ucrt\x64;" + $env:LIB
 
