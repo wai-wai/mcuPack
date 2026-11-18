@@ -87,6 +87,10 @@ OtaUpdateDialog::OtaUpdateDialog(const QString &initialProjectDir, QWidget *pare
     connect(m_updateBtn, &QPushButton::clicked, this, &OtaUpdateDialog::startUpdate);
     connect(closeBtn, &QPushButton::clicked, this, &QDialog::reject);
     connect(&m_proc, &QProcess::finished, this, &OtaUpdateDialog::onProcessFinished);
+    // D7：QProcess::FailedToStart 不发 finished——runDebugTool 已把两个按钮禁用，
+    // 只等 finished 归位，启动失败会让 UI 永久卡死。Crashed 会随后发
+    // finished（failed=true），交给 onProcessFinished 走正常失败路径，这里不重复处理。
+    connect(&m_proc, &QProcess::errorOccurred, this, &OtaUpdateDialog::onProcessError);
 
     m_projectDir->setText(initialProjectDir);
 }
@@ -389,6 +393,23 @@ void OtaUpdateDialog::startUpdate()
             .arg(m_plan->backupName)
             .arg(m_plan->backupBase, 8, 16, QLatin1Char('0')));
     runDebugTool(args, QStringLiteral("flash"));
+}
+
+// D7：QProcess::FailedToStart 不发 finished（Crashed/Timedout 会随后发
+// finished，交给 onProcessFinished 走正常失败路径）。runDebugTool 已把
+// 双按钮禁用、只等 finished 归位，启动失败若不在此归位，UI 永久卡死。
+void OtaUpdateDialog::onProcessError(QProcess::ProcessError error)
+{
+    if (error != QProcess::FailedToStart)
+        return;
+    m_step = Step::Idle;
+    m_detectBtn->setEnabled(true);
+    m_updateBtn->setEnabled(false);
+    const QString what = tr("工具启动失败：%1 打不开（文件不存在或无执行权限）")
+                             .arg(m_debugTool);
+    m_summary->setText(what);
+    log(tr("[error] %1").arg(what));
+    QMessageBox::warning(this, tr("OTA：更新备用槽"), what);
 }
 
 } // namespace McuPack::Internal

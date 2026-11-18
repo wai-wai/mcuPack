@@ -40,6 +40,11 @@ add_executable(test_upgrade_dialog test_upgrade_dialog.cpp)
 target_link_libraries(test_upgrade_dialog PRIVATE mcupack_ui Qt6::Test Qt6::Core Qt6::Widgets)
 add_test(NAME upgrade_dialog COMMAND test_upgrade_dialog)
 
+# D7 回归：OTA 对话框 QProcess FailedToStart 归位（offscreen 真建控件树 + 伪工具触发）
+add_executable(test_ota_dialog test_ota_dialog.cpp)
+target_link_libraries(test_ota_dialog PRIVATE mcupack_ui Qt6::Test Qt6::Core Qt6::Widgets)
+add_test(NAME ota_dialog COMMAND test_ota_dialog)
+
 # 生成器端到端用例：用 tests/data 里的 mini pack（缺夹具即失败，不再 skip）
 add_executable(test_generator
   test_generator.cpp
@@ -185,7 +190,7 @@ if (MSVC)
   foreach (tgt test_domain test_generator test_settings test_pack_locator test_debugserver
                test_probedetector test_locator test_usecases test_renderer test_core_profile
                test_layering test_settings_ui test_partition_page test_project_page
-               test_packstore test_toolcenter test_upgrade_dialog
+               test_packstore test_toolcenter test_upgrade_dialog test_ota_dialog
                test_partition_upgrade test_file_ops test_upgrade_project
                test_build_upgrade_artifacts test_project_layout_record)
     target_compile_options(${tgt} PRIVATE /utf-8 /W3 /permissive-)

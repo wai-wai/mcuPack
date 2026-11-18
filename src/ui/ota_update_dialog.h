@@ -38,6 +38,7 @@ private slots:
     void startDetect();     // 第 2 步：读运行期表判槽
     void startUpdate();     // 第 3 步：烧备用槽 + 写表
     void onProcessFinished(int exitCode, QProcess::ExitStatus status);
+    void onProcessError(QProcess::ProcessError error);   // D7：FailedToStart 不发 finished
 
 private:
     enum class Step
