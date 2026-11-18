@@ -279,6 +279,136 @@
 
 ---
 
+## 2.1 缺陷清单 C：第 2 轮回归审核（2026-11-18，A8 重构 6e31797 + M9 i18n 5a79292 落地后）
+
+审核方法：逐文件深读两提交全部代码改动（34 文件 ≈5700 行）+ 链路闭环核对（语言设置链、context 一致性、断点事件链）+ 测试/真机证据比对。审核通过项不逐条列，结论先说：**语言链路闭环正确（userData 键→读取归一→真值表→qm 端到端）、4 个补 Q_OBJECT 类的 context 为全限定名与运行时一致、101 行疑似裸字面量经续行甄别全部为 tr() 跨行拼接无遗漏、A8 三层分离结构与注释一致**。以下为待办/观察项：
+
+| ID | 级别 | 问题 | 证据位置 | 后果与方向 |
+|---|---|---|---|---|
+| C1 | P2 | **infra 层 192 处中文文案未纳入 i18n**：`SCAN_ROOTS` 只有 ui/ide/app，不含 infra；其中 `debug_server_supervisor.cpp` 的错误/notes 为用户可见诊断文案，且均为 `QStringLiteral` 非 `tr()` | `tools/i18n_update.py:30`、`src/infra/debugserver/debug_server_supervisor.cpp:140,147,383,458…` | 英文界面下诊断错误永远中文。方向：infra 的用户可见错误文案转 `Tr::tr`（QtCore 依赖，不破分层）+ `SCAN_ROOTS` 加 `src/infra`；或明确豁免并注释 |
+| C2 | P2 | **`autoResumeAfterArm` 绕过 SettingsStore 体系**：裸读 `Core::ICore::settings()->value(...)`，无 SettingsGroup 定义、无设置页 UI 暴露（用户只能手改 ini），与方案承诺"新增设置项"不符 | `mcurunconfigurationfactory.cpp:756-760` | 设置管理一致性破坏 + 功能不可达。方向：挪进 Debug 组（设置页「调试与烧录」子页有现成位置）或至少文档注明手改路径 |
+| C3 | P3 | qm 端到端测试用相对路径 `applicationDirPath()/../src/i18n/`，依赖构建目录布局 | `tests/test_domain.cpp`（i18nQmLoadsAndTranslates） | 部署包/异地跑 `test_domain` 会 FAIL。方向：`MCUPACK_REPO` 或 `QFINDTESTDATA` 定位 |
+| C4 | P3 | `.ts` 完备性门禁在 `MCUPACK_REPO` 未设时 **FAIL 而非 QSKIP** | `tests/test_domain.cpp:1421` | CI 由 `build.ps1:127` 兜底，裸跑 ctest 会红。方向：环境缺失改 QSKIP（消息里保留指引） |
+| C5 | P3 | autoResume 开启时 500ms 定时 continue 与 gdb 停点武装**无握手** | `breakpoint_armer.cpp:103` | 慢 SWD halt >500ms 时序脆弱；默认关影响面小。方向：续跑改由 stop hook 武装完成后回发通知触发（需协议约定）或延长窗口 |
+| C6 | P3 | `BreakHandler` 为全局共享 model，多会话下 B 会话加断点会误停 A 会话 | `breakpoint_armer.cpp:44,69`（监听共享 model，仅按 current engine state 过滤） | 单会话主流程不受影响；与 A13 同族，多会话改造时一并处理 |
+| C7 | P4 | `m_translator` load 失败 `deleteLater()` 后未置空 | `mcupackplugin.cpp:138` | 悬空但无后续使用，风格问题 |
+| C8 | P4 | gdb stop hook 每停必扫 `info breakpoints`；`made` 集合不清理 | `mcurunconfigurationfactory.cpp` kBreakpointArmScript | 高频断点轻微开销（ms 级）；"删除后重建同地址不重武装"已知边角延续（原 A8 记录在案） |
+| C9 | P4 | qm 测试只断言 `QtC::McuPack` context，类 context 无端到端断言 | `tests/test_domain.cpp` | lrelease 对 finished 条目全 context 输出，风险低；可加一条 `McuPack::Ui::PartitionPage` 断言作回归锚 |
+
+**计数（清单 C，2026-11-18）**：9 条 = P2×2（C1/C2）+ P3×4（C3~C6）+ P4×3（C7~C9）。C1/C2 建议随下一轮软件项优先处置；C6 与 A13 合并跟踪；其余观察项随触达即修。
+
+---
+
+## 2.2 缺陷清单 D：第 2 轮全量审核（2026-11-18，6 单元并行逐行审，不抽查）
+
+审核方法：app 生成渲染 / app 用例与包管理 / ui 全部 / ide 全部 / domain+infra / tests+构建+工具脚本，共 6 个只读审核单元逐行读完全部源码 ≈28k 行 + tests 17k 行 + build.ps1/CMake/CI/i18n 脚本。D1（P1）与 D6/D7（P2）已由人工复核证据确认成立；标「待验证」的条目依赖运行时序/环境，处置前先按验证方法确认。已知问题（清单 A/B/C）均已排除。
+
+### D · P1（必修）
+
+| ID | 问题 | 证据 | 后果 | 方向 |
+|---|---|---|---|---|
+| D1 | **LL/HAL 模板 + 分区布局：boot main 与 F1 flash 驱动 `#include` 不存在的 pack 设备头** | `app/project_generator.cpp:697,798,847` 用 `headerName`（pack 设备头），而 LL/HAL（`:388` `useCubeHeader`）只在 `:856 if(!useCubeHeader)` 才拷贝该头，工程里只有 `include/vendor/` 的 Cube 头 | 生成即编不过；UI 无"分区布局×模板类型"组合门槛，CLI/JSON 路径必现 | 三处改传 `runtimeHeader`（family.deviceHeader，已拷入 vendor），或 LL/HAL 也补拷 pack 设备头 |
+
+### D · P2（应修）
+
+| ID | 问题 | 证据 | 方向 |
+|---|---|---|---|
+| D2 | F1 家族 LL/HAL 工程 main.c 尾注永远写"SPL: 库源 src/spl/"，指向不存在目录 | `project_generator.cpp:58-77`（`peripheralExamplesComment` 无 TemplateKind 参数，按字段空否选分支，F1 三字段全非空）+ 调用点 `:716` | 函数加 TemplateKind 参数按模板类型选分支 |
+| D3 | pack 内 zip 条目文件名未经白名单校验直接拼进 `add_executable`/vendorFiles | `project_generator.cpp:498-515,540-565`（pdsc 的 define/头名已校验，文件名漏网） | 对 pack 条目名套用同 headerName 级别的标识符/路径白名单，不合法拒绝生成 |
+| D4 | pack 安装解压半截失败留下残版本目录，重装同版本永久命中"已安装"判重，坏状态无法自愈 | `use_cases/install_pack.cpp:84,92-97`（判重在解压前，失败不清理） | 失败路径 `removeRecursively()` 或先解压临时目录再原子 rename；区分"完整解压"与"登记成功" |
+| D5 | 单行形式 defines/include 块（`target_compile_definitions(${PROJECT_NAME} PRIVATE FOO=1)`）被静默丢弃，器件宏/头目录消失且无提示 | `use_cases/build_upgrade_artifacts.cpp:50-51`（blockLines 拒含 `)` 行）、`:199-205`（defines 为空无检查）、`adjust_partitions.cpp:104-120` 同款 | defines/includeDirs 为空且原文块存在时按 exeBlock 同口径报错放弃；带引号源行剥引号 |
+| D6 | **分区页结构锁失效**（亲验✓）：`m_structureLocked` 全文件只写（`:731`）从不读；`refreshState` 末尾无条件 `m_active->setEnabled(!multiTarget)` | `ui/wizard/partition_page.cpp:731,1126`（配合 :731/:787） | `refreshState` 改 `setEnabled(m_structureLocked ? false : !multiTarget)`；或并入锁判定删死成员 |
+| D7 | **OTA 检测 QProcess FailedToStart 时 UI 永久卡死**（亲验✓）：只连 `finished`（`:89`），启动失败不发 finished；按钮已禁用、状态行停死 | `ui/ota_update_dialog.cpp:89,201-205` | 补 `errorOccurred` 连接按 step 归位恢复按钮并报错 |
+| D8 | 设置页 5 个 SettingsTab 子页对象无 parent、widget 无析构不 delete，选项框每开一次泄漏 5 个对象 | `ui/settings_page/mcupack_settings_widget.cpp:54-58` + `settings_tabs.h:35-50` | 加析构逐个 delete；或 SettingsTab 继承 QObject 挂父子 |
+| D9 | `appendWindowLog` 用函数级 static QFile 长期持写句柄：诊断包导出该日志因共享冲突**永远缺失**、双开 QtC 第二实例日志失效、文件无轮转 | `ide/peripherals_panel.cpp:140-153` + `ide/menu_actions.cpp:209-217`（导出只读打开失败静默跳过） | 改"每次 open-append-close"；诊断导出加独立读取路径；补轮转上限 |
+| D10 | kit 接管末尾 `setActiveBuildConfiguration(bc.first())` 可能钉到接管前已存在的旧 BC（待验证：向导全新工程不受影响） | `ide/kit_setup/mcu_kit_setup.cpp:313-316` | 按 id 后缀匹配本次新建的首条 preset BC 再 set；或记录 addBuildConfiguration 返回顺序 |
+| D11 | aria2 RPC→CLI 降级后 500ms 残留轮询与 addUri 重试链不停止，`m_pollTries>10` 触发 rpcFailed → `stopProcess()` **杀死健康的 CLI 下载**，调用方再回退 QtDownloader 重下 | `infra/pack_downloader/aria2_downloader.cpp:247-353`（降级不清轮询定时器/m_gid） | 进 CLI 时停轮询清 m_gid；rpcCall 错误分支加 `if(m_cliMode) return` 闸门 |
+| D12 | CI 冒烟步骤在父 shell 直接跑 `mcupack_packs.exe`，而 Qt DLL PATH 只注入在 build.ps1 进程内已消失 → 自有 runner 上 0xC0000135 恒红 | `.workflow/MasterPipeline.yml:61` + `build.ps1:126` | 冒烟前补 `set PATH=%MCUPACK_QT_ROOT%\bin;%PATH%`；或把冒烟并入 build.ps1 内部 |
+| D13 | 下载器 cancel() 宣称可跨线程调用，实现却直接在调用线程 abort()/terminate()/kill() QObject 方法（非线程安全）（待验证：取决于实际调用线程） | `infra/pack_downloader/pack_downloader.cpp:480-489`、`aria2_downloader.cpp:152-176` | 只置原子标志 + invokeMethod(QueuedConnection) 回所属线程执行 |
+
+### D · P3（37 条，紧凑表）
+
+| ID | 问题 | 位置 |
+|---|---|---|
+| D14 | reg 模板 main.c 注释串口名直取 `req.printfUart` 不做档案匹配，与实际打印串口可能不一致（SPL/LL/HAL 的 pickUartPlan 无此问题） | `project_renderer.cpp:421-424` |
+| D15 | `isSafeCMakeDefine` 用 Unicode 感知 isLetterOrNumber，CJK 字符可过宏名/宏值白名单，错误推迟到用户构建期 | `project_renderer.cpp:41-58` |
+| D16 | F4 器件 + 分区布局不拒绝：boot main 写死 F1 寄存器（RCC->AHBENR），MCUPACK_RT_SLOT_SIZE 只按 F10X 分档 | `project_renderer.cpp:1307-1328,1174-1178` |
+| D17 | `peripheralFor` 函数级 static QHash 未命中时无锁 insert（待验证：若 render 全在主线程则降 P4） | `template_catalog.cpp:394-402` |
+| D18 | pack/Cube 字节一律 fromUtf8，GB2312 注释乱码写进生成物（待验证：用含中文注释 SPL pack 实跑） | `project_generator.cpp:514,520,541,551,565` |
+| D19 | 串口方案 plans 为空且用户明确请求串口时 printf 静默关闭，无 warning | `project_renderer.cpp:292,317-318` |
+| D20 | CMakeLists 读取失败被 nullptr 静默吞（空串≠"没有"），参数区跃迁补丁整体跳过，落盘产物缺 rt 源挂载 | `adjust_partitions.cpp:453-461,601-610` |
+| D21 | `removeSourcesFromSingleCMake` 全文件行级删除且以整文件 contains() 触发，用户自定义独立行的同名源被误删 | `adjust_partitions.cpp:273-295,460-461` |
+| D22 | SVD decodeNumeric 只认十/十六进制，`1k/4k/0b/#` 静默返 0 且无 ok 传播，寄存器地址/bitOffset 全错无提示 | `svd_parser.cpp:19-26,70-72,90` |
+| D23 | PackStoreTask 无取消通道：run() 不检查 interruption，退出 20s 卡死后对 QEventLoop 线程 unsafe terminate | `pack_store_task.cpp:26-29,31-138` + `thread_stop.cpp:17-24` |
+| D24 | InstalledPacks::upsert 读改写无锁 + 缓存同名文件互踩：并发安装覆盖登记/sha256 对半截文件计算 | `installed_packs.cpp:96-111` + `pack_store_task.cpp:46-49` |
+| D25 | `upgrade_project_structure` 读 partitions.c 失败 err 被吞，分区工程可能误判 SingleApp 走错升级路径（待验证：升级会重写文件，实际损害待核） | `upgrade_project_structure.cpp:89-98` |
+| D26 | OTA startUpdate 不校验检测后输入时效：检测后换工程目录按旧基址烧写，跨工程错地址（硬件安全隐患） | `ota_update_dialog.cpp:376-392` |
+| D27 | tool_center 网络请求同步 finished 嵌套 EventLoop 永不退出风险（pack_store 已用 QueuedConnection 防同款，此处缺）（待验证） | `tool_center_dialog.cpp:128-131` |
+| D28 | 安装任务运行中「关闭」可点：reject→析构→stopThread 强停，残目录 + packsChanged 不发 | `pack_store_dialog.cpp:279-298,304-311` |
+| D29 | 启动镜像下拉以"显示文本"作键（findText/currentText），分区改名后 activeImage 变空串写入布局 | `partition_page.cpp:1042-1060,787` |
+| D30 | pyOCD 全芯片擦除的探针兜底在 F5 调用栈（UI 线程）同步 scanAll 数秒，无响应无进度 | `mcurunconfigurationfactory.cpp:533-549` + `probe_detector.cpp:254-273` |
+| D31 | DebugViewWidget::bind 从不 disconnect 旧 model（同类 RegistersViewWidget 有 disconnect 是对的），多会话视图串扰 | `debug_views.cpp:115-124` |
+| D32 | dock 常驻复用下 RegistersViewWidget 寄存器清单被首次 F5 的 cpu 固化，跨会话不自治 | `debug_views.cpp:431-445,186-202` |
+| D33 | `applyGlobalValueFormat` 对每行 setData 触发一次 updateLocals：N 行 = N 次 gdb 往返风暴 | `peripherals_panel.cpp:885-901` |
+| D34 | `createPeripheralsPanel` 里 dock->show/raise 与头文件及工具条"不自动弹出"注释矛盾，显隐记忆失效每次 F5 强弹 | `peripherals_panel.cpp:950-951`（对照 peripherals_panel.h:19-21、debug_toolbar.cpp:232） |
+| D35 | serial_link ReadError/WriteError 在 errorOccurred 槽内同步 close+open（QSerialPort 不建议；Windows 句柄未释放偶发 AccessDenied）（待验证） | `serial_link.cpp:56-68` |
+| D36 | 双连接分片写入只判 `<0`，QSaveFile 部分写不检测；mergeParts 不核验总长——磁盘临界产出截断 pack 且 verdict 成功 | `pack_downloader.cpp:339-411,445-470` |
+| D37 | 单连接路径整包缓冲内存（readyRead 不 read 直到 finished readAll），不支持 Range 的源上最大 2GB 驻留近 OOM | `pack_downloader.cpp:175-263` |
+| D38 | aria2 CLI 模式 finished 分支缺 maxBytes 复核，超限文件照报成功（RPC 分支有 :313-318） | `aria2_downloader.cpp:392-404` |
+| D39 | supervisor stop() 三段超时后 m_stopping 复位，旧进程迟到 finished 补发 failed，正常 stopped 后又收 failed（待验证：时序） | `debug_server_supervisor.cpp:843-876,811-819` |
+| D40 | pumpOutput 字节层缓冲无上限（v2.69 字节化时丢了旧 QString 版 8KB 截断帽），无换行输出流内存耗尽 | `debug_server_supervisor.cpp:674-686,888-905` |
+| D41 | serial_link 读/写 IO 错自动重连在 open 成功时复位 m_reconnectTried → 坏线无限循环 错→close→open→错 | `serial_link.cpp:51-69,115` |
+| D42 | 分区名可与保留 MEMORY 区名 RAM/RAM2 冲突（validator 不查保留名），生成重名 region 的必失败 ld | `ld_script_builder.cpp:333-342` + `partitions.cpp:28-122` |
+| D43 | PackArchive::readExternal 同步 waitForFinished(60000)×最多 5 候选，未 prime 路径上 UI 线程触发即冻结最长分钟级 | `pack_archive.cpp:159-210` + `pack_locator.cpp:51-131` |
+| D44 | vcvars 失败被三层静默吞（短路 set/行过滤/catch{}），根因不可见 | `build.ps1:76-83` + `run-sim.ps1:60-67` |
+| D45 | test_generator 清空 PATH 后失败路径不恢复 → 同进程后续用例连环假红 | `tests/test_generator.cpp:1434-1454` |
+| D46 | 循环内嵌 if 断言无"必须命中"守卫：plan 清单缺 partitions.h 时测试静默绿（同文件 762/981 行是正确范式） | `tests/test_usecases.cpp:867-873` |
+| D47 | 负向定时断言依赖墙钟 10ms 窗口（<30ms 才成立），CI 负载波动假红 | `tests/test_serial_pane.cpp:36,242-247` |
+| D48 | 3 处硬编码 `E:/work/mcuPlugin` 兜底路径（环境泄漏进源码，换机指向不存在盘） | `tests/test_usecases.cpp:46`、`test_generator.cpp:56`、`test_pack_locator.cpp:33` |
+| D49 | i18n 归一化对多 translation 变体/type="vanished" 静默降级（剥 type 属性），当前无命中属潜伏（潜在：变体出现时译文错位挂载不报错） | `tools/i18n_update.py:60-63,85-92` |
+| D50 | test_partition_page 固定 qWait(100) 后做像素几何换算，offscreen 首帧布局慢时偶发假红 | `tests/test_partition_page.cpp:240-242` |
+
+### D · P4（32 条，紧凑表）
+
+| ID | 问题 | 位置 |
+|---|---|---|
+| D51 | 生成 `_sbrk` 只查堆上界，负 incr 可把 brk 退到堆下静默破坏 | `project_renderer.cpp:362-375` |
+| D52 | missingAssets Drivers/ 回退硬编码 F1 路径（当前死代码，将来 F4 走该分支截错） | `template_catalog.cpp:596-601` |
+| D53 | resolveNinja 兜底候选仅 Windows 形态，非 Windows 全落空 | `generation_defaults.cpp:126-131` |
+| D54 | 生成 HAL 示例 `HAL_UART_Init` 不接返回值，初始化失败静默 | `project_renderer.cpp:958` |
+| D55 | halConfSource 注释掉的模块行丢弃行尾原注释，可读性下降 | `project_renderer.cpp:1040-1042` |
+| D56 | mcu_project_file 缺键默认值绕过 min 校验：stackSize 隐式 0 可过、显式 0 被拒 | `mcu_project_file.cpp:28,44-47` |
+| D57 | environment_check aria2 检查传空目录，QDir("").filePath 相对 cwd 误报 OK | `environment_check.cpp:247-260,278-279` |
+| D58 | extractVersion 宽松正则可抓输出中日期样式数字 | `tool_catalog.cpp:119-124` |
+| D59 | 删除兜底 QFile::remove 与"挪 .bak 备份"注释承诺相悖（两套删除语义不一致） | `adjust_partitions.cpp:674-677` |
+| D60 | m_received 跨 attempt 不复位：双连失败回退单连后带着陈旧累计值提前 abort | `pack_downloader.cpp:139,344`（对照 :189） |
+| D61 | template_page 默认 HSE 不在预设档位时静默落 8 MHz（如 9MHz 设置显示 8 且不自知） | `template_page.cpp:69-78` |
+| D62 | 分区首行上移/末行下移静默无反馈（与黄字提示口径不一致） | `partition_page.cpp:183-185,193-195` |
+| D63 | loadLayout 对分区大小 KB 整除截断，512B 粒度存档被静默缩界（待验证） | `partition_page.cpp:677-678` |
+| D64 | 完成计数硬编码 `tools.size()-1`，目录条目增删后分母错 | `tool_center_dialog.cpp:163-165` |
+| D65 | fillDevices 冗余 deviceChanged(nullptr) 双发，下游每按键被调两遍（信号抖动） | `pack_device_page.cpp:180-183,243-244` |
+| D66 | serial_pane.h:48 "拥有权归本 widget"注释与实际（link 归插件）矛盾，shutdown 后 widget 的 m_link 悬空窗口 | `serial_pane.h:48` + `serial_pane.cpp:32-184` + `mcupackplugin.cpp:99-107` |
+| D67 | debug_views hideTimer 计数裸 `new int(0)` 无人释放，每次 F5 泄 4 字节 | `debug_views.cpp:476-481` |
+| D68 | SetupLog::write 打不开文件静默 return（事后分析唯一证据源无失败上报）；多实例 append 非原子行交错 | `setup_log.cpp:40-51` |
+| D69 | ensureBreakpointArmScript 每会话 WriteOnly\|Truncate 非原子覆写 bp_watch.py，gdb 正在 source 时可读半截（竞态窗口极小） | `mcurunconfigurationfactory.cpp:133-146` |
+| D70 | 四处 `singleShot(0, bc, [this]{...})` receiver 是 bc 但捕获工厂 this，shutdown 顺序无保证（窗口极窄，待验证） | `mcurunconfigurationfactory.cpp:192,217,224,227` |
+| D71 | queueChunk HEX 模式 m_pending 无上限，断点风暴期间数 MB 单次渲染长卡顿 | `serial_pane.cpp:222-240,267-284` |
+| D72 | setOverrideCursor 与 restore 分别在任务启动/finished lambda，异常卸载路径全局忙光标卡死；runSelfCheck 解引用 *m_settings 前判空口径不一 | `menu_actions.cpp:267-288,307-328,264` |
+| D73 | header_irqs 裸 `defined X`（无括号）判非法 → 整支按 false（待验证：目标器件头是否存在该风格） | `header_irqs.cpp:100-132` |
+| D74 | probe_detector J-Link 临时脚本两条早退路径不删除（每次扫描残留 *.jlink） | `probe_detector.cpp:423-455` |
+| D75 | diagnostic_bundle safeArchivePath 放行盘符绝对路径（`C:/foo` 拆段通过）+ 条目名可重复 | `diagnostic_bundle.cpp:17-32,101-114` |
+| D76 | rt_table.h 注释"≥40 只看前 40"与实现"必须 ≥48"矛盾；按文档传 40B 切片全槽判无效静默重写槽 0（待验证：调用方是否都传 48+） | `rt_table.h:44-45` vs `rt_table.cpp:42` |
+| D77 | pack_archive 0 字节 zip 条目被判"解不开"走外部工具兜底后报错 | `pack_archive.cpp:121-136` |
+| D78 | test_upgrade_dialog 之外：test_debugserver processExists 超时返 true 用于反向断言可假失败（误导指向回收逻辑） | `tests/test_debugserver.cpp:79-80,334` |
+| D79 | `ENVIRONMENT_MODIFICATION` 测试属性需 CMake ≥3.22，工程下限 3.20（待验证：实际用 QtC 新版 CMake 不触发） | `tests/CMakeLists.txt:135-136` vs 顶层 `:1` |
+| D80 | CI 门禁只挂 master push，无 PR/分支触发，坏提交直达 master 才红 | `.workflow/MasterPipeline.yml:21-25` |
+| D81 | CI script 用 cmd 专属语法（setlocal/%VAR%/errorlevel），runner 默认 shell 若为 PowerShell 整段失效（待验证：hostGroupID 未接入） | `.workflow/MasterPipeline.yml:55-58` |
+| D82 | test_upgrade_dialog 150ms 防抖后固定 qWait(400) 验自动刷新，无轮询上界保证（与 D50 同属固定等待假红族） | `tests/test_upgrade_dialog.cpp:281` |
+
+**计数（清单 D，2026-11-18 全量）**：82 条 = P1×1（D1）+ P2×12（D2~D13）+ P3×37（D14~D50）+ P4×32（D51~D82）。其中「待验证」14 条：D10/D13/D17/D18/D25/D27/D35/D39/D63/D70/D73/D76/D79/D81。**建议处置序**：D1（P1）→ 亲验 P2（D6/D7/D9/D11）→ 其余 P2 → P3 按模块顺手 → P4 触达即修。D36/D37/D38 同属下载链路可一并改；D31/D32/D33/D34 同属 debug_views/peripherals 面板可一并改；D47/D50/D78/D82 同属固定等待 flaky 族可一并治理。
+
+---
+
 ## 3. 缺陷清单 B：逻辑缺陷与设计债务（不是崩溃，是会持续制造 bug 的结构）
 
 | ID | 问题 | 证据 | 后果 | 方向 |
