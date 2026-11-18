@@ -48,4 +48,7 @@ private slots:
     void rtRecordDecodeGatesThreeChecks();
     void rtSlotChoiceHandlesEmptyAndWrap();
     void rtSlotSizeFollowsDensityLetter();
+    // A8：断点自动武装的纯决策真值表
+    void breakpointArmOnlyInterruptsOnAddWhileRunning();
+    void breakpointArmAutoResumeIsExplicitDefaultOff();
 };

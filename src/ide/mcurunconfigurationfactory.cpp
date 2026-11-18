@@ -4,6 +4,7 @@
 #include "mcurunconfigurationfactory.h"
 
 #include "mcurunconfiguration.h"
+#include "breakpoint_armer.h"
 #include "debug_toolbar.h"
 
 #include "executable_locator.h"
@@ -62,93 +63,55 @@ namespace McuPack::Internal {
 // 更深一层：QtC 对 C++ 断点一律发 -break-insert -a -f（await 断点），这类断点
 // 不出现在 gdb.breakpoints() Python 列表里、也不会随 resume 武装，只有符号
 // 事件（load 的 breakpoint_re_set）才会落地——所以会话启动时已存在的断点能
-// 命中，运行中新增的永远不命中。因此监视不能走 gdb.breakpoints()，只能轮询
-// info breakpoints 的文本签名（运行中可用，await 断点以 tracepoint 类型出现）。
-// 方案：发现「目标运行中」签名变化时 interrupt 停下（此刻 pyOCD flush FPB），
-// 在停点把 await 断点的地址逐个落成真断点（gdb.Breakpoint，同步发 Z1 并写入
-// FPB），再延迟继续。延迟继续是必须的：停点回调里立刻 continue & 会让 gdb
-// 吞掉下一个 *stopped 应答（真机实测）。0.5s 内用户手动暂停的话仍会续跑，
-// 属可接受边角。made 集合防止重复落地址；删除再重建同一地址的断点不重武装，
-// 属已知边角。J-Link/OpenOCD 在 RSP 层直接写比较器，无此问题，只对 pyOCD 注入。
+// 命中，运行中新增的永远不命中。
+//
+// A8（2026-11-18）重构后的职责分工：
+//   · 「何时该停目标」——交给 IDE 侧 McuBreakpointArmer：它监听 QtC 断点
+//     model 的 rowsInserted，只在「会话在跑 + 目标全速 + 新增断点」时经
+//     DebuggerEngine::handleExecInterrupt() 主动停一次。取代旧版每 300ms
+//     轮询 info breakpoints 签名 + gdb.execute("interrupt")（真机确认会闪停）。
+//   · 「停点把 await 断点落成真断点」——仍由本脚本的 gdb.events.stop hook 做：
+//     扫描 info breakpoints 的 tracepoint 地址，逐个 gdb.Breakpoint("*addr")
+//     同步写 FPB。这一步只能 gdb Python 做（C++ 无法写 FPB），必须保留。
+//   · 「停点后是否续跑」——不再无条件 0.5s continue（旧版会顶掉用户手动
+//     暂停），完全交给 IDE 侧按显式策略（autoResume，默认关）在 C++ 执行。
+// 结论：本脚本现在只有 stop hook，无定时器、无主动 interrupt、无自动续跑。
+// made 集合防止同一地址重复落断点；删除再重建同一地址不重武装属已知边角。
+// J-Link/OpenOCD 在 RSP 层直接写比较器，无此问题，只对 pyOCD 注入。
 const char kBreakpointArmScript[] = R"MCUPACK(import gdb
 import re
-import threading
 
-_TICK_MS = 300
 _BP_LINE = re.compile(
     r"^\s*(\d+)\s+(tracepoint|breakpoint|hw-breakpoint)\s+(keep|del)\s+([yn])\s+(\S+)\s*(.*)")
 
 
 class _BpArmWatcher(object):
     def __init__(self):
-        self.seen = None
-        self.armed = False
         self.made = set()
         gdb.events.stop.connect(self._on_stop)
-        self._schedule()
 
-    def _schedule(self):
-        timer = threading.Timer(_TICK_MS / 1000.0, self._on_timer)
-        timer.daemon = True
-        timer.start()
-
-    def _on_timer(self):
-        # 线程安全桥接：这里只允许 gdb.post_event，不许直接调 gdb API
-        try:
-            gdb.post_event(self._tick)
-        except Exception:
-            return
-        self._schedule()
-
-    def _snapshot(self):
-        # 运行中唯一可用的断点清单来源；返回(签名, await 断点地址列表)
+    def _pending_addrs(self):
+        # 停点扫描 await 断点地址：tracepoint 类型、地址已落地(0x 开头)。
+        # 真断点(breakpoint/hw-breakpoint)不碰，避免同一地址重复武装。
         try:
             out = gdb.execute("info breakpoints", to_string=True)
         except Exception:
-            return None, []
-        sig = set()
-        pending_addrs = []
+            return []
+        addrs = []
         for line in out.splitlines():
             m = _BP_LINE.match(line)
             if not m:
                 continue
-            sig.add(m.group(0).strip())
             addr = m.group(5)
-            # -break-insert -a 的 await 断点在 info breakpoints 里显示为
-            # tracepoint 类型：没有地址落地、不发 Z1，需要停点落成真断点。
-            # 真断点(breakpoint/hw-breakpoint)不碰，避免同一地址重复武装
             if m.group(2) == "tracepoint" and addr.lower().startswith("0x"):
-                pending_addrs.append(addr)
-        return sig, pending_addrs
-
-    def _is_running(self):
-        try:
-            thr = gdb.selected_thread()
-            return thr is not None and not thr.is_stopped()
-        except Exception:
-            return False
-
-    def _tick(self):
-        if self.armed:
-            return
-        sig, addrs = self._snapshot()
-        if sig is None or self.seen is None or sig == self.seen or not self._is_running():
-            self.seen = sig
-            return
-        self.seen = sig
-        self.armed = True
-        try:
-            gdb.execute("interrupt")
-        except Exception:
-            self.armed = False
+                addrs.append(addr)
+        return addrs
 
     def _on_stop(self, event):
-        if not self.armed:
-            return
-        self.armed = False
+        # 任何停点（IDE armer 主动停 / 用户手动暂停 / 断点命中）都尝试把
+        # 尚未武装的 await 断点落成真断点。不再 interrupt、不再自动 continue。
         try:
-            sig, addrs = self._snapshot()
-            for addr in addrs:
+            for addr in self._pending_addrs():
                 if addr in self.made:
                     continue
                 self.made.add(addr)
@@ -156,21 +119,6 @@ class _BpArmWatcher(object):
                     gdb.Breakpoint("*" + addr, gdb.BP_BREAKPOINT)
                 except Exception:
                     pass
-            self.seen = sig
-        except Exception:
-            pass
-        # 立刻 continue & 会吞掉下一个 *stopped 应答（真机实测），延迟续跑
-        threading.Timer(0.5, self._delayed_continue).start()
-
-    def _delayed_continue(self):
-        try:
-            gdb.post_event(self._do_continue)
-        except Exception:
-            pass
-
-    def _do_continue(self):
-        try:
-            gdb.execute("continue &")
         except Exception:
             pass
 
@@ -800,6 +748,17 @@ void registerRunWorkerFactories()
     // RunWorkerFactory 构造即自注册进 RunControl 的工厂表，保持实例存活即可
     static McuRunWorkerFactory theFactory;
     static McuDebugWorkerFactory theDebugFactory;
+
+    // A8：断点自动武装适配器常驻，跟随 EngineManager 的当前 engine 切换绑定。
+    // autoResume 是显式策略，默认关——用户手动暂停绝不被顶掉；只有显式把
+    // McuPack/Debug/autoResumeAfterArm 设为 true 才在停点武装后自动续跑。
+    static McuPack::Ide::McuBreakpointArmer theArmer;
+    const bool autoResume = Core::ICore::settings()
+                                ->value(Utils::keyFromString(
+                                            QStringLiteral("McuPack/Debug/autoResumeAfterArm")),
+                                        false)
+                                .toBool();
+    theArmer.setAutoResume(autoResume);
 }
 
 } // namespace McuPack::Internal

@@ -6,6 +6,7 @@
 
 #include "test_domain.h"
 
+#include "breakpoint_arm.h"
 #include "header_irqs.h"
 #include "ld_script_builder.h"
 #include "partitions.h"
@@ -1350,6 +1351,42 @@ void DomainTests::partitionPageAlignmentFollowsDevice()
                            {QStringLiteral("PARAM"), PartitionKind::Param, 0x0807F000, 0x400}};
     f4Layout.activeImage = QStringLiteral("APP");
     QVERIFY2(PartitionLayoutValidator::validate(f4Layout, f4, &err), qPrintable(err));
+}
+
+void DomainTests::breakpointArmOnlyInterruptsOnAddWhileRunning()
+{
+    // 完整的触发四元组才主动停；缺任一条件都不碰运行中的目标
+    const ArmInput full{true, true, true, true, false};
+    const ArmDecision yes = decideArm(full);
+    QVERIFY(yes.interruptTarget);
+    QVERIFY(!yes.resumeAfterArm);   // 默认关：不自动续跑
+
+    // 目标没在跑（本来停着）→ 不动
+    QVERIFY(!decideArm(ArmInput{true, false, true, true, false}).interruptTarget);
+    // 会话未起 → 不动
+    QVERIFY(!decideArm(ArmInput{false, true, true, true, false}).interruptTarget);
+    // 删除/禁用/更新（非新增）→ 不动
+    QVERIFY(!decideArm(ArmInput{true, true, false, true, false}).interruptTarget);
+    // 非 C++ 断点（watchpoint/汇编地址断点等）→ 不动
+    QVERIFY(!decideArm(ArmInput{true, true, true, false, false}).interruptTarget);
+}
+
+void DomainTests::breakpointArmAutoResumeIsExplicitDefaultOff()
+{
+    // 即使触发了 interrupt，autoResume 关 → 永不自动续跑（用户手动暂停不被顶掉）
+    const ArmDecision off = decideArm(ArmInput{true, true, true, true, false});
+    QVERIFY(off.interruptTarget);
+    QVERIFY(!off.resumeAfterArm);
+
+    // 显式开 → 只在确实 interrupt 的前提下才续跑
+    const ArmDecision on = decideArm(ArmInput{true, true, true, true, true});
+    QVERIFY(on.interruptTarget);
+    QVERIFY(on.resumeAfterArm);
+
+    // 没触发 interrupt 时，即便 autoResume 开也不续跑（不能凭空把停着的目标跑起来）
+    const ArmDecision noStop = decideArm(ArmInput{true, false, true, true, true});
+    QVERIFY(!noStop.interruptTarget);
+    QVERIFY(!noStop.resumeAfterArm);
 }
 
 QTEST_MAIN(DomainTests)

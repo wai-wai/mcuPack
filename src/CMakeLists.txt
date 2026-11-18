@@ -27,6 +27,8 @@ add_library(mcupack_domain STATIC
   # v2.56 M70-③：运行期表记录拼装/解码与槽选择（OTA 第一期纯函数）
   domain/rt_table.h
   domain/rt_table.cpp
+  # A8：断点自动武装的纯决策规则（header-only，真值表可离线单测）
+  domain/breakpoint_arm.h
   domain/toolchain_profile.h
   domain/toolchain_profile.cpp
   # M58：内核/系列档案（时钟树、GPIO、printf 串口方案从生成器搬进档案）
@@ -235,6 +237,9 @@ add_library(mcupack_ide STATIC
   ide/mcurunconfiguration.cpp
   ide/mcurunconfigurationfactory.h
   ide/mcurunconfigurationfactory.cpp
+  # A8：pyOCD 运行中新增断点的自动武装适配器（事件驱动替代 gdb 轮询）
+  ide/breakpoint_armer.h
+  ide/breakpoint_armer.cpp
   # v2.32：向导工厂搬进 ide（BaseFileWizardFactory 是 IDE 类型）
   ide/wizard_factory/wizard_factory_adapter.h
   ide/wizard_factory/wizard_factory_adapter.cpp
