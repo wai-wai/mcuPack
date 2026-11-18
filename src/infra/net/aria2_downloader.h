@@ -28,6 +28,8 @@
 #include <QUrl>
 #include <QVector>
 
+#include <atomic>
+
 class QJsonArray;
 class QNetworkAccessManager;
 class QProcess;
@@ -57,7 +59,7 @@ public:
     // 多源下载：urls[0] 官方，其余镜像；destPath 决定目录与文件名
     void download(const QVector<QUrl> &urls, const QString &destPath);
 
-    // 可从其它线程调用
+    // 可从其它线程调用。D13：标志原子写，stopProcess/emit finished 排队回所属线程
     void cancel();
 
     // 探测可用性：显式路径 → <toolsRoot>/sdk/aria2/aria2c.exe → PATH；找不到返回空串
@@ -85,6 +87,8 @@ private:
     void startCli(const QVector<QUrl> &urls, const QString &destPath);
     void finish(const QString &error);
 
+    void cancelNow();   // D13：cancel() 排队到所属线程后真正杀进程/收尾的槽
+
     Options m_options;
     QProcess *m_proc = nullptr;
     QNetworkAccessManager *m_nam = nullptr;
@@ -96,7 +100,7 @@ private:
     int m_rpcTries = 0;           // addUri 就绪探测次数
     int m_pollTries = 0;          // tellStatus 连续失败次数（进程还活着就容忍抖动）
     bool m_running = false;
-    bool m_cancelRequested = false;
+    std::atomic_bool m_cancelRequested{false};   // D13：跨线程写、所属线程读
     bool m_cliMode = false;
     bool m_done = false;
     QVector<QUrl> m_urls;

@@ -223,6 +223,7 @@ private slots:
     void aria2CliFallbackCutsRpcTraffic();   // D11
     void windowLogOpensPerAppendWithRotation();   // D9
     void ciSmokeRunsInsideBuildScript();   // D12
+    void downloaderCancelQueuesToOwnThread();   // D13
 
 private:
     QString repoRoot() const;
@@ -471,6 +472,34 @@ void TestLayering::ciSmokeRunsInsideBuildScript()
     const QString script = QString::fromUtf8(ps1.readAll());
     QVERIFY2(script.contains(QStringLiteral("mcupack_packs")),
              "D12：冒烟必须并入 build.ps1 -Test（该进程内 PATH 已注入 Qt bin）");
+}
+
+void TestLayering::downloaderCancelQueuesToOwnThread()
+{
+    // D13（2026-11-18）：两个下载器的头文件都宣称「cancel() 可从其它线程调用」，
+    // 实现却直接在调用线程 abort()/terminate()/kill()——QObject 方法不许异线程
+    // 直接调。契约要兑现：标志原子写 + invokeMethod(QueuedConnection) 回所属线程。
+    for (const QString &rel : { QStringLiteral("/src/infra/net/pack_downloader.h"),
+                                QStringLiteral("/src/infra/net/aria2_downloader.h") }) {
+        QFile f(repoRoot() + rel);
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), qPrintable(QStringLiteral("读不到 ") + rel));
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("std::atomic_bool m_cancelRequested")),
+                 "D13：取消标志必须原子化（跨线程写、所属线程读）");
+    }
+    for (const QString &rel : { QStringLiteral("/src/infra/net/pack_downloader.cpp"),
+                                QStringLiteral("/src/infra/net/aria2_downloader.cpp") }) {
+        QFile f(repoRoot() + rel);
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), qPrintable(QStringLiteral("读不到 ") + rel));
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("QMetaObject::invokeMethod(this,")),
+                 "D13：cancel() 必须把 QObject 操作排队回所属线程");
+        QVERIFY2(code.contains(QStringLiteral("void ") + (rel.contains(QStringLiteral("pack"))
+                                                               ? QStringLiteral("PackDownloader")
+                                                               : QStringLiteral("Aria2Downloader"))
+                                + QStringLiteral("::cancelNow()")),
+                 "D13：真正执行取消的 cancelNow 必须在所属线程跑");
+    }
 }
 
 QTEST_GUILESS_MAIN(TestLayering)

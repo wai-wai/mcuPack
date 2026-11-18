@@ -336,6 +336,7 @@
 | D12 | CI 冒烟步骤在父 shell 直接跑 `mcupack_packs.exe`，而 Qt DLL PATH 只注入在 build.ps1 进程内已消失 → 自有 runner 上 0xC0000135 恒红 | `.workflow/MasterPipeline.yml:61` + `build.ps1:126` | 冒烟前补 `set PATH=%MCUPACK_QT_ROOT%\bin;%PATH%`；或把冒烟并入 build.ps1 内部 |
 > **D12 已修复（2026-11-18）**：冒烟并入 `build.ps1 -Test`（ctest 后执行，该进程内 PATH 已注入 Qt bin），`MasterPipeline.yml` 父 shell 移除该步；`test_layering::ciSmokeRunsInsideBuildScripts()` 源码级护栏（yml 不得出现 `mcupack_packs.exe`、build.ps1 必须含冒烟）；门禁实测：冒烟步真跑通过（mini-f1.pack 可用 1/1）+ ctest 24/24 + 交叉编译 20/20。
 | D13 | 下载器 cancel() 宣称可跨线程调用，实现却直接在调用线程 abort()/terminate()/kill() QObject 方法（非线程安全）（待验证：取决于实际调用线程） | `infra/pack_downloader/pack_downloader.cpp:480-489`、`aria2_downloader.cpp:152-176` | 只置原子标志 + invokeMethod(QueuedConnection) 回所属线程执行 |
+> **D13 已修复（2026-11-18）**：验证结论 = cancel() 当前全仓零调用方（UI/任务链均未接取消），属"契约与实现不符"的未来隐患而非现行 bug；按最小代价兑现契约——两个下载器 `m_cancelRequested` 改 `std::atomic_bool`，cancel() 只置标志 + `QMetaObject::invokeMethod(QueuedConnection)` 排队回所属线程执行 abort/stopProcess/emit finished（cancelNow 槽）；`test_layering::downloaderCancelQueuesToOwnThread()` 源码级护栏；门禁 ctest 24/24 + 交叉编译 20/20。
 
 ### D · P3（37 条，紧凑表）
 

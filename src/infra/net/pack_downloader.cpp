@@ -479,7 +479,16 @@ void PackDownloader::settle(const QString &error)
 
 void PackDownloader::cancel()
 {
+    // D13（2026-11-18）：头文件宣称「可从其它线程调用」，就得兑现——
+    // m_cancelRequested 原子写（跨线程可见），abort() 等 QObject 操作不许从
+    // 异线程直接调（QNetworkReply 属于本对象线程），排队回所属线程执行。
+    // 调用方都在 QEventLoop 里等 finished，排队不影响取消语义。
     m_cancelRequested = true;
+    QMetaObject::invokeMethod(this, &PackDownloader::cancelNow, Qt::QueuedConnection);
+}
+
+void PackDownloader::cancelNow()
+{
     if (m_reply)
         m_reply->abort();
     for (Part &p : m_parts) {

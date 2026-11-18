@@ -157,7 +157,16 @@ void Aria2Downloader::download(const QVector<QUrl> &urls, const QString &destPat
 
 void Aria2Downloader::cancel()
 {
+    // D13（2026-11-18）：同 PackDownloader——「可从其它线程调用」要兑现。
+    // 标志原子写；stopProcess()（terminate/waitForFinished/kill）与 emit
+    // finished 都涉及本对象线程的状态，排队回所属线程执行（调用方在
+    // QEventLoop 里等 finished，排队不影响取消语义）。
     m_cancelRequested = true;
+    QMetaObject::invokeMethod(this, &Aria2Downloader::cancelNow, Qt::QueuedConnection);
+}
+
+void Aria2Downloader::cancelNow()
+{
     stopProcess();
     if (m_running && !m_done) {
         m_done = true;

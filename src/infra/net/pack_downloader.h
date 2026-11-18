@@ -30,6 +30,8 @@
 #include <QUrl>
 #include <QVector>
 
+#include <atomic>
+
 class QNetworkAccessManager;
 class QNetworkReply;
 class QSaveFile;
@@ -63,7 +65,8 @@ public:
     // §6.8.2 降级链：按 urls 顺序逐源尝试，全部失败才 finished 报错
     void downloadUrls(const QVector<QUrl> &urls, const QString &destPath);
 
-    // 可从其它线程调用：请求取消（finished 会带「已取消」错误回来）
+    // 可从其它线程调用：请求取消（finished 会带「已取消」错误回来）。
+    // D13：实现兑现契约——标志原子写，abort 等 QObject 操作排队回所属线程。
     void cancel();
 
     // §6.8.5：https-only 的唯一判定入口，供 UI 预检与测试复用
@@ -85,6 +88,7 @@ private:
     void onSingleFinished();
     bool tryNextSource(const QString &reason);   // 还有下一源返回 true（已启动）
     void settle(const QString &error);
+    void cancelNow();   // D13：cancel() 排队到所属线程后真正执行 abort 的槽
 
     // ---- 双连接 Range ----
     struct Part
@@ -112,7 +116,7 @@ private:
     QString m_destPath;
     qint64 m_received = 0;             // 单连接累计
     int m_attempt = 0;                 // 当前源已尝试次数（含当前）
-    bool m_cancelRequested = false;
+    std::atomic_bool m_cancelRequested{false};   // D13：跨线程写、所属线程读
     bool m_sizeCapHit = false;         // 上限超规主动断开——不可重试
     bool m_running = false;
     bool m_upgradeChecked = false;     // 本源是否已做过「升级双连接」判定
