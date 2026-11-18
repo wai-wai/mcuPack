@@ -145,6 +145,12 @@ void Aria2Downloader::download(const QVector<QUrl> &urls, const QString &destPat
     m_cliMode = false;
     m_done = false;
     m_running = true;
+    // D11：上一轮（或 cancel 后）残留的轮询定时器清掉，避免双轮询
+    if (m_pollTimer) {
+        m_pollTimer->stop();
+        m_pollTimer->deleteLater();
+        m_pollTimer = nullptr;
+    }
     m_nam = new QNetworkAccessManager(this);
     startRpc(urls, destPath);
 }
@@ -237,6 +243,11 @@ void Aria2Downloader::startRpc(const QVector<QUrl> &urls, const QString &destPat
 
 void Aria2Downloader::rpcCall(const QString &method, const QJsonArray &params)
 {
+    // D11：转 CLI 后 RPC 侧一切残留（addUri 300ms 重试链、tellStatus 500ms 轮询）
+    // 一律静默——继续打已死的 RPC 端点只会在 m_pollTries>10 时触发 rpcFailed，
+    // 把健康的 CLI 下载杀掉，调用方再回退 QtDownloader 重下。
+    if (m_done || !m_running || m_cliMode)
+        return;
     QJsonObject body;
     body.insert(QStringLiteral("jsonrpc"), QStringLiteral("2.0"));
     body.insert(QStringLiteral("id"), QStringLiteral("mcupack"));
@@ -246,7 +257,7 @@ void Aria2Downloader::rpcCall(const QString &method, const QJsonArray &params)
     QNetworkReply *reply = m_nam->post(rpcRequest(m_port), QJsonDocument(body).toJson());
     connect(reply, &QNetworkReply::finished, this, [this, reply, method] {
         reply->deleteLater();
-        if (m_done || !m_running)
+        if (m_done || !m_running || m_cliMode)   // D11：CLI 模式下在途回复一律丢弃
             return;
         if (reply->error() != QNetworkReply::NoError) {
             if (m_gid.isEmpty() && method == QLatin1String("aria2.addUri")) {
@@ -293,10 +304,10 @@ void Aria2Downloader::rpcCall(const QString &method, const QJsonArray &params)
                 rpcFailed(QStringLiteral("aria2 未返回 gid"));
                 return;
             }
-            // 就绪 → 开始轮询
-            QTimer *timer = new QTimer(this);
-            connect(timer, &QTimer::timeout, this, &Aria2Downloader::pollStatus);
-            timer->start(500);
+            // 就绪 → 开始轮询（D11：存成员句柄，转 CLI / 析构时必须停掉）
+            m_pollTimer = new QTimer(this);
+            connect(m_pollTimer, &QTimer::timeout, this, &Aria2Downloader::pollStatus);
+            m_pollTimer->start(500);
             return;
         }
         if (method == QLatin1String("aria2.tellStatus")) {
@@ -357,6 +368,17 @@ void Aria2Downloader::rpcFailed(const QString &why)
 void Aria2Downloader::startCli(const QVector<QUrl> &urls, const QString &destPath)
 {
     m_cliMode = true;
+    // D11：斩断 RPC 侧一切残留——500ms 轮询定时器与 gid 必须清掉，否则残留
+    // 轮询对已死的 RPC 端点继续 tellStatus，~5s 后 m_pollTries>10 触发
+    // rpcFailed → stopProcess() 杀死刚起步的健康 CLI 下载。
+    if (m_pollTimer) {
+        m_pollTimer->stop();
+        m_pollTimer->deleteLater();
+        m_pollTimer = nullptr;
+    }
+    m_gid.clear();
+    m_pollTries = 0;
+    m_rpcTries = 0;
     const QString exe = resolveAria2Executable(m_options.aria2Path, m_options.toolsRoot);
     if (exe.isEmpty()) {
         m_done = true;

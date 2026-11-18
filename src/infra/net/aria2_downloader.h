@@ -31,6 +31,7 @@
 class QJsonArray;
 class QNetworkAccessManager;
 class QProcess;
+class QTimer;
 
 namespace McuPack::Infra {
 
@@ -87,6 +88,7 @@ private:
     Options m_options;
     QProcess *m_proc = nullptr;
     QNetworkAccessManager *m_nam = nullptr;
+    QTimer *m_pollTimer = nullptr;   // tellStatus 轮询（D11：转 CLI 必须停掉）
     QString m_destPath;
     QString m_secret;
     int m_port = 0;

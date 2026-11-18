@@ -220,6 +220,7 @@ private slots:
     void pluginEntryStaysAssemblyOnly();
     void generatorStartsNoProcess();   // A9
     void kitSetupAdoptionIsBounded();  // A15/A16
+    void aria2CliFallbackCutsRpcTraffic();   // D11
 
 private:
     QString repoRoot() const;
@@ -405,6 +406,35 @@ void TestLayering::kitSetupAdoptionIsBounded()
              "A16：解析等待必须有上限判断");
     QVERIFY2(code.contains(QStringLiteral("kMaxWaitMs = 15000")),
              "A16：解析等待上限应明确写在源码里");
+}
+
+void TestLayering::aria2CliFallbackCutsRpcTraffic()
+{
+    // D11（2026-11-18）：RPC→CLI 降级后，RPC 侧一切残留（500ms tellStatus 轮询
+    // 定时器、gid、addUri 300ms 重试链）必须被斩断——否则残留轮询对已死的 RPC
+    // 端点继续打，~5s 后 m_pollTries>10 触发 rpcFailed → stopProcess() 杀死
+    // 刚起步的健康 CLI 下载，调用方再回退 QtDownloader 重下。
+    QFile f(repoRoot() + QStringLiteral("/src/infra/net/aria2_downloader.cpp"));
+    QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 aria2 下载器源码");
+    const QString code = QString::fromUtf8(f.readAll());
+
+    // ① 转 CLI 时停轮询定时器、清 gid（pollStatus 的 gid 空守卫随之生效）
+    QVERIFY2(code.contains(QStringLiteral("m_pollTimer->stop()")),
+             "D11：startCli 必须停掉 tellStatus 轮询定时器");
+    QVERIFY2(code.contains(QStringLiteral("m_pollTimer->deleteLater()")),
+             "D11：轮询定时器要释放，防复用泄漏");
+    QVERIFY2(code.contains(QStringLiteral("m_gid.clear()")),
+             "D11：转 CLI 必须清 gid（残留轮询的守卫与在途回复都靠它）");
+
+    // ② rpcCall 入口与在途回复都要有 m_cliMode 闸门（addUri 重试链 / 残留轮询静默）
+    QVERIFY2(code.contains(QStringLiteral("if (m_done || !m_running || m_cliMode)")),
+             "D11：rpcCall 入口必须拒掉 CLI 模式下的 RPC 流量");
+    QVERIFY2(code.contains(QStringLiteral("m_done || !m_running || m_cliMode)   // D11")),
+             "D11：在途回复也要丢弃（CLI 模式下 RPC 响应不得再驱动状态机）");
+
+    // ③ download() 复位要清旧轮询定时器，避免上一轮残留与新定时器双轮询
+    QVERIFY2(code.contains(QStringLiteral("m_pollTimer = nullptr")),
+             "D11：轮询定时器句柄必须复位");
 }
 
 QTEST_GUILESS_MAIN(TestLayering)
