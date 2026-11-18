@@ -256,6 +256,24 @@ public:
         attach();
     }
 
+    // D32：dock 跨会话常驻复用，寄存器清单必须跟当前工程的 -mcpu 自治——
+    // 首次 F5 是 cortex-m3、下次调 m4 工程时要出现 s0~s31/fpscr，反向要撤掉。
+    // cpu 没变就不动（避免无谓的行重建 + watch 重挂）。
+    void updateCpu(const QString &cpu)
+    {
+        const QStringList names = coreRegisterNames(cpu);
+        if (names == m_regNames)
+            return;
+        m_regNames = names;
+        m_iname.clear();
+        m_exp.clear();
+        disconnect(m_modelUpdateConn);
+        disconnect(m_modelResetConn);
+        m_connectedModel.clear();
+        buildRows();
+        attach();
+    }
+
     Debugger::Internal::DebuggerEngine *boundEngine() const override { return m_engine.data(); }
 
 private:
@@ -441,8 +459,16 @@ void createDebugViews(QObject *sessionOwner, const QString &cpu)
     for (const ViewSpec &spec : kViewSpecs) {
         const QString name = QLatin1String(spec.name);
         QDockWidget *dock = ensureMcuDock(name, QString::fromUtf8(spec.title));
-        if (!dock || dock->widget())
+        if (!dock)
             continue;
+        // D32：dock 跨会话常驻——已有寄存器视图要跟当前工程 -mcpu 自治
+        // （cpu 变了就地重建清单），不能沿用首次 F5 固化的行集。
+        // 其它已有内容（外设 dock 的占位 QLabel 等）保持原样跳过。
+        if (QWidget *existing = dock->widget()) {
+            if (auto *regs = qobject_cast<RegistersViewWidget *>(existing))
+                regs->updateCpu(cpu);
+            continue;
+        }
         // 寄存器视图走 watch 通道镜像（reloadRegisters 被原生 dock 可见性门控，
         // registerHandler 模型永远空，见 RegistersViewWidget 头注）
         DebugViewBase *widget = nullptr;

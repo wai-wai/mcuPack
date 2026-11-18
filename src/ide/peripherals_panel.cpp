@@ -900,9 +900,19 @@ void applyGlobalValueFormat(bool hex)
                     idx.parent().data(Debugger::LocalsINameRole).toString();
                 // 外设行及其 [k] 子行都不参与 hex/dec 切换（用户要求只管变量+观察）
                 if (!isRootIName(iname) && !skip.contains(iname)
-                    && !skip.contains(parentIname))
+                    && !skip.contains(parentIname)) {
+                    // D33：WatchModel 对 IndividualFormatRole 的每次 setData 都会
+                    // 同步触发一次 engine->updateLocals（一轮 gdb 往返）——N 行 =
+                    // N 次。格式已一致的行直接跳过，把重复切换（含来回切）的
+                    // 往返风暴压到 0；首次切换仍受 QtC 单行 API 限制（无批量
+                    // 通道），如实保留为已知限制。
+                    const QVariant current =
+                        idx.data(Debugger::LocalsIndividualFormatRole);
+                    if (current.isValid() && current.toInt() == format)
+                        continue;
                     model->setData(idx, QVariant(format),
                                    Debugger::LocalsIndividualFormatRole);
+                }
                 if (depth > 0)
                     scan(idx, depth - 1);   // 顶层容器 + 条目 + 条目子项（结构体成员）
             }

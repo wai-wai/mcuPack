@@ -229,6 +229,7 @@ private slots:
     void p3ThirdBatchGuardSourcePatterns();   // D22/D23/D26/D29
     void threadUiWrapUpGuardSourcePatterns(); // D24/D28 线程/UI 收尾批
     void f5ProbeFallbackGuardSourcePatterns(); // D30 F5 探针兜底只扫 pyOCD + 短超时
+    void debugViewsAutonomyGuardSourcePatterns(); // D32/D33 寄存器清单自治 + 格式 setData 闸门
 
 private:
     QString repoRoot() const;
@@ -716,6 +717,34 @@ void TestLayering::f5ProbeFallbackGuardSourcePatterns()
                  "D30：探针兜底必须过滤成只扫 pyOCD 后端");
         QVERIFY2(code.contains(QStringLiteral("timeoutMs = 8000")),
                  "D30：F5 探针兜底超时必须收到 8s（默认 20s 是给设置页显式诊断的）");
+    }
+}
+
+void TestLayering::debugViewsAutonomyGuardSourcePatterns()
+{
+    // D32：寄存器视图的清单必须跟当前工程 -mcpu 自治——dock 跨会话常驻，
+    // 已有 widget 不得直接跳过，cpu 变了要就地重建（updateCpu）
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/ide/debug_views.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
+                 "读不到 debug_views.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("void updateCpu(const QString &cpu)")),
+                 "D32：RegistersViewWidget 必须有 updateCpu（跨会话 cpu 自治）");
+        QVERIFY2(code.contains(QStringLiteral("regs->updateCpu(cpu)")),
+                 "D32：createDebugViews 复用 dock 时必须调 updateCpu");
+        QVERIFY2(code.contains(QStringLiteral("qobject_cast<RegistersViewWidget *>(existing)")),
+                 "D32：复用分支必须 qobject_cast 判别寄存器视图，其它已有内容照常跳过");
+    }
+    // D33：hex/dec 全局切换不得对格式已一致的行 setData（每行 setData = 一次
+    // gdb updateLocals 往返）
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/ide/peripherals_panel.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
+                 "读不到 peripherals_panel.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("current.toInt() == format")),
+                 "D33：applyGlobalValueFormat 必须先比对现有格式再 setData");
     }
 }
 
