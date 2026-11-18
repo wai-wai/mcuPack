@@ -469,7 +469,12 @@ void PartitionPage::addRowAt(int row, const QString &name, Domain::PartitionKind
     // （relayoutFrom 指错行 → 满布局钳错行、「改了弹回」，L4 实测）。
     // 点击容量框同时选中所在行（FocusIn eventFilter），上移/下移与高亮一致。
     connect(sizeBox, &QSpinBox::valueChanged, this, [this, sizeBox](int) {
-        relayoutFrom(rowOfWidget(sizeBox));
+        // D63：用户主动改了大小，载入时的非整 KB 警告就过时了——清掉
+        const int row = rowOfWidget(sizeBox);
+        if (row >= 0)
+            if (auto *nameItem = m_table->item(row, 0))
+                m_nonKbPartitions.removeAll(nameItem->text());
+        relayoutFrom(row);
     });
     sizeBox->installEventFilter(this);
     // 真正接收键盘焦点的是内部 QLineEdit（lineEdit() 是 protected，findChild 取）
@@ -673,9 +678,15 @@ void PartitionPage::loadLayout(const Domain::PartitionLayout &layout,
         m_table->setRowCount(0);
     }
     // 页面的数据模型是 KB 粒度（大小旋钮、预设、collectLayout 都是 KB）——
-    // 生成工程经校验器的 512 对齐 + 预设/旋钮只产整 KB，这里整除安全
-    for (const auto &p : layout.partitions)
+    // 生成工程经校验器的 512 对齐 + 预设/旋钮只产整 KB。D63：历史存档可能
+    // 是 512 粒度（手改 JSON / 旧版生成），整除截断曾静默缩界——记下分区名，
+    // refreshState 在状态行明示「保存将缩界」。
+    m_nonKbPartitions.clear();
+    for (const auto &p : layout.partitions) {
+        if (p.size % 1024u != 0)
+            m_nonKbPartitions << p.name;
         addRow(p.name, p.kind, p.start, p.size / 1024u);
+    }
     // 行序 = 地址序（relayoutFrom 的重排基准）：历史工程存档的分区数组顺序
     // 不保证按地址排列，这里按起始地址归一化，一次到位
     {
@@ -1153,6 +1164,16 @@ void PartitionPage::refreshState()
                              .arg(total / 1024)
                              .arg(m_device.codeSizeBytes() / 1024)
                              .arg(layout.activeImage));
+    }
+    // D63：非整 KB 分区明示缩界后果（页面按 KB 模型只能截断显示；保存即缩界，
+    // 请重新生成分区工程或手动改回整 KB）
+    if (!m_nonKbPartitions.isEmpty()) {
+        m_state->setText(m_state->text() + QStringLiteral("\n⚠ 分区 %1 载入时大小不足整 KB，"
+                                                         "已按 KB 取整显示——保存将缩界。")
+                             .arg(m_nonKbPartitions.join(QStringLiteral("、"))));
+        m_state->setStyleSheet(QStringLiteral("color:#b8860b;"));
+        emit completeChanged();
+        return;
     }
     m_state->setStyleSheet(QStringLiteral("color:#1e8449;"));
     emit completeChanged();

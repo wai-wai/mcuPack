@@ -354,9 +354,9 @@
 | D22 | SVD decodeNumeric 只认十/十六进制，`1k/4k/0b/#` 静默返 0 且无 ok 传播，寄存器地址/bitOffset 全错无提示 | `svd_parser.cpp:19-26,70-72,90` |
 | D23 | PackStoreTask 无取消通道：run() 不检查 interruption，退出 20s 卡死后对 QEventLoop 线程 unsafe terminate | `pack_store_task.cpp:26-29,31-138` + `thread_stop.cpp:17-24` |
 | D24 | InstalledPacks::upsert 读改写无锁 + 缓存同名文件互踩：并发安装覆盖登记/sha256 对半截文件计算 | `installed_packs.cpp:96-111` + `pack_store_task.cpp:46-49` |
-| D25 | `upgrade_project_structure` 读 partitions.c 失败 err 被吞，分区工程可能误判 SingleApp 走错升级路径（待验证：升级会重写文件，实际损害待核） | `upgrade_project_structure.cpp:89-98` |
+| D25 | `upgrade_project_structure` 读 partitions.c 失败 err 被吞，分区工程可能误判 SingleApp 走错升级路径（待验证：升级会重写文件，实际损害待核） | `upgrade_project_structure.cpp:89-98` | **已修复（2026-11-18）**：读失败/解析失败不再吞错——`readText`/`parseGeneratedPartitionTable` 返回 err 即设 `f.error` 拦停（fail-safe：坏证据下不做自动迁移，避免 PartitionedSingle 误判 SingleApp）；空文件仍按无表处理；test_layering 护栏 |
 | D26 | OTA startUpdate 不校验检测后输入时效：检测后换工程目录按旧基址烧写，跨工程错地址（硬件安全隐患） | `ota_update_dialog.cpp:376-392` |
-| D27 | tool_center 网络请求同步 finished 嵌套 EventLoop 永不退出风险（pack_store 已用 QueuedConnection 防同款，此处缺）（待验证） | `tool_center_dialog.cpp:128-131` |
+| D27 | tool_center 网络请求同步 finished 嵌套 EventLoop 永不退出风险（pack_store 已用 QueuedConnection 防同款，此处缺）（待验证） | `tool_center_dialog.cpp:128-131` | **已修复（2026-11-18）**：queryLatest 的 finished 改 QueuedConnection（本地立即失败时同步发出，直接连接的 quit 在 exec() 前调用而失效→永不退出；与 pack_store_task 同款）；同文件 :249/:275 原本就有，未动；test_layering 护栏 |
 | D28 | 安装任务运行中「关闭」可点：reject→析构→stopThread 强停，残目录 + packsChanged 不发 | `pack_store_dialog.cpp:279-298,304-311` |
 | D29 | 启动镜像下拉以"显示文本"作键（findText/currentText），分区改名后 activeImage 变空串写入布局 | `partition_page.cpp:1042-1060,787` |
 | D30 | pyOCD 全芯片擦除的探针兜底在 F5 调用栈（UI 线程）同步 scanAll 数秒，无响应无进度 | `mcurunconfigurationfactory.cpp:533-549` + `probe_detector.cpp:254-273` |
@@ -371,13 +371,13 @@
 | D39 | supervisor stop() 三段超时后 m_stopping 复位，旧进程迟到 finished 补发 failed，正常 stopped 后又收 failed（待验证：时序） | `debug_server_supervisor.cpp:843-876,811-819` |
 | D40 | pumpOutput 字节层缓冲无上限（v2.69 字节化时丢了旧 QString 版 8KB 截断帽），无换行输出流内存耗尽 | `debug_server_supervisor.cpp:674-686,888-905` |
 | D41 | serial_link 读/写 IO 错自动重连在 open 成功时复位 m_reconnectTried → 坏线无限循环 错→close→open→错 | `serial_link.cpp:51-69,115` |
-| D42 | 分区名可与保留 MEMORY 区名 RAM/RAM2 冲突（validator 不查保留名），生成重名 region 的必失败 ld | `ld_script_builder.cpp:333-342` + `partitions.cpp:28-122` |
+| D42 | 分区名可与保留 MEMORY 区名 RAM/RAM2 冲突（validator 不查保留名），生成重名 region 的必失败 ld | `ld_script_builder.cpp:333-342` + `partitions.cpp:28-122` | **已修复（2026-11-18）**：validator 增保留名检查（upper==RAM/RAM2 fail「保留区名」），校验期拦下而非生成必失败 ld；test_domain +2 用例（RAM / ram2 大小写） |
 | D43 | PackArchive::readExternal 同步 waitForFinished(60000)×最多 5 候选，未 prime 路径上 UI 线程触发即冻结最长分钟级 | `pack_archive.cpp:159-210` + `pack_locator.cpp:51-131` |
 | D44 | vcvars 失败被三层静默吞（短路 set/行过滤/catch{}），根因不可见 | `build.ps1:76-83` + `run-sim.ps1:60-67` |
-| D45 | test_generator 清空 PATH 后失败路径不恢复 → 同进程后续用例连环假红 | `tests/test_generator.cpp:1434-1454` |
+| D45 | test_generator 清空 PATH 后失败路径不恢复 → 同进程后续用例连环假红 | `tests/test_generator.cpp:1434-1454` | **已修复（2026-11-18）**：恢复改 `qScopeGuard` 兜底（QVERIFY 提前 return 也不漏）；test_layering 护栏 |
 | D46 | 循环内嵌 if 断言无"必须命中"守卫：plan 清单缺 partitions.h 时测试静默绿（同文件 762/981 行是正确范式） | `tests/test_usecases.cpp:867-873` |
 | D47 | 负向定时断言依赖墙钟 10ms 窗口（<30ms 才成立），CI 负载波动假红 | `tests/test_serial_pane.cpp:36,242-247` |
-| D48 | 3 处硬编码 `E:/work/mcuPlugin` 兜底路径（环境泄漏进源码，换机指向不存在盘） | `tests/test_usecases.cpp:46`、`test_generator.cpp:56`、`test_pack_locator.cpp:33` |
+| D48 | 3 处硬编码 `E:/work/mcuPlugin` 兜底路径（环境泄漏进源码，换机指向不存在盘） | `tests/test_usecases.cpp:46`、`test_generator.cpp:56`、`test_pack_locator.cpp:33` | **已修复（2026-11-18）**：实际共 6 处（另有 test_packstore/test_upgrade_dialog/test_ota_dialog，后两者连 walk-up 都没有）——全部改 MCUPACK_REPO/walk-up/空兜底，`QDir::fromNativeSeparators` 归一化 env；test_layering 护栏扫 6 文件无残留盘符。顺带暴露并修复真问题：MCUPACK_REPO 反斜杠混 `/` 后缀曾致 dialog 测试假红（旧硬编码正斜杠掩盖） |
 | D49 | i18n 归一化对多 translation 变体/type="vanished" 静默降级（剥 type 属性），当前无命中属潜伏（潜在：变体出现时译文错位挂载不报错） | `tools/i18n_update.py:60-63,85-92` |
 | D50 | test_partition_page 固定 qWait(100) 后做像素几何换算，offscreen 首帧布局慢时偶发假红 | `tests/test_partition_page.cpp:240-242` |
 
@@ -397,7 +397,7 @@
 | D60 | m_received 跨 attempt 不复位：双连失败回退单连后带着陈旧累计值提前 abort | `pack_downloader.cpp:139,344`（对照 :189） | **已修复（2026-11-18）**：startAttempt 复位 `m_received=0`（progress 是每 reply 累计，重试/回退新 reply 从 0 计，readyRead 先于 progress 时陈旧值误触 sizeCap）；retrySingleAfterDual 直调 singleAttempt 的路径同补；test_layering 护栏 |
 | D61 | template_page 默认 HSE 不在预设档位时静默落 8 MHz（如 9MHz 设置显示 8 且不自知） | `template_page.cpp:69-78` |
 | D62 | 分区首行上移/末行下移静默无反馈（与黄字提示口径不一致） | `partition_page.cpp:183-185,193-195` |
-| D63 | loadLayout 对分区大小 KB 整除截断，512B 粒度存档被静默缩界（待验证） | `partition_page.cpp:677-678` |
+| D63 | loadLayout 对分区大小 KB 整除截断，512B 粒度存档被静默缩界（待验证） | `partition_page.cpp:677-678` | **已修复（2026-11-18）**：loadLayout 记录非整 KB 分区名（`m_nonKbPartitions`），refreshState 状态行黄字明示「已按 KB 取整显示——保存将缩界」并照发 completeChanged；用户主动改大小即清警告；test_layering 护栏 |
 | D64 | 完成计数硬编码 `tools.size()-1`，目录条目增删后分母错 | `tool_center_dialog.cpp:163-165` |
 | D65 | fillDevices 冗余 deviceChanged(nullptr) 双发，下游每按键被调两遍（信号抖动） | `pack_device_page.cpp:180-183,243-244` |
 | D66 | serial_pane.h:48 "拥有权归本 widget"注释与实际（link 归插件）矛盾，shutdown 后 widget 的 m_link 悬空窗口 | `serial_pane.h:48` + `serial_pane.cpp:32-184` + `mcupackplugin.cpp:99-107` |

@@ -20,6 +20,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QScopeGuard>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -45,7 +46,7 @@ QString repoRoot()
 {
     const QString env = qEnvironmentVariable("MCUPACK_REPO");
     if (!env.isEmpty())
-        return env;
+        return QDir::fromNativeSeparators(env);
     QDir dir(QCoreApplication::applicationDirPath());
     for (int i = 0; i < 5; ++i) {
         if (QFileInfo::exists(dir.filePath(QStringLiteral("tests/data/packs/mini-f1.pack"))))
@@ -53,7 +54,9 @@ QString repoRoot()
         if (!dir.cdUp())
             break;
     }
-    return QStringLiteral("E:/work/mcuPlugin");
+    // D48：不再兜底写死开发机盘符——空路径让夹具存在性断言给出清晰报错，
+    // 而不是在别人的机器上指向不存在的 E 盘继续跑
+    return {};
 }
 
 // 夹具（46 KB，见 tests/data/README.md）；换真实 pack 临时验证时设 MCUPACK_F1_PACK
@@ -61,7 +64,7 @@ QString f1Pack()
 {
     const QString env = qEnvironmentVariable("MCUPACK_F1_PACK");
     if (!env.isEmpty())
-        return env;
+        return QDir::fromNativeSeparators(env);
     return repoRoot() + QStringLiteral("/tests/data/packs/mini-f1.pack");
 }
 
@@ -69,7 +72,7 @@ QString cmsisInclude()
 {
     const QString env = qEnvironmentVariable("MCUPACK_CMSIS_INCLUDE");
     if (!env.isEmpty())
-        return env;
+        return QDir::fromNativeSeparators(env);
     return repoRoot() + QStringLiteral("/tests/data/cmsis/Include");
 }
 
@@ -1515,9 +1518,12 @@ void GeneratorTests::generationDefaultsFindToolchain()
 // 直接失败（M62 实测吃过这个亏）。
 void GeneratorTests::generationDefaultsResolveNinja()
 {
-    // PATH 清空做确定性：有 PATH 命中时工具根候选轮不到
+    // PATH 清空做确定性：有 PATH 命中时工具根候选轮不到。
+    // D45：恢复用 qScopeGuard 兜底——QVERIFY 失败会提前 return，裸恢复行
+    // 被跳过，PATH 留空把同进程后续用例连环打红。
     const QByteArray savedPath = qgetenv("PATH");
     qputenv("PATH", "");
+    const auto restorePath = qScopeGuard([savedPath] { qputenv("PATH", savedPath); });
 
     QTemporaryDir tmp;
     QVERIFY(tmp.isValid());
@@ -1535,8 +1541,6 @@ void GeneratorTests::generationDefaultsResolveNinja()
     // 工具根没有 + 测试进程旁没有 McuPack 资源 → 空（安装态兜底由 -Install 实测覆盖）
     QVERIFY(QFile::remove(nested));
     QVERIFY(App::GenerationDefaults::resolveNinja(tmp.path()).isEmpty());
-
-    qputenv("PATH", savedPath);
 }
 
 

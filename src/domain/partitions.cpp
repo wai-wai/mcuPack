@@ -72,6 +72,15 @@ bool PartitionLayoutValidator::validate(const PartitionLayout &layout,
             }
         }
 
+        // D42：RAM/RAM2 是 ld 脚本保留的 MEMORY 区名（数据区，分区之外的
+        // (rwx) region）。分区名撞上会生成重名 region 的必失败链接脚本，
+        // 且符号 __RAM_BASE 也会被 __RAM_BASE_SIZE 之类搅乱——校验期拦下。
+        if (upper == QLatin1String("RAM") || upper == QLatin1String("RAM2")) {
+            return fail(QStringLiteral("分区名称「%1」是保留区名（RAM/RAM2 留给数据区，"
+                                        "不可用作分区名）")
+                            .arg(p.name));
+        }
+
         if (p.kind == PartitionKind::App)
             ++appCount;
         else if (p.kind == PartitionKind::Boot)

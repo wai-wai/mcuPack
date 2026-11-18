@@ -786,6 +786,19 @@ void DomainTests::partitionLayoutRejectsBadLayouts()
                                QStringLiteral("APP")},
                d, QStringLiteral("重复"));
 
+    // D42：RAM/RAM2 是 ld 脚本保留 MEMORY 区名，分区名撞上生成重名 region 的必失败 ld
+    expectFail("保留区名 RAM",
+               PartitionLayout{{{QStringLiteral("RAM"), PartitionKind::Boot, 0x08000000, 0x4000},
+                                {QStringLiteral("APP"), PartitionKind::App, 0x08004000, 0x78000}},
+                               QStringLiteral("APP")},
+               d, QStringLiteral("保留区名"));
+
+    expectFail("保留区名 ram2（不区分大小写）",
+               PartitionLayout{{{QStringLiteral("BOOT"), PartitionKind::Boot, 0x08000000, 0x4000},
+                                {QStringLiteral("ram2"), PartitionKind::App, 0x08004000, 0x78000}},
+                               QStringLiteral("ram2")},
+               d, QStringLiteral("保留区名"));
+
     expectFail("无 App",
                PartitionLayout{{{QStringLiteral("BOOT"), PartitionKind::Boot, 0x08000000, 0x4000},
                                 {QStringLiteral("PARAM"), PartitionKind::Param, 0x08004000, 0x4000}},

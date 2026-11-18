@@ -127,7 +127,11 @@ void ToolCenterDialog::queryLatest()
             req.setTransferTimeout(15000);
             QNetworkReply *reply = nam.get(req);
             QEventLoop loop;
-            QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
+            // D27：finished 可能同步发出（本地立即失败/缓存错误），直接连接时
+            // loop.quit() 在 exec() 之前调用而失效 → 嵌套事件循环永不退出。
+            // 与 pack_store_task 同款改 QueuedConnection。
+            QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit,
+                             Qt::QueuedConnection);
             loop.exec();
             reply->deleteLater();
             if (reply->error() == QNetworkReply::NoError)

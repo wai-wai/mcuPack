@@ -11,6 +11,7 @@
 
 #include "partitions.h"
 
+#include <QStringList>
 #include <QVector>
 #include <QWizardPage>
 
@@ -119,6 +120,10 @@ private:
     bool m_layoutOk = true;
     bool m_structureLocked = false;
     bool m_addRejectPopup = false;
+    // D63：loadLayout 载入的存档含非整 KB 分区（512 粒度遗留）时记录分区名，
+    // refreshState 在状态行明示「保存将缩界」——页面数据模型是 KB 粒度，
+    // 不再静默截断
+    QStringList m_nonKbPartitions;
 };
 
 } // namespace McuPack::Ui

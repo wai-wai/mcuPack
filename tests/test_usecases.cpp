@@ -35,7 +35,7 @@ QString repoRoot()
 {
     const QString env = qEnvironmentVariable("MCUPACK_REPO");
     if (!env.isEmpty())
-        return env;
+        return QDir::fromNativeSeparators(env);
     QDir dir(QCoreApplication::applicationDirPath());
     for (int i = 0; i < 5; ++i) {
         if (QFileInfo::exists(dir.filePath(QStringLiteral("tests/data/packs/mini-f1.pack"))))
@@ -43,14 +43,15 @@ QString repoRoot()
         if (!dir.cdUp())
             break;
     }
-    return QStringLiteral("E:/work/mcuPlugin");
+    // D48：不写死开发机盘符——找不到时返回空，由调用方的存在性断言报清晰错误
+    return {};
 }
 
 QString miniPack()
 {
     const QString env = qEnvironmentVariable("MCUPACK_F1_PACK");
     if (!env.isEmpty())
-        return env;
+        return QDir::fromNativeSeparators(env);
     return repoRoot() + QStringLiteral("/tests/data/packs/mini-f1.pack");
 }
 

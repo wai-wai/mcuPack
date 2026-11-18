@@ -225,6 +225,7 @@ private slots:
     void ciSmokeRunsInsideBuildScript();   // D12
     void downloaderCancelQueuesToOwnThread();   // D13
     void p3SmallFixesGuardSourcePatterns();   // D31/D38/D60/D67
+    void p3SecondBatchGuardSourcePatterns();  // D25/D27/D45/D48/D63
 
 private:
     QString repoRoot() const;
@@ -235,7 +236,7 @@ QString TestLayering::repoRoot() const
 {
     const QString env = qEnvironmentVariable("MCUPACK_REPO");
     if (!env.isEmpty())
-        return env;
+        return QDir::fromNativeSeparators(env);
     // build/tests/test_layering.exe → ../../ 就是仓库根
     return QDir(QCoreApplication::applicationDirPath()).absoluteFilePath(QStringLiteral("../.."));
 }
@@ -535,6 +536,63 @@ void TestLayering::p3SmallFixesGuardSourcePatterns()
         const QString code = QString::fromUtf8(f.readAll());
         QVERIFY2(code.contains(QStringLiteral("D38：CLI 成功分支补 maxBytes 复核")),
                  "D38：CLI finished 分支必须补 maxBytes 复核");
+    }
+}
+
+void TestLayering::p3SecondBatchGuardSourcePatterns()
+{
+    // D25：升级前提证据（partitions.c）读失败/解析失败必须拦停，不得吞错走错升级路径
+    {
+        QFile f(repoRoot()
+                + QStringLiteral("/src/app/use_cases/upgrade_project_structure.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
+                 "读不到 upgrade_project_structure.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("D25：读失败/解析失败不再吞错")),
+                 "D25：partitions.c 证据失败必须 fail-safe 拦停");
+    }
+    // D27：tool_center 查询的嵌套 EventLoop 必须 QueuedConnection（finished 可能
+    // 同步发出，直接连接 quit 在 exec() 前调用而失效 → 永不退出）
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/ui/tool_center_dialog.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 tool_center_dialog.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("D27：finished 可能同步发出")),
+                 "D27：queryLatest 的 finished 必须带 QueuedConnection（防同步发出致挂死）");
+    }
+    // D45/D48：测试基建——PATH 改动必须 scope-guard 兜底恢复；源码不得残留
+    // 开发机盘符硬编码
+    {
+        QFile f(repoRoot() + QStringLiteral("/tests/test_generator.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 test_generator.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("qScopeGuard([savedPath]")),
+                 "D45：PATH 清空必须用 qScopeGuard 兜底恢复（QVERIFY 提前 return 不漏）");
+    }
+    {
+        static const char *kTestFiles[] = {"/tests/test_usecases.cpp",
+                                           "/tests/test_generator.cpp",
+                                           "/tests/test_pack_locator.cpp",
+                                           "/tests/test_packstore.cpp",
+                                           "/tests/test_upgrade_dialog.cpp",
+                                           "/tests/test_ota_dialog.cpp"};
+        for (const char *rel : kTestFiles) {
+            QFile f(repoRoot() + QLatin1String(rel));
+            QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
+                     qPrintable(QStringLiteral("读不到 ") + QLatin1String(rel)));
+            const QString code = QString::fromUtf8(f.readAll());
+            QVERIFY2(!code.contains(QStringLiteral("E:/work/mcuPlugin")),
+                     qPrintable(QStringLiteral("D48：") + QLatin1String(rel)
+                                + QStringLiteral(" 不得残留开发机盘符硬编码")));
+        }
+    }
+    // D63：KB 粒度页面载入非整 KB 存档必须明示缩界（不得静默截断）
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/ui/wizard/partition_page.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 partition_page.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("D63：历史存档可能")),
+                 "D63：loadLayout 必须记录非整 KB 分区并在状态行明示缩界");
     }
 }
 

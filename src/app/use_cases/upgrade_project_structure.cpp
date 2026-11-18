@@ -88,13 +88,21 @@ UpgradeFacts readUpgradeFacts(const QString &projectDir)
 
     const QString partitionsC = projectDir + QStringLiteral("/src/partitions.c");
     if (QFileInfo::exists(partitionsC)) {
+        // D25：读失败/解析失败不再吞错——结构分类只能拿到「无分区表」的假证据，
+        // 会把 PartitionedSingle 误判成 SingleApp 走错升级路径。宁可拦停让人
+        // 手动处理，不做基于坏证据的自动迁移。
         QString err;
         const QString text = readText(partitionsC, &err);
-        if (!text.isEmpty()) {
-            const QVector<OtaPartition> parts = parseGeneratedPartitionTable(text, &err);
-            f.structure.hasPartitionTable = !parts.isEmpty();
-            f.structure.partitionCount = parts.size();
+        const QVector<OtaPartition> parts =
+            text.isEmpty() ? QVector<OtaPartition>{} : parseGeneratedPartitionTable(text, &err);
+        if (!err.isEmpty()) {
+            f.error = QStringLiteral("分区表 %1 不可读（%2）——升级前提证据不全，"
+                                     "请先重新生成分区工程或手动检查该文件")
+                          .arg(partitionsC, err);
+            return f;
         }
+        f.structure.hasPartitionTable = !parts.isEmpty();
+        f.structure.partitionCount = parts.size();
     }
     f.structure.hasBootLd = QFileInfo::exists(projectDir + QStringLiteral("/ld/boot.ld"));
     for (const QString &name : {QStringLiteral("src/partition_store.c"),

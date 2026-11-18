@@ -56,7 +56,8 @@ QString packPath()
         if (!dir.cdUp())
             break;
     }
-    return QStringLiteral("E:/work/mcuPlugin/tests/data/packs/mini-f1.pack");
+    // D48：不写死开发机盘符——找不到时返回空，由调用方的存在性断言报清晰错误
+    return {};
 }
 
 // 本地 HTTP 夹具：按路径回 200 + 正文，够 PackDownloader 用。

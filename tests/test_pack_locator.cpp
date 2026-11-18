@@ -21,7 +21,7 @@ QString packPath()
 {
     const QString env = qEnvironmentVariable("MCUPACK_PACK_PATH");
     if (!env.isEmpty())
-        return env;
+        return QDir::fromNativeSeparators(env);
     QDir dir(QCoreApplication::applicationDirPath());
     for (int i = 0; i < 5; ++i) {
         const QString candidate = dir.filePath(QStringLiteral("tests/data/packs/mini-f1.pack"));
@@ -30,7 +30,8 @@ QString packPath()
         if (!dir.cdUp())
             break;
     }
-    return QStringLiteral("E:/work/mcuPlugin/tests/data/packs/mini-f1.pack");
+    // D48：不写死开发机盘符——找不到时返回空，由调用方的存在性断言报清晰错误
+    return {};
 }
 } // namespace
 
