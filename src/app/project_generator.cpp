@@ -56,7 +56,10 @@ bool validProjectName(const QString &name)
 // v2.46-B：外设导入的 main.c 尾注——只导航（头在哪、库源在哪），不生成假代码。
 // 最小用法看库头文件顶部的注释；示例代码不随库拷贝（体积与维护都不划算）。
 // 头名按家族前缀拼（M66）：SPL stm32f10x_adc.h / LL stm32f4xx_ll_adc.h / HAL stm32f4xx_hal_adc.h。
-QString peripheralExamplesComment(const QStringList &keys, const FamilyTraits &fam)
+// D2：按模板类型选分支——F1 家族 SPL/LL/HAL 三字段全非空，旧实现按字段空否
+// 选分支永远命中 SPL 行，LL/HAL 工程尾注指向不存在的 src/spl/。
+QString peripheralExamplesComment(const QStringList &keys, const FamilyTraits &fam,
+                                  TemplateKind kind)
 {
     QStringList out;
     out << QString();
@@ -66,15 +69,28 @@ QString peripheralExamplesComment(const QStringList &keys, const FamilyTraits &f
             App::TemplateCatalog::peripheralFor(key, fam.key);
         if (!m)
             continue;
-        if (!m->splSource.isEmpty())
-            out << QStringLiteral(" * %1 —— SPL: #include \"%2%3.h\"；库源 src/spl/，conf 已含此头")
-                       .arg(m->displayName, fam.splPrefix, key);
-        else if (!m->llSource.isEmpty())
-            out << QStringLiteral(" * %1 —— LL: #include \"%2ll_%3.h\"；库源 src/ll/，include/vendor/ 已在搜索路径")
-                       .arg(m->displayName, fam.halPrefix, key);
-        else if (!m->halSource.isEmpty())
-            out << QStringLiteral(" * %1 —— HAL: #include \"%2hal_%3.h\"；库源 src/hal/，conf 模块已开")
-                       .arg(m->displayName, fam.halPrefix, key);
+        QString line;
+        switch (kind) {
+        case TemplateKind::Spl:
+            if (!m->splSource.isEmpty())
+                line = QStringLiteral(" * %1 —— SPL: #include \"%2%3.h\"；库源 src/spl/，conf 已含此头")
+                           .arg(m->displayName, fam.splPrefix, key);
+            break;
+        case TemplateKind::Ll:
+            if (!m->llSource.isEmpty())
+                line = QStringLiteral(" * %1 —— LL: #include \"%2ll_%3.h\"；库源 src/ll/，include/vendor/ 已在搜索路径")
+                           .arg(m->displayName, fam.halPrefix, key);
+            break;
+        case TemplateKind::Hal:
+            if (!m->halSource.isEmpty())
+                line = QStringLiteral(" * %1 —— HAL: #include \"%2hal_%3.h\"；库源 src/hal/，conf 模块已开")
+                           .arg(m->displayName, fam.halPrefix, key);
+            break;
+        default:
+            break;   // Reg 模板不出尾注（调用点已排除）
+        }
+        if (!line.isEmpty())
+            out << line;
     }
     out << QStringLiteral(" * 各外设最小用法见对应头文件顶部注释与参考手册。");
     out << QStringLiteral(" * =========================================== */");
@@ -718,7 +734,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
     }
     // v2.46-B：勾选了外设就在 main.c 尾部留一份「导入了什么、头在哪」的导航注释
     if (req.kind != TemplateKind::Reg && !req.selectedPeripherals.isEmpty())
-        mainSrc += peripheralExamplesComment(req.selectedPeripherals, family);
+        mainSrc += peripheralExamplesComment(req.selectedPeripherals, family, req.kind);
     // v2.48 M64-⑥：填了附加链接参数才给 .noinit 用法示例（ld 恒出该段，但默认用不到）
     if (!req.extraLinkFlags.isEmpty())
         mainSrc += noinitExamplesComment(req.extraLinkFlags.join(QLatin1Char(' ')));

@@ -40,6 +40,10 @@ class McuPackSettingsWidget : public QWidget
 {
 public:
     explicit McuPackSettingsWidget(SettingsStore *store, QWidget *parent = nullptr);
+    // D8：SettingsTab 不是 QObject（widget() 的 QWidget 有 tabs 做父，会被
+    // Qt 清掉，但 tab 对象自身无人管），析构必须逐个 delete——否则每开一次
+    // 选项框泄漏 5 个对象
+    ~McuPackSettingsWidget() override;
 
     // 这三件事由 ide 适配器（OptionsPageWidgetAdapter）转发过来；
     // 本类不认识 IOptionsPageWidget —— 这是 ui 层不依赖 IDE 的前提

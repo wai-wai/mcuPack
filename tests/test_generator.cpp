@@ -1300,7 +1300,9 @@ void GeneratorTests::generateSelectedPeripherals()
         *warnings = res.warnings;
         *text = readFile(tmp.path() + QStringLiteral("/CMakeLists.txt"))
                 + QLatin1Char('\n')
-                + readFile(tmp.path() + QStringLiteral("/mcupack/mcu_project.json"));
+                + readFile(tmp.path() + QStringLiteral("/mcupack/mcu_project.json"))
+                + QLatin1Char('\n')
+                + readFile(tmp.path() + QStringLiteral("/src/user/main.c"));
     };
 
     // ---- SPL：adc+can+exti（can/exti 随行 misc）----
@@ -1327,6 +1329,10 @@ void GeneratorTests::generateSelectedPeripherals()
         QVERIFY(w.join(QLatin1Char('\n')).contains(QStringLiteral("LL 模板没有")));
         QVERIFY(text.contains(QStringLiteral("src/ll/stm32f1xx_ll_adc.c")));
         QVERIFY(!text.contains(QStringLiteral("ll_can")));
+        // D2：LL 工程的 main.c 尾注导航必须指向 src/ll/——旧实现按字段空否
+        // 选分支，F1 三字段全非空永远命中 SPL 行（指向不存在的 src/spl/）
+        QVERIFY(text.contains(QStringLiteral("库源 src/ll/")));
+        QVERIFY(!text.contains(QStringLiteral("库源 src/spl/")));
     }
 
     // ---- HAL：spi+rtc（rtc 随行 pwr；没勾的 adc 宏保持注释）----

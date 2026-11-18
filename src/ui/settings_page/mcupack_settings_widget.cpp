@@ -72,6 +72,16 @@ McuPackSettingsWidget::McuPackSettingsWidget(SettingsStore *store, QWidget *pare
     m_snapshot = interfaceSnapshot();
 }
 
+// D8：五个 tab 对象不是 QObject，不 delete 就是每开一次选项框泄 5 个
+McuPackSettingsWidget::~McuPackSettingsWidget()
+{
+    delete m_pathsTab;
+    delete m_generateTab;
+    delete m_debugTab;
+    delete m_networkTab;
+    delete m_logTab;
+}
+
 void McuPackSettingsWidget::loadFromStore()
 {
     if (!m_store)

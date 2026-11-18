@@ -774,6 +774,38 @@ void TestLayering::partitionAdjustGuardSourcePatterns()
         QVERIFY2(fn.contains(QStringLiteral("add_executable(${PROJECT_NAME}")),
                  "D21：摘源必须先定位 add_executable(${PROJECT_NAME} 块");
     }
+    // D2：外设尾注必须按模板类型选分支（F1 三字段全非空，按字段空否选永远
+    // 命中 SPL——LL/HAL 工程尾注指向不存在的 src/spl/）
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/app/project_generator.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
+                 "读不到 project_generator.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(
+                     QStringLiteral("peripheralExamplesComment(req.selectedPeripherals, family, req.kind)")),
+                 "D2：peripheralExamplesComment 必须接收模板类型");
+    }
+    // D4：pack 解压失败的残目录必须清理（重装判重自愈）
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/app/use_cases/install_pack.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
+                 "读不到 install_pack.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("removeRecursively()")),
+                 "D4：解压失败路径必须 removeRecursively 清残目录");
+    }
+    // D8：SettingsTab 非 QObject，主 widget 析构必须逐个 delete
+    {
+        QFile f(repoRoot()
+                + QStringLiteral("/src/ui/settings_page/mcupack_settings_widget.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
+                 "读不到 mcupack_settings_widget.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("McuPackSettingsWidget::~McuPackSettingsWidget")),
+                 "D8：设置页必须有析构（每开一次选项框泄 5 个 tab 对象）");
+        QVERIFY2(code.contains(QStringLiteral("delete m_pathsTab")),
+                 "D8：析构必须逐个 delete 五个 tab");
+    }
 }
 
 QTEST_GUILESS_MAIN(TestLayering)

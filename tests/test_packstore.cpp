@@ -620,6 +620,33 @@ void TestPackStore::installRejectsBadPacks()
     outcome = installPackFromFile(badPdscPath, root.path(), -1);
     QVERIFY2(outcome.error.contains(QStringLiteral("解析")), qPrintable(outcome.error));
 
+    // D4：zip-slip 条目让解压中途失败——半截残目录必须被清掉（判重在解压前，
+    // 残目录留着会让重装同版本永久命中「已安装」，坏状态无法自愈）
+    {
+        const QString slipPath = QDir::temp().filePath(
+            QStringLiteral("mcupack-test-slip-%1.pack").arg(QDateTime::currentMSecsSinceEpoch()));
+        {
+            QZipWriter zip(slipPath);
+            zip.addFile(QStringLiteral("V.Slip.1.0.0.pdsc"),
+                        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                        "<package schemaVersion=\"1.0\">\n"
+                        "  <vendor>V</vendor>\n  <name>Slip</name>\n"
+                        "  <release version=\"1.0.0\"/>\n</package>\n");
+            zip.addFile(QStringLiteral("ok.c"), "int ok;\n");
+            zip.addFile(QStringLiteral("../evil.c"), "evil");
+            zip.close();
+        }
+        QTemporaryDir packs;
+        QVERIFY(packs.isValid());
+        const auto slip = installPackFromFile(slipPath, packs.path(), -1);
+        QVERIFY2(slip.error.contains(QStringLiteral("解压")), qPrintable(slip.error));
+        const QString slipDir = QDir(packs.path()).filePath(
+            QStringLiteral("V/Slip/1.0.0"));
+        QVERIFY2(!QFileInfo::exists(slipDir),
+                 "D4：解压失败的残目录必须清理，否则重装同版本永久判重");
+        QFile::remove(slipPath);
+    }
+
     // 全部失败分支都没入库
     QVERIFY(InstalledPacks::load(root.path()).isEmpty());
 }

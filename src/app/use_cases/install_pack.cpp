@@ -92,6 +92,9 @@ InstallPackOutcome installPackFromFile(const QString &packFile, const QString &p
     for (const QString &entry : entries) {
         QString extractError;
         if (!archive.extractEntry(entry, installDir, &extractError)) {
+            // D4：半截解压的残目录必须清掉——判重在解压前，残目录留着会让
+            // 重装同版本永久命中"已安装"判重，坏状态无法自愈
+            QDir(installDir).removeRecursively();
             return fail(QStringLiteral("解压 %1 失败：%2").arg(entry, extractError));
         }
     }
