@@ -310,6 +310,13 @@ QString syscallsSource(const Domain::ICoreProfile &profile, const QString &devic
             plan = &plans.first();
         }
     }
+    // D19：档案没有串口方案而用户明确请求了串口（非 "-" 且非空）——printf 会被
+    // 静默关闭，必须留 warning 说明，否则用户拿到的工程"看起来会打印"。
+    if (plans.isEmpty() && requested != QLatin1String("-") && !requested.isEmpty()
+        && warnings) {
+        *warnings << QStringLiteral("当前内核档案没有串口方案，printf 输出已关闭（请求 %1 被忽略）")
+                         .arg(requested);
+    }
     const Domain::UartCode code = disabled ? Domain::UartCode{} : profile.uartCode(*plan);
 
     QStringList out;
@@ -415,13 +422,25 @@ QString mainSource(const Domain::ICoreProfile &profile, const QString &deviceHea
     const int pin = req.ledPin;
     const QString mhz = QString::number(profile.maxClockHz() / 1000000u);
 
-    // 注释里的串口与 syscalls.c 的实际选项一致（默认取档案的第一个方案）
+    // 注释里的串口与 syscalls.c 的实际选项一致（D14：大小写不敏感匹配档案方案，
+    // 匹配不上回退第一个——与 syscallsSource 的解析同口径，注释不再与实际打印
+    // 串口不一致）。档案无方案时与 syscalls 一致视为关闭（D19 配套）。
     const QVector<Domain::UartPlan> plans = profile.uartPlans();
     const QString defaultUart = plans.isEmpty() ? QString() : plans.first().name;
-    const bool uartOff = req.printfUart == QLatin1String("-");
-    const QString uartName = uartOff || req.printfUart.trimmed().isEmpty()
-        ? defaultUart
-        : req.printfUart.trimmed();
+    const bool uartOff = req.printfUart == QLatin1String("-") || plans.isEmpty();
+    QString uartName;
+    if (!uartOff && !req.printfUart.trimmed().isEmpty()) {
+        const QString wanted = req.printfUart.trimmed();
+        uartName = defaultUart;   // 匹配不上时与 syscalls 的回退一致
+        for (const Domain::UartPlan &p : plans) {
+            if (wanted.compare(p.name, Qt::CaseInsensitive) == 0) {
+                uartName = p.name;
+                break;
+            }
+        }
+    } else {
+        uartName = defaultUart;
+    }
 
     QStringList out;
     out << QStringLiteral("/*");

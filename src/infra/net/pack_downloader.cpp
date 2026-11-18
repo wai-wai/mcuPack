@@ -154,6 +154,10 @@ void PackDownloader::startAttempt()
 {
     ++m_attempt;
     m_dual = false;
+    // D60：单连接累计必须随新 attempt 复位——downloadProgress 是每 reply 的
+    // 累计，重试/回退新 reply 从 0 重新计；若 readyRead 先于 progress 到达，
+    // 上一次 attempt 的陈旧 m_received（可能近上限）会误触 sizeCap 提前 abort。
+    m_received = 0;
     singleAttempt();
 }
 
@@ -415,6 +419,8 @@ void PackDownloader::retrySingleAfterDual()
     m_dual = false;
     m_upgradeChecked = true;   // 双连接这条路走不通，别再升级
     m_attempt = 0;             // §6.8.7：退回单连接不算最终失败，重给满额重试
+    m_received = 0;            // D60：回退单连接同样要清单连接累计（走 startAttempt
+                               // 的路径已复位，这里直接调 singleAttempt 补上）
     singleAttempt();
 }
 

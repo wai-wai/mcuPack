@@ -35,6 +35,7 @@ private slots:
     void presetsEscapeUserStrings();
     void mainPrintfKeepsDeviceOutOfFormatString();
     void uartBrrUsesTheRightClockDomain();
+    void mainCommentUartMatchesSyscallsPlan();   // D14/D19
     void partitionsHeaderEmitsRegionMacros();
     void rtTemplatesCarryRollbackAndAppApis();
     void splMainUsesSplApis();
@@ -349,6 +350,46 @@ void TestRenderer::uartBrrUsesTheRightClockDomain()
         profile, QStringLiteral("stm32f10x.h"), QStringLiteral("-"), nullptr);
     QVERIFY(!off.contains(QStringLiteral("BRR")));
     QVERIFY(off.contains(QStringLiteral("(void)baud;")));
+}
+
+// D14/D19：main.c 注释里的串口必须与 syscalls.c 的实际方案一致（大小写不敏感
+// 匹配档案方案、匹配不上回退第一个）；档案无串口方案且用户明确请求时，
+// printf 关闭要留 warning，main 注释如实说"已关闭"而不是谎称会打印。
+void TestRenderer::mainCommentUartMatchesSyscallsPlan()
+{
+    const Domain::CM3F1Profile profile;
+    GenerationRequest req;
+    req.ledPort = QStringLiteral("-");
+
+    // D14：小写请求 → 注释显示档案方案名 USART2（与 syscalls 实际一致）
+    req.printfUart = QStringLiteral("usart2");
+    const QString mainLc = ProjectRenderer::mainSource(
+        profile, QStringLiteral("stm32f10x.h"), QStringLiteral("STM32F103ZE"), req);
+    QVERIFY(mainLc.contains(QStringLiteral("USART2 115200")));
+    QVERIFY(!mainLc.contains(QStringLiteral("usart2")));
+
+    // D14：档案不支持的请求 → 注释回退 USART1（与 syscalls 的回退一致）
+    req.printfUart = QStringLiteral("UART4");
+    const QString mainBad = ProjectRenderer::mainSource(
+        profile, QStringLiteral("stm32f10x.h"), QStringLiteral("STM32F103ZE"), req);
+    QVERIFY(mainBad.contains(QStringLiteral("USART1 115200")));
+
+    // D19：档案无串口方案 + 明确请求 → syscalls 留 warning，main 注释说"已关闭"
+    class EmptyUartProfile : public Domain::CM3F1Profile
+    {
+    public:
+        QVector<Domain::UartPlan> uartPlans() const override { return {}; }
+    };
+    EmptyUartProfile empty;
+    req.printfUart = QStringLiteral("USART1");
+    QStringList warnings;
+    const QString sys = ProjectRenderer::syscallsSource(
+        empty, QStringLiteral("stm32f10x.h"), QStringLiteral("USART1"), &warnings);
+    QVERIFY(sys.contains(QStringLiteral("printf 输出已关闭")));
+    QVERIFY2(!warnings.isEmpty(), "D19：档案无方案且明确请求串口时必须留 warning");
+    const QString mainOff = ProjectRenderer::mainSource(
+        empty, QStringLiteral("stm32f10x.h"), QStringLiteral("STM32F103ZE"), req);
+    QVERIFY(mainOff.contains(QStringLiteral("printf 输出已关闭")));
 }
 
 // 分区布局：partitions.h 的宏必须与 ld 的 MEMORY 区、__<NAME>_* 符号一一对应，

@@ -342,7 +342,8 @@
 
 | ID | 问题 | 位置 |
 |---|---|---|
-| D14 | reg 模板 main.c 注释串口名直取 `req.printfUart` 不做档案匹配，与实际打印串口可能不一致（SPL/LL/HAL 的 pickUartPlan 无此问题） | `project_renderer.cpp:421-424` |
+| D14 | reg 模板 main.c 注释串口名直取 `req.printfUart` 不做档案匹配，与实际打印串口可能不一致（SPL/LL/HAL 的 pickUartPlan 无此问题） | `project_renderer.cpp:421-424` | **已修复（2026-11-18）**：mainSource 与 syscallsSource 同口径——大小写不敏感匹配档案方案、匹配不上回退首个；test_renderer::mainCommentUartMatchesSyscallsPlan（小写/不支持请求均与 syscalls 一致） |
+| D19 | 串口方案 plans 为空且用户明确请求串口时 printf 静默关闭，无 warning | `project_renderer.cpp:292,317-318` | **已修复（2026-11-18）**：syscallsSource 补 warning（档案无方案+明确请求）；mainSource 无方案时如实显示"printf 输出已关闭"；并入同上用例 |
 | D15 | `isSafeCMakeDefine` 用 Unicode 感知 isLetterOrNumber，CJK 字符可过宏名/宏值白名单，错误推迟到用户构建期 | `project_renderer.cpp:41-58` |
 | D16 | F4 器件 + 分区布局不拒绝：boot main 写死 F1 寄存器（RCC->AHBENR），MCUPACK_RT_SLOT_SIZE 只按 F10X 分档 | `project_renderer.cpp:1307-1328,1174-1178` |
 | D17 | `peripheralFor` 函数级 static QHash 未命中时无锁 insert（待验证：若 render 全在主线程则降 P4） | `template_catalog.cpp:394-402` | **验证降级 P4（2026-11-18）**：全 src 无 QtConcurrent/QThreadPool/moveToThread，生成只从向导 UI（主线程）与 CLI（单线程 main）进入，唯一 QThread（PackStoreTask）只做下载——当前单线程无并发；已在 `template_catalog.cpp` 现场落约束注释（未来挪 worker 线程必须先加锁） |
@@ -359,14 +360,14 @@
 | D28 | 安装任务运行中「关闭」可点：reject→析构→stopThread 强停，残目录 + packsChanged 不发 | `pack_store_dialog.cpp:279-298,304-311` |
 | D29 | 启动镜像下拉以"显示文本"作键（findText/currentText），分区改名后 activeImage 变空串写入布局 | `partition_page.cpp:1042-1060,787` |
 | D30 | pyOCD 全芯片擦除的探针兜底在 F5 调用栈（UI 线程）同步 scanAll 数秒，无响应无进度 | `mcurunconfigurationfactory.cpp:533-549` + `probe_detector.cpp:254-273` |
-| D31 | DebugViewWidget::bind 从不 disconnect 旧 model（同类 RegistersViewWidget 有 disconnect 是对的），多会话视图串扰 | `debug_views.cpp:115-124` |
+| D31 | DebugViewWidget::bind 从不 disconnect 旧 model（同类 RegistersViewWidget 有 disconnect 是对的），多会话视图串扰 | `debug_views.cpp:115-124` | **已修复（2026-11-18）**：连接句柄存 `m_expandConns`，bind 换 model 先显式断开（对已销毁 sender 的句柄 disconnect 是安全 no-op）；m_connectedModel 本就是 QPointer（销毁自动置空，地址复用误判不存在），真实场景 = 旧引擎未销毁就切会话；test_layering 护栏 |
 | D32 | dock 常驻复用下 RegistersViewWidget 寄存器清单被首次 F5 的 cpu 固化，跨会话不自治 | `debug_views.cpp:431-445,186-202` |
 | D33 | `applyGlobalValueFormat` 对每行 setData 触发一次 updateLocals：N 行 = N 次 gdb 往返风暴 | `peripherals_panel.cpp:885-901` |
 | D34 | `createPeripheralsPanel` 里 dock->show/raise 与头文件及工具条"不自动弹出"注释矛盾，显隐记忆失效每次 F5 强弹 | `peripherals_panel.cpp:950-951`（对照 peripherals_panel.h:19-21、debug_toolbar.cpp:232） |
 | D35 | serial_link ReadError/WriteError 在 errorOccurred 槽内同步 close+open（QSerialPort 不建议；Windows 句柄未释放偶发 AccessDenied）（待验证） | `serial_link.cpp:56-68` |
 | D36 | 双连接分片写入只判 `<0`，QSaveFile 部分写不检测；mergeParts 不核验总长——磁盘临界产出截断 pack 且 verdict 成功 | `pack_downloader.cpp:339-411,445-470` |
 | D37 | 单连接路径整包缓冲内存（readyRead 不 read 直到 finished readAll），不支持 Range 的源上最大 2GB 驻留近 OOM | `pack_downloader.cpp:175-263` |
-| D38 | aria2 CLI 模式 finished 分支缺 maxBytes 复核，超限文件照报成功（RPC 分支有 :313-318） | `aria2_downloader.cpp:392-404` |
+| D38 | aria2 CLI 模式 finished 分支缺 maxBytes 复核，超限文件照报成功（RPC 分支有 :313-318） | `aria2_downloader.cpp:392-404` | **已修复（2026-11-18）**：CLI 成功分支补 maxBytes 复核（超限删文件+报"下载超过大小上限"），与 RPC complete 分支同款；test_layering 护栏 |
 | D39 | supervisor stop() 三段超时后 m_stopping 复位，旧进程迟到 finished 补发 failed，正常 stopped 后又收 failed（待验证：时序） | `debug_server_supervisor.cpp:843-876,811-819` |
 | D40 | pumpOutput 字节层缓冲无上限（v2.69 字节化时丢了旧 QString 版 8KB 截断帽），无换行输出流内存耗尽 | `debug_server_supervisor.cpp:674-686,888-905` |
 | D41 | serial_link 读/写 IO 错自动重连在 open 成功时复位 m_reconnectTried → 坏线无限循环 错→close→open→错 | `serial_link.cpp:51-69,115` |
@@ -393,14 +394,14 @@
 | D57 | environment_check aria2 检查传空目录，QDir("").filePath 相对 cwd 误报 OK | `environment_check.cpp:247-260,278-279` |
 | D58 | extractVersion 宽松正则可抓输出中日期样式数字 | `tool_catalog.cpp:119-124` |
 | D59 | 删除兜底 QFile::remove 与"挪 .bak 备份"注释承诺相悖（两套删除语义不一致） | `adjust_partitions.cpp:674-677` |
-| D60 | m_received 跨 attempt 不复位：双连失败回退单连后带着陈旧累计值提前 abort | `pack_downloader.cpp:139,344`（对照 :189） |
+| D60 | m_received 跨 attempt 不复位：双连失败回退单连后带着陈旧累计值提前 abort | `pack_downloader.cpp:139,344`（对照 :189） | **已修复（2026-11-18）**：startAttempt 复位 `m_received=0`（progress 是每 reply 累计，重试/回退新 reply 从 0 计，readyRead 先于 progress 时陈旧值误触 sizeCap）；retrySingleAfterDual 直调 singleAttempt 的路径同补；test_layering 护栏 |
 | D61 | template_page 默认 HSE 不在预设档位时静默落 8 MHz（如 9MHz 设置显示 8 且不自知） | `template_page.cpp:69-78` |
 | D62 | 分区首行上移/末行下移静默无反馈（与黄字提示口径不一致） | `partition_page.cpp:183-185,193-195` |
 | D63 | loadLayout 对分区大小 KB 整除截断，512B 粒度存档被静默缩界（待验证） | `partition_page.cpp:677-678` |
 | D64 | 完成计数硬编码 `tools.size()-1`，目录条目增删后分母错 | `tool_center_dialog.cpp:163-165` |
 | D65 | fillDevices 冗余 deviceChanged(nullptr) 双发，下游每按键被调两遍（信号抖动） | `pack_device_page.cpp:180-183,243-244` |
 | D66 | serial_pane.h:48 "拥有权归本 widget"注释与实际（link 归插件）矛盾，shutdown 后 widget 的 m_link 悬空窗口 | `serial_pane.h:48` + `serial_pane.cpp:32-184` + `mcupackplugin.cpp:99-107` |
-| D67 | debug_views hideTimer 计数裸 `new int(0)` 无人释放，每次 F5 泄 4 字节 | `debug_views.cpp:476-481` |
+| D67 | debug_views hideTimer 计数裸 `new int(0)` 无人释放，每次 F5 泄 4 字节 | `debug_views.cpp:476-481` | **已修复（2026-11-18）**：计数改挂 hideTimer 动态属性（timer 有父对象随会话销毁，生命周期一致），删裸 new；test_layering 护栏 |
 | D68 | SetupLog::write 打不开文件静默 return（事后分析唯一证据源无失败上报）；多实例 append 非原子行交错 | `setup_log.cpp:40-51` |
 | D69 | ensureBreakpointArmScript 每会话 WriteOnly\|Truncate 非原子覆写 bp_watch.py，gdb 正在 source 时可读半截（竞态窗口极小） | `mcurunconfigurationfactory.cpp:133-146` |
 | D70 | 四处 `singleShot(0, bc, [this]{...})` receiver 是 bc 但捕获工厂 this，shutdown 顺序无保证（窗口极窄，待验证） | `mcurunconfigurationfactory.cpp:192,217,224,227` |

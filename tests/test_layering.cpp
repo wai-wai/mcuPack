@@ -224,6 +224,7 @@ private slots:
     void windowLogOpensPerAppendWithRotation();   // D9
     void ciSmokeRunsInsideBuildScript();   // D12
     void downloaderCancelQueuesToOwnThread();   // D13
+    void p3SmallFixesGuardSourcePatterns();   // D31/D38/D60/D67
 
 private:
     QString repoRoot() const;
@@ -499,6 +500,41 @@ void TestLayering::downloaderCancelQueuesToOwnThread()
                                                                : QStringLiteral("Aria2Downloader"))
                                 + QStringLiteral("::cancelNow()")),
                  "D13：真正执行取消的 cancelNow 必须在所属线程跑");
+    }
+}
+
+void TestLayering::p3SmallFixesGuardSourcePatterns()
+{
+    // D31：DebugViewWidget::bind 换 model 必须显式断开旧挂钩（防旧引擎未销毁
+    // 就切会话时 stale 连接把 expandSaved 作用到新 model 上）
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/ide/debug_views.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 debug_views.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("QObject::disconnect(c);")),
+                 "D31：bind 换 model 时必须显式断开旧连接句柄");
+        QVERIFY2(!code.contains(QStringLiteral("auto *ticks = new int(0);")),
+                 "D67：hideTimer 计数不得用裸 new int（无人释放，每次 F5 泄漏）");
+        QVERIFY2(code.contains(QStringLiteral("setProperty(\"hideTicks\"")),
+                 "D67：计数必须挂在有父对象的 hideTimer 上（随会话销毁）");
+    }
+    // D60：单连接累计随新 attempt 复位（陈旧值会误触 sizeCap 提前 abort）
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/infra/net/pack_downloader.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 pack_downloader.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("// D60：单连接累计必须随新 attempt 复位")),
+                 "D60：startAttempt 必须复位 m_received");
+        QVERIFY2(code.contains(QStringLiteral("void PackDownloader::retrySingleAfterDual")),
+                 "D60：回退单连接路径存在（其 m_received 复位已核）");
+    }
+    // D38：aria2 CLI 成功分支必须有 maxBytes 复核（与 RPC complete 分支同款）
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/infra/net/aria2_downloader.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 aria2_downloader.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("D38：CLI 成功分支补 maxBytes 复核")),
+                 "D38：CLI finished 分支必须补 maxBytes 复核");
     }
 }
 

@@ -426,11 +426,17 @@ void Aria2Downloader::startCli(const QVector<QUrl> &urls, const QString &destPat
         m_done = true;
         m_running = false;
         const QFileInfo fi(m_destPath);
-        if (code == 0 && fi.isFile() && fi.size() > 0) {
-            emit finished(m_destPath, QString());
+        // D38：CLI 成功分支补 maxBytes 复核（与 RPC complete 分支 :334 同款）——
+        // 旧实现只查 size()>0，超限文件照报成功。
+        if (code == 0 && fi.isFile() && fi.size() > 0
+            && m_options.maxBytes > 0 && fi.size() > m_options.maxBytes) {
+            QFile::remove(m_destPath);
+            finish(QStringLiteral("下载超过大小上限（%1 MB）").arg(m_options.maxBytes >> 20));
+        } else if (code == 0 && fi.isFile() && fi.size() > 0) {
+            finish(QString());
         } else {
             // 规范 3：不报「下载器故障」，只给一条可读的下载失败
-            emit finished(m_destPath, QStringLiteral("下载失败（aria2c 退出码 %1）").arg(code));
+            finish(QStringLiteral("下载失败（aria2c 退出码 %1）").arg(code));
         }
     });
 }

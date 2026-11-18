@@ -108,19 +108,27 @@ public:
             model = engine->watchHandler()->model();
         }
         m_tree->setModel(model);
+        // D31：先显式断开旧 model 的挂钩——旧引擎未销毁就切会话时，stale
+        // 连接触发 expandSaved 会作用到新 model 上（串扰）。对已销毁 sender
+        // 的连接句柄，disconnect 是安全 no-op。之后仍保留 model != m_connectedModel
+        // 守卫防同 model 重复挂。
+        for (const QMetaObject::Connection &c : std::as_const(m_expandConns))
+            QObject::disconnect(c);
+        m_expandConns.clear();
         // 展开/更新钩子必须在 setModel 之后挂：QAbstractItemView 经 setModel 先
         // 连了自己的 modelReset/layoutChanged 内部槽，挂在其后保证 reset 时视图
         // 先清掉旧内部状态，expandSaved 的 setRootIndex/expand 不会踩 stale
         // viewItems（旧模型 WatchItem 已销毁 → Qt6Widgets 里 0xc0000005）
         if (model && m_spec.kind <= 1 && model != m_connectedModel) {
             m_connectedModel = model;
-            connect(model, &QAbstractItemModel::layoutChanged,
-                    this, &DebugViewWidget::expandSaved);
-            connect(model, &QAbstractItemModel::modelReset,
-                    this, &DebugViewWidget::expandSaved);
+            m_expandConns.append(connect(model, &QAbstractItemModel::layoutChanged,
+                    this, &DebugViewWidget::expandSaved));
+            m_expandConns.append(connect(model, &QAbstractItemModel::modelReset,
+                    this, &DebugViewWidget::expandSaved));
             if (auto *watchModel = qobject_cast<Debugger::Internal::WatchModelBase *>(model)) {
-                connect(watchModel, &Debugger::Internal::WatchModelBase::updateFinished,
-                        this, &DebugViewWidget::expandSaved);
+                m_expandConns.append(connect(watchModel,
+                        &Debugger::Internal::WatchModelBase::updateFinished,
+                        this, &DebugViewWidget::expandSaved));
             }
         }
         refreshRoot();
@@ -168,6 +176,8 @@ private:
     QTreeView *m_tree = nullptr;
     // QPointer：引擎销毁后旧 model 地址可能被新 model 复用，裸指针会漏挂钩子
     QPointer<QAbstractItemModel> m_connectedModel;
+    // D31：expandSaved 挂钩的连接句柄——bind 换 model 时显式断开防串扰
+    QVector<QMetaObject::Connection> m_expandConns;
     ViewSpec m_spec;
     QPointer<Debugger::Internal::DebuggerEngine> m_engine;
 };
@@ -472,16 +482,20 @@ void createDebugViews(QObject *sessionOwner, const QString &cpu)
     poll->start(500);
 
     // 会话开头 + 每次切回调试模式时藏一轮原生重复 dock（QtC 视角恢复会重弹出来）
+    // D67：计数用 hideTimer 的动态属性存（裸 new int(0) 两个 lambda 捕获后无人
+    // 释放，每次 F5 泄 4 字节）；hideTimer 挂 sessionOwner 下，生命周期一致。
     auto *hideTimer = new QTimer(sessionOwner);
-    auto *ticks = new int(0);
-    QObject::connect(hideTimer, &QTimer::timeout, sessionOwner, [hideTimer, ticks] {
+    hideTimer->setProperty("hideTicks", 0);
+    QObject::connect(hideTimer, &QTimer::timeout, sessionOwner, [hideTimer] {
         hideNativeDuplicateDocks();
-        if (++*ticks > 100)
+        const int ticks = hideTimer->property("hideTicks").toInt() + 1;
+        hideTimer->setProperty("hideTicks", ticks);
+        if (ticks > 100)
             hideTimer->stop();
     });
     QObject::connect(Core::ModeManager::instance(), &Core::ModeManager::currentModeChanged,
-                     hideTimer, [hideTimer, ticks] {
-                         *ticks = 0;
+                     hideTimer, [hideTimer] {
+                         hideTimer->setProperty("hideTicks", 0);
                          if (!hideTimer->isActive())
                              hideTimer->start(300);
                      });
