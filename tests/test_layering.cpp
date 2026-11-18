@@ -227,6 +227,7 @@ private slots:
     void p3SmallFixesGuardSourcePatterns();   // D31/D38/D60/D67
     void p3SecondBatchGuardSourcePatterns();  // D25/D27/D45/D48/D63
     void p3ThirdBatchGuardSourcePatterns();   // D22/D23/D26/D29
+    void threadUiWrapUpGuardSourcePatterns(); // D24/D28 线程/UI 收尾批
 
 private:
     QString repoRoot() const;
@@ -638,6 +639,63 @@ void TestLayering::p3ThirdBatchGuardSourcePatterns()
         const QString code = QString::fromUtf8(f.readAll());
         QVERIFY2(code.contains(QStringLiteral("D29：改过名/删过行后旧名找不回")),
                  "D29：refreshActiveCombo 必须有回退首项兜底");
+    }
+}
+
+void TestLayering::threadUiWrapUpGuardSourcePatterns()
+{
+    // D28：安装运行中关闭必须走「确认取消 → requestInterruption → 任务体面退出
+    // → onTaskFinished 收尾后关闭」，不得直接 reject 析构强停（finished 收尾
+    // 丢失、packsChanged 不发），且用户取消 ≠ 安装失败（cancelled 区分）
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/ui/pack_store_dialog.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
+                 "读不到 pack_store_dialog.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("PackStoreDialog::reject()")),
+                 "D28：必须重写 reject()（关闭按钮/Esc/X 全走这里）");
+        QVERIFY2(code.contains(QStringLiteral("requestInterruption")),
+                 "D28：任务运行中关闭必须 requestInterruption 体面取消，不得析构强停");
+        QVERIFY2(code.contains(QStringLiteral("m_closePending")),
+                 "D28：取消后关闭必须挂起（m_closePending），收尾在 onTaskFinished");
+        QVERIFY2(code.contains(QStringLiteral("PackStoreDialog::onTaskFinished")),
+                 "D28：finished 收尾必须独立成 onTaskFinished（含取消路径）");
+    }
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/ui/pack_store_dialog.h"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
+                 "读不到 pack_store_dialog.h");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("void reject() override")),
+                 "D28：reject 必须以 override 声明（覆盖 Esc/X 等所有关闭路径）");
+    }
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/app/pack_store_task.h"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
+                 "读不到 pack_store_task.h");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("bool cancelled() const")),
+                 "D28：任务必须暴露 cancelled()，对话框据此不把取消当失败弹框");
+    }
+    // D24：并发安装不得互踩——登记读改写全程持锁；缓存文件名唯一化防同名
+    // 两个任务写同一路径（sha256 对半截文件计算）
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/app/installed_packs.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
+                 "读不到 installed_packs.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("QLockFile")),
+                 "D24：upsert 读改写必须持 QLockFile，防并发后写覆盖前写");
+    }
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/app/pack_store_task.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
+                 "读不到 pack_store_task.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("QUuid::createUuid")),
+                 "D24：下载缓存文件名必须 UUID 唯一化，防并发同名互踩");
+        QVERIFY2(code.contains(QStringLiteral("m_cancelled = true")),
+                 "D28：run() 取消出口必须置位 m_cancelled（三处出口同步）");
     }
 }
 

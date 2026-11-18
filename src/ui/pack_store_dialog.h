@@ -47,6 +47,12 @@ public:
 signals:
     void packsChanged();   // 有 pack 装好了：向导重扫
 
+public slots:
+    // D28：任务运行中关闭（按钮 / Esc / X 都汇到 reject）不再直接 reject→析构
+    // →stopThread 强停（主线程阻塞等待 + finished 收尾丢失、packsChanged 不发），
+    // 改为先确认取消，任务体面退出后再真正关闭
+    void reject() override;
+
 private:
     bool refreshIndex(bool force);
     void fillTree();
@@ -55,6 +61,7 @@ private:
     void installFromLocalFile();
     void startTask(const QString &url, const QString &localFile, qint64 expectedSize);
     void setBusy(bool busy);
+    void onTaskFinished();   // D28：finished 收尾（含取消路径 + 挂起的关闭）
 
     QString statusFor(const QString &vendor, const QString &pack, const QString &version) const;
 
@@ -72,6 +79,7 @@ private:
     QPushButton *m_urlBtn = nullptr;
     QPushButton *m_localBtn = nullptr;
     App::PackStoreTask *m_task = nullptr;
+    bool m_closePending = false;   // D28：确认取消后挂起，onTaskFinished 里完成关闭
 };
 
 } // namespace McuPack::Ui

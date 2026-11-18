@@ -8,6 +8,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLockFile>
 #include <QSaveFile>
 
 namespace McuPack::App {
@@ -96,6 +97,17 @@ bool InstalledPacks::save(const QString &packsRoot, const QVector<InstalledPackR
 bool InstalledPacks::upsert(const QString &packsRoot, const InstalledPackRecord &record,
                             QString *error)
 {
+    // D24：读改写全程持锁。QSaveFile 只保证单次写原子，挡不住 load→save 窗口
+    // 竞态——并发安装（多入口 / 跨进程）不加锁时后写覆盖前写，登记丢失。
+    // 先建目录：QLockFile 不会自动补父目录，首次安装 store/ 不存在时锁文件
+    // 创建会报 ERROR_PATH_NOT_FOUND（实测 error 3）。
+    QDir().mkpath(QDir(packsRoot).filePath(QStringLiteral("store")));
+    QLockFile lock(installedJsonPath(packsRoot) + QStringLiteral(".lock"));
+    if (!lock.lock()) {
+        if (error)
+            *error = QStringLiteral("无法锁定已装索引（另一个安装正在进行？）");
+        return false;
+    }
     QVector<InstalledPackRecord> records = load(packsRoot, error);
     if (error && !error->isEmpty())
         return false;

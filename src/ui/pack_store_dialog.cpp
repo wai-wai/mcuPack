@@ -90,7 +90,7 @@ PackStoreDialog::PackStoreDialog(App::SettingsStore &settings, QWidget *parent,
     connect(m_installBtn, &QPushButton::clicked, this, [this] { installFromIndex(); });
     connect(m_urlBtn, &QPushButton::clicked, this, [this] { installFromUrl(); });
     connect(m_localBtn, &QPushButton::clicked, this, [this] { installFromLocalFile(); });
-    connect(closeBtn, &QPushButton::clicked, this, &QDialog::reject);
+    connect(closeBtn, &QPushButton::clicked, this, &PackStoreDialog::reject);
 
     setBusy(false);
     refreshIndex(false);   // 打开即用缓存；没有缓存才自动拉一次
@@ -276,26 +276,7 @@ void PackStoreDialog::startTask(const QString &url, const QString &localFile, qi
             m_progress->setRange(0, 0);   // 未知总量：忙碌指示
         }
     });
-    connect(m_task, &QThread::finished, this, [this] {
-        const QString err = m_task->error();
-        const QString warn = m_task->warning();
-        const QString dir = m_task->installDir();
-        m_task->deleteLater();
-        m_task = nullptr;
-        setBusy(false);
-        if (!err.isEmpty()) {
-            QMessageBox::warning(this, tr("安装失败"), err);
-            return;
-        }
-        m_installed = App::InstalledPacks::load(m_packsRoot);
-        fillTree();
-        // v2.53：无器件描述的驱动/中间件包也能装上，但要带出提示（不静默）
-        if (!warn.isEmpty())
-            m_status->setText(tr("安装完成：%1（%2）").arg(dir, warn));
-        else
-            m_status->setText(tr("安装完成：%1。向导立即可选。").arg(dir));
-        emit packsChanged();
-    });
+    connect(m_task, &QThread::finished, this, &PackStoreDialog::onTaskFinished);
     setBusy(true);
     m_progress->setValue(0);
     m_task->start();
@@ -308,6 +289,66 @@ void PackStoreDialog::setBusy(bool busy)
     m_installBtn->setEnabled(!busy);
     m_urlBtn->setEnabled(!busy);
     m_localBtn->setEnabled(!busy);
+}
+
+// ---------------------------------------------------------------- 关闭（D28）
+
+void PackStoreDialog::reject()
+{
+    if (!m_task) {
+        QDialog::reject();
+        return;
+    }
+    // 任务运行中：关闭 = 取消安装。直接 reject 会让对话框析构 → m_task 析构
+    // → stopThread 阻塞主线程等 worker，且 finished 收尾永不执行（packsChanged
+    // 不发）。改为 requestInterruption 走 D23 的体面取消出口，收尾在
+    // onTaskFinished 里完成后（m_closePending）再真正关闭。
+    if (QMessageBox::question(this, tr("Pack 商店"),
+                              tr("安装仍在进行，取消并关闭？"))
+        != QMessageBox::Yes)
+        return;
+    // question 是模态但有事件循环：确认期间任务可能恰好收尾（finished 是
+    // 排队信号，内层循环照样分发），m_task 已被置空——复查后再动手
+    if (!m_task) {
+        QDialog::reject();
+        return;
+    }
+    m_closePending = true;
+    m_status->setText(tr("正在取消安装…"));
+    m_task->requestInterruption();   // ≤200ms 轮询粒度，很快走到取消出口
+}
+
+void PackStoreDialog::onTaskFinished()
+{
+    const QString err = m_task->error();
+    const bool cancelled = m_task->cancelled();
+    const QString warn = m_task->warning();
+    const QString dir = m_task->installDir();
+    m_task->deleteLater();
+    m_task = nullptr;
+    setBusy(false);
+    const bool closeNow = m_closePending;
+    m_closePending = false;
+
+    if (cancelled) {
+        // D28：用户主动取消 ≠ 安装失败，不弹「安装失败」框
+        m_status->setText(tr("安装已取消。"));
+    } else if (!err.isEmpty()) {
+        if (!closeNow)
+            QMessageBox::warning(this, tr("安装失败"), err);
+    } else {
+        m_installed = App::InstalledPacks::load(m_packsRoot);
+        fillTree();
+        // v2.53：无器件描述的驱动/中间件包也能装上，但要带出提示（不静默）
+        if (!warn.isEmpty())
+            m_status->setText(tr("安装完成：%1（%2）").arg(dir, warn));
+        else
+            m_status->setText(tr("安装完成：%1。向导立即可选。").arg(dir));
+        emit packsChanged();
+    }
+    // 挂起的关闭在收尾之后执行：取消→关；确认期间恰好装好→也照常登记刷新+关
+    if (closeNow)
+        QDialog::reject();
 }
 
 } // namespace McuPack::Ui

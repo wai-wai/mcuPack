@@ -46,6 +46,9 @@ public:
     QString error() const { return m_error; }
     QString warning() const { return m_warning; }         // v2.53：无器件描述等非致命提示
     QString installDir() const { return m_installDir; }   // 装好的版本目录
+    // D28：用户主动取消（requestInterruption 走到取消出口）≠ 安装失败，
+    // 调用方据此不弹「安装失败」框
+    bool cancelled() const { return m_cancelled; }
 
 signals:
     void statusText(const QString &text);                 // 阶段进度（人话）
@@ -56,6 +59,7 @@ private:
     QString m_error;
     QString m_warning;
     QString m_installDir;
+    bool m_cancelled = false;   // D28：run() 取消出口置位（用户主动取消）
 };
 
 } // namespace McuPack::App

@@ -15,6 +15,7 @@
 #include <QFileInfo>
 #include <QThread>
 #include <QTimer>
+#include <QUuid>
 #include <QUrl>
 
 namespace McuPack::App {
@@ -48,7 +49,13 @@ void PackStoreTask::run()
         const QString cacheDir = QDir(m_request.packsRoot).filePath(QStringLiteral("store/cache"));
         QDir().mkpath(cacheDir);
         const QString name = QFileInfo(QUrl(m_request.url).path()).fileName();
-        packFile = QDir(cacheDir).filePath(name.isEmpty() ? QStringLiteral("download.pack") : name);
+        // D24：缓存文件名加 UUID 唯一化——并发安装两个同名 pack 时旧逻辑写同一个
+        // store/cache/<name>，后写会混进前写的字节，sha256 会对半截文件计算。
+        // 装（或取消）完都会删缓存，唯一临时名不影响登记与展示。
+        packFile = QDir(cacheDir).filePath(
+            QStringLiteral("%1.%2.tmp")
+                .arg(name.isEmpty() ? QStringLiteral("download.pack") : name,
+                     QUuid::createUuid().toString(QUuid::Id128)));
 
         QEventLoop loop;
         // QueuedConnection + worker 线程内的上下文对象：下载器对拒绝路径会同步
@@ -99,6 +106,7 @@ void PackStoreTask::run()
                 // D23：下载中被取消——半截缓存不留，任务体面退出（不再有 terminate 强杀）。
                 // 不调 cancel()：它是排队执行，run() 返回后 worker 事件循环即结束、
                 // 永不投递；进程回收靠 aria2 析构里的 stopProcess()。
+                m_cancelled = true;   // D28：让对话框区分「用户取消」与「安装失败」
                 QFile::remove(packFile);
                 m_error = QStringLiteral("安装已取消");
                 return;
@@ -138,6 +146,7 @@ void PackStoreTask::run()
         if (QThread::currentThread()->isInterruptionRequested()) {
             // D23：Qt 下载路径同款取消出口——传输收尾靠 PackDownloader 析构
             // （QNAM 销毁中断在途请求），排队 cancel() 在 run() 返回后不投递。
+            m_cancelled = true;   // D28
             QFile::remove(packFile);
             m_error = QStringLiteral("安装已取消");
             return;
@@ -156,6 +165,7 @@ void PackStoreTask::run()
 
     // D23：取消请求在下载后、重安装前也生效（本地大包安装前的最后出口）
     if (QThread::currentThread()->isInterruptionRequested()) {
+        m_cancelled = true;   // D28
         m_error = QStringLiteral("安装已取消");
         return;
     }
