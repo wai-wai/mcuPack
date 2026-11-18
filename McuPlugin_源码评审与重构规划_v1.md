@@ -351,14 +351,14 @@
 | D19 | 串口方案 plans 为空且用户明确请求串口时 printf 静默关闭，无 warning | `project_renderer.cpp:292,317-318` |
 | D20 | CMakeLists 读取失败被 nullptr 静默吞（空串≠"没有"），参数区跃迁补丁整体跳过，落盘产物缺 rt 源挂载 | `adjust_partitions.cpp:453-461,601-610` |
 | D21 | `removeSourcesFromSingleCMake` 全文件行级删除且以整文件 contains() 触发，用户自定义独立行的同名源被误删 | `adjust_partitions.cpp:273-295,460-461` |
-| D22 | SVD decodeNumeric 只认十/十六进制，`1k/4k/0b/#` 静默返 0 且无 ok 传播，寄存器地址/bitOffset 全错无提示 | `svd_parser.cpp:19-26,70-72,90` |
-| D23 | PackStoreTask 无取消通道：run() 不检查 interruption，退出 20s 卡死后对 QEventLoop 线程 unsafe terminate | `pack_store_task.cpp:26-29,31-138` + `thread_stop.cpp:17-24` |
+| D22 | SVD decodeNumeric 只认十/十六进制，`1k/4k/0b/#` 静默返 0 且无 ok 传播，寄存器地址/bitOffset 全错 | `svd_parser.cpp:19-26,70-72,90` | **已修复（2026-11-18）**：解码器下沉 `domain/numeric_decode.h::decodeSvdNumber`（+0b/# 二进制、k/m 缩放后缀、空白容忍），svd_parser 委托调用；test_domain 真值表 9 断言（i18n_util 先例：纯函数下沉 domain 可直测）；test_layering 护栏 |
+| D23 | PackStoreTask 无取消通道：run() 不检查 interruption，退出 20s 卡死后对 QEventLoop 线程 unsafe terminate | `pack_store_task.cpp:26-29,31-138` + `thread_stop.cpp:17-24` | **已修复（2026-11-18）**：run() 4 处响应 isInterruptionRequested（worker 事件循环内 200ms 轮询打断下载等待 + aria2/Qt/安装前三出口，错误=「安装已取消」+清半截缓存）；取消后进程/传输收尾靠下载器析构（排队 cancel() 在 run() 返回后不投递）；test_layering 护栏 |
 | D24 | InstalledPacks::upsert 读改写无锁 + 缓存同名文件互踩：并发安装覆盖登记/sha256 对半截文件计算 | `installed_packs.cpp:96-111` + `pack_store_task.cpp:46-49` |
 | D25 | `upgrade_project_structure` 读 partitions.c 失败 err 被吞，分区工程可能误判 SingleApp 走错升级路径（待验证：升级会重写文件，实际损害待核） | `upgrade_project_structure.cpp:89-98` | **已修复（2026-11-18）**：读失败/解析失败不再吞错——`readText`/`parseGeneratedPartitionTable` 返回 err 即设 `f.error` 拦停（fail-safe：坏证据下不做自动迁移，避免 PartitionedSingle 误判 SingleApp）；空文件仍按无表处理；test_layering 护栏 |
-| D26 | OTA startUpdate 不校验检测后输入时效：检测后换工程目录按旧基址烧写，跨工程错地址（硬件安全隐患） | `ota_update_dialog.cpp:376-392` |
+| D26 | OTA startUpdate 不校验检测后输入时效：检测后换工程目录按旧基址烧写，跨工程错地址（硬件安全隐患） | `ota_update_dialog.cpp:376-392` | **已修复（2026-11-18）**：检测成功快照 `m_detectedDir`，startUpdate 比对——目录已改动即 `m_plan.reset()` + 禁更新按钮 + 告警要求重测，绝不用旧证据烧新目标；test_layering 护栏 |
 | D27 | tool_center 网络请求同步 finished 嵌套 EventLoop 永不退出风险（pack_store 已用 QueuedConnection 防同款，此处缺）（待验证） | `tool_center_dialog.cpp:128-131` | **已修复（2026-11-18）**：queryLatest 的 finished 改 QueuedConnection（本地立即失败时同步发出，直接连接的 quit 在 exec() 前调用而失效→永不退出；与 pack_store_task 同款）；同文件 :249/:275 原本就有，未动；test_layering 护栏 |
 | D28 | 安装任务运行中「关闭」可点：reject→析构→stopThread 强停，残目录 + packsChanged 不发 | `pack_store_dialog.cpp:279-298,304-311` |
-| D29 | 启动镜像下拉以"显示文本"作键（findText/currentText），分区改名后 activeImage 变空串写入布局 | `partition_page.cpp:1042-1060,787` |
+| D29 | 启动镜像下拉以"显示文本"作键（findText/currentText），分区改名后 activeImage 变空串写入布局 | `partition_page.cpp:1042-1060,787` | **已修复（2026-11-18）**：refreshActiveCombo 改/删行后旧名找不回即回退首项（不再留 -1 空键给 collectLayout 写空 activeImage）；test_layering 护栏 |
 | D30 | pyOCD 全芯片擦除的探针兜底在 F5 调用栈（UI 线程）同步 scanAll 数秒，无响应无进度 | `mcurunconfigurationfactory.cpp:533-549` + `probe_detector.cpp:254-273` |
 | D31 | DebugViewWidget::bind 从不 disconnect 旧 model（同类 RegistersViewWidget 有 disconnect 是对的），多会话视图串扰 | `debug_views.cpp:115-124` | **已修复（2026-11-18）**：连接句柄存 `m_expandConns`，bind 换 model 先显式断开（对已销毁 sender 的句柄 disconnect 是安全 no-op）；m_connectedModel 本就是 QPointer（销毁自动置空，地址复用误判不存在），真实场景 = 旧引擎未销毁就切会话；test_layering 护栏 |
 | D32 | dock 常驻复用下 RegistersViewWidget 寄存器清单被首次 F5 的 cpu 固化，跨会话不自治 | `debug_views.cpp:431-445,186-202` |

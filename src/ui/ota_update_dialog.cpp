@@ -284,6 +284,8 @@ void OtaUpdateDialog::onProcessFinished(int exitCode, QProcess::ExitStatus statu
         }
         m_step = Step::Idle;
         m_updateBtn->setEnabled(true);
+        // D26：检测成功即快照工程目录——startUpdate 据此校验输入时效
+        m_detectedDir = m_projectDir->text().trimmed();
         // M70-④：多 target 工程（boot/app_a/app_b）的镜像按槽名预填——
         // 生成器把 app_b.bin / app_a.bin 落在 build/debug/，这里能猜中就少敲一步；
         // 猜不中留空让用户手选（单 target 工程本来就要手选）。
@@ -381,6 +383,17 @@ void OtaUpdateDialog::startUpdate()
 {
     if (!m_plan) {
         QMessageBox::information(this, tr("OTA：更新备用槽"), tr("先点「检测槽」。"));
+        return;
+    }
+    // D26：检测后改过工程目录 → m_plan 里的基址是旧工程的，烧写即跨工程错地址
+    // （硬件安全隐患）。拦下要求重新检测，绝不用旧证据烧新目标。
+    if (m_projectDir->text().trimmed() != m_detectedDir) {
+        m_plan.reset();
+        m_updateBtn->setEnabled(false);
+        const QString what = tr("检测后工程目录已改动——槽基址可能已失效，请重新点「检测槽」。");
+        m_summary->setText(what);
+        log(tr("[warn] %1").arg(what));
+        QMessageBox::warning(this, tr("OTA：更新备用槽"), what);
         return;
     }
     // ① 烧备用槽：bin 一律按槽基址落位（mcupack_debug --flash-image --address）

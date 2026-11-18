@@ -226,6 +226,7 @@ private slots:
     void downloaderCancelQueuesToOwnThread();   // D13
     void p3SmallFixesGuardSourcePatterns();   // D31/D38/D60/D67
     void p3SecondBatchGuardSourcePatterns();  // D25/D27/D45/D48/D63
+    void p3ThirdBatchGuardSourcePatterns();   // D22/D23/D26/D29
 
 private:
     QString repoRoot() const;
@@ -593,6 +594,50 @@ void TestLayering::p3SecondBatchGuardSourcePatterns()
         const QString code = QString::fromUtf8(f.readAll());
         QVERIFY2(code.contains(QStringLiteral("D63：历史存档可能")),
                  "D63：loadLayout 必须记录非整 KB 分区并在状态行明示缩界");
+    }
+}
+
+void TestLayering::p3ThirdBatchGuardSourcePatterns()
+{
+    // D22：SVD 数值解码必须支持 0b/# 与 k/m 缩放（旧实现静默返 0 无提示）
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/domain/numeric_decode.h"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 numeric_decode.h");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("decodeSvdNumber")),
+                 "D22：SVD 数值解码器必须下沉 domain（可直测）");
+        QVERIFY2(code.contains(QStringLiteral("endsWith(QLatin1Char('k')")),
+                 "D22：必须支持 k/m 缩放后缀");
+        QVERIFY2(code.contains(QStringLiteral("startsWith(QLatin1String(\"0b\")")),
+                 "D22：必须支持二进制 0b/# 形态");
+    }
+    // D23：PackStoreTask 必须响应 requestInterruption（下载轮询打断 + 前后出口），
+    // 析构停线程不再依赖 terminate 强杀 QEventLoop 线程
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/app/pack_store_task.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 pack_store_task.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        const int count = code.count(QStringLiteral("isInterruptionRequested"));
+        QVERIFY2(count >= 4,
+                 qPrintable(QStringLiteral("D23：run() 至少 4 处响应中断（轮询+三个出口），当前 %1").arg(count)));
+        QVERIFY2(code.contains(QStringLiteral("stopPoll")),
+                 "D23：下载等待必须由 worker 事件循环内轮询打断");
+    }
+    // D26：OTA 开始更新必须校验工程目录时效（防跨工程错地址烧写）
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/ui/ota_update_dialog.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 ota_update_dialog.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("m_detectedDir")),
+                 "D26：必须快照检测时工程目录并在 startUpdate 比对");
+    }
+    // D29：启动镜像下拉改/删行后必须回退首项，不得留 -1 空键写进布局
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/ui/wizard/partition_page.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 partition_page.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("D29：改过名/删过行后旧名找不回")),
+                 "D29：refreshActiveCombo 必须有回退首项兜底");
     }
 }
 

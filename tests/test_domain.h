@@ -35,6 +35,7 @@ private slots:
     void ldScriptRamOverrideAndRam2();
     void svdInterruptsParsedAndDeduped();
     void svdTruncatedKeepsEntries();
+    void svdPeripheralsDecodeBinaryHexAndScaled();   // D22
     void headerIrqsDispatchesDensityBranches();
     void headerIrqsFillsGapsAndStopsAtFirstEnum();
     void headerIrqsEvaluatesConditions();

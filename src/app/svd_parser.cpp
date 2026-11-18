@@ -3,6 +3,8 @@
 
 #include "svd_parser.h"
 
+#include "numeric_decode.h"
+
 #include <QFile>
 #include <QXmlStreamReader>
 
@@ -14,15 +16,12 @@ namespace {
 
 enum Access { AccessUnknown, AccessReadOnly, AccessWriteOnly, AccessReadWrite };
 
-// 与 QtC peripheralregisterhandler 的 decodeNumeric 同口径（先十进制再十六进制），
-// 用 64 位解析
+// D22：数值解码下沉 domain 层（numeric_decode.h，test_domain 直测真值表）——
+// SVD 数值除十/十六进制外还有二进制（0b/#）与 k/m 缩放后缀（CMSIS 规范），
+// 旧实现静默返 0 使寄存器地址/bitOffset 全错且无提示。
 quint64 decodeNumeric(const QString &text)
 {
-    bool ok = false;
-    const quint64 result = text.toULongLong(&ok, 10);
-    if (ok)
-        return result;
-    return text.toULongLong(&ok, 16);
+    return Domain::decodeSvdNumber(text);
 }
 
 struct ParsedField

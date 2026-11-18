@@ -1067,6 +1067,10 @@ void PartitionPage::refreshActiveCombo()
         const int idx = m_active->findText(prev);
         if (idx >= 0)
             m_active->setCurrentIndex(idx);
+        else if (m_active->count() > 0)
+            // D29：改过名/删过行后旧名找不回——回退首项，别把 -1 空键的
+            // activeImage 写进布局（校验器会拒，但 wizard 只在生成时才报）
+            m_active->setCurrentIndex(0);
     }
 }
 

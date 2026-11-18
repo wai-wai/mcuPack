@@ -10,6 +10,7 @@
 #include "header_irqs.h"
 #include "i18n_util.h"
 #include "ld_script_builder.h"
+#include "numeric_decode.h"
 #include "partitions.h"
 #include "pdsc_reader.h"
 #include "rt_table.h"
@@ -994,6 +995,22 @@ void DomainTests::svdTruncatedKeepsEntries()
         &err);
     QCOMPARE(entries.size(), 1);
     QVERIFY(!err.isEmpty());   // 只报错，不丢数据
+}
+
+// D22：SVD 数值除十/十六进制外还有二进制（0b/#）与 k/m 缩放——旧实现静默返 0，
+// 寄存器地址/bitOffset 全错且无提示。解码器已下沉 domain（numeric_decode.h）直测。
+void DomainTests::svdPeripheralsDecodeBinaryHexAndScaled()
+{
+    using McuPack::Domain::decodeSvdNumber;
+    QCOMPARE(decodeSvdNumber(QStringLiteral("16")), quint64(16));          // 十进制
+    QCOMPARE(decodeSvdNumber(QStringLiteral("0x10")), quint64(16));        // 十六进制
+    QCOMPARE(decodeSvdNumber(QStringLiteral("#1010")), quint64(10));       // 二进制 # 形
+    QCOMPARE(decodeSvdNumber(QStringLiteral("0b110")), quint64(6));        // 二进制 0b 形
+    QCOMPARE(decodeSvdNumber(QStringLiteral("1k")), quint64(1024));        // k 缩放
+    QCOMPARE(decodeSvdNumber(QStringLiteral("2K")), quint64(2048));        // 大写 K 同效
+    QCOMPARE(decodeSvdNumber(QStringLiteral("1M")), quint64(1024 * 1024)); // m 缩放
+    QCOMPARE(decodeSvdNumber(QStringLiteral(" 0x100 ")), quint64(256));    // 前后空白容忍
+    QCOMPARE(decodeSvdNumber(QStringLiteral("junk")), quint64(0));         // 解不出按 0（旧口径）
 }
 
 // ---- 设备头 IRQn_Type 解析（审核问题 11）----

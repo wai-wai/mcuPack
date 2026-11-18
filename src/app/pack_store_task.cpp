@@ -13,6 +13,8 @@
 #include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
+#include <QThread>
+#include <QTimer>
 #include <QUrl>
 
 namespace McuPack::App {
@@ -52,8 +54,19 @@ void PackStoreTask::run()
         // QueuedConnection + worker 线程内的上下文对象：下载器对拒绝路径会同步
         // emit finished，直接连接的话 loop.quit() 会在 exec() 之前调用而失效（实测卡死）；
         // 而接收上下文若用 this（QThread 对象活在主线程），排队信号会投到主线程队列，
-        // run() 里的事件循环同样等不到。ctx 生于本线程、活在本线程，投递才落对地方。
+        // run() 里的 QEventLoop 同样等不到。ctx 生于本线程、活在本线程，投递才落对地方。
         QObject ctx;
+
+        // D23：run() 响应 requestInterruption——下载等待期间轮询打断（200ms 粒度，
+        // 远小于 stopThread 的 20s 等待），析构停线程不再落到 terminate 强杀
+        // QEventLoop 线程（unsafe）这一步。定时器挂 ctx（worker 线程）才会在此循环里触发。
+        QTimer stopPoll(&ctx);
+        stopPoll.setInterval(200);
+        QObject::connect(&stopPoll, &QTimer::timeout, &ctx, [&loop] {
+            if (QThread::currentThread()->isInterruptionRequested())
+                loop.quit();
+        });
+        stopPoll.start();
 
         // ---- 引擎选择（§6.8.6，v2.53 收口为统一入口）：大包 + aria2c 在位 →
         // aria2（RPC→CLI），失败回退 Qt；候选 URL 改写也在入口里一并返回 ----
@@ -82,6 +95,14 @@ void PackStoreTask::run()
                              Qt::QueuedConnection);
             aria2.download(engine.urls, packFile);
             loop.exec();
+            if (QThread::currentThread()->isInterruptionRequested()) {
+                // D23：下载中被取消——半截缓存不留，任务体面退出（不再有 terminate 强杀）。
+                // 不调 cancel()：它是排队执行，run() 返回后 worker 事件循环即结束、
+                // 永不投递；进程回收靠 aria2 析构里的 stopProcess()。
+                QFile::remove(packFile);
+                m_error = QStringLiteral("安装已取消");
+                return;
+            }
             if (aria2Error.isEmpty()) {
                 // aria2 成功：直接进安装，不再走 Qt
                 auto ok = installPackFromFile(packFile, m_request.packsRoot,
@@ -114,6 +135,13 @@ void PackStoreTask::run()
         downloader.downloadUrls(engine.urls, packFile);
         loop.exec();
 
+        if (QThread::currentThread()->isInterruptionRequested()) {
+            // D23：Qt 下载路径同款取消出口——传输收尾靠 PackDownloader 析构
+            // （QNAM 销毁中断在途请求），排队 cancel() 在 run() 返回后不投递。
+            QFile::remove(packFile);
+            m_error = QStringLiteral("安装已取消");
+            return;
+        }
         if (!downloadError.isEmpty()) {
             QFile::remove(packFile);
             m_error = downloadError;
@@ -123,6 +151,12 @@ void PackStoreTask::run()
 
     if (packFile.isEmpty()) {
         m_error = QStringLiteral("没有指定下载地址或本地 pack 文件");
+        return;
+    }
+
+    // D23：取消请求在下载后、重安装前也生效（本地大包安装前的最后出口）
+    if (QThread::currentThread()->isInterruptionRequested()) {
+        m_error = QStringLiteral("安装已取消");
         return;
     }
 

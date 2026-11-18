@@ -66,6 +66,7 @@ private:
     App::McuProject m_project;
     QVector<App::OtaPartition> m_partitions;
     std::optional<App::OtaSlotPlan> m_plan;
+    QString m_detectedDir;   // D26：检测成功时的工程目录快照（startUpdate 校验时效）
     QString m_gdbPath;
     QString m_debugTool;
     QTemporaryDir *m_temp = nullptr;
