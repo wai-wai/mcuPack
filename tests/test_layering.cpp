@@ -222,6 +222,7 @@ private slots:
     void kitSetupAdoptionIsBounded();  // A15/A16
     void aria2CliFallbackCutsRpcTraffic();   // D11
     void windowLogOpensPerAppendWithRotation();   // D9
+    void ciSmokeRunsInsideBuildScript();   // D12
 
 private:
     QString repoRoot() const;
@@ -452,6 +453,24 @@ void TestLayering::windowLogOpensPerAppendWithRotation()
              "D9：日志写入须走 open-append-close");
     QVERIFY2(code.contains(QStringLiteral("kWindowLogMaxBytes")),
              "D9：日志须有轮转上限");
+}
+
+void TestLayering::ciSmokeRunsInsideBuildScript()
+{
+    // D12（2026-11-18）：CI 冒烟（mcupack_packs 列夹具 pack）必须在 build.ps1
+    // 进程内跑——Qt DLL 的 PATH 只注入在该进程，脚本退出即消失；放回 yml 父
+    // shell 直接跑会因加载不到 Qt6.dll 0xC0000135 恒红。
+    QFile yml(repoRoot() + QStringLiteral("/.workflow/MasterPipeline.yml"));
+    QVERIFY2(yml.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 MasterPipeline.yml");
+    const QString pipeline = QString::fromUtf8(yml.readAll());
+    QVERIFY2(!pipeline.contains(QStringLiteral("mcupack_packs.exe")),
+             "D12：MasterPipeline.yml 父 shell 不得直接跑 mcupack_packs.exe（Qt PATH 不在）");
+
+    QFile ps1(repoRoot() + QStringLiteral("/build.ps1"));
+    QVERIFY2(ps1.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 build.ps1");
+    const QString script = QString::fromUtf8(ps1.readAll());
+    QVERIFY2(script.contains(QStringLiteral("mcupack_packs")),
+             "D12：冒烟必须并入 build.ps1 -Test（该进程内 PATH 已注入 Qt bin）");
 }
 
 QTEST_GUILESS_MAIN(TestLayering)

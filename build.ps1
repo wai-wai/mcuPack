@@ -15,6 +15,7 @@
     构建前删除 build 目录
 .PARAMETER Test
     构建成功后跑 ctest（4 个用例 26 例断言；缺夹具即红灯，不再 skip），
+    再跑 mcupack_packs 冒烟（D12：验证 CLI 产物可用 + 夹具 pack 未损坏），
     并用临时工程跑一遍 host_sim（main.c 的点灯/波特率 + system_clock.c 的两条超时分支）
 .PARAMETER NoSim
     配合 -Test：跳过 host_sim（只跑 ctest），用于本机没有 MSVC cl 的场合
@@ -128,6 +129,17 @@ if ($Test) {
     Write-Host '[test] ctest ...' -ForegroundColor Cyan
     & $ctest --test-dir $BuildDir --output-on-failure
     if ($LASTEXITCODE -ne 0) { throw "ctest 失败（退出码 $LASTEXITCODE）" }
+
+    # D12 冒烟：CLI 产物真跑一遍（验证 CLI 链路可用 + 夹具 pack 未损坏）。
+    # 旧 CI 把这步放在 yml 父 shell 直接跑，Qt DLL 的 PATH 只在本进程内
+    # 注入、脚本退出即消失 → 0xC0000135 恒红；并入此处后天然带着 PATH。
+    $PacksExe = Join-Path $BuildDir 'src\mcupack_packs.exe'
+    if (-not (Test-Path -LiteralPath $PacksExe)) { throw "缺少冒烟工具: $PacksExe" }
+    $PackRoot = Join-Path $SrcDir 'tests\data\packs'
+    if (-not (Test-Path -LiteralPath $PackRoot)) { throw "缺少冒烟夹具: $PackRoot" }
+    Write-Host '[test] 冒烟 mcupack_packs（列出夹具 pack，需 ≥1 可用）...' -ForegroundColor Cyan
+    & $PacksExe $PackRoot
+    if ($LASTEXITCODE -ne 0) { throw "冒烟失败（退出码 $LASTEXITCODE）：夹具 pack 不可用" }
 
     $GenExe = Join-Path $BuildDir 'src\mcupack_gen.exe'
     if (-not (Test-Path -LiteralPath $GenExe)) { throw "缺少生成器: $GenExe" }

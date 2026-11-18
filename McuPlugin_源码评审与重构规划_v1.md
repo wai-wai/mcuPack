@@ -334,6 +334,7 @@
 
 > **D11 处置（2026-11-18）**：① 轮询定时器提为成员 `m_pollTimer`，`startCli` 停+deleteLater+`m_gid.clear()`+计数复位；② `rpcCall` 入口与**在途回复** lambda 都加 `m_done || !m_running || m_cliMode` 闸门（addUri 300ms 重试链经入口闸门静默）；③ `download()` 复位时清旧定时器，防上一轮残留与新定时器双轮询。护栏：`test_layering::aria2CliFallbackCutsRpcTraffic()` 源码级断言（同 A9/A15/A16 先例——行为级测试需真实 aria2c 且 RPC 端口由下载器自选、假服务器无法注入，成本环境强相关故取源码护栏）。门禁 ctest 24/24 + 交叉编译 20/20。
 | D12 | CI 冒烟步骤在父 shell 直接跑 `mcupack_packs.exe`，而 Qt DLL PATH 只注入在 build.ps1 进程内已消失 → 自有 runner 上 0xC0000135 恒红 | `.workflow/MasterPipeline.yml:61` + `build.ps1:126` | 冒烟前补 `set PATH=%MCUPACK_QT_ROOT%\bin;%PATH%`；或把冒烟并入 build.ps1 内部 |
+> **D12 已修复（2026-11-18）**：冒烟并入 `build.ps1 -Test`（ctest 后执行，该进程内 PATH 已注入 Qt bin），`MasterPipeline.yml` 父 shell 移除该步；`test_layering::ciSmokeRunsInsideBuildScripts()` 源码级护栏（yml 不得出现 `mcupack_packs.exe`、build.ps1 必须含冒烟）；门禁实测：冒烟步真跑通过（mini-f1.pack 可用 1/1）+ ctest 24/24 + 交叉编译 20/20。
 | D13 | 下载器 cancel() 宣称可跨线程调用，实现却直接在调用线程 abort()/terminate()/kill() QObject 方法（非线程安全）（待验证：取决于实际调用线程） | `infra/pack_downloader/pack_downloader.cpp:480-489`、`aria2_downloader.cpp:152-176` | 只置原子标志 + invokeMethod(QueuedConnection) 回所属线程执行 |
 
 ### D · P3（37 条，紧凑表）

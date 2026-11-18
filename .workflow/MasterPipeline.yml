@@ -57,9 +57,9 @@ stages:
           cd /d %MCUPACK_SRC%
           powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Clean -Test %EXTRA_ARGS%
           if errorlevel 1 exit /b 1
-          rem 冒烟：列出夹具 pack 的器件数，非 0 即失败（验证 CLI 产物可用）
-          .\build\src\mcupack_packs.exe .\tests\data\packs
-          if errorlevel 1 exit /b 1
+          rem 冒烟（mcupack_packs 列夹具 pack）已并入 build.ps1 -Test 内部执行：
+          rem D12 修复前放在父 shell 直接跑，Qt DLL PATH 只在 build.ps1 进程内、
+          rem 退出即消失 → 0xC0000135 恒红；并入后同一进程内天然带 PATH。
           echo BUILD_OK
         artifacts:
           - name: MCUPACK_DLL
