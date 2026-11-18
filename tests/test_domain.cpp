@@ -8,12 +8,17 @@
 
 #include "breakpoint_arm.h"
 #include "header_irqs.h"
+#include "i18n_util.h"
 #include "ld_script_builder.h"
 #include "partitions.h"
 #include "pdsc_reader.h"
 #include "rt_table.h"
 #include "svd_interrupts.h"
 
+#include <QCoreApplication>
+#include <QFile>
+#include <QTranslator>
+#include <QXmlStreamReader>
 #include <QTest>
 
 using namespace McuPack::Domain;
@@ -1387,6 +1392,69 @@ void DomainTests::breakpointArmAutoResumeIsExplicitDefaultOff()
     const ArmDecision noStop = decideArm(ArmInput{true, false, true, true, true});
     QVERIFY(!noStop.interruptTarget);
     QVERIFY(!noStop.resumeAfterArm);
+}
+
+void DomainTests::i18nResolveUiLanguage()
+{
+    // 显式设置优先；system 按系统 locale 分流（zh 免翻译，其余给英文）
+    QCOMPARE(resolveUiLanguage(QStringLiteral("en"), QStringLiteral("zh_CN")),
+             QStringLiteral("en"));
+    QCOMPARE(resolveUiLanguage(QStringLiteral("zh_CN"), QStringLiteral("en_US")),
+             QStringLiteral("zh_CN"));
+    QCOMPARE(resolveUiLanguage(QStringLiteral("system"), QStringLiteral("zh_CN")),
+             QStringLiteral("zh_CN"));
+    QCOMPARE(resolveUiLanguage(QStringLiteral("system"), QStringLiteral("en_US")),
+             QStringLiteral("en"));
+    QCOMPARE(resolveUiLanguage(QStringLiteral("system"), QStringLiteral("ja_JP")),
+             QStringLiteral("en"));
+    // 未知设置值按 system 处理（settings_groups.cpp 读取侧也已归一到 system）
+    QCOMPARE(resolveUiLanguage(QStringLiteral("fr"), QStringLiteral("zh_CN")),
+             QStringLiteral("zh_CN"));
+}
+
+void DomainTests::i18nTranslationTsFullyFinished()
+{
+    // i18n 门禁：.ts 里不允许残留 unfinished —— lupdate 新增源串后必须补译才能过。
+    // 防止"翻译悄悄掉了"：占位符（%1..%9）一致性在此由 tools/i18n_apply.py 把关，
+    // 这里把"完备性"钉进常规 ctest。
+    const QString repo = qEnvironmentVariable("MCUPACK_REPO");
+    QVERIFY2(!repo.isEmpty(), "MCUPACK_REPO 没设（build.ps1 会设）");
+    const QString tsPath = repo + QStringLiteral("/src/i18n/mcupack_en.ts");
+    QFile ts(tsPath);
+    QVERIFY2(ts.open(QIODevice::ReadOnly | QIODevice::Text),
+             qPrintable(QStringLiteral("打不开 %1").arg(tsPath)));
+    QXmlStreamReader xml(&ts);    int total = 0;
+    while (!xml.atEnd()) {
+        if (xml.readNext() != QXmlStreamReader::StartElement
+            || xml.name() != QLatin1String("translation"))
+            continue;
+        ++total;
+        const bool unfinished =
+            xml.attributes().hasAttribute("type")
+            && xml.attributes().value("type") == QLatin1String("unfinished");
+        const QString text = xml.readElementText();
+        QVERIFY2(!unfinished && !text.trimmed().isEmpty(),
+                 qPrintable(QStringLiteral("第 %1 条翻译缺失（%2）")
+                                .arg(total).arg(tsPath)));
+    }
+    QVERIFY2(!xml.hasError(), qPrintable(xml.errorString()));
+    QVERIFY2(total >= 600, qPrintable(QStringLiteral("翻译条数异常少: %1").arg(total)));
+}
+
+void DomainTests::i18nQmLoadsAndTranslates()
+{
+    // 端到端：构建产出的 .qm 能被 QTranslator 加载，且 QtC::McuPack context 下的
+    // 串能取到英文——这正是 mcupackplugin.cpp 运行时的加载路径（资源里同一份 .qm）。
+    const QString qm = QCoreApplication::applicationDirPath()
+                       + QStringLiteral("/../src/i18n/mcupack_en.qm");
+    QTranslator tr;
+    QVERIFY2(tr.load(qm), qPrintable(QStringLiteral("加载失败: %1").arg(qm)));
+    // 菜单入口（Tr::tr，context=QtC::McuPack）
+    QCOMPARE(tr.translate("QtC::McuPack", "\xe6\x96\xb0\xe5\xbb\xba MCU Pack \xe5\xb7\xa5\xe7\xa8\x8b\xe2\x80\xa6"),
+             QStringLiteral("New MCU Pack Project…"));
+    // 设置页 tab（Tr::tr）
+    QCOMPARE(tr.translate("QtC::McuPack", "\xe7\x8e\xaf\xe5\xa2\x83\xe4\xb8\x8e\xe8\xb7\xaf\xe5\xbe\x84"),
+             QStringLiteral("Environment and Paths"));
 }
 
 QTEST_MAIN(DomainTests)

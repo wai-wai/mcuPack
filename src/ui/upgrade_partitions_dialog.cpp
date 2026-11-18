@@ -1,6 +1,7 @@
 // Copyright (C) 2026 mcuPlugin project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "mcupacktr.h"
 #include "upgrade_partitions_dialog.h"
 
 #include "wizard/partition_page.h"
@@ -30,7 +31,7 @@ namespace {
 QString previewText(const QStringList &notes, const App::UpgradeOutcome &outcome)
 {
     QStringList lines;
-    lines << QStringLiteral("== 变换说明 ==");
+    lines << Tr::tr("== 变换说明 ==");
     for (const QString &note : notes)
         lines << QStringLiteral("  · ") + note;
     for (const QString &warning : outcome.warnings)
@@ -48,11 +49,11 @@ QString previewText(const QStringList &notes, const App::UpgradeOutcome &outcome
         }
     };
     section(Infra::FileOpKind::Delete,
-            QStringLiteral("== 将删除（%1）==").arg(outcome.deletes));
+            Tr::tr("== 将删除（%1）==").arg(outcome.deletes));
     section(Infra::FileOpKind::Move,
-            QStringLiteral("== 将移动，内容一字不改（%1）==").arg(outcome.moves));
+            Tr::tr("== 将移动，内容一字不改（%1）==").arg(outcome.moves));
     section(Infra::FileOpKind::Write,
-            QStringLiteral("== 将写入/重写生成物（%1）==").arg(outcome.writes));
+            Tr::tr("== 将写入/重写生成物（%1）==").arg(outcome.writes));
     return lines.join(QLatin1Char('\n'));
 }
 

@@ -268,7 +268,7 @@ void McuRunConfigurationFactory::cleanupRunConfigurations(ProjectExplorer::Build
     for (ProjectExplorer::RunConfiguration *rc : doomed)
         bc->removeRunConfiguration(rc);
     if (!doomed.isEmpty()) {
-        SetupLog::write(QStringLiteral("[rc] 清掉 %1 条不可用运行配置（主应用=%2）")
+        SetupLog::write(Tr::tr("[rc] 清掉 %1 条不可用运行配置（主应用=%2）")
                             .arg(doomed.size())
                             .arg(mainKey));
     }
@@ -583,7 +583,7 @@ QtTaskTree::Group mcuDebugRecipe(ProjectExplorer::RunControl *rc)
     // 结束时 rc 已析构，singleShot 以 rc 为接收者自动失效。
     const QString diagLine =
         McuPack::Tr::tr("调试目标 buildKey=%1，镜像=%2，软启动=%3")
-            .arg(bk.isEmpty() ? QStringLiteral("<空>") : bk, loc.path,
+            .arg(bk.isEmpty() ? Tr::tr("<空>") : bk, loc.path,
                  softStart.isEmpty() ? McuPack::Tr::tr("不注入（复位直达）")
                                      : McuPack::Tr::tr("注入 SP/PC"));
     QTimer::singleShot(3000, rc, [rc, diagLine] { rc->postMessage(diagLine, Utils::LogMessageFormat); });

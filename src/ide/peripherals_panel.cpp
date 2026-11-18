@@ -1,6 +1,7 @@
 // Copyright (C) 2026 mcuPlugin project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "mcupacktr.h"
 #include "peripherals_panel.h"
 
 #include "debug_views.h"
@@ -170,9 +171,9 @@ QPointer<PeripheralsPanel> s_currentPanel;
 QAction *hexDecValueAction()
 {
     static QAction *action = [] {
-        auto *a = new QAction(QStringLiteral("十六进制"));
-        a->setToolTip(QStringLiteral("切换：局部变量 / 观察窗口的值按十六进制或十进制"
-                                     "显示（十六进制=勾选，外设寄存器不受影响）"));
+        auto *a = new QAction(Tr::tr("十六进制"));
+        a->setToolTip(Tr::tr("切换：局部变量 / 观察窗口的值按十六进制或十进制"
+                             "显示（十六进制=勾选，外设寄存器不受影响）"));
         a->setCheckable(true);
         a->setChecked(true);
         QObject::connect(a, &QAction::toggled, a, [](bool hex) {
@@ -187,6 +188,8 @@ QAction *hexDecValueAction()
 // 打开的是哪个外设 + 任意多窗口并存）。值经观察通道 [k] 子项镜像
 class PeriphViewer final : public QWidget
 {
+    Q_OBJECT   // tr() 的 context 落到本类（i18n：无 Q_OBJECT 时 context 是 QObject）
+
 public:
     PeriphViewer(const App::SvdPeripheral &periph, QWidget *parent = nullptr)
         : QWidget(parent, Qt::Tool | Qt::WindowStaysOnTopHint)
@@ -195,7 +198,7 @@ public:
         const QString base = QStringLiteral("0x%1")
                                  .arg(periph.baseAddress, 8, 16, QLatin1Char('0'))
                                  .toUpper();
-        setWindowTitle(QStringLiteral("%1 — 外设寄存器（%2）").arg(periph.name, base));
+        setWindowTitle(Tr::tr("%1 — 外设寄存器（%2）").arg(periph.name, base));
         m_settingsKey = QStringLiteral("McuPack/PeriphViewer/%1/Geometry").arg(periph.name);
 
         auto *layout = new QVBoxLayout(this);
@@ -277,12 +280,12 @@ protected:
                                        .toByteArray();
             if (!geo.isEmpty()) {
                 const bool ok = restoreGeometry(geo);
-                appendWindowLog(QStringLiteral("查看窗口还原 %1：geo=%2 结果=%3 pos=%4,%5")
+                appendWindowLog(Tr::tr("查看窗口还原 %1：geo=%2 结果=%3 pos=%4,%5")
                                     .arg(windowTitle(), QString::number(geo.size()),
                                          QString::number(ok), QString::number(x()),
                                          QString::number(y())));
             } else {
-                appendWindowLog(QStringLiteral("查看窗口 %1：无保存数据，用级联位置")
+                appendWindowLog(Tr::tr("查看窗口 %1：无保存数据，用级联位置")
                                     .arg(windowTitle()));
             }
         }
@@ -326,6 +329,8 @@ private:
 
 class PeripheralsPanel final : public QWidget
 {
+    Q_OBJECT   // tr() 的 context 落到本类（i18n：无 Q_OBJECT 时 context 是 QObject）
+
 public:
     explicit PeripheralsPanel(const QList<App::SvdPeripheral> &peripherals,
                               QWidget *parent = nullptr)
@@ -626,7 +631,7 @@ private:
         // （operator[] 会把 exp 预插进登记表），先调它会让 watchExpression
         // 命中 contains(exp) 直接早退——观察行根本不创建，面板值永远 "—"。
         // 挂完后 exp 已登记，再取 iname 是纯查询，两者必然一致
-        handler->watchExpression(exp, periphItem->text(0) + QStringLiteral("（外设）"), true);
+        handler->watchExpression(exp, periphItem->text(0) + Tr::tr("（外设）"), true);
         const QString iname = handler->watcherName(exp);
         // 登记为"已展开"（fetchMore → WatchModel::expand → m_expandedINames）：
         // dumper 的 fetchVariables 只对 expanded 集合里登记过的行 dump 子项
@@ -720,7 +725,7 @@ private:
         QList<Range> ranges;
         for (auto it = m_peripherals.cbegin(); it != m_peripherals.cend(); ++it) {
             const App::SvdPeripheral &periph = it.value();
-            ours.insert(periph.name + QStringLiteral("（外设）"));
+            ours.insert(periph.name + Tr::tr("（外设）"));
             const quint64 maxOffset = maxArrayOffset(periph);
             ours.insert(QStringLiteral("*(volatile unsigned int (*)[%1])0x%2")
                             .arg(maxOffset / 4 + 1)
@@ -903,10 +908,10 @@ void applyGlobalValueFormat(bool hex)
 QDockWidget *ensurePeripheralsDock()
 {
     QDockWidget *dock = ensureMcuDock(QStringLiteral("peripherals"),
-                                      QStringLiteral("外设寄存器"));
+                                      Tr::tr("外设寄存器"));
     if (!dock || dock->widget())
         return dock;
-    auto *hint = new QLabel(QStringLiteral("F5 启动调试后自动载入外设列表"));
+    auto *hint = new QLabel(Tr::tr("F5 启动调试后自动载入外设列表"));
     hint->setStyleSheet(QStringLiteral("color: gray;"));
     hint->setAlignment(Qt::AlignCenter);
     dock->setWidget(hint);
@@ -921,9 +926,9 @@ QAction *peripheralsPanelAction()
     if (!dock)
         return nullptr;
     QAction *action = dock->toggleViewAction();
-    action->setText(QStringLiteral("外设"));
-    action->setToolTip(QStringLiteral("显示/隐藏外设寄存器面板（展开外设即把它的寄存器"
-                                     "挂进观察，收起自动移除）"));
+    action->setText(Tr::tr("外设"));
+    action->setToolTip(Tr::tr("显示/隐藏外设寄存器面板（展开外设即把它的寄存器"
+                              "挂进观察，收起自动移除）"));
     return action;
 }
 
@@ -952,3 +957,6 @@ bool createPeripheralsPanel(QObject *sessionOwner, const QString &svdPath)
 }
 
 } // namespace McuPack::Ide
+
+// AUTOMOC：类在 .cpp 内定义（Q_OBJECT），moc 输出按约定回引
+#include "peripherals_panel.moc"

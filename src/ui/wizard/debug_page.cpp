@@ -1,6 +1,7 @@
 // Copyright (C) 2026 mcuPlugin project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "mcupacktr.h"
 #include "wizard/debug_page.h"
 
 #include "settings_store.h"
@@ -38,9 +39,9 @@ DebugPage::DebugPage(App::SettingsStore &settings, QWidget *parent)
     m_backends = Infra::ProbeDetector::defaultBackends(settings.env().toolsRoot());
 
     m_backend = new QComboBox(this);
-    m_backend->addItem(QStringLiteral("pyOCD（默认）"), QStringLiteral("pyocd"));
+    m_backend->addItem(Tr::tr("pyOCD（默认）"), QStringLiteral("pyocd"));
     m_backend->addItem(QStringLiteral("J-Link GDB Server"), QStringLiteral("jlink"));
-    m_backend->addItem(QStringLiteral("OpenOCD（兜底）"), QStringLiteral("openocd"));
+    m_backend->addItem(Tr::tr("OpenOCD（兜底）"), QStringLiteral("openocd"));
     for (int i = 0; i < m_backend->count(); ++i) {
         if (m_backend->itemData(i).toString() == settings.debug().read().backend)
             m_backend->setCurrentIndex(i);

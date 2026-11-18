@@ -1,6 +1,7 @@
 // Copyright (C) 2026 mcuPlugin project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "mcupacktr.h"
 #include "wizard/template_page.h"
 
 #include "settings_store.h"
@@ -47,7 +48,7 @@ TemplatePage::TemplatePage(App::SettingsStore &settings, QWidget *parent)
     for (const App::TemplateSpec &spec : specs) {
         QRadioButton *btn = new QRadioButton(
             spec.implemented ? spec.displayName
-                             : QStringLiteral("%1（未实现：%2）").arg(spec.displayName,
+                             : Tr::tr("%1（未实现：%2）").arg(spec.displayName,
                                                                       spec.implementedNote),
             kindBox);
         btn->setEnabled(spec.implemented);

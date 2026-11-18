@@ -1,6 +1,7 @@
 // Copyright (C) 2026 mcuPlugin project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "mcupacktr.h"
 #include "wizard_factory/wizard_factory_adapter.h"
 
 #include "generation_defaults.h"
@@ -164,10 +165,10 @@ Utils::Result<Core::GeneratedFiles> WizardFactoryAdapter::generateFiles(const QW
                         .arg(req.gccDir, req.ninjaPath));
     const App::RenderedProjectOutcome rendered = App::renderProject(req);
     if (!rendered.ok) {
-        SetupLog::write(QStringLiteral("[generate] 渲染失败：%1").arg(rendered.error));
+        SetupLog::write(Tr::tr("[generate] 渲染失败：%1").arg(rendered.error));
         return Utils::make_unexpected(rendered.error);
     }
-    SetupLog::write(QStringLiteral("[generate] 渲染成功：%1 个文件").arg(rendered.files.size()));
+    SetupLog::write(Tr::tr("[generate] 渲染成功：%1 个文件").arg(rendered.files.size()));
 
     Core::GeneratedFiles files;
     for (const App::RenderedFile &file : std::as_const(rendered.files)) {
@@ -206,9 +207,9 @@ Utils::Result<> WizardFactoryAdapter::postGenerateFiles(const QWizard *wizard,
         QTimer::singleShot(0, this, [gccRoot, gdbExe, ninjaExe, projectFile]() {
             ProjectExplorer::Kit *kit = McuKitSetup::ensureArmKit(gccRoot, gdbExe, ninjaExe);
             if (!kit)
-                SetupLog::write(QStringLiteral("[postGenerate] ensureArmKit 返回空 kit"));
+                SetupLog::write(Tr::tr("[postGenerate] ensureArmKit 返回空 kit"));
             McuKitSetup::attachWhenOpened(Utils::FilePath::fromString(projectFile), kit, true);
-            SetupLog::write(QStringLiteral("[postGenerate] 已挂接工程打开后的 target 接管回调"));
+            SetupLog::write(Tr::tr("[postGenerate] 已挂接工程打开后的 target 接管回调"));
         });
     }
     // 基类默认的 postGenerateOpenEditors 只开文本编辑器，不消费 OpenProjectAttribute ——

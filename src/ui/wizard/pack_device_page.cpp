@@ -1,6 +1,7 @@
 // Copyright (C) 2026 mcuPlugin project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "mcupacktr.h"
 #include "wizard/pack_device_page.h"
 
 #include "chip_catalog_task.h"
@@ -162,7 +163,7 @@ void PackDevicePage::fillSeries()
     m_seriesCombo->blockSignals(true);
     m_seriesCombo->clear();
     for (const App::ChipSeries &s : m_catalog.series)
-        m_seriesCombo->addItem(QStringLiteral("%1（%2 款）").arg(s.label).arg(s.entries.size()));
+        m_seriesCombo->addItem(Tr::tr("%1（%2 款）").arg(s.label).arg(s.entries.size()));
     m_seriesCombo->blockSignals(false);
     m_seriesCombo->setEnabled(!m_catalog.series.isEmpty());
 

@@ -1,6 +1,7 @@
 // Copyright (C) 2026 mcuPlugin project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "mcupacktr.h"
 #include "wizard/partition_bar.h"
 #include "wizard/partition_page.h"
 
@@ -989,8 +990,8 @@ void PartitionPage::relayoutFrom(int changedRow)
                                 "（代码区 %4 KB，分区仍合法）。")
                                  .arg(changedRow >= 0 && m_table->item(changedRow, 0)
                                           ? m_table->item(changedRow, 0)->text().trimmed()
-                                          : QStringLiteral("该分区"))
-                                 .arg(tailName.isEmpty() ? QStringLiteral("尾部分区") : tailName)
+                                          : Tr::tr("该分区"))
+                                 .arg(tailName.isEmpty() ? Tr::tr("尾部分区") : tailName)
                                  .arg(tailSizeKb - overflowKb)
                                  .arg(code->size / 1024u));
             m_state->setStyleSheet(QStringLiteral("color:#b8860b;"));
@@ -1026,7 +1027,7 @@ void PartitionPage::relayoutFrom(int changedRow)
         // 用户要的是「禁止超出 + 告诉我还剩多少」。
         m_state->setText(tr("🟡 %1 最大可设 %2 KB：其余分区已占 %3 KB / 代码区 %4 KB，"
                             "已按上限钳制。")
-                             .arg(clampedName.isEmpty() ? QStringLiteral("该分区") : clampedName)
+                             .arg(clampedName.isEmpty() ? Tr::tr("该分区") : clampedName)
                              .arg(allowedKb)
                              .arg(otherBytes / 1024u)
                              .arg(code->size / 1024u));

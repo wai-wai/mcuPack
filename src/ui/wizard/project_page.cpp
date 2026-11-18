@@ -1,6 +1,7 @@
 // Copyright (C) 2026 mcuPlugin project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "mcupacktr.h"
 #include "wizard/project_page.h"
 
 #include "settings_store.h"
@@ -36,8 +37,8 @@ PathIssue checkOutputPath(const QString &out)
     for (const QChar c : out) {
         if (c.unicode() > 127) {
             issue.blocking = true;
-            issue.text = QStringLiteral("路径含非 ASCII 字符：中文路径下 ninja/gcc 偶发失败。"
-                                        "请换纯英文目录，例如 C:\\mcupack-projects。");
+            issue.text = Tr::tr("路径含非 ASCII 字符：中文路径下 ninja/gcc 偶发失败。"
+                                "请换纯英文目录，例如 C:\\mcupack-projects。");
             return issue;
         }
     }
@@ -47,28 +48,28 @@ PathIssue checkOutputPath(const QString &out)
     for (const QString &seg : segments) {
         if (seg.endsWith(QLatin1Char(' ')) || seg.endsWith(QLatin1Char('.'))) {
             issue.blocking = true;
-            issue.text = QStringLiteral("目录名「%1」以空格或点结尾：Windows 会把它剥掉，"
-                                        "构建时路径就对不上了。").arg(seg);
+            issue.text = Tr::tr("目录名「%1」以空格或点结尾：Windows 会把它剥掉，"
+                                "构建时路径就对不上了。").arg(seg);
             return issue;
         }
     }
 
     if (out.size() > 200) {
         issue.blocking = true;
-        issue.text = QStringLiteral("路径 %1 个字符，太长：构建产物会再加深几层，"
-                                    "会撞 Windows 260 字符上限。请换更短的目录。")
+            issue.text = Tr::tr("路径 %1 个字符，太长：构建产物会再加深几层，"
+                                "会撞 Windows 260 字符上限。请换更短的目录。")
                          .arg(out.size());
         return issue;
     }
 
     if (out.size() > 150) {
-        issue.text = QStringLiteral("路径偏长（%1 个字符），建议换短一些的目录。").arg(out.size());
+        issue.text = Tr::tr("路径偏长（%1 个字符），建议换短一些的目录。").arg(out.size());
         return issue;
     }
 
     if (out.contains(QLatin1Char(' '))) {
-        issue.text = QStringLiteral("路径里有空格：多数情况没事，个别工具会吃掉引号，"
-                                    "编译报错时先怀疑它。");
+        issue.text = Tr::tr("路径里有空格：多数情况没事，个别工具会吃掉引号，"
+                            "编译报错时先怀疑它。");
         return issue;
     }
 

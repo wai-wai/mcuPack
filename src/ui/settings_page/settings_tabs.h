@@ -66,6 +66,7 @@ protected:
     QWidget *createWidget(QWidget *parent) override;
 
 private:
+    QComboBox *m_language = nullptr;   // i18n：界面语言（system/zh_CN/en，重启生效）
     QLineEdit *m_toolsRoot = nullptr;
     QPlainTextEdit *m_packRoots = nullptr;
     QCheckBox *m_autoScan = nullptr;

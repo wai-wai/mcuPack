@@ -3,6 +3,7 @@
 #include <extensionsystem/iplugin.h>
 
 #include <QPointer>
+#include <QTranslator>
 
 namespace McuPack::App {
 class SettingsStore;
@@ -55,6 +56,7 @@ private:
     Ide::SerialPane *m_serialPane = nullptr;
     Infra::ISerialLink *m_serialLink = nullptr;           // pane 与 link 同寿命，手动持有
     App::SerialSettings *m_serialSettings = nullptr;      // store 拥有分组，此处仅引用
+    QTranslator *m_translator = nullptr;                  // i18n：插件级 .qm，退出时随 this 析构
 };
 
 } // namespace McuPack::Internal

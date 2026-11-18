@@ -98,6 +98,7 @@ public:
     NetworkSettings &network() { return m_network; }
     LogSettings &log() { return m_log; }
     SerialSettings &serial() { return m_serial; }   // v2.64 M45
+    GeneralSettings &general() { return m_general; }   // i18n：界面语言
 
     // 供页面判断"用户是否改过"：读一次全部键，比较用
     QByteArray snapshot() const;
@@ -129,6 +130,7 @@ private:
     NetworkSettings m_network{this};
     LogSettings m_log{this};
     SerialSettings m_serial{this};   // v2.64 M45
+    GeneralSettings m_general{this};   // i18n：界面语言
 };
 
 } // namespace McuPack::App

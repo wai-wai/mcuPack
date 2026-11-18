@@ -1,6 +1,7 @@
 // Copyright (C) 2026 mcuPlugin project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "mcupacktr.h"
 #include "debug_toolbar.h"
 
 #include "debug_views.h"
@@ -156,6 +157,8 @@ QIcon makeGlyphIcon(Glyph glyph)
 
 class DebugFloatingToolbar final : public QWidget
 {
+    Q_OBJECT   // tr() 的 context 落到本类（i18n：无 Q_OBJECT 时 context 是 QObject）
+
 public:
     DebugFloatingToolbar()
         : QWidget(nullptr, Qt::Tool | Qt::WindowStaysOnTopHint | Qt::FramelessWindowHint)
@@ -205,7 +208,7 @@ public:
             if (!action)
                 continue;
             button->setDefaultAction(action);
-            action->setToolTip(QStringLiteral("%1（显示/隐藏，关掉后点这里找回）")
+            action->setToolTip(Tr::tr("%1（显示/隐藏，关掉后点这里找回）")
                                    .arg(QString::fromUtf8(view.label)));
             action->setIcon(makeGlyphIcon(view.glyph));
             button->setIconSize(QSize(20, 20));
@@ -269,19 +272,19 @@ protected:
                                        .toByteArray();
             const bool restored = !geo.isEmpty() && restoreGeometry(geo);
             Ide::appendWindowLog(
-                QStringLiteral("工具条还原：geo=%1 结果=%2 pos=%3,%4")
+                Tr::tr("工具条还原：geo=%1 结果=%2 pos=%3,%4")
                     .arg(geo.size())
                     .arg(restored)
                     .arg(x())
                     .arg(y()));
             if (restored) {
                 Core::MessageManager::writeFlashing(
-                    QStringLiteral("McuPack：调试工具条已还原上次位置"));
+                    Tr::tr("McuPack：调试工具条已还原上次位置"));
                 return;
             }
             if (!geo.isEmpty())
                 Core::MessageManager::writeFlashing(
-                    QStringLiteral("McuPack：调试工具条上次位置还原失败，已用默认位置"));
+                    Tr::tr("McuPack：调试工具条上次位置还原失败，已用默认位置"));
             // 悬浮在代码编辑区上方居中：右侧留给寄存器/外设这些浮窗，别互相盖
             const QWidget *main = Core::ICore::mainWindow();
             if (main)
@@ -337,3 +340,6 @@ void createDebugFloatingToolbar(QObject *sessionOwner)
 }
 
 } // namespace McuPack::Ide
+
+// AUTOMOC：类在 .cpp 内定义（Q_OBJECT），moc 输出按约定回引
+#include "debug_toolbar.moc"

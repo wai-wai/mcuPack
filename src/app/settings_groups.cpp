@@ -67,6 +67,7 @@ constexpr const char *kSerialLastBaud   = "serial/lastBaud";
 constexpr const char *kSerialLastDisplayMode = "serial/lastDisplayMode";   // v2.65
 constexpr const char *kSerialShowTimestamp = "serial/showTimestamp";       // v2.66
 constexpr const char *kSerialAutoScroll = "serial/autoScroll";
+constexpr const char *kGeneralLanguage  = "general/language";   // i18n：system/zh_CN/en
 
 QString cleanOrEmpty(const QString &path)
 {
@@ -434,6 +435,27 @@ void SerialSettings::write(const SerialOptions &opt)
     putIfNotDefault(kSerialLastDisplayMode, opt.lastDisplayMode, def.lastDisplayMode);
     putIfNotDefault(kSerialShowTimestamp, opt.showTimestamp, def.showTimestamp);
     putIfNotDefault(kSerialAutoScroll, opt.autoScroll, def.autoScroll);
+}
+
+// ---------------------------------------------------------------- 界面语言（i18n）
+
+GeneralOptions GeneralSettings::read() const
+{
+    GeneralOptions opt;
+    QString lang = str(kGeneralLanguage, QStringLiteral("system")).trimmed();
+    // 未知值回落 system，防止手改 ini 写坏后翻译加载链路哑掉
+    if (lang != QStringLiteral("system") && lang != QStringLiteral("zh_CN")
+        && lang != QStringLiteral("en"))
+        lang = QStringLiteral("system");
+    opt.language = lang;
+    return opt;
+}
+
+void GeneralSettings::write(const GeneralOptions &opt)
+{
+    SettingsBatch batch(m_store);
+    const GeneralOptions def;
+    putIfNotDefault(kGeneralLanguage, opt.language, def.language);
 }
 
 } // namespace McuPack::App

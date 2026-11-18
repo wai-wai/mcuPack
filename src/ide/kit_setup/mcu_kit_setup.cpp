@@ -1,6 +1,7 @@
 // Copyright (C) 2026 mcuPlugin project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "mcupacktr.h"
 #include "kit_setup/mcu_kit_setup.h"
 
 #include "executable_locator.h"
@@ -158,7 +159,7 @@ void applyBuildEnvFixes(Kit *kit, const QString &ninjaExe)
     Utils::EnvironmentChanges changes;
     const QString tmp = writableTempDir();
     SetupLog::write(QStringLiteral("[envFixes] tempDir='%1' (%2)").arg(
-        tmp, tmp.isEmpty() ? QStringLiteral("探测全失败") : QStringLiteral("探测通过")));
+        tmp, tmp.isEmpty() ? Tr::tr("探测全失败") : Tr::tr("探测通过")));
     if (!tmp.isEmpty()) {
         changes.appendUserItem({QStringLiteral("TEMP"), tmp});
         changes.appendUserItem({QStringLiteral("TMP"), tmp});
@@ -169,9 +170,9 @@ void applyBuildEnvFixes(Kit *kit, const QString &ninjaExe)
             QStringLiteral("PATH"), QFileInfo(ninjaExe).absolutePath(),
             Utils::EnvironmentItem::Prepend));
     } else {
-        SetupLog::write(QStringLiteral("[envFixes] ninja 不存在或为空：%1").arg(ninjaExe));
+        SetupLog::write(Tr::tr("[envFixes] ninja 不存在或为空：%1").arg(ninjaExe));
     }
-    SetupLog::write(QStringLiteral("[envFixes] 写入 kit 环境改动 %1 条")
+    SetupLog::write(Tr::tr("[envFixes] 写入 kit 环境改动 %1 条")
                         .arg(changes.itemsFromUser().size()));
     EnvironmentKitAspect::setBuildEnvChanges(kit, changes);
 }
@@ -217,16 +218,16 @@ void adoptPresetBuildConfigurations(Target *target, const Utils::FilePath &proje
     const QString projectPath = projectFile.toFileInfo().absolutePath();
     QFile presetsFile(QDir(projectPath).filePath(QStringLiteral("CMakePresets.json")));
     if (!presetsFile.open(QIODevice::ReadOnly)) {
-        SetupLog::write(QStringLiteral("[presets] 打不开 CMakePresets.json，跳过接管"));
+        SetupLog::write(Tr::tr("[presets] 打不开 CMakePresets.json，跳过接管"));
         return;
     }
     const QJsonDocument doc = QJsonDocument::fromJson(presetsFile.readAll());
     const QJsonArray presets = doc.object().value(QStringLiteral("configurePresets")).toArray();
     if (presets.isEmpty()) {
-        SetupLog::write(QStringLiteral("[presets] CMakePresets.json 里没有 configurePresets"));
+        SetupLog::write(Tr::tr("[presets] CMakePresets.json 里没有 configurePresets"));
         return;
     }
-    SetupLog::write(QStringLiteral("[presets] 发现 %1 个 preset，准备重建构建配置").arg(presets.size()));
+    SetupLog::write(Tr::tr("[presets] 发现 %1 个 preset，准备重建构建配置").arg(presets.size()));
 
     // A15（2026-11-18）：只移除插件自己按 preset 建过的构建配置（id 带 .<preset> 后缀）。
     // 旧实现无差别清空 target 的 BC，用户自建的自定义配置会在重新生成后凭空消失。
@@ -247,7 +248,7 @@ void adoptPresetBuildConfigurations(Target *target, const Utils::FilePath &proje
         }
     }
     for (BuildConfiguration *bc : stale) {
-        SetupLog::write(QStringLiteral("[presets] 移除旧接管构建配置 %1").arg(bc->displayName()));
+        SetupLog::write(Tr::tr("[presets] 移除旧接管构建配置 %1").arg(bc->displayName()));
         target->removeBuildConfiguration(bc);
     }
 
@@ -303,7 +304,7 @@ void adoptPresetBuildConfigurations(Target *target, const Utils::FilePath &proje
             bc->setCMakeBuildType(cmakeBuildType, true);
 
         target->addBuildConfiguration(bc);
-        SetupLog::write(QStringLiteral("[presets] 接管 %1 → %2（初始参数 %3 条，环境改动 %4 条，构建步骤 %5 个）")
+        SetupLog::write(Tr::tr("[presets] 接管 %1 → %2（初始参数 %3 条，环境改动 %4 条，构建步骤 %5 个）")
                             .arg(name, binaryDir)
                             .arg(args.size())
                             .arg(fixes.itemsFromUser().size())
@@ -334,7 +335,7 @@ void McuKitSetup::healDebuggerAspect(Kit *kit, const QString &gdbExe)
     if (dbgId.isValid()) {
         Debugger::DebuggerKitAspect::setDebugger(kit, dbgId);
         KitManager::saveKits();
-        SetupLog::write(QStringLiteral("[kit] Debugger aspect 修到 %1").arg(gdbExe));
+        SetupLog::write(Tr::tr("[kit] Debugger aspect 修到 %1").arg(gdbExe));
     }
 }
 
@@ -354,7 +355,7 @@ Kit *McuKitSetup::ensureArmKit(const QString &gccRoot, const QString &gdbExe, co
     healDebuggerAspect(existing, gdbExe);
     applyBuildEnvFixes(existing, ninjaExe);
         KitManager::saveKits();
-        SetupLog::write(QStringLiteral("[kit] 复用已有 kit：%1").arg(existing->displayName()));
+        SetupLog::write(Tr::tr("[kit] 复用已有 kit：%1").arg(existing->displayName()));
         return existing;
     }
 
@@ -363,7 +364,7 @@ Kit *McuKitSetup::ensureArmKit(const QString &gccRoot, const QString &gdbExe, co
     const Utils::FilePath gdb = Utils::FilePath::fromString(gdbExe);
     const Utils::FilePath cmake = resolveCMakeExecutable();
     if (!cc.exists() || cmake.isEmpty()) {
-        SetupLog::write(QStringLiteral("[kit] 新建 kit 失败：cc 存在=%1 cmake='%2'")
+        SetupLog::write(Tr::tr("[kit] 新建 kit 失败：cc 存在=%1 cmake='%2'")
                             .arg(cc.exists()).arg(cmake.toString()));
         return nullptr;
     }
@@ -373,7 +374,7 @@ Kit *McuKitSetup::ensureArmKit(const QString &gccRoot, const QString &gdbExe, co
     Toolchain *cxxTc = findOrCreateToolchain(cxx, idFrom(Constants::CXX_LANGUAGE_ID),
                                              QStringLiteral("McuPack arm-none-eabi-g++ (C++)"));
     if (!cTc || !cxxTc) {
-        SetupLog::write(QStringLiteral("[kit] 工具链注册被拒（rejected list），新建 kit 失败"));
+        SetupLog::write(Tr::tr("[kit] 工具链注册被拒（rejected list），新建 kit 失败"));
         return nullptr;
     }
     const QVariant dbgId = findOrCreateDebugger(gdb);
@@ -398,13 +399,13 @@ Kit *McuKitSetup::ensureArmKit(const QString &gccRoot, const QString &gdbExe, co
             kitId);
         KitManager::saveKits();
     } catch (const std::exception &e) {
-        SetupLog::write(QStringLiteral("[kit] registerKit 异常：%1").arg(e.what()));
+        SetupLog::write(Tr::tr("[kit] registerKit 异常：%1").arg(e.what()));
         return nullptr;
     } catch (...) {
-        SetupLog::write(QStringLiteral("[kit] registerKit 未知异常"));
+        SetupLog::write(Tr::tr("[kit] registerKit 未知异常"));
         return nullptr;
     }
-    SetupLog::write(QStringLiteral("[kit] 新建 kit 成功：%1").arg(kit->displayName()));
+    SetupLog::write(Tr::tr("[kit] 新建 kit 成功：%1").arg(kit->displayName()));
     return kit;
 }
 
@@ -424,7 +425,7 @@ void selectMcuRunConfiguration(QPointer<Target> guard, int tries = 0)
             if (rc->id() == mcuRunConfigurationId()) {
                 if (bc->activeRunConfiguration() != rc) {
                     bc->setActiveRunConfiguration(rc);
-                    SetupLog::write(QStringLiteral("[attach] 活动 RC 已钉到 McuPack.RunConfig"));
+                    SetupLog::write(Tr::tr("[attach] 活动 RC 已钉到 McuPack.RunConfig"));
                 }
                 return;
             }
@@ -457,7 +458,7 @@ void attemptAdopt(QPointer<Project> guard, Kit *kit, const Utils::FilePath &proj
             return;
         }
         if (!waited)
-            SetupLog::write(QStringLiteral("[attach] 工程解析中，延后接管"));
+            SetupLog::write(Tr::tr("[attach] 工程解析中，延后接管"));
         const int nextMs = qMin(waitedMs + 200, kMaxWaitMs);
         QTimer::singleShot(200, guard.data(),
                            [guard, kit, projectFile, activateEdit, nextMs]() {
@@ -468,12 +469,12 @@ void attemptAdopt(QPointer<Project> guard, Kit *kit, const Utils::FilePath &proj
     Target *target = guard->target(kit);
     if (!target)
         target = guard->addTargetForKit(kit);
-    SetupLog::write(QStringLiteral("[attach] 工程已打开，target=%1，开始接管构建配置")
-                        .arg(target ? target->displayName() : QStringLiteral("<空>")));
+    SetupLog::write(Tr::tr("[attach] 工程已打开，target=%1，开始接管构建配置")
+                        .arg(target ? target->displayName() : Tr::tr("<空>")));
     QElapsedTimer timer;
     timer.start();
     adoptPresetBuildConfigurations(target, projectFile);
-    SetupLog::write(QStringLiteral("[attach] 接管完成，耗时 %1 ms").arg(timer.elapsed()));
+    SetupLog::write(Tr::tr("[attach] 接管完成，耗时 %1 ms").arg(timer.elapsed()));
     selectMcuRunConfiguration(QPointer<Target>(target));
     // 向导生成的新工程：QtC 开完工程停在 Projects 配置页，接管完直接回编辑器。
     if (activateEdit)
@@ -532,7 +533,7 @@ void McuKitSetup::installOpenAdoptHook()
                          if (!bc || !bc->buildSteps()->isEmpty())
                              return;
                          SetupLog::begin(p->projectFilePath().parentDir().toString());
-                         SetupLog::write(QStringLiteral("[openFix] 活动 BC 无构建步骤，重新接管修复"));
+                         SetupLog::write(Tr::tr("[openFix] 活动 BC 无构建步骤，重新接管修复"));
                          adoptWhenIdle(p, kit, p->projectFilePath());
                      });
 }

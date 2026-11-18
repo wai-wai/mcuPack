@@ -214,6 +214,8 @@ QString registerExp(const QString &reg)
 
 class RegistersViewWidget final : public DebugViewBase
 {
+    Q_OBJECT   // tr() 的 context 落到本类（i18n：无 Q_OBJECT 时 context 是 QObject）
+
 public:
     explicit RegistersViewWidget(const QString &cpu) : m_regNames(coreRegisterNames(cpu))
     {
@@ -506,3 +508,6 @@ QAction *debugViewAction(const QString &name)
 }
 
 } // namespace McuPack::Ide
+
+// AUTOMOC：类在 .cpp 内定义（Q_OBJECT），moc 输出按约定回引
+#include "debug_views.moc"

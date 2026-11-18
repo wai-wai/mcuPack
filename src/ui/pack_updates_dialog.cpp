@@ -1,6 +1,7 @@
 // Copyright (C) 2026 mcuPlugin project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "mcupacktr.h"
 #include "pack_updates_dialog.h"
 
 #include "pack_store_dialog.h"
@@ -29,7 +30,7 @@ PackUpdatesDialog::PackUpdatesDialog(App::SettingsStore &settings,
 
     m_list = new QListWidget(this);
     for (const App::PackUpdate &u : m_updates) {
-        m_list->addItem(QStringLiteral("%1.%2：已装 %3 → 最新 %4%5")
+        m_list->addItem(Tr::tr("%1.%2：已装 %3 → 最新 %4%5")
                             .arg(u.vendor, u.pack, u.installedVersion, u.latestVersion,
                                  u.date.isEmpty() ? QString()
                                                   : QStringLiteral("（%1）").arg(u.date)));

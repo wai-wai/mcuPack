@@ -51,4 +51,9 @@ private slots:
     // A8：断点自动武装的纯决策真值表
     void breakpointArmOnlyInterruptsOnAddWhileRunning();
     void breakpointArmAutoResumeIsExplicitDefaultOff();
+
+    // i18n：语言解析与 .ts 完备性门禁
+    void i18nResolveUiLanguage();
+    void i18nTranslationTsFullyFinished();
+    void i18nQmLoadsAndTranslates();
 };

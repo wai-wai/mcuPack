@@ -106,4 +106,11 @@ struct SerialOptions
     bool autoScroll = true;
 };
 
+// 界面语言（i18n）：system = 跟随系统 locale；zh_CN = 中文（源语言，免 .qm）；
+// en = 英文（加载 mcupack_en.qm）。切换后重启 IDE 生效。
+struct GeneralOptions
+{
+    QString language = QStringLiteral("system");
+};
+
 } // namespace McuPack::App

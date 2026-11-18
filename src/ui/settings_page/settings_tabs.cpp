@@ -1,6 +1,7 @@
 // Copyright (C) 2026 mcuPlugin project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "mcupacktr.h"
 #include "settings_page/settings_tabs.h"
 
 #include "settings_options.h"
@@ -32,6 +33,7 @@ using App::DebugOptions;
 using App::EnvironmentOptions;
 using App::EnvironmentSettings;
 using App::GenerateOptions;
+using App::GeneralOptions;
 using App::LogOptions;
 using App::NetworkOptions;
 using App::SettingsStore;
@@ -51,8 +53,8 @@ QWidget *pathRow(QLineEdit *edit, bool directory, QWidget *parent)
     QObject::connect(browse, &QToolButton::clicked, edit, [edit, directory] {
         const QString start = edit->text().isEmpty() ? QDir::homePath() : edit->text();
         const QString picked = directory
-            ? QFileDialog::getExistingDirectory(nullptr, QStringLiteral("选择目录"), start)
-            : QFileDialog::getOpenFileName(nullptr, QStringLiteral("选择文件"), start);
+            ? QFileDialog::getExistingDirectory(nullptr, Tr::tr("选择目录"), start)
+            : QFileDialog::getOpenFileName(nullptr, Tr::tr("选择文件"), start);
         if (!picked.isEmpty())
             edit->setText(QDir::toNativeSeparators(picked));
     });
@@ -77,7 +79,7 @@ QComboBox *templateCombo(QWidget *parent)
         item->setData(spec.id, Qt::UserRole);
         if (!spec.implemented) {
             item->setEnabled(false);
-            item->setToolTip(spec.implementedNote.isEmpty() ? QStringLiteral("本期未实现")
+            item->setToolTip(spec.implementedNote.isEmpty() ? Tr::tr("本期未实现")
                                                             : spec.implementedNote);
         }
         model->appendRow(item);
@@ -126,7 +128,24 @@ QWidget *PathsTab::createWidget(QWidget *parent)
     QWidget *page = new QWidget(parent);
     QVBoxLayout *root = new QVBoxLayout(page);
 
-    QGroupBox *paths = new QGroupBox(QStringLiteral("路径"), page);
+    // i18n：界面语言。挂在环境页顶部（不单开一页），切换后重启 IDE 生效。
+    {
+        QWidget *langRow = new QWidget(page);
+        QHBoxLayout *langLayout = new QHBoxLayout(langRow);
+        langLayout->setContentsMargins(0, 0, 0, 0);
+        QLabel *langLabel = new QLabel(Tr::tr("界面语言（重启生效）"), langRow);
+        m_language = new QComboBox(langRow);
+        nameWidget(m_language, "uiLanguage");
+        m_language->addItem(Tr::tr("跟随系统"), QStringLiteral("system"));
+        m_language->addItem(Tr::tr("中文"), QStringLiteral("zh_CN"));
+        m_language->addItem(Tr::tr("English"), QStringLiteral("en"));
+        langLayout->addWidget(langLabel);
+        langLayout->addWidget(m_language);
+        langLayout->addStretch(1);
+        root->addWidget(langRow);
+    }
+
+    QGroupBox *paths = new QGroupBox(Tr::tr("路径"), page);
     QFormLayout *form = new QFormLayout(paths);
 
     m_toolsRoot = new QLineEdit(paths);
@@ -137,8 +156,8 @@ QWidget *PathsTab::createWidget(QWidget *parent)
         layout->setContentsMargins(0, 0, 0, 0);
         layout->addWidget(m_toolsRoot);
         QToolButton *detect = new QToolButton(row);
-        detect->setText(QStringLiteral("探测"));
-        detect->setToolTip(QStringLiteral("在常见位置找含 sdk/gcc-* 的目录；找不到就留空手填"));
+        detect->setText(Tr::tr("探测"));
+        detect->setToolTip(Tr::tr("在常见位置找含 sdk/gcc-* 的目录；找不到就留空手填"));
         layout->addWidget(detect);
         QToolButton *browse = new QToolButton(row);
         browse->setText(QStringLiteral("..."));
@@ -147,7 +166,7 @@ QWidget *PathsTab::createWidget(QWidget *parent)
             const QString start =
                 m_toolsRoot->text().isEmpty() ? QDir::homePath() : m_toolsRoot->text();
             const QString picked = QFileDialog::getExistingDirectory(
-                nullptr, QStringLiteral("选择工具根目录（其下应有 sdk/ 与 packs/）"), start);
+                nullptr, Tr::tr("选择工具根目录（其下应有 sdk/ 与 packs/）"), start);
             if (!picked.isEmpty())
                 m_toolsRoot->setText(QDir::toNativeSeparators(picked));
         });
@@ -162,54 +181,54 @@ QWidget *PathsTab::createWidget(QWidget *parent)
             m_toolsRoot->setText(QDir::toNativeSeparators(found));
             refreshDerivedFields();
         });
-        form->addRow(QStringLiteral("工具根目录"), row);
+        form->addRow(Tr::tr("工具根目录"), row);
     }
 
     m_packRoots = new QPlainTextEdit(paths);
     nameWidget(m_packRoots, "packRoots");
     m_packRoots->setPlaceholderText(
-        QStringLiteral("每行一个目录；留空则用 <工具根>/packs 与 <工具根>"));
+        Tr::tr("每行一个目录；留空则用 <工具根>/packs 与 <工具根>"));
     m_packRoots->setMaximumHeight(70);
-    form->addRow(QStringLiteral("Pack 根目录"), m_packRoots);
+    form->addRow(Tr::tr("Pack 根目录"), m_packRoots);
 
-    m_autoScan = new QCheckBox(QStringLiteral("启动时扫描根目录并建器件索引"), paths);
+    m_autoScan = new QCheckBox(Tr::tr("启动时扫描根目录并建器件索引"), paths);
     nameWidget(m_autoScan, "autoScan");
     form->addRow(QString(), m_autoScan);
 
     m_gccDir = new QLineEdit(paths);
     nameWidget(m_gccDir, "gccDir");
-    form->addRow(QStringLiteral("arm-none-eabi 工具链"), pathRow(m_gccDir, true, paths));
+    form->addRow(Tr::tr("arm-none-eabi 工具链"), pathRow(m_gccDir, true, paths));
 
     m_gccPrefer = new QLineEdit(paths);
     nameWidget(m_gccPrefer, "gccPrefer");
     m_gccPrefer->setPlaceholderText(
-        QStringLiteral("目录名里的版本，如 12.3（只用于找 sdk/gcc-<x>）"));
-    form->addRow(QStringLiteral("优先工具链版本"), m_gccPrefer);
+        Tr::tr("目录名里的版本，如 12.3（只用于找 sdk/gcc-<x>）"));
+    form->addRow(Tr::tr("优先工具链版本"), m_gccPrefer);
 
     m_cmsisDir = new QLineEdit(paths);
     nameWidget(m_cmsisDir, "cmsisDir");
-    form->addRow(QStringLiteral("CMSIS Core 头"), pathRow(m_cmsisDir, true, paths));
+    form->addRow(Tr::tr("CMSIS Core 头"), pathRow(m_cmsisDir, true, paths));
 
     root->addWidget(paths);
 
-    QGroupBox *tools = new QGroupBox(QStringLiteral("外部工具（留空 = 自动探测 PATH）"), page);
+    QGroupBox *tools = new QGroupBox(Tr::tr("外部工具（留空 = 自动探测 PATH）"), page);
     QFormLayout *toolsForm = new QFormLayout(tools);
     m_pyocdDir = new QLineEdit(tools);
     nameWidget(m_pyocdDir, "pyocdDir");
-    toolsForm->addRow(QStringLiteral("pyOCD（目录）"), pathRow(m_pyocdDir, true, tools));
+    toolsForm->addRow(Tr::tr("pyOCD（目录）"), pathRow(m_pyocdDir, true, tools));
     m_jlinkDir = new QLineEdit(tools);
     nameWidget(m_jlinkDir, "jlinkDir");
-    toolsForm->addRow(QStringLiteral("J-Link（目录）"), pathRow(m_jlinkDir, true, tools));
+    toolsForm->addRow(Tr::tr("J-Link（目录）"), pathRow(m_jlinkDir, true, tools));
     m_openocdDir = new QLineEdit(tools);
     nameWidget(m_openocdDir, "openocdDir");
-    toolsForm->addRow(QStringLiteral("OpenOCD（目录）"), pathRow(m_openocdDir, true, tools));
+    toolsForm->addRow(Tr::tr("OpenOCD（目录）"), pathRow(m_openocdDir, true, tools));
     m_aria2 = new QLineEdit(tools);
     nameWidget(m_aria2, "aria2Path");
-    toolsForm->addRow(QStringLiteral("aria2c 路径"), pathRow(m_aria2, false, tools));
+    toolsForm->addRow(Tr::tr("aria2c 路径"), pathRow(m_aria2, false, tools));
     root->addWidget(tools);
 
     QHBoxLayout *actions = new QHBoxLayout;
-    m_diagnose = new QPushButton(QStringLiteral("运行诊断"), page);
+    m_diagnose = new QPushButton(Tr::tr("运行诊断"), page);
     actions->addWidget(m_diagnose);
     actions->addStretch(1);
     root->addLayout(actions);
@@ -217,8 +236,8 @@ QWidget *PathsTab::createWidget(QWidget *parent)
     m_report = new QTextEdit(page);
     m_report->setReadOnly(true);
     m_report->setPlaceholderText(
-        QStringLiteral("点「运行诊断」：验证路径、工具链版本、pack、调试后端；"
-                       "红 = 缺了跑不了，黄 = 部分功能不可用"));
+        Tr::tr("点「运行诊断」：验证路径、工具链版本、pack、调试后端；"
+               "红 = 缺了跑不了，黄 = 部分功能不可用"));
     m_report->setMinimumHeight(120);
     root->addWidget(m_report, 1);
     return page;
@@ -226,6 +245,13 @@ QWidget *PathsTab::createWidget(QWidget *parent)
 
 void PathsTab::load(SettingsStore &store)
 {
+    // i18n：界面语言（userData 存键，显示文本可翻译）
+    const GeneralOptions general = store.general().read();
+    for (int i = 0; i < m_language->count(); ++i) {
+        if (m_language->itemData(i).toString() == general.language)
+            m_language->setCurrentIndex(i);
+    }
+
     // 读的是"用户显式填的"（read() 不做任何推导）。混用推导值会让 load→save 不幂等
     // （推导值被写回成显式值，脏检查永远为真）。v2.32 由 test_settings_ui 抓出，
     // v2.33 起"显式值/有效值"是两套 API（settings_options.h 顶部的说明）。
@@ -244,6 +270,11 @@ void PathsTab::load(SettingsStore &store)
 
 void PathsTab::save(SettingsStore &store) const
 {
+    // i18n：界面语言
+    GeneralOptions general = store.general().read();
+    general.language = m_language->currentData().toString();
+    store.general().write(general);
+
     // 整组读-改-写：本页不管的字段保持原值（以后加字段不必回来改这里）
     EnvironmentOptions opt = store.env().read();
     opt.toolsRoot = m_toolsRoot->text();
@@ -327,65 +358,65 @@ QWidget *GenerateTab::createWidget(QWidget *parent)
 
     m_template = templateCombo(page);
     nameWidget(m_template, "defaultTemplate");
-    form->addRow(QStringLiteral("默认模板"), m_template);
+    form->addRow(Tr::tr("默认模板"), m_template);
 
     m_hseMhz = new QSpinBox(page);
     nameWidget(m_hseMhz, "hseMhz");
     m_hseMhz->setRange(1, 50);
     m_hseMhz->setSuffix(QStringLiteral(" MHz"));
-    form->addRow(QStringLiteral("晶振 HSE"), m_hseMhz);
+    form->addRow(Tr::tr("晶振 HSE"), m_hseMhz);
 
     m_stackKb = new QSpinBox(page);
     nameWidget(m_stackKb, "stackKb");
     m_stackKb->setRange(1, 64);
     m_stackKb->setSuffix(QStringLiteral(" KB"));
-    form->addRow(QStringLiteral("栈"), m_stackKb);
+    form->addRow(Tr::tr("栈"), m_stackKb);
 
     m_heapKb = new QSpinBox(page);
     nameWidget(m_heapKb, "heapKb");
     m_heapKb->setRange(1, 64);
     m_heapKb->setSuffix(QStringLiteral(" KB"));
-    form->addRow(QStringLiteral("堆"), m_heapKb);
+    form->addRow(Tr::tr("堆"), m_heapKb);
 
     m_optDebug = new QLineEdit(page);
     nameWidget(m_optDebug, "optLevelDebug");
     m_optDebug->setPlaceholderText(QStringLiteral("-O0 / -Og"));
-    form->addRow(QStringLiteral("调试优化等级"), m_optDebug);
+    form->addRow(Tr::tr("调试优化等级"), m_optDebug);
 
     m_optRelease = new QLineEdit(page);
     nameWidget(m_optRelease, "optLevelRelease");
     m_optRelease->setPlaceholderText(QStringLiteral("-Os / -O2"));
-    form->addRow(QStringLiteral("发布优化等级"), m_optRelease);
+    form->addRow(Tr::tr("发布优化等级"), m_optRelease);
 
     m_cStd = comboWith(page, {QStringLiteral("gnu11"), QStringLiteral("c11"),
                               QStringLiteral("gnu17")});
     nameWidget(m_cStd, "cStd");
-    form->addRow(QStringLiteral("C 标准"), m_cStd);
+    form->addRow(Tr::tr("C 标准"), m_cStd);
 
     // M49：工程语言默认值（向导里也能改，这里是新工程的默认）
     m_language = new QComboBox(page);
     nameWidget(m_language, "language");
     m_language->addItem(QStringLiteral("C"), QStringLiteral("c"));
     m_language->addItem(QStringLiteral("C++（.cpp）"), QStringLiteral("cpp"));
-    form->addRow(QStringLiteral("语言"), m_language);
+    form->addRow(Tr::tr("语言"), m_language);
 
     m_printfUart = comboWith(page, {QStringLiteral("USART1"), QStringLiteral("USART2"),
                                     QStringLiteral("USART3"), QStringLiteral("UART4"),
                                     QStringLiteral("UART5"), QStringLiteral("USART6"),
                                     QStringLiteral("-")});
     nameWidget(m_printfUart, "printfUart");
-    form->addRow(QStringLiteral("printf 串口"), m_printfUart);
+    form->addRow(Tr::tr("printf 串口"), m_printfUart);
 
     m_led = new QLineEdit(page);
     nameWidget(m_led, "ledPin");
-    m_led->setPlaceholderText(QStringLiteral("A5 / E5 / -（- 表示不点灯）"));
-    form->addRow(QStringLiteral("示例 LED 引脚"), m_led);
+    m_led->setPlaceholderText(Tr::tr("A5 / E5 / -（- 表示不点灯）"));
+    form->addRow(Tr::tr("示例 LED 引脚"), m_led);
 
-    m_autoBuild = new QCheckBox(QStringLiteral("生成后立即 configure + build"), page);
+    m_autoBuild = new QCheckBox(Tr::tr("生成后立即 configure + build"), page);
     nameWidget(m_autoBuild, "autoBuild");
     form->addRow(QString(), m_autoBuild);
 
-    m_force = new QCheckBox(QStringLiteral("目标目录非空时覆盖"), page);
+    m_force = new QCheckBox(Tr::tr("目标目录非空时覆盖"), page);
     nameWidget(m_force, "forceOverwrite");
     form->addRow(QString(), m_force);
     return page;
@@ -436,19 +467,19 @@ QWidget *DebugTab::createWidget(QWidget *parent)
     m_backend = comboWith(page, {QStringLiteral("pyocd"), QStringLiteral("jlink"),
                                  QStringLiteral("openocd")});
     nameWidget(m_backend, "debugBackend");
-    form->addRow(QStringLiteral("烧录/调试后端"), m_backend);
+    form->addRow(Tr::tr("烧录/调试后端"), m_backend);
 
     m_probePref = comboWith(page, {QStringLiteral("jlink-first"), QStringLiteral("dap-first"),
                                    QStringLiteral("auto")});
     nameWidget(m_probePref, "probePreference");
-    form->addRow(QStringLiteral("探针优先级"), m_probePref);
+    form->addRow(Tr::tr("探针优先级"), m_probePref);
 
     m_portBase = new QSpinBox(page);
     nameWidget(m_portBase, "portBase");
     m_portBase->setRange(1024, 65500);
-    form->addRow(QStringLiteral("GDB Server 起始端口"), m_portBase);
+    form->addRow(Tr::tr("GDB Server 起始端口"), m_portBase);
 
-    m_freezeWatchdog = new QCheckBox(QStringLiteral("调试时冻结看门狗（IWDG）"), page);
+    m_freezeWatchdog = new QCheckBox(Tr::tr("调试时冻结看门狗（IWDG）"), page);
     nameWidget(m_freezeWatchdog, "freezeWatchdog");
     // v2.68（评审 A3）：三后端都没接线——pyOCD 只往 plan.notes 塞一句「本版未接线」，
     // J-Link / OpenOCD 连 note 都没有，而它默认勾着。不能留一个"点了没反应"的控件：
@@ -459,19 +490,19 @@ QWidget *DebugTab::createWidget(QWidget *parent)
         "（见规划文档 §6.6.14 不支持矩阵）。"));
     form->addRow(QString(), m_freezeWatchdog);
 
-    m_flashVerify = new QCheckBox(QStringLiteral("烧录后校验（compare-sections）"), page);
+    m_flashVerify = new QCheckBox(Tr::tr("烧录后校验（compare-sections）"), page);
     nameWidget(m_flashVerify, "flashVerify");
     form->addRow(QString(), m_flashVerify);
 
     m_eraseMode = comboWith(page, {QStringLiteral("sector"), QStringLiteral("chip")});
     nameWidget(m_eraseMode, "eraseMode");
-    form->addRow(QStringLiteral("烧录擦除（sector=区域 / chip=全芯片）"), m_eraseMode);
+    form->addRow(Tr::tr("烧录擦除（sector=区域 / chip=全芯片）"), m_eraseMode);
 
     m_debugTimeout = new QSpinBox(page);
     nameWidget(m_debugTimeout, "debugTimeoutSec");
     m_debugTimeout->setRange(5, 300);
-    m_debugTimeout->setSuffix(QStringLiteral(" 秒"));
-    form->addRow(QStringLiteral("只烧录超时"), m_debugTimeout);
+    m_debugTimeout->setSuffix(Tr::tr(" 秒"));
+    form->addRow(Tr::tr("只烧录超时"), m_debugTimeout);
     return page;
 }
 
@@ -507,25 +538,25 @@ QWidget *NetworkTab::createWidget(QWidget *parent)
     QWidget *page = new QWidget(parent);
     QFormLayout *form = new QFormLayout(page);
 
-    m_offline = new QCheckBox(QStringLiteral("离线模式（不联网、不用镜像）"), page);
+    m_offline = new QCheckBox(Tr::tr("离线模式（不联网、不用镜像）"), page);
     nameWidget(m_offline, "offlineMode");
     form->addRow(QString(), m_offline);
 
     m_proxyMode = comboWith(page, {QStringLiteral("system"), QStringLiteral("none"),
                                    QStringLiteral("manual")});
     nameWidget(m_proxyMode, "proxyMode");
-    form->addRow(QStringLiteral("代理"), m_proxyMode);
+    form->addRow(Tr::tr("代理"), m_proxyMode);
 
     // manual 代理的主机/端口：只有选 manual 才显示（system/none 用不上）
     m_proxyHost = new QLineEdit(page);
     nameWidget(m_proxyHost, "proxyHost");
-    m_proxyHost->setPlaceholderText(QStringLiteral("例如 127.0.0.1"));
-    form->addRow(QStringLiteral("代理主机"), m_proxyHost);
+    m_proxyHost->setPlaceholderText(Tr::tr("例如 127.0.0.1"));
+    form->addRow(Tr::tr("代理主机"), m_proxyHost);
     m_proxyPort = new QSpinBox(page);
     nameWidget(m_proxyPort, "proxyPort");
     m_proxyPort->setRange(0, 65535);
-    m_proxyPort->setSpecialValueText(QStringLiteral("未填"));
-    form->addRow(QStringLiteral("代理端口"), m_proxyPort);
+    m_proxyPort->setSpecialValueText(Tr::tr("未填"));
+    form->addRow(Tr::tr("代理端口"), m_proxyPort);
     QFormLayout *formLayout = form;
     const auto syncProxyRows = [this, formLayout](const QString &mode) {
         const bool manual = mode == QLatin1String("manual");
@@ -538,19 +569,19 @@ QWidget *NetworkTab::createWidget(QWidget *parent)
     // v2.52：加速前缀（GitHub 镜像）。套在 github.com 类 URL 前，空 = 关闭。
     m_mirror = new QLineEdit(page);
     nameWidget(m_mirror, "mirrorPrefix");
-    m_mirror->setPlaceholderText(QStringLiteral("例如 https://ghfast.top/（空 = 关闭）"));
-    form->addRow(QStringLiteral("GitHub 加速前缀"), m_mirror);
+    m_mirror->setPlaceholderText(Tr::tr("例如 https://ghfast.top/（空 = 关闭）"));
+    form->addRow(Tr::tr("GitHub 加速前缀"), m_mirror);
 
     m_concurrent = new QSpinBox(page);
     nameWidget(m_concurrent, "concurrent");
     m_concurrent->setRange(1, 16);
-    form->addRow(QStringLiteral("并发下载数"), m_concurrent);
+    form->addRow(Tr::tr("并发下载数"), m_concurrent);
 
     m_keepPacks = new QSpinBox(page);
     nameWidget(m_keepPacks, "keepPacksDays");
     m_keepPacks->setRange(0, 365);
-    m_keepPacks->setSuffix(QStringLiteral(" 天"));
-    form->addRow(QStringLiteral("缓存保留"), m_keepPacks);
+    m_keepPacks->setSuffix(Tr::tr(" 天"));
+    form->addRow(Tr::tr("缓存保留"), m_keepPacks);
     return page;
 }
 
@@ -589,13 +620,13 @@ QWidget *LogTab::createWidget(QWidget *parent)
     m_logLevel = comboWith(page, {QStringLiteral("error"), QStringLiteral("warn"),
                                   QStringLiteral("info"), QStringLiteral("debug")});
     nameWidget(m_logLevel, "logLevel");
-    form->addRow(QStringLiteral("日志级别"), m_logLevel);
+    form->addRow(Tr::tr("日志级别"), m_logLevel);
 
     m_logKeepDays = new QSpinBox(page);
     nameWidget(m_logKeepDays, "logKeepDays");
     m_logKeepDays->setRange(0, 90);
-    m_logKeepDays->setSuffix(QStringLiteral(" 天"));
-    form->addRow(QStringLiteral("日志保留"), m_logKeepDays);
+    m_logKeepDays->setSuffix(Tr::tr(" 天"));
+    form->addRow(Tr::tr("日志保留"), m_logKeepDays);
 
     m_lastCheck = new QLabel(page);
     nameWidget(m_lastCheck, "lastDiagCheck");
@@ -609,8 +640,8 @@ void LogTab::load(SettingsStore &store)
     const LogOptions opt = store.log().read();
     m_logLevel->setCurrentText(opt.level);
     m_logKeepDays->setValue(opt.keepDays);
-    m_lastCheck->setText(QStringLiteral("上次自检结论：\n%1")
-                             .arg(opt.lastDiagCheck.isEmpty() ? QStringLiteral("（无）")
+    m_lastCheck->setText(Tr::tr("上次自检结论：\n%1")
+                             .arg(opt.lastDiagCheck.isEmpty() ? Tr::tr("（无）")
                                                               : opt.lastDiagCheck));
 }
 

@@ -29,6 +29,7 @@ add_library(mcupack_domain STATIC
   domain/rt_table.cpp
   # A8：断点自动武装的纯决策规则（header-only，真值表可离线单测）
   domain/breakpoint_arm.h
+  domain/i18n_util.h
   domain/toolchain_profile.h
   domain/toolchain_profile.cpp
   # M58：内核/系列档案（时钟树、GPIO、printf 串口方案从生成器搬进档案）
@@ -278,6 +279,8 @@ target_link_libraries(mcupack_ide PUBLIC mcupack_app QtCreator::ProjectExplorer 
                                        QtCreator::QtSupport)
 
 target_include_directories(mcupack_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/ui)
+# ui 层的 Tr::tr 需要 src 根下的 mcupacktr.h（i18n M-i18n）
+target_include_directories(mcupack_ui PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 # ui 只链 app + Widgets：不链 QtCreator::Core 是对上一条纪律的强制检查——
 # 如果哪天有人在 ui/ 里 include 了 coreplugin 头，这里会直接链接失败，
 # 而不是靠人记得"别写"。
@@ -334,6 +337,26 @@ add_qtc_plugin(McuPack
 
 # 插件本体链接内部静态库（§5.5：单 dll + 内部静态库，运行期只有 McuPack.dll）
 target_link_libraries(McuPack PRIVATE mcupack_ui mcupack_ide)
+
+# ---------------------------------------------------------------- i18n（M-i18n）
+# .ts 提交在仓库（src/i18n/mcupack_en.ts，lupdate 手工维护），构建时 lrelease 出
+# .qm 并经 qt_add_resources 挂到 /i18n 前缀；运行侧 QTranslator 加载
+# :/i18n/mcupack_en.qm（mcupackplugin.cpp initialize）。
+find_package(Qt6 REQUIRED COMPONENTS LinguistTools)
+set(MCUPACK_I18N_TS ${CMAKE_CURRENT_SOURCE_DIR}/i18n/mcupack_en.ts)
+set(MCUPACK_I18N_QM ${CMAKE_CURRENT_BINARY_DIR}/i18n/mcupack_en.qm)
+add_custom_command(
+  OUTPUT ${MCUPACK_I18N_QM}
+  COMMAND Qt6::lrelease -silent ${MCUPACK_I18N_TS} -qm ${MCUPACK_I18N_QM}
+  DEPENDS ${MCUPACK_I18N_TS}
+  COMMENT "lrelease mcupack_en.ts -> mcupack_en.qm"
+  VERBATIM)
+add_custom_target(mcupack_i18n ALL DEPENDS ${MCUPACK_I18N_QM})
+qt_add_resources(McuPack "mcupack_i18n_res"
+  PREFIX "/i18n"
+  BASE ${CMAKE_CURRENT_BINARY_DIR}/i18n
+  FILES ${MCUPACK_I18N_QM})
+add_dependencies(McuPack mcupack_i18n)
 # 插件入口打版本日志要用 mcupack_version.h（src 根）
 target_include_directories(McuPack PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 

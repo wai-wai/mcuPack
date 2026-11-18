@@ -9,6 +9,7 @@
 //   * 诊断按钮不写真实设置：先把界面上的待生效值灌进临时存储，再跑用例 ——
 //     否则"改完还没 Apply 就想诊断"会拿到旧结论。
 
+#include "mcupacktr.h"
 #include "settings_page/mcupack_settings_widget.h"
 
 #include "environment_check.h"
@@ -56,11 +57,11 @@ McuPackSettingsWidget::McuPackSettingsWidget(SettingsStore *store, QWidget *pare
     m_networkTab = new NetworkTab;
     m_logTab = new LogTab;
 
-    tabs->addTab(m_pathsTab->widget(tabs), QStringLiteral("环境与路径"));
-    tabs->addTab(m_generateTab->widget(tabs), QStringLiteral("生成默认"));
-    tabs->addTab(m_debugTab->widget(tabs), QStringLiteral("调试与烧录"));
-    tabs->addTab(m_networkTab->widget(tabs), QStringLiteral("网络与下载"));
-    tabs->addTab(m_logTab->widget(tabs), QStringLiteral("诊断与日志"));
+    tabs->addTab(m_pathsTab->widget(tabs), Tr::tr("环境与路径"));
+    tabs->addTab(m_generateTab->widget(tabs), Tr::tr("生成默认"));
+    tabs->addTab(m_debugTab->widget(tabs), Tr::tr("调试与烧录"));
+    tabs->addTab(m_networkTab->widget(tabs), Tr::tr("网络与下载"));
+    tabs->addTab(m_logTab->widget(tabs), Tr::tr("诊断与日志"));
     layout->addWidget(tabs);
 
     // 诊断按钮在子页 1 里，但"待生效值"要跨五个子页，所以逻辑留在本类
@@ -149,7 +150,7 @@ void McuPackSettingsWidget::runDiagnostics()
     // 网络盘或杀毒拦截时单条就能卡几秒。所以这里和菜单入口一样走 worker 线程，
     // 不在 UI 线程里同步跑 —— 这是 v2.27 审计第 8 条点名的那处。
     if (m_diagTask) {
-        m_pathsTab->reportView()->setPlainText(QStringLiteral("上一次诊断还在进行，请稍等…"));
+        m_pathsTab->reportView()->setPlainText(Tr::tr("上一次诊断还在进行，请稍等…"));
         return;
     }
 
@@ -162,7 +163,7 @@ void McuPackSettingsWidget::runDiagnostics()
     const App::EnvironmentRequest request = App::EnvironmentRequest::from(scratch.store());
     auto *task = new App::EnvironmentCheckTask(request, this);
     m_diagTask = task;
-    m_pathsTab->reportView()->setPlainText(QStringLiteral("诊断中…"));
+    m_pathsTab->reportView()->setPlainText(Tr::tr("诊断中…"));
     connect(task, &QThread::finished, this, [this, task] {
         renderReport(task->outcome());
         if (m_diagTask == task)

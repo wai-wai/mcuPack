@@ -1,6 +1,7 @@
 // Copyright (C) 2026 mcuPlugin project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "mcupacktr.h"
 #include "adjust_partitions_dialog.h"
 
 #include "wizard/partition_page.h"
@@ -80,7 +81,7 @@ AdjustPartitionsDialog::AdjustPartitionsDialog(const QString &projectDir, QWidge
         m_state->setText(tr("打不开器件描述（%1 @ %2）：%3。ld 重建需要它——确认 pack 还在原位，"
                             "或先在环境诊断里刷新。")
                              .arg(m_facts.project.deviceName, m_facts.project.devicePack,
-                                  dev.ok ? QStringLiteral("器件不在包里") : dev.error));
+                                  dev.ok ? Tr::tr("器件不在包里") : dev.error));
         m_page->setEnabled(false);
         applyBtn->setEnabled(false);
         return;

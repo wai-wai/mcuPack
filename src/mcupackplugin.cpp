@@ -1,5 +1,6 @@
 #include "mcupackplugin.h"
 
+#include "domain/i18n_util.h"
 #include "ide/serial_pane/serial_pane.h"
 #include "infra/serial/serial_link.h"
 
@@ -20,6 +21,8 @@
 #include <utils/qtcsettings.h>
 
 #include <QDebug>
+#include <QCoreApplication>
+#include <QLocale>
 #include <QPointer>
 
 namespace McuPack::Internal {
@@ -121,6 +124,20 @@ void McuPackPlugin::initialize()
     // 唯一的设置入口：页面、向导、菜单动作共用同一份 SettingsStore
     m_backend = new QtcSettingsBackend(Core::ICore::settings());
     m_settings = new App::SettingsStore(m_backend, this);
+
+    // i18n：按语言设置装 QTranslator。源语言是中文，zh 不用装；en 装插件资源里的
+    // mcupack_en.qm（CMake lrelease 产出，qt_add_resources 挂 /i18n 前缀）。
+    // 切换语言重启生效（QtC 惯例），translator 挂在 this 上随插件卸载自动摘除。
+    const QString uiLang = Domain::resolveUiLanguage(
+        m_settings->general().read().language, QLocale::system().name());
+    if (uiLang == QStringLiteral("en")) {
+        m_translator = new QTranslator(this);
+        if (m_translator->load(QStringLiteral(":/i18n/mcupack_en.qm")))
+            QCoreApplication::installTranslator(m_translator);
+        else
+            m_translator->deleteLater();   // 资源缺失时不静默吞掉：退回源语言
+    }
+
     registerSettingsPage();
 
     // §6.13.3：新建工程向导。注册进「文件 → 新建项目」，同时给一个菜单直达入口。

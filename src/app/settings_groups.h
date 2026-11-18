@@ -111,4 +111,14 @@ public:
     void write(const SerialOptions &opt);
 };
 
+// 界面语言（i18n）：不在五个子页里单开一页，挂在「环境与路径」页顶部
+class GeneralSettings final : public SettingsGroup
+{
+public:
+    explicit GeneralSettings(SettingsStore *store) : SettingsGroup(store) {}
+
+    GeneralOptions read() const;
+    void write(const GeneralOptions &opt);
+};
+
 } // namespace McuPack::App
