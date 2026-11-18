@@ -14,6 +14,7 @@
 #include "pdsc_reader.h"
 #include "rt_table.h"
 #include "svd_interrupts.h"
+#include "vendor_text_codec.h"
 
 #include <QCoreApplication>
 #include <QFile>
@@ -1455,6 +1456,34 @@ void DomainTests::i18nQmLoadsAndTranslates()
     // 设置页 tab（Tr::tr）
     QCOMPARE(tr.translate("QtC::McuPack", "\xe7\x8e\xaf\xe5\xa2\x83\xe4\xb8\x8e\xe8\xb7\xaf\xe5\xbe\x84"),
              QStringLiteral("Environment and Paths"));
+}
+
+// D18（2026-11-18）：vendor 拷贝的编码解析——UTF-8 字节级保真、GBK 中文正确
+// 解出、0x92 式撇号不再落 U+FFFD。
+void DomainTests::vendorTextDecodeHandlesUtf8GbkAndPassthrough()
+{
+    // ① UTF-8 往返保真：含中文的 UTF-8 字节解出原文本
+    const QByteArray utf8 = QString::fromUtf8("// \xe4\xb8\xad\xe6\x96\x87 comment\nint x;\n").toUtf8();
+    QCOMPARE(McuPack::Domain::decodeVendorText(utf8),
+             QString::fromUtf8("// \xe4\xb8\xad\xe6\x96\x87 comment\nint x;\n"));
+
+    // ② GBK 中文注释（国内 pack 常见）："/* \xd6\xd0\xce\xc4\xd7\xa2\xca\xcd */"
+    //    = "/* 中文注释 */" 的 GBK 编码
+    const QByteArray gbk("// \xd6\xd0\xce\xc4\xd7\xa2\xca\xcd\r\n");
+    const QString gbkDecoded = McuPack::Domain::decodeVendorText(gbk);
+    QVERIFY2(!gbkDecoded.contains(QChar(QChar::ReplacementCharacter)),
+             "D18：GBK 中文不得落 U+FFFD");
+    QCOMPARE(gbkDecoded.contains(QString::fromUtf8("\xe4\xb8\xad\xe6\x96\x87")), true);
+
+    // ③ ST 源里的 CP1252 撇号字节（0x92）：旧实现落 U+FFFD，新实现至少不再
+    //    产生替换符（GB18030 解出「抯」，与 GBK 编辑器所见一致）
+    const QByteArray st("Bank\x92s pending flags");
+    QVERIFY2(!McuPack::Domain::decodeVendorText(st).contains(QChar(QChar::ReplacementCharacter)),
+             "D18：0x92 字节不得落 U+FFFD");
+
+    // ④ 纯 ASCII：最常见路径，逐字节保真
+    const QByteArray ascii("static void foo(void) { }\r\n");
+    QCOMPARE(McuPack::Domain::decodeVendorText(ascii), QString::fromUtf8(ascii));
 }
 
 QTEST_MAIN(DomainTests)

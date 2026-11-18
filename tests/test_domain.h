@@ -56,4 +56,7 @@ private slots:
     void i18nResolveUiLanguage();
     void i18nTranslationTsFullyFinished();
     void i18nQmLoadsAndTranslates();
+
+    // D18：vendor 文件拷贝的编码解析
+    void vendorTextDecodeHandlesUtf8GbkAndPassthrough();
 };

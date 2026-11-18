@@ -30,6 +30,8 @@ add_library(mcupack_domain STATIC
   # A8：断点自动武装的纯决策规则（header-only，真值表可离线单测）
   domain/breakpoint_arm.h
   domain/i18n_util.h
+  # D18：vendor 文件拷贝的编码解析（UTF-8 → GB18030 → 兜底，header-only）
+  domain/vendor_text_codec.h
   domain/toolchain_profile.h
   domain/toolchain_profile.cpp
   # M58：内核/系列档案（时钟树、GPIO、printf 串口方案从生成器搬进档案）

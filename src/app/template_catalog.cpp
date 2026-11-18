@@ -391,6 +391,11 @@ QVector<PeripheralModule> TemplateCatalog::peripheralCatalog(const QString &fami
 const PeripheralModule *TemplateCatalog::peripheralFor(const QString &key,
                                                        const QString &familyKey)
 {
+    // D17（2026-11-18 验证降级 P4）：函数级 static 缓存无锁。当前全仓单线程——
+    // 生成只从向导 UI（主线程）与 CLI 工具（单线程 main）进入，src 里没有
+    // QtConcurrent/QThreadPool/moveToThread，唯一 QThread（PackStoreTask）只做
+    // 下载不碰目录。**约束：若未来生成动作挪进 worker 线程，这里必须先加锁**
+    //（或改为 QThreadStorage / 调用方传入缓存），否则并发首次插入会写坏 QHash。
     static QHash<QString, QVector<PeripheralModule>> cache;
     auto it = cache.find(familyKey);
     if (it == cache.end())

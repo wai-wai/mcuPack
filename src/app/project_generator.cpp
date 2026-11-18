@@ -22,6 +22,7 @@
 #include "pdsc_reader.h"
 #include "project_renderer.h"
 #include "svd_interrupts.h"
+#include "vendor_text_codec.h"   // D18：vendor 拷贝编码解析
 
 #include "fs/file_writer.h"
 #include "pack/pack_archive.h"
@@ -511,13 +512,13 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
                     res.message = QStringLiteral("SPL 源读取失败：%1（%2）").arg(entry, pack.lastError());
                     return res;
                 }
-                vendorFiles.append({QStringLiteral("src/spl/") + name, QString::fromUtf8(data)});
+                vendorFiles.append({QStringLiteral("src/spl/") + name, Domain::decodeVendorText(data)});
                 extraSources << (QStringLiteral("src/spl/") + name);
             } else if (entry.startsWith(QLatin1String("Device/StdPeriph_Driver/inc/"), Qt::CaseInsensitive)
                        && entry.endsWith(QLatin1String(".h"), Qt::CaseInsensitive)) {
                 // inc 全 24 头都拷（每个几 KB）：用户往 conf 里加外设头不用再翻 pack
                 vendorFiles.append({QStringLiteral("include/") + name,
-                                    QString::fromUtf8(pack.read(entry))});
+                                    Domain::decodeVendorText(pack.read(entry))});
             }
         }
         // Keil pack 的 conf 模板 include 全外设头还带 RTE_Components.h（pack 专用），
@@ -538,7 +539,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
                 return res;
             }
             vendorFiles.append({QStringLiteral("include/vendor/") + fi.fileName(),
-                                QString::fromUtf8(in.readAll())});
+                                Domain::decodeVendorText(in.readAll())});
         }
         const QDir legacyDir(cube.halRoot + QStringLiteral("/Inc/Legacy"));
         for (const QFileInfo &fi : legacyDir.entryInfoList({QStringLiteral("*.h")}, QDir::Files)) {
@@ -548,7 +549,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
                 return res;
             }
             vendorFiles.append({QStringLiteral("include/vendor/Legacy/") + fi.fileName(),
-                                QString::fromUtf8(in.readAll())});
+                                Domain::decodeVendorText(in.readAll())});
         }
         // 器件头三件套：分发头 + 按 define 推的器件头（STM32F103xE → stm32f103xe.h、
         // STM32F407xx → stm32f407xx.h）+ system 声明头（只含 extern，与我们的
@@ -562,7 +563,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
                 res.message = QStringLiteral("读 Cube 器件头失败：%1").arg(in.fileName());
                 return res;
             }
-            vendorFiles.append({QStringLiteral("include/vendor/") + h, QString::fromUtf8(in.readAll())});
+            vendorFiles.append({QStringLiteral("include/vendor/") + h, Domain::decodeVendorText(in.readAll())});
         }
         extraIncludeDirs << QStringLiteral("include/vendor");
 
@@ -573,7 +574,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
                 res.message = QStringLiteral("读 Cube 源失败：%1").arg(in.fileName());
                 return false;
             }
-            vendorFiles.append({relPrefix + QLatin1Char('/') + name, QString::fromUtf8(in.readAll())});
+            vendorFiles.append({relPrefix + QLatin1Char('/') + name, Domain::decodeVendorText(in.readAll())});
             extraSources << (relPrefix + QLatin1Char('/') + name);
             return true;
         };

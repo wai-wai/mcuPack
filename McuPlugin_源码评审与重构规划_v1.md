@@ -345,8 +345,8 @@
 | D14 | reg 模板 main.c 注释串口名直取 `req.printfUart` 不做档案匹配，与实际打印串口可能不一致（SPL/LL/HAL 的 pickUartPlan 无此问题） | `project_renderer.cpp:421-424` |
 | D15 | `isSafeCMakeDefine` 用 Unicode 感知 isLetterOrNumber，CJK 字符可过宏名/宏值白名单，错误推迟到用户构建期 | `project_renderer.cpp:41-58` |
 | D16 | F4 器件 + 分区布局不拒绝：boot main 写死 F1 寄存器（RCC->AHBENR），MCUPACK_RT_SLOT_SIZE 只按 F10X 分档 | `project_renderer.cpp:1307-1328,1174-1178` |
-| D17 | `peripheralFor` 函数级 static QHash 未命中时无锁 insert（待验证：若 render 全在主线程则降 P4） | `template_catalog.cpp:394-402` |
-| D18 | pack/Cube 字节一律 fromUtf8，GB2312 注释乱码写进生成物（待验证：用含中文注释 SPL pack 实跑） | `project_generator.cpp:514,520,541,551,565` |
+| D17 | `peripheralFor` 函数级 static QHash 未命中时无锁 insert（待验证：若 render 全在主线程则降 P4） | `template_catalog.cpp:394-402` | **验证降级 P4（2026-11-18）**：全 src 无 QtConcurrent/QThreadPool/moveToThread，生成只从向导 UI（主线程）与 CLI（单线程 main）进入，唯一 QThread（PackStoreTask）只做下载——当前单线程无并发；已在 `template_catalog.cpp` 现场落约束注释（未来挪 worker 线程必须先加锁） |
+| D18 | pack/Cube 字节一律 fromUtf8，GB2312 注释乱码写进生成物（待验证：用含中文注释 SPL pack 实跑） | `project_generator.cpp:514,520,541,551,565` | **已修复（2026-11-18）**：实测真 F1 DFP 2.4.0 即有 3 个文件（flash/i2c/usart.c）含非 UTF-8 字节（0x92 式撇号 7 处，全在 doxygen 注释）；新增 `domain/vendor_text_codec.h` `decodeVendorText()`（UTF-8 字节级保真 → GB18030 解中文注释 → 兜底回 UTF-8），替换 6 处 vendor 拷贝调用点；test_domain +4 断言；SPL 真编译门过（新路径实跑那 3 个文件） |
 | D19 | 串口方案 plans 为空且用户明确请求串口时 printf 静默关闭，无 warning | `project_renderer.cpp:292,317-318` |
 | D20 | CMakeLists 读取失败被 nullptr 静默吞（空串≠"没有"），参数区跃迁补丁整体跳过，落盘产物缺 rt 源挂载 | `adjust_partitions.cpp:453-461,601-610` |
 | D21 | `removeSourcesFromSingleCMake` 全文件行级删除且以整文件 contains() 触发，用户自定义独立行的同名源被误删 | `adjust_partitions.cpp:273-295,460-461` |
