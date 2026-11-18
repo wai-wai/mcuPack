@@ -1120,10 +1120,13 @@ void PartitionPage::refreshState()
     }
     // M70-④ / v2.66 泛化定盘：多 target = BOOT≥1 且 App≥1 且（出现第二个
     // BOOT 或第二个 App）；恰好 1 BOOT + 1 App 保持分区单镜像（启动镜像下拉
-    // 有语义）。多 target 时下拉语义被多目标取代——禁用并在状态行说明
+    // 有语义）。多 target 时下拉语义被多目标取代——禁用并在状态行说明。
     const bool multiTarget =
         bootCount >= 1 && appCount >= 1 && (bootCount > 1 || appCount > 1);
-    m_active->setEnabled(!multiTarget);
+    // D6：结构锁（升级/调整对话框）期间下拉恒禁用——refreshState 被表格编辑
+    // 反复触发，不能无条件覆盖 setStructureLocked 的禁用（旧代码锁只写不读，
+    // 锁定后一编辑就失效重新启用）。
+    m_active->setEnabled(!m_structureLocked && !multiTarget);
     m_layoutOk = true;
     if (multiTarget) {
         QStringList bootNames;

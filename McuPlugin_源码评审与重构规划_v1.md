@@ -320,6 +320,8 @@
 | D4 | pack 安装解压半截失败留下残版本目录，重装同版本永久命中"已安装"判重，坏状态无法自愈 | `use_cases/install_pack.cpp:84,92-97`（判重在解压前，失败不清理） | 失败路径 `removeRecursively()` 或先解压临时目录再原子 rename；区分"完整解压"与"登记成功" |
 | D5 | 单行形式 defines/include 块（`target_compile_definitions(${PROJECT_NAME} PRIVATE FOO=1)`）被静默丢弃，器件宏/头目录消失且无提示 | `use_cases/build_upgrade_artifacts.cpp:50-51`（blockLines 拒含 `)` 行）、`:199-205`（defines 为空无检查）、`adjust_partitions.cpp:104-120` 同款 | defines/includeDirs 为空且原文块存在时按 exeBlock 同口径报错放弃；带引号源行剥引号 |
 | D6 | **分区页结构锁失效**（亲验✓）：`m_structureLocked` 全文件只写（`:731`）从不读；`refreshState` 末尾无条件 `m_active->setEnabled(!multiTarget)` | `ui/wizard/partition_page.cpp:731,1126`（配合 :731/:787） | `refreshState` 改 `setEnabled(m_structureLocked ? false : !multiTarget)`；或并入锁判定删死成员 |
+
+> **D6 处置（2026-11-18）**：`refreshState` 改 `m_active->setEnabled(!m_structureLocked && !multiTarget)`——锁优先于 multiTarget 判定，成员由只写变真读。回归 `test_upgrade_dialog::structureLockKeepsActiveImageDisabled()`：判别场景取"锁下删除行"（删除在锁内开放，BOOT+双 App 退回分区单镜像 multiTarget=false——旧代码此刻重新启用下拉）；大小编辑路径另断言。门禁 ctest 24/24 + 交叉编译 20/20。
 | D7 | **OTA 检测 QProcess FailedToStart 时 UI 永久卡死**（亲验✓）：只连 `finished`（`:89`），启动失败不发 finished；按钮已禁用、状态行停死 | `ui/ota_update_dialog.cpp:89,201-205` | 补 `errorOccurred` 连接按 step 归位恢复按钮并报错 |
 
 > **D7 处置（2026-11-18）**：补 `errorOccurred` → `onProcessError` 连接。只把 `FailedToStart` 当终态归位（step 回 Idle、恢复「检测槽」、summary/日志报"工具打不开"、弹告警）；`Crashed/Timedout` 会随后发 `finished`（failed=true），仍走 `onProcessFinished` 正常失败路径，避免双弹窗。回归测试新增 `tests/test_ota_dialog.cpp`（offscreen 真建控件树）：`MCUPACK_DEBUG_TOOL` 指向**存在但非法**的伪工具（exists() 过、CreateProcess 必败）触发 FailedToStart，断言「检测槽」按钮归位 + 日志含 `[error]`。测试坑：FailedToStart 的 errorOccurred 在 `start()` 内**同步**发出，模态告警会阻塞 `click()` 本身——预排 `QTimer` 在嵌套事件循环里关模态。门禁 ctest 24/24 + 交叉编译 20/20。

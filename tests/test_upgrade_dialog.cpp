@@ -19,6 +19,7 @@
 
 #include <QApplication>
 #include <QCheckBox>
+#include <QComboBox>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -103,6 +104,7 @@ private slots:
     void typedEditsStillWorkAfterClamp();
     void addPartitionAutoRefreshesPreviewAndApply();
     void upgradeApplyResetsBuildCache();
+    void structureLockKeepsActiveImageDisabled();   // D6
 };
 
 void TestUpgradeDialog::previewsFullUpgradeForSingleAppProject()
@@ -338,6 +340,39 @@ void TestUpgradeDialog::upgradeApplyResetsBuildCache()
              qPrintable(err));
     QVERIFY2(!QFileInfo::exists(QDir(dir.path()).filePath(cacheRel)),
              "apply 后脏缓存必须真的被删掉");
+}
+
+// D6 回归：结构锁（升级对话框 setStructureLocked(true)）下启动镜像下拉必须
+// 恒禁用——旧代码 refreshState 末尾无条件 setEnabled(!multiTarget)，锁只写
+// 不读，任何触发 refreshState 的编辑都会覆盖 setStructureLocked 的禁用。
+// 判别场景：锁下删掉一个 App（删除在锁内开放，守卫保底 ≥1 BOOT + ≥1 APP），
+// 布局退回「分区单镜像」multiTarget=false——旧代码此刻会把下拉重新启用。
+void TestUpgradeDialog::structureLockKeepsActiveImageDisabled()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    makeSingleAppProject(dir.path(), miniPack());
+
+    McuPack::Internal::UpgradePartitionsDialog dialog(dir.path());
+    auto *active = dialog.findChild<QComboBox *>(QStringLiteral("partitionActive"));
+    auto *table = dialog.findChild<QTableWidget *>();
+    auto *removeBtn = dialog.findChild<QPushButton *>(QStringLiteral("partitionRemove"));
+    QVERIFY(active);
+    QVERIFY(table);
+    QVERIFY(removeBtn);
+    QVERIFY(removeBtn->isEnabled());   // 锁内开放（v2.67 定盘）
+    QVERIFY(!active->isEnabled());     // 锁定即禁用
+
+    // 大小编辑（同步 refreshState）——锁必须活着
+    sizeBoxAt(table, 1)->setValue(100);
+    QVERIFY2(!active->isEnabled(), "D6：结构锁下编辑后启动镜像下拉必须保持禁用");
+
+    // 删掉 OTA_B：BOOT+OTA_A 双 App 退回分区单镜像（multiTarget=false）
+    table->selectRow(2);
+    removeBtn->click();
+    QCOMPARE(table->rowCount(), 2);
+    QVERIFY2(!active->isEnabled(),
+             "D6：结构锁下删除行（退回单镜像）必须保持禁用——旧代码会重新启用");
 }
 
 // L4 补充：键盘真实键入路径（keyboardTracking 逐字符触发重排），钳位后仍要活着
