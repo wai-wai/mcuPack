@@ -692,9 +692,13 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
         multiTarget = bootCount >= 1 && appCount >= 1 && (bootCount > 1 || appCount > 1);
     }
 
+    // D1：boot main / partition_flash_f1 同样只把头名用于 #include（寄存器名
+    // 在 pack 头与 Cube 器件头同源），一律用 runtimeHeader——LL/HAL 工程里
+    // pack 设备头不落盘（见第 6 步 if(!useCubeHeader)），用 headerName 会
+    // include 不存在的文件，生成即编不过。
     QString mainSrc;
     if (bootActive && !multiTarget) {
-        mainSrc = ProjectRenderer::bootMainSource(headerName);
+        mainSrc = ProjectRenderer::bootMainSource(runtimeHeader);
     } else {
     switch (req.kind) {
     case TemplateKind::Reg:
@@ -795,7 +799,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
             req.cpp, req.gccDir);
         // boot 的 main 单独落 src/boot/main.c（C++ 变体随 mainExt，M49）
         files.append({QStringLiteral("src/boot/main.") + mainExt,
-                      ProjectRenderer::bootMainSource(headerName, req.cpp)});
+                      ProjectRenderer::bootMainSource(runtimeHeader, req.cpp)});
     } else {
         files.append({QStringLiteral("ld/") + ldName, ld});
         // v2.61 ⑥：分区工程的启动镜像槽名进编译定义（main.c 的 tick 打印带槽名）
@@ -844,7 +848,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
                           ProjectRenderer::partitionStoreSource()});
             if (family.key == QStringLiteral("f1")) {
                 files.append({QStringLiteral("src/partition_flash_f1.c"),
-                              ProjectRenderer::partitionFlashF1Source(headerName)});
+                              ProjectRenderer::partitionFlashF1Source(runtimeHeader)});
             }
         }
     }

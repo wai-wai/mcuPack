@@ -309,6 +309,8 @@
 |---|---|---|---|---|
 | D1 | **LL/HAL 模板 + 分区布局：boot main 与 F1 flash 驱动 `#include` 不存在的 pack 设备头** | `app/project_generator.cpp:697,798,847` 用 `headerName`（pack 设备头），而 LL/HAL（`:388` `useCubeHeader`）只在 `:856 if(!useCubeHeader)` 才拷贝该头，工程里只有 `include/vendor/` 的 Cube 头 | 生成即编不过；UI 无"分区布局×模板类型"组合门槛，CLI/JSON 路径必现 | 三处改传 `runtimeHeader`（family.deviceHeader，已拷入 vendor），或 LL/HAL 也补拷 pack 设备头 |
 
+> **D1 处置（2026-11-18）**：按首选方向闭环——`:697`/`:798`/`:847` 三处改传 `runtimeHeader`（寄存器结构/位名在 pack 头与 Cube 器件头同源，`partition_flash_f1` 位掩码自带，注释明示"寄存器结构来自 CMSIS 器件头"）。回归测试 `test_generator::generateLlHalPartitionUsesCubeHeader()`：LL/HAL × {单 target boot, 多 target} 四组端到端（真 F1 pack + Cube 夹具），断言 `src/boot/main.c`/`src/user/main.c`/`src/partition_flash_f1.c` 只 include `stm32f1xx.h`、`include/stm32f10x.h` 不存在、`include/vendor/stm32f1xx.h` 存在。门禁 ctest 23/23 + 交叉编译门 20/20。同轮顺手核实 `:697` 不传 `req.cpp` 仅影响注释文案（M49 只换扩展名），非缺陷。
+
 ### D · P2（应修）
 
 | ID | 问题 | 证据 | 方向 |

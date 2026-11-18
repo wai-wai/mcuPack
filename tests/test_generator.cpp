@@ -1024,6 +1024,91 @@ void GeneratorTests::generateSplLlHalProjects()
     }
 }
 
+// D1 回归（评审 D1 / P1）：LL/HAL + 分区布局。boot 跳转样板与 F1 Flash 驱动
+// 只把头名用于 #include，必须用 Cube 器件头（runtimeHeader = family.deviceHeader）
+// ——pack 设备头在 LL/HAL 工程不落盘（第 6 步 if(!useCubeHeader)），旧代码
+// include stm32f10x.h 生成即编不过。单 target boot（src/user/main.c）与
+// 多 target（src/boot/main.c）两条路径都覆盖。
+void GeneratorTests::generateLlHalPartitionUsesCubeHeader()
+{
+    const QString pack = f1Pack();
+    QVERIFY2(QFileInfo::exists(pack), qPrintable(QStringLiteral("夹具缺失：") + pack));
+    const QString cube = repoRoot() + QStringLiteral("/tools/sdk/cube");
+    if (!QFileInfo::exists(cube))
+        QSKIP(qPrintable(QStringLiteral("本机没有 STM32Cube 资产：") + cube));
+
+    // 1 BOOT + 1 APP + param：PartitionedSingle，启动镜像 = boot
+    const QVector<Domain::MemoryPartition> singleBoot = {
+        {QStringLiteral("boot"), Domain::PartitionKind::Boot, 0x08000000u, 0x4000u},
+        {QStringLiteral("app"), Domain::PartitionKind::App, 0x08004000u, 0x3C000u},
+        {QStringLiteral("param"), Domain::PartitionKind::Param, 0x0807C000u, 0x4000u}};
+    // 2 个 App：multiTarget，boot main 落 src/boot/
+    const QVector<Domain::MemoryPartition> dualApp = {
+        {QStringLiteral("boot"), Domain::PartitionKind::Boot, 0x08000000u, 0x4000u},
+        {QStringLiteral("ota_a"), Domain::PartitionKind::App, 0x08004000u, 0x3C000u},
+        {QStringLiteral("ota_b"), Domain::PartitionKind::App, 0x08040000u, 0x3C000u},
+        {QStringLiteral("param"), Domain::PartitionKind::Param, 0x0807C000u, 0x4000u}};
+
+    struct Scenario
+    {
+        const char *id;
+        QVector<Domain::MemoryPartition> layout;
+        QString active;
+        bool multi;
+    };
+    const QVector<Scenario> scenarios = {
+        {"single", singleBoot, QStringLiteral("boot"), false},
+        {"multi", dualApp, QStringLiteral("boot"), true}};
+
+    struct Variant
+    {
+        App::TemplateKind kind;
+        const char *id;
+    };
+    const QVector<Variant> variants = {
+        {App::TemplateKind::Ll, "ll"},
+        {App::TemplateKind::Hal, "hal"}};
+
+    for (const Variant &v : variants) {
+        for (const Scenario &s : scenarios) {
+            QTemporaryDir tmp;
+            QVERIFY(tmp.isValid());
+            App::GenerationRequest req;
+            req.packPath = pack;
+            req.deviceName = QStringLiteral("STM32F103ZE");
+            req.outputDir = tmp.path();
+            req.kind = v.kind;
+            req.gccDir = repoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+            req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+            req.cmsisIncludeDir = cmsisInclude();
+            req.cubeDir = cube;
+            req.partitions.partitions = s.layout;
+            req.partitions.activeImage = s.active;
+
+            const App::GenerationResult res = App::ProjectGenerator::generate(req);
+            QVERIFY2(res.ok, qPrintable(QStringLiteral("%1/%2: %3")
+                                             .arg(v.id, s.id, res.message)));
+
+            const QString out = tmp.path();
+            // pack 设备头在 LL/HAL 工程不落盘；Cube 器件头在 include/vendor
+            QVERIFY(!QFileInfo::exists(out + QStringLiteral("/include/stm32f10x.h")));
+            QVERIFY(QFileInfo::exists(out + QStringLiteral("/include/vendor/stm32f1xx.h")));
+
+            // F1 Flash 驱动只 include Cube 器件头
+            const QString flash = readFile(out + QStringLiteral("/src/partition_flash_f1.c"));
+            QVERIFY(flash.contains(QStringLiteral("#include \"stm32f1xx.h\"")));
+            QVERIFY(!flash.contains(QStringLiteral("stm32f10x.h")));
+
+            // boot main（multiTarget 落 src/boot/，单 target 就是 main 本体）
+            const QString mainRel = s.multi ? QStringLiteral("/src/boot/main.c")
+                                            : QStringLiteral("/src/user/main.c");
+            const QString bootMain = readFile(out + mainRel);
+            QVERIFY(bootMain.contains(QStringLiteral("#include \"stm32f1xx.h\"")));
+            QVERIFY(!bootMain.contains(QStringLiteral("stm32f10x.h")));
+        }
+    }
+}
+
 // v2.47（M67 F4 全模板落地）：F4 家族端到端——家族特征、目录分支、资产路径、
 // conf 头名、器件 define、LL 的 AHB1/AF7/四参波特率、HAL 的 Alternate。
 // 文本断言；能不能编过由 build.ps1 -Test 的 *-f4 真编译门保证。

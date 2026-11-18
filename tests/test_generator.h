@@ -24,6 +24,7 @@ private slots:
     void generateRejectsInvalidPartitions();
     void unimplementedTemplateRejected();
     void generateSplLlHalProjects();
+    void generateLlHalPartitionUsesCubeHeader();   // D1：LL/HAL+分区不引 pack 设备头
     void generateF407Ve();          // v2.47：F4 家族（M67）——LL/HAL/家族化路径端到端
     void splRejectedOnF4();         // v2.47：SPL 对 F4 拒绝并报人话
     void generateSelectedPeripherals();
