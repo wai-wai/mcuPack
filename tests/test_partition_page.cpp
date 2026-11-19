@@ -13,6 +13,7 @@
 #include <QApplication>
 #include <QComboBox>
 #include <QDebug>
+#include <QElapsedTimer>
 #include <QLineEdit>
 #include <QPushButton>
 #include <QScrollArea>
@@ -239,10 +240,26 @@ void TestPartitionPage::edgeDragResizesGluedNeighboursAndWritesBackTable()
 
     page.resize(800, 400);
     page.show();
-    QTest::qWait(100);   // 等 offscreen 布局稳定——条宽之后不再变
 
+    // D50：固定 qWait(100) 后直接做像素换算，offscreen 首帧布局慢时假红。
+    // 改为轮询等条宽真正稳定（连续两轮同值），语义不变、只去掉错误的时长假设。
     auto *bar = page.findChild<PartitionBar *>(QStringLiteral("partitionBar"));
     QVERIFY(bar);
+    QTRY_VERIFY_WITH_TIMEOUT(bar->width() > 16, 3000);
+    int lastWidth = bar->width();
+    int stableRounds = 0;
+    QElapsedTimer layoutTimer;
+    layoutTimer.start();
+    while (stableRounds < 2 && layoutTimer.elapsed() < 3000) {
+        QTest::qWait(20);
+        if (bar->width() == lastWidth)
+            ++stableRounds;
+        else {
+            lastWidth = bar->width();
+            stableRounds = 0;
+        }
+    }
+    QVERIFY2(stableRounds >= 2, "offscreen 布局在 3s 内未稳定");
 
     // 与 partition_bar.cpp 的几何共识：条宽 w、两端留白 8px、线性映射地址
     const int w = bar->width() - 16;

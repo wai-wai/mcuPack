@@ -232,6 +232,7 @@ private slots:
     void debugViewsAutonomyGuardSourcePatterns(); // D32/D33 寄存器清单自治 + 格式 setData 闸门
     void partitionAdjustGuardSourcePatterns();    // D20/D21 分区调整 CMake 证据与摘源边界
     void p3TailGuardSourcePatterns();            // D3/D5/D36 文件名白名单 + 单行块 fail-safe + 分片完整性
+    void p3FinalGuardSourcePatterns();           // D34/D40 dock 不自动弹出 + 输出缓冲帽
 
 private:
     QString repoRoot() const;
@@ -850,6 +851,33 @@ void TestLayering::p3TailGuardSourcePatterns()
                  "D36：mergeParts 必须核验每片落盘大小 == 声明长度");
         QVERIFY2(merge.contains(QStringLiteral("mergedTotal != m_dualTotal")),
                  "D36：mergeParts 必须核验合并总长 == 全文件长度");
+    }
+}
+
+void TestLayering::p3FinalGuardSourcePatterns()
+{
+    // D34：createPeripheralsPanel 不得 show/raise（头文件 :19 明示「不自动弹出」）
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/ide/peripherals_panel.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 peripherals_panel.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        const int at = code.indexOf(QStringLiteral("bool createPeripheralsPanel("));
+        QVERIFY2(at >= 0, "D34：找不到 createPeripheralsPanel 定义");
+        const QString fn = code.mid(at, code.indexOf(QLatin1String("} // namespace"), at) - at);
+        QVERIFY2(!fn.contains(QStringLiteral("dock->show()"))
+                 && !fn.contains(QStringLiteral("dock->raise()")),
+                 "D34：createPeripheralsPanel 不得强弹 dock（显隐全交 action）");
+    }
+    // D40：pumpOutput 必须给字节尾巴加帽（无换行流不能无限攒）
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/infra/debugserver/debug_server_supervisor.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
+                 "读不到 debug_server_supervisor.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("capPendingOutputBytes(m_outBytes")),
+                 "D40：pumpOutput 必须调用 capPendingOutputBytes 给尾巴加帽");
+        QVERIFY2(code.contains(QStringLiteral("buffer = buffer.last(maxBytes)")),
+                 "D40：capPendingOutputBytes 必须保留尾部而非前缀");
     }
 }
 

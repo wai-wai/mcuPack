@@ -253,6 +253,11 @@ struct DecodedServerLine
 // 按 '\n' 切出完整行（剥 '\r'），没切完的尾巴留在 buffer 等下一块。
 QList<QByteArray> splitCompleteByteLines(QByteArray &buffer);
 
+// D40：无换行输出流会把未完成行的尾巴无限攒在 buffer 里（v2.69 字节化时丢了
+// 旧 QString 版的 8KB 截断帽）。超过上限时只保留尾部 maxBytes 字节（保留最新
+// 上下文，丢掉最早的无用前缀）。纯函数，可离线断言。
+void capPendingOutputBytes(QByteArray &buffer, qsizetype maxBytes);
+
 // 严格 UTF-8 往返校验；非法序列回退 QString::fromLocal8Bit（J-Link / OpenOCD
 // 可能仍按本地代码页输出）。纯函数，可离线断言。
 DecodedServerLine decodeServerLine(const QByteArray &lineBytes);

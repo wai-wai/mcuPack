@@ -554,6 +554,19 @@ void TestDebugServer::halfLineIsNotTreatedAsALine()
     QCOMPARE(lines.first(), QStringLiteral("GDB server listening on port 3333"));
     QVERIFY(buffer.isEmpty());
     QCOMPARE(parseListeningPort(lines.first()), 3333);
+
+    // D40：无换行长流的尾巴必须有上限（8KB 帽）——超限只保留最新尾部，
+    // 短尾巴原样不动。纯函数直测，避免内存耗尽的回归。
+    QByteArray pending("head" + QByteArray(16, 'x') + "tail");
+    McuPack::Infra::capPendingOutputBytes(pending, 1000);
+    QCOMPARE(pending, QByteArray("head" + QByteArray(16, 'x') + "tail"));  // 未超限不动
+    pending = QByteArray(5000, 'a') + QByteArray("LAST");
+    McuPack::Infra::capPendingOutputBytes(pending, 8);
+    QCOMPARE(pending, QByteArray("aaaaLAST"));   // 保留尾部 8 字节（4 个 a + LAST）
+    QCOMPARE(pending.size(), 8);
+    pending = QByteArray("short");
+    McuPack::Infra::capPendingOutputBytes(pending, 0);   // 非正上限忽略
+    QCOMPARE(pending, QByteArray("short"));
 }
 
 void TestDebugServer::listeningPortIgnoresUnrelatedNumbers()

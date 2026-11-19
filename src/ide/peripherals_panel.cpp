@@ -966,8 +966,10 @@ bool createPeripheralsPanel(QObject *sessionOwner, const QString &svdPath)
         old->deleteLater();
     auto *panel = new PeripheralsPanel(peripherals);
     dock->setWidget(panel);
-    dock->show();
-    dock->raise();
+    // D34：不自动弹出——头文件契约 :19、工具条注释 debug_toolbar.cpp:232 都明示
+    // 「面板不随会话自动弹出，按需显隐」。旧代码这里 show/raise 每次 F5 强弹，
+    // 既违契约又冲掉用户上次的显隐记忆。显隐全交给 peripheralsPanelAction 的
+    // toggleViewAction（Qt 原生通道，被拼页盖住也正确发 visibilityChanged）。
     if (auto *rc = qobject_cast<ProjectExplorer::RunControl *>(sessionOwner))
         QObject::connect(rc, &ProjectExplorer::RunControl::stopped, panel,
                          &QObject::deleteLater);

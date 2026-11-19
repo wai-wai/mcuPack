@@ -91,6 +91,7 @@ SerialPaneWidget::SerialPaneWidget(Infra::ISerialLink *link, App::SerialSettings
     // 30ms 攒批：bytesReceived 只攒 m_pending，到点统一切行上屏
     // （挡 9600~115200 下的单字节 readyRead 风暴，不改主线程模型）
     m_flushTimer = new QTimer(this);
+    m_flushTimer->setObjectName(QStringLiteral("flushTimer"));  // D47：测试据此断言攒批定时器状态
     m_flushTimer->setInterval(kFlushIntervalMs);
     m_flushTimer->setSingleShot(true);
     connect(m_flushTimer, &QTimer::timeout, this, &SerialPaneWidget::flushPending);

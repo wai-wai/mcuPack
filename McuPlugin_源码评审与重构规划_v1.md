@@ -363,23 +363,23 @@
 | D31 | DebugViewWidget::bind 从不 disconnect 旧 model（同类 RegistersViewWidget 有 disconnect 是对的），多会话视图串扰 | `debug_views.cpp:115-124` | **已修复（2026-11-18）**：连接句柄存 `m_expandConns`，bind 换 model 先显式断开（对已销毁 sender 的句柄 disconnect 是安全 no-op）；m_connectedModel 本就是 QPointer（销毁自动置空，地址复用误判不存在），真实场景 = 旧引擎未销毁就切会话；test_layering 护栏 |
 | D32 | dock 常驻复用下 RegistersViewWidget 寄存器清单被首次 F5 的 cpu 固化，跨会话不自治 | `debug_views.cpp:431-445,186-202` | **已修复（2026-11-18）**：新增 `updateCpu(cpu)`——清单与 `coreRegisterNames(cpu)` 不一致才重建（断开旧连接+buildRows+attach），一致则零动作；createDebugViews 复用分支 `qobject_cast<RegistersViewWidget>` 命中即调 updateCpu，其它已有内容（外设 dock 占位 QLabel 等）保持跳过不重复 setWidget；test_layering 护栏 |
 | D33 | `applyGlobalValueFormat` 对每行 setData 触发一次 updateLocals：N 行 = N 次 gdb 往返风暴 | `peripherals_panel.cpp:885-901` | **已修复（2026-11-18，部分缓解）**：setData 前比对 `LocalsIndividualFormatRole` 现值，格式一致直接跳过——重复切换（含来回切）的往返压到 0；首次切换 N 次仍受 QtC 单行 API 限制（公开头无批量格式通道，appendFormatRequests 属内部命令机制，绕过风险大），如实保留已知限制；test_layering 护栏 |
-| D34 | `createPeripheralsPanel` 里 dock->show/raise 与头文件及工具条"不自动弹出"注释矛盾，显隐记忆失效每次 F5 强弹 | `peripherals_panel.cpp:950-951`（对照 peripherals_panel.h:19-21、debug_toolbar.cpp:232） |
+| D34 | `createPeripheralsPanel` 里 dock->show/raise 与头文件及工具条"不自动弹出"注释矛盾，显隐记忆失效每次 F5 强弹 | `peripherals_panel.cpp:950-951`（对照 peripherals_panel.h:19-21、debug_toolbar.cpp:232） | **已修复（2026-11-19）**：删 createPeripheralsPanel 末尾 `dock->show()/raise()`，显隐全交 peripheralsPanelAction 的 toggleViewAction（Qt 原生通道，正确发 visibilityChanged）；test_layering 护栏断言函数体内不得 show/raise |
 | D35 | serial_link ReadError/WriteError 在 errorOccurred 槽内同步 close+open（QSerialPort 不建议；Windows 句柄未释放偶发 AccessDenied）（待验证） | `serial_link.cpp:56-68` |
 | D36 | 双连接分片写入只判 `<0`，QSaveFile 部分写不检测；mergeParts 不核验总长——磁盘临界产出截断 pack 且 verdict 成功 | `pack_downloader.cpp:339-411,445-470` | **已修复（2026-11-19）**：分片 readyRead 写改判 `write(chunk) != chunk.size()`（部分写也拦，报磁盘空间不足）；mergeParts 合并前核验每片 `in.size() == m_parts[i].expected`（received 来自 bytesAvailable 对不上真实落盘，只有读回字节见真相）+ 合并总长 `mergedTotal == m_dualTotal` 双保险，任一不符 cancelWriting 返回 false→单连接重走；test_layering 护栏 |
 | D37 | 单连接路径整包缓冲内存（readyRead 不 read 直到 finished readAll），不支持 Range 的源上最大 2GB 驻留近 OOM | `pack_downloader.cpp:175-263` |
 | D38 | aria2 CLI 模式 finished 分支缺 maxBytes 复核，超限文件照报成功（RPC 分支有 :313-318） | `aria2_downloader.cpp:392-404` | **已修复（2026-11-18）**：CLI 成功分支补 maxBytes 复核（超限删文件+报"下载超过大小上限"），与 RPC complete 分支同款；test_layering 护栏 |
 | D39 | supervisor stop() 三段超时后 m_stopping 复位，旧进程迟到 finished 补发 failed，正常 stopped 后又收 failed（待验证：时序） | `debug_server_supervisor.cpp:843-876,811-819` |
-| D40 | pumpOutput 字节层缓冲无上限（v2.69 字节化时丢了旧 QString 版 8KB 截断帽），无换行输出流内存耗尽 | `debug_server_supervisor.cpp:674-686,888-905` |
+| D40 | pumpOutput 字节层缓冲无上限（v2.69 字节化时丢了旧 QString 版 8KB 截断帽），无换行输出流内存耗尽 | `debug_server_supervisor.cpp:674-686,888-905` | **已修复（2026-11-19）**：抽纯函数 `capPendingOutputBytes(buffer, maxBytes)`（超限保留尾部 `buffer.last(max)`，非正上限忽略），pumpOutput 在 `m_outBytes += readAll` 后加 8KB 帽（与 v2.69 前同口径）；test_debugserver 直测短/长/边界三例 + test_layering 护栏 |
 | D41 | serial_link 读/写 IO 错自动重连在 open 成功时复位 m_reconnectTried → 坏线无限循环 错→close→open→错 | `serial_link.cpp:51-69,115` |
 | D42 | 分区名可与保留 MEMORY 区名 RAM/RAM2 冲突（validator 不查保留名），生成重名 region 的必失败 ld | `ld_script_builder.cpp:333-342` + `partitions.cpp:28-122` | **已修复（2026-11-18）**：validator 增保留名检查（upper==RAM/RAM2 fail「保留区名」），校验期拦下而非生成必失败 ld；test_domain +2 用例（RAM / ram2 大小写） |
 | D43 | PackArchive::readExternal 同步 waitForFinished(60000)×最多 5 候选，未 prime 路径上 UI 线程触发即冻结最长分钟级 | `pack_archive.cpp:159-210` + `pack_locator.cpp:51-131` |
 | D44 | vcvars 失败被三层静默吞（短路 set/行过滤/catch{}），根因不可见 | `build.ps1:76-83` + `run-sim.ps1:60-67` |
 | D45 | test_generator 清空 PATH 后失败路径不恢复 → 同进程后续用例连环假红 | `tests/test_generator.cpp:1434-1454` | **已修复（2026-11-18）**：恢复改 `qScopeGuard` 兜底（QVERIFY 提前 return 也不漏）；test_layering 护栏 |
-| D46 | 循环内嵌 if 断言无"必须命中"守卫：plan 清单缺 partitions.h 时测试静默绿（同文件 762/981 行是正确范式） | `tests/test_usecases.cpp:867-873` |
-| D47 | 负向定时断言依赖墙钟 10ms 窗口（<30ms 才成立），CI 负载波动假红 | `tests/test_serial_pane.cpp:36,242-247` |
+| D46 | 循环内嵌 if 断言无"必须命中"守卫：plan 清单缺 partitions.h 时测试静默绿（同文件 762/981 行是正确范式） | `tests/test_usecases.cpp:867-873` | **已修复（2026-11-19）**：循环加 `foundPartitionsHeader` 命中标志，循环后 `QVERIFY2(foundPartitionsHeader, ...)`，清单缺件时不再静默绿（对齐同文件 :804-805 范式） |
+| D47 | 负向定时断言依赖墙钟 10ms 窗口（<30ms 才成立），CI 负载波动假红 | `tests/test_serial_pane.cpp:36,242-247` | **已修复（2026-11-19）**：负断言改确定性判据——产品 m_flushTimer 加 objectName `flushTimer`，push 后直接断言 `isActive()`（singleShot 活动=仍在攒批窗口、未到 flush 点），移除两处 qWait(10) 墙钟等待；不再因 CI 调度抖动睡过头假红 |
 | D48 | 3 处硬编码 `E:/work/mcuPlugin` 兜底路径（环境泄漏进源码，换机指向不存在盘） | `tests/test_usecases.cpp:46`、`test_generator.cpp:56`、`test_pack_locator.cpp:33` | **已修复（2026-11-18）**：实际共 6 处（另有 test_packstore/test_upgrade_dialog/test_ota_dialog，后两者连 walk-up 都没有）——全部改 MCUPACK_REPO/walk-up/空兜底，`QDir::fromNativeSeparators` 归一化 env；test_layering 护栏扫 6 文件无残留盘符。顺带暴露并修复真问题：MCUPACK_REPO 反斜杠混 `/` 后缀曾致 dialog 测试假红（旧硬编码正斜杠掩盖） |
 | D49 | i18n 归一化对多 translation 变体/type="vanished" 静默降级（剥 type 属性），当前无命中属潜伏（潜在：变体出现时译文错位挂载不报错） | `tools/i18n_update.py:60-63,85-92` |
-| D50 | test_partition_page 固定 qWait(100) 后做像素几何换算，offscreen 首帧布局慢时偶发假红 | `tests/test_partition_page.cpp:240-242` |
+| D50 | test_partition_page 固定 qWait(100) 后做像素几何换算，offscreen 首帧布局慢时偶发假红 | `tests/test_partition_page.cpp:240-242` | **已修复（2026-11-19）**：改轮询等条宽真正稳定——`QTRY_VERIFY(bar->width()>16, 3s)` + 连续两轮 20ms 间隔宽度同值才继续换算，语义不变、去掉错误的固定时长假设 |
 
 ### D · P4（32 条，紧凑表）
 

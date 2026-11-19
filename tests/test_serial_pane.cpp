@@ -21,6 +21,7 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRegularExpression>
+#include <QTimer>
 #include <QtTest>
 
 #include <functional>
@@ -32,8 +33,9 @@ using McuPack::Infra::serialErrorText;
 
 namespace {
 
-// 攒批窗口 30ms：负断言（窗口内不上屏）用窗口过半的短等待，见各用例
-constexpr int kMidWindowMs = 10;
+// D47：负断言（攒批窗口内未上屏）不再依赖墙钟窗口。产品 queueChunk 每次 push
+// 都重启 30ms 单发定时器，直接断言定时器 isActive() 即证明"仍在攒批、未到 flush
+// 点"——这是确定性判据，CI 负载再大也不会因 qWait 睡过头而假红。见各用例。
 
 // 产品的 flush 是 30ms SingleShot 定时器，到点依赖事件循环调度——固定短等待
 // 在负载抖动下会错过到点（实测约 1/7 触发率，见 verify-L1 观察项）。正断言
@@ -238,12 +240,16 @@ void TestSerialPane::debounceBatchesWithinWindow()
     auto *text = textView(pane);
     QVERIFY(text);
 
+    auto *flushTimer = pane.findChild<QTimer *>(QStringLiteral("flushTimer"));
+    QVERIFY(flushTimer);
+
     link.push("[mcupack] tick\r\n");
-    QTest::qWait(kMidWindowMs);   // 窗口过半：还没到点，不应上屏
+    // D47：不以墙钟窗口判"未到点"——直接断言定时器被重启且处于活动态。
+    QVERIFY(flushTimer->isActive());
     QVERIFY(text->toPlainText().isEmpty());
 
-    link.push("[mcupack] more\r\n");   // 窗口内续到：定时器重启，仍不上屏
-    QTest::qWait(kMidWindowMs);
+    link.push("[mcupack] more\r\n");   // 窗口内续到：定时器再重启，仍不上屏
+    QVERIFY(flushTimer->isActive());
     QVERIFY(text->toPlainText().isEmpty());
 
     QVERIFY(waitUntil([&] { return text->toPlainText().contains(QLatin1String("[mcupack] more")); }));

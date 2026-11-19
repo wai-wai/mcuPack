@@ -685,6 +685,14 @@ QList<QByteArray> splitCompleteByteLines(QByteArray &buffer)
     return lines;
 }
 
+void capPendingOutputBytes(QByteArray &buffer, qsizetype maxBytes)
+{
+    if (maxBytes <= 0 || buffer.size() <= maxBytes)
+        return;
+    // 保留尾部：无换行长流只有最新一段有诊断价值，旧前缀直接丢。
+    buffer = buffer.last(maxBytes);
+}
+
 DecodedServerLine decodeServerLine(const QByteArray &lineBytes)
 {
     DecodedServerLine out;
@@ -892,6 +900,9 @@ void DebugServerSupervisor::pumpOutput()
     // v2.69（评审 A4）：字节层攒到完整行再整行解码，别把跨块的 UTF-8 字符切坏。
     // 旧的 QString 层行缓冲先解码再切行，一个汉字被切成两半就永久变成 U+FFFD。
     m_outBytes += m_process->readAllStandardOutput();
+    // D40：无换行输出流（server 卡在某处持续吐进度点等）不能把尾巴攒到内存耗尽。
+    constexpr qsizetype kMaxPendingOutputBytes = 8 * 1024;  // 与 v2.69 前 QString 版 8KB 帽同口径
+    capPendingOutputBytes(m_outBytes, kMaxPendingOutputBytes);
     for (const QByteArray &raw : splitCompleteByteLines(m_outBytes)) {
         const DecodedServerLine decoded = decodeServerLine(raw);
         appendLog(decoded.text);

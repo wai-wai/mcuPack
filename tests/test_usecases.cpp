@@ -906,12 +906,17 @@ void TestUseCases::adjustPartitionsDeletesPartitionsAndCleansUp()
         const auto plan = App::computeAdjustPartitionsFiles(
             dir, App::readAdjustPartitionsFacts(dir), *device, next, &error);
         QVERIFY2(plan.has_value(), qPrintable(error));
+        // D46：循环内嵌 if 断言必须有「命中守卫」——否则 plan 清单缺 partitions.h
+        // 时整个断言被跳过、测试静默绿。同文件 :804-805 是正确范式。
+        bool foundPartitionsHeader = false;
         for (const auto &f : plan->files) {
             if (f.relativePath == QStringLiteral("src/partitions.h")) {
+                foundPartitionsHeader = true;
                 QVERIFY2(f.text.contains(QStringLiteral("MCUPACK_ACTIVE_IMAGE_BOOT 1")),
                          "启动镜像被删必须回落第一个 BOOT");
             }
         }
+        QVERIFY2(foundPartitionsHeader, "plan 清单必须含 src/partitions.h（否则上面的断言形同虚设）");
     }
 
     // ---- 自愈段锚点：带自愈块的老 CMakeLists 只缺 RWX 段 → 补在 unset(_mcupack_ts) 后 ----
