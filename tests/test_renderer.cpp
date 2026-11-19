@@ -478,7 +478,8 @@ void TestRenderer::halMainDefinesSysTickHandler()
     QVERIFY(mainC.contains(QStringLiteral("void SysTick_Handler(void)")));
     QVERIFY(mainC.contains(QStringLiteral("HAL_IncTick();")));
     QVERIFY(mainC.contains(QStringLiteral("__HAL_RCC_USART1_CLK_ENABLE();")));
-    QVERIFY(mainC.contains(QStringLiteral("HAL_UART_Init(&huart);")));
+    QVERIFY(mainC.contains(QStringLiteral("HAL_UART_Init(&huart) != HAL_OK")));
+    QVERIFY(mainC.contains(QStringLiteral("for (;;) {}")));   // 初始化失败不静默
     QVERIFY(mainC.contains(QStringLiteral("GPIO_MODE_OUTPUT_PP")));
     QVERIFY(mainC.contains(QStringLiteral("#define LED_ON    GPIO_PIN_RESET")));
     QVERIFY(mainC.contains(QStringLiteral("HAL_Delay(200u);")));
@@ -513,6 +514,18 @@ void TestRenderer::halConfTrimsModuleSwitches()
     QVERIFY(conf.contains(QStringLiteral("#define HAL_UART_MODULE_ENABLED")));
     // 注释态那行包含 "#define HAL_ADC_MODULE_ENABLED" 子串，所以要带行首断言
     QVERIFY(!conf.contains(QStringLiteral("\n#define HAL_ADC_MODULE_ENABLED")));
+
+    // D55：被裁掉的模块行必须带回原行尾注释（Cube 模板里的外设说明）
+    const QString withTail = ProjectRenderer::halConfSource(QStringLiteral(
+        "#define HAL_ADC_MODULE_ENABLED  /* ADC 外设，仅演示 */\n"));
+    QVERIFY(withTail.contains(
+        QStringLiteral("/* #define HAL_ADC_MODULE_ENABLED */  /* ADC 外设，仅演示 */")));
+
+    // 本就是注释态的行：行尾注释同样不能丢
+    const QString alreadyCommented = ProjectRenderer::halConfSource(QStringLiteral(
+        "/* #define HAL_I2C_MODULE_ENABLED */  /* I2C 关闭说明 */\n"));
+    QVERIFY(alreadyCommented.contains(
+        QStringLiteral("/* #define HAL_I2C_MODULE_ENABLED */  /* I2C 关闭说明 */")));
 }
 
 // v2.61 ⑥：tick 带槽名——槽名由 CMakeLists 的 MCUPACK_SLOT_NAME 编译定义注入

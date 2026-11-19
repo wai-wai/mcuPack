@@ -1202,7 +1202,7 @@ void GeneratorTests::generateF407Ve()
         QVERIFY(QFileInfo::exists(out + QStringLiteral("/src/hal/stm32f4xx_hal_uart.c")));
         QVERIFY(QFileInfo::exists(out + QStringLiteral("/include/vendor/stm32f4xx_hal_conf.h")));
         QVERIFY(mainC.contains(QStringLiteral("gpio.Alternate = GPIO_AF7_USART1;")));
-        QVERIFY(mainC.contains(QStringLiteral("HAL_UART_Init(&huart);")));
+        QVERIFY(mainC.contains(QStringLiteral("HAL_UART_Init(&huart) != HAL_OK")));
         QVERIFY(mainC.contains(QStringLiteral("LL_AHB1_GRP1")) == false); // HAL 不该混 LL
         QVERIFY(msg.contains(QStringLiteral("STM32F407xx"))); // gen 成功时 msg 是 CMakeLists 内容
     }

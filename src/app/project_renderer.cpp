@@ -1018,7 +1018,10 @@ QString halMainSource(const Domain::ICoreProfile &profile, const QString &device
         out << QStringLiteral("    huart.Init.Mode = UART_MODE_TX_RX;");
         out << QStringLiteral("    huart.Init.HwFlowCtl = UART_HWCONTROL_NONE;");
         out << QStringLiteral("    huart.Init.OverSampling = UART_OVERSAMPLING_16;");
-        out << QStringLiteral("    HAL_UART_Init(&huart);");
+        out << QStringLiteral("    if (HAL_UART_Init(&huart) != HAL_OK) {");
+        out << QStringLiteral("        /* 初始化失败不应静默继续：printf 会无声丢数据，停机便于 J-Link 定位 */");
+        out << QStringLiteral("        for (;;) {}");
+        out << QStringLiteral("    }");
         out << QStringLiteral("}");
         out << QString();
     }
@@ -1100,9 +1103,11 @@ QString halConfSource(const QString &confTemplate, const QStringList &extraEnabl
         }
         const QString indent = isDefined.hasMatch() ? isDefined.captured(1) : isCommented.captured(1);
         const QString tail = isDefined.hasMatch() ? isDefined.captured(3) : isCommented.captured(3);
+        // D55：注释掉的模块行也要带回原行尾注释（如 /* #define X */ /* ADC */），
+        // 否则 Cube 模板里的外设施用说明被裁掉，可读性下降。
         out << (keep.contains(name)
             ? QStringLiteral("%1#define %2%3").arg(indent, name, tail)
-            : QStringLiteral("%1/* #define %2 */").arg(indent, name));
+            : QStringLiteral("%1/* #define %2 */%3").arg(indent, name, tail));
     }
     return out.join(kCrLf) + kCrLf;
 }

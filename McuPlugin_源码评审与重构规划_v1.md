@@ -389,8 +389,8 @@
 | D52 | missingAssets Drivers/ 回退硬编码 F1 路径（当前死代码，将来 F4 走该分支截错） | `template_catalog.cpp:596-601` |
 | D53 | resolveNinja 兜底候选仅 Windows 形态，非 Windows 全落空 | `generation_defaults.cpp:126-131` | **已修复（2026-11-19）**：兜底候选同时给 .exe 与无后缀形态（toolsRoot/ninja、ninja-win/ninja、bin/ninja），Windows .exe 优先、非 Windows PATH 无结果时无后缀兜底；test_layering 护栏 |
 
-| D54 | 生成 HAL 示例 `HAL_UART_Init` 不接返回值，初始化失败静默 | `project_renderer.cpp:958` |
-| D55 | halConfSource 注释掉的模块行丢弃行尾原注释，可读性下降 | `project_renderer.cpp:1040-1042` |
+| D54 | 生成 HAL 示例 `HAL_UART_Init` 不接返回值，初始化失败静默 | `project_renderer.cpp:958` | ✅ 2026-11-19 第四批闭环：`uart_init` 生成改为 `if (HAL_UART_Init(&huart) != HAL_OK) for(;;)` 停机，失败不再静默；test_renderer/test_generator 断言同步 + test_layering 源码护栏 |
+| D55 | halConfSource 注释掉的模块行丢弃行尾原注释，可读性下降 | `project_renderer.cpp:1040-1042` | ✅ 2026-11-19 第四批闭环：注释分支格式串拼回 `%3`（tail 行尾注释）；test_renderer 补两例（defined/已注释两形态）+ test_layering 护栏 |
 | D56 | mcu_project_file 缺键默认值绕过 min 校验：stackSize 隐式 0 可过、显式 0 被拒 | `mcu_project_file.cpp:28,44-47` | **澄清不改（2026-11-19）**：与现有契约冲突——test_generator:2276-2279 明确断言缺键 stackSize=0 合法（旧工程兼容，LdScriptBuilder 兜底 RAM/4），显式 0 被拒是"用户明确要 0 字节栈"的非法意图，两者口径不同且都有意为之；加校验会误伤全部旧工程。已就地留注释说明，护栏断言注释在位 |
 | D57 | environment_check aria2 检查传空目录，QDir("").filePath 相对 cwd 误报 OK | `environment_check.cpp:247-260,278-279` | **核实不成立（2026-11-19）**：optionalTool 早有 `!dir.isEmpty() && QFileInfo(candidate).isFile()` 守卫（自 P0 起），空 dir 跳过 filePath 检查，aria2 传空目录不会误报；test_layering 护栏锁定守卫在位 |
 | D58 | extractVersion 宽松正则可抓输出中日期样式数字 | `tool_catalog.cpp:119-124` | **已修复（2026-11-19）**：改 globalMatch 逐候选，跳过 4 位年份开头（19xx/20xx）的日期样式；test_toolcenter +2 断言（"built 2024.03.15"→空、日期+真版本→取真版本） |
@@ -403,7 +403,7 @@
 
 | D63 | loadLayout 对分区大小 KB 整除截断，512B 粒度存档被静默缩界（待验证） | `partition_page.cpp:677-678` | **已修复（2026-11-18）**：loadLayout 记录非整 KB 分区名（`m_nonKbPartitions`），refreshState 状态行黄字明示「已按 KB 取整显示——保存将缩界」并照发 completeChanged；用户主动改大小即清警告；test_layering 护栏 |
 | D64 | 完成计数硬编码 `tools.size()-1`，目录条目增删后分母错 | `tool_center_dialog.cpp:163-165` | **已修复（2026-11-19）**：循环内 `++apiCandidates`（repo 非空且非离线才走 API），完成文案分母改 apiCandidates；test_layering 护栏 |
-| D65 | fillDevices 冗余 deviceChanged(nullptr) 双发，下游每按键被调两遍（信号抖动） | `pack_device_page.cpp:180-183,243-244` |
+| D65 | fillDevices 冗余 deviceChanged(nullptr) 双发，下游每按键被调两遍（信号抖动） | `pack_device_page.cpp:180-183,243-244` | ⏸ 2026-11-19 核实不改：开头 `emit(nullptr)` 是清空下游状态，结尾 `setCurrentRow(0)` 是选中首个并触发新信号——两种语义（清空 + 选中），非纯冗余；下游按"先清空再填"是正确时序，强行去重会破坏状态一致性 |
 | D66 | serial_pane.h:48 "拥有权归本 widget"注释与实际（link 归插件）矛盾，shutdown 后 widget 的 m_link 悬空窗口 | `serial_pane.h:48` + `serial_pane.cpp:32-184` + `mcupackplugin.cpp:99-107` | **已修复（2026-11-19）**：核实析构顺序 pane→link 正确，但 widget 归 IDE 持有可晚于 link 销毁→真悬空。改：注释更正（借用非拥有）+ widget 加 detachLink()（断开信号+置空）+ SerialPane 析构调 detachLink + 三处直接调用判空（close/open/availablePortNames）；test_layering 护栏 |
 
 | D67 | debug_views hideTimer 计数裸 `new int(0)` 无人释放，每次 F5 泄 4 字节 | `debug_views.cpp:476-481` | **已修复（2026-11-18）**：计数改挂 hideTimer 动态属性（timer 有父对象随会话销毁，生命周期一致），删裸 new；test_layering 护栏 |
@@ -413,7 +413,7 @@
 | D71 | queueChunk HEX 模式 m_pending 无上限，断点风暴期间数 MB 单次渲染长卡顿 | `serial_pane.cpp:222-240,267-284` | **已修复（2026-11-19）**：queueChunk 对 HEX 模式按 kMaxPending 保尾（丢最旧字节不破坏行结构），flushPending HEX 分支再加防御性保尾（覆盖模式切换前攒的大缓冲）；test_layering 护栏 |
 
 | D72 | setOverrideCursor 与 restore 分别在任务启动/finished lambda，异常卸载路径全局忙光标卡死；runSelfCheck 解引用 *m_settings 前判空口径不一 | `menu_actions.cpp:267-288,307-328,264` |
-| D73 | header_irqs 裸 `defined X`（无括号）判非法 → 整支按 false（待验证：目标器件头是否存在该风格） | `header_irqs.cpp:100-132` |
+| D73 | header_irqs 裸 `defined X`（无括号）判非法 → 整支按 false（待验证：目标器件头是否存在该风格） | `header_irqs.cpp:100-132` | ⏸ 2026-11-19 核实不改：CMSIS/ST 器件头（含本仓 f1StyleHeader 样本与 vendor 资产）`#if defined(...)` 均为带括号风格，裸 `defined X` 无实际样本；表达式解析器改动回归风险大于收益，保留现状；若将来遇到裸风格再按 `defined` 后可选括号扩展 |
 | D74 | probe_detector J-Link 临时脚本两条早退路径不删除（每次扫描残留 *.jlink） | `probe_detector.cpp:423-455` | **已修复（2026-11-19）**：exe 为空 / 带路径 exe 不存在两条早退 return 前补 `QFile::remove(scriptPath)`（与正常路径共 3 处）；脚本创建失败路径 open 未成功不落文件不处理；test_layering 护栏 |
 
 | D75 | diagnostic_bundle safeArchivePath 放行盘符绝对路径（`C:/foo` 拆段通过）+ 条目名可重复 | `diagnostic_bundle.cpp:17-32,101-114` | **已修复（2026-11-19）**：首段「单字母+冒号」判盘符绝对路径拒绝（覆盖 C:/foo 与 d:evil）；buildDiagnosticBundle 加 QSet 重复条目名检测（QZipWriter 同名覆盖会让 manifest 与内容不符）；test_usecases +3 用例，test_layering 护栏 |
@@ -430,7 +430,7 @@
 
 **计数（清单 D，2026-11-18 全量）**：82 条 = P1×1（D1）+ P2×12（D2~D13）+ P3×37（D14~D50）+ P4×32（D51~D82）。其中「待验证」14 条：D10/D13/D17/D18/D25/D27/D35/D39/D63/D70/D73/D76/D79/D81。**建议处置序**：D1（P1）→ 亲验 P2（D6/D7/D9/D11）→ 其余 P2 → P3 按模块顺手 → P4 触达即修。D36/D37/D38 同属下载链路可一并改；D31/D32/D33/D34 同属 debug_views/peripherals 面板可一并改；D47/D50/D78/D82 同属固定等待 flaky 族可一并治理。
 
-**P4 进度（2026-11-19）**：已闭环 19/32 = 早批 3（D60/D63/D67）+ 首批 6（D51/D56/D57/D58/D64/D77）+ 第二批 6（D61/D71/D74/D75/D76/D82）+ 第三批 B 组 4（D53/D59/D62/D66）。剩余 13 条：D52/D54/D55/D65/D68/D69/D70/D72/D73/D78/D79/D80/D81。审核判定：D52 疑不成立（F1xx/F4xx 后缀等长、remove 长度相同，且死代码）；D78 超时返 true 是有意保守设计不改；D79/D80/D81 属 CI/配置层待策略确认；D54/D55/D65/D68/D69/D70/D72/D73 为窄窗口观察项或低优先风格问题。
+**P4 进度（2026-11-19）**：已闭环 21/32 = 早批 3（D60/D63/D67）+ 首批 6（D51/D56/D57/D58/D64/D77）+ 第二批 6（D61/D71/D74/D75/D76/D82）+ 第三批 B 组 4（D53/D59/D62/D66）+ 第四批 2（D54/D55）。剩余 11 条：D52/D65/D68/D69/D70/D72/D73/D78/D79/D80/D81。核实判定不改：D52 疑不成立（F1xx/F4xx 后缀等长、remove 长度相同，死代码）；D65 开头清空 + 结尾选中是两种语义非冗余；D73 CMSIS/ST 头均为带括号 defined 风格、裸风格无样本；D78 超时返 true 是有意保守设计。待策略确认：D79/D80/D81（CI/配置层）。窄窗口/低优先观察项：D68/D69/D70/D72（竞态/异常路径、窗口极窄，静态难确证）。
 
 ---
 

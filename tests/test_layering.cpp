@@ -239,6 +239,7 @@ private slots:
     void p4FirstBatchGuardSourcePatterns();      // D51/D56/D57/D58/D64/D77 P4 首批量
     void p4SecondBatchGuardSourcePatterns();     // D61/D71/D74/D75/D76/D82 P4 第二批
     void p4ThirdBatchGuardSourcePatterns();      // D53/D59/D62/D66 P4 第三批（B 组）
+    void p4FourthBatchGuardSourcePatterns();     // D54/D55 P4 第四批（生成代码健壮性/可读性）
 
 private:
     QString repoRoot() const;
@@ -1150,6 +1151,26 @@ void TestLayering::p4ThirdBatchGuardSourcePatterns()
                  "D66：SerialPane 析构须 detach widget 的 link");
         QVERIFY2(code.contains(QStringLiteral("m_widget->detachLink()")),
                  "D66：析构须实际调用 detachLink");
+    }
+}
+
+void TestLayering::p4FourthBatchGuardSourcePatterns()
+{
+    // D54：生成的 HAL_UART_Init 必须接返回值并停机，不得裸调用
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/app/project_renderer.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 project_renderer.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("HAL_UART_Init(&huart) != HAL_OK")),
+                 "D54：生成示例须接 HAL_UART_Init 返回值");
+    }
+    // D55：注释掉的模块行须带回行尾注释（%3 = tail）
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/app/project_renderer.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 project_renderer.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("/* #define %2 */%3")),
+                 "D55：注释行须拼回 tail 保留原行尾注释");
     }
 }
 
