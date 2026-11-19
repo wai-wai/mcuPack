@@ -182,6 +182,11 @@ if ($Test) {
             # MODER/AFR、PLLCFGR），已先经"F4 代码 + F2 原生头"离线真编译验证；
             # F2 无 Cube 拆分资产，LL/HAL 不进编译门（cubeDeviceDefine 为空自动拒绝）
             $RealPackF2 = Join-Path $SrcDir 'tools\Keil.STM32F2xx_DFP.2.9.0.pack'
+            # v2.74：Air001 REG 组合真编译门——合宙 M0+（G0 风 RCC/GPIO 位域，ST 风设备头），
+            # 已先经"生成形态 + Air001 原生头"离线真编译验证（HSI 24M 固定档 + 厂校
+            # TRIM 模式按参考工程 air001_cmt2119a_ok 实锤）；无 Cube 拆分资产，LL/HAL
+            # 不进编译门（cubeDeviceDefine 为空自动拒绝）
+            $RealPackAir001 = Join-Path $SrcDir 'tools\Keil.AIR001_DFP.1.1.0.pack'
             $CubeDir = Join-Path $SrcDir 'tools\sdk\cube'
             # v2.46-B：基础集四套 + 勾选外设三套（spl 带 can/misc 随行、hal 带 tim_ex/rtc→pwr
             # 依赖、ll 带 ll_rtc 分频表）——外设导入的资产拷贝/conf 宏/链接依赖全走真编译器验
@@ -195,6 +200,9 @@ if ($Test) {
                 @{ id = 'hal-peri'; pack = $RealPack; cube = $CubeDir; peri = 'adc,spi,tim,rtc'; dev = 'STM32F103ZE'; elf = 'stm32f103ze.elf'; syshdr = $null },
                 @{ id = 'reg-f4'; pack = $RealPackF4; cube = $null; peri = $null; dev = 'STM32F407VE'; elf = 'stm32f407ve.elf'; syshdr = 'system_stm32f4xx.h' },
                 @{ id = 'reg-f2'; pack = $RealPackF2; cube = $null; peri = $null; dev = 'STM32F207ZG'; elf = 'stm32f207zg.elf'; syshdr = 'system_stm32f2xx.h' },
+                # v2.74：Air001 REG 门——LED 用 PB0（Air001 只有 A/B/F 三个端口），
+                # --hse 8000000 传入但档案固定 HSI 24M 档（参数进注释留痕）
+                @{ id = 'reg-air001'; pack = $RealPackAir001; cube = $null; peri = $null; dev = 'AIR001Dev'; elf = 'air001dev.elf'; syshdr = 'system_air001xx.h'; led = 'B0' },
                 @{ id = 'll-f4';  pack = $RealPackF4; cube = $CubeDir; peri = $null; dev = 'STM32F407VE'; elf = 'stm32f407ve.elf'; syshdr = $null },
                 @{ id = 'hal-f4'; pack = $RealPackF4; cube = $CubeDir; peri = $null; dev = 'STM32F407VE'; elf = 'stm32f407ve.elf'; syshdr = $null },
                 @{ id = 'hal-peri-f4'; pack = $RealPackF4; cube = $CubeDir; peri = 'adc,spi,tim,rtc'; dev = 'STM32F407VE'; elf = 'stm32f407ve.elf'; syshdr = $null },
@@ -232,7 +240,7 @@ if ($Test) {
             foreach ($tpl in $Templates) {
                 # 标签 → 模板 id：hal-peri / hal-peri-f4 都用 hal 模板；
                 # m64-* 组合显式指定基模板（m64-f1→reg、m64-f4→hal）
-                $tplId = if ($tpl.base) { $tpl.base } else { ($tpl.id -replace '-peri(-f[24])?$', '') -replace '-f[24]$', '' }
+                $tplId = if ($tpl.base) { $tpl.base } else { ($tpl.id -replace '-peri(-f[24])?$', '') -replace '-(f[24]|air001)$', '' }
                 if (-not (Test-Path -LiteralPath $tpl.pack)) {
                     Write-Host ('[test] 跳过 ' + $tpl.id + ' 真编译：没有 pack ' + $tpl.pack) -ForegroundColor Yellow
                     continue
@@ -245,7 +253,7 @@ if ($Test) {
                 if (Test-Path -LiteralPath $XcOut) { Remove-Item -LiteralPath $XcOut -Recurse -Force }
                 Write-Host ('[test] 真交叉编译 [' + $tpl.id + ']：夹具生成 → cmake → arm-none-eabi-gcc ...') -ForegroundColor Cyan
                 $GenArgs = @($tpl.pack, '--device', $tpl.dev, '--out', $XcOut,
-                    '--hse', '8000000', '--led', 'E5', '--led-active-low',
+                    '--hse', '8000000', '--led', $(if ($tpl.led) { $tpl.led } else { 'E5' }), '--led-active-low',
                     '--template', $tplId, '--gcc', $GccDir,
                     '--toolchain', (Join-Path $SrcDir 'cmake\arm-none-eabi.cmake'), '--force')
                 if ($tpl.cube) { $GenArgs += @('--cube', $tpl.cube) }

@@ -19,6 +19,17 @@ namespace McuPack::App {
 FamilyTraits familyTraitsFor(const QString &deviceName)
 {
     FamilyTraits f;
+    // Air001（合宙，M0+）：pdsc 头 air001xx.h include 了 pack 里不存在的
+    // air001xx_hal.h——REG 设备头重定向到真正的 CMSIS 器件头 air001_dev.h。
+    // pack 无 SPL 源（air32f10x_* 是 AIR32F103 的库），LL/HAL 由
+    // cubeDeviceDefine 推不出自动拒绝；hal 系字段保持 F1 默认（列出时给
+    // ST 名，选中即被 deviceSupportError 挡下，与 F2 同口径）。
+    if (deviceName.startsWith(QLatin1String("AIR001"), Qt::CaseInsensitive)) {
+        f.key = QStringLiteral("air001");
+        f.regDeviceHeader = QStringLiteral("air001_dev.h");
+        f.supportsSpl = false;
+        return f;
+    }
     static const QRegularExpression name(QStringLiteral("^STM32F(\\d)"));
     const auto m = name.match(deviceName);
     if (m.hasMatch() && m.captured(1) == QLatin1String("4")) {

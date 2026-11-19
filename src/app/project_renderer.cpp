@@ -196,14 +196,78 @@ QString jsonEscape(const QString &raw)
     return out;
 }
 
-QString startupSources(const QVector<QString> &vectors, const QString &device)
+// 核心异常向量布局按内核出（v2.74）：M3/M4/M7 是 16 项（含 MemManage/BusFault/
+// UsageFault + 4 保留），M0/M0+ 是 16 项但内容不同（HardFault 与 SVC 之间 7 个
+// 保留、SVC 后 2 个保留，无 MemManage/BusFault/UsageFault/DebugMon）——硬套 M3
+// 布局会让外部中断向量整体错位 3 个槽（离线真编译 + 参考工程 startup_air001_dev.s
+// 双重核实）。数据驱动的映射表，加内核（M23/M33 的 Secure 布局）时在这里加行。
+struct CoreVectorLayout
 {
+    QStringList handlers;   // 弱符号声明的处理器名（保留项不声明）
+    QStringList table;      // 向量表本体的核心段整行（含缩进/逗号/注释，直接出）
+};
+
+namespace {
+CoreVectorLayout coreVectorLayoutFor(const QString &cpu)
+{
+    const bool m0Like = cpu.startsWith(QStringLiteral("cortex-m0"));
+    if (m0Like) {
+        return {
+            {QStringLiteral("NMI_Handler"), QStringLiteral("HardFault_Handler"),
+             QStringLiteral("SVC_Handler"), QStringLiteral("PendSV_Handler"),
+             QStringLiteral("SysTick_Handler")},
+            {QStringLiteral("    NMI_Handler,"),
+             QStringLiteral("    HardFault_Handler,"),
+             QStringLiteral("    Default_Handler,              /* 保留 4..10（M0+ 无 MemManage/BusFault/UsageFault） */"),
+             QStringLiteral("    Default_Handler,              /* 保留 */"),
+             QStringLiteral("    Default_Handler,              /* 保留 */"),
+             QStringLiteral("    Default_Handler,              /* 保留 */"),
+             QStringLiteral("    Default_Handler,              /* 保留 */"),
+             QStringLiteral("    Default_Handler,              /* 保留 */"),
+             QStringLiteral("    Default_Handler,              /* 保留 */"),
+             QStringLiteral("    SVC_Handler,"),
+             QStringLiteral("    Default_Handler,              /* 保留 12..13 */"),
+             QStringLiteral("    Default_Handler,              /* 保留 */"),
+             QStringLiteral("    PendSV_Handler,"),
+             QStringLiteral("    SysTick_Handler,")},
+        };
+    }
+    // v7-M 家族（M3/M4/M7 同布局）：16 项核心段——保留行带注释，与历史产物逐字节一致
+    return {
+        {QStringLiteral("NMI_Handler"),        QStringLiteral("HardFault_Handler"),
+         QStringLiteral("MemManage_Handler"),  QStringLiteral("BusFault_Handler"),
+         QStringLiteral("UsageFault_Handler"), QStringLiteral("SVC_Handler"),
+         QStringLiteral("DebugMon_Handler"),   QStringLiteral("PendSV_Handler"),
+         QStringLiteral("SysTick_Handler")},
+        {QStringLiteral("    NMI_Handler,"),
+         QStringLiteral("    HardFault_Handler,"),
+         QStringLiteral("    MemManage_Handler,"),
+         QStringLiteral("    BusFault_Handler,"),
+         QStringLiteral("    UsageFault_Handler,"),
+         QStringLiteral("    Default_Handler,              /* 保留 */"),
+         QStringLiteral("    Default_Handler,              /* 保留 */"),
+         QStringLiteral("    Default_Handler,              /* 保留 */"),
+         QStringLiteral("    Default_Handler,              /* 保留 */"),
+         QStringLiteral("    SVC_Handler,"),
+         QStringLiteral("    DebugMon_Handler,"),
+         QStringLiteral("    Default_Handler,              /* 保留 */"),
+         QStringLiteral("    PendSV_Handler,"),
+         QStringLiteral("    SysTick_Handler,")},
+    };
+}
+} // namespace
+
+QString startupSources(const QVector<QString> &vectors, const QString &device,
+                       const QString &coreCpu)
+{
+    const CoreVectorLayout layout = coreVectorLayoutFor(coreCpu);
     QStringList out;
     out << QStringLiteral("/*");
     out << QStringLiteral(" * startup.c —— 由 McuPack 生成，请勿手改（重新生成会覆盖）");
     out << QStringLiteral(" * 器件：%1").arg(device);
     out << QStringLiteral(" * 向量表来源：设备头 IRQn_Type 优先（对齐器件真实的 IRQ 序号），"
-                         "SVD <interrupt> 兜底；系统异常 16 项固定");
+                         "SVD <interrupt> 兜底；系统异常按内核出（%1，%2 项核心段）")
+               .arg(coreCpu).arg(layout.table.size());
     out << QStringLiteral(" */");
     out << QString();
     out << QStringLiteral("#include <stdint.h>");
@@ -225,15 +289,10 @@ QString startupSources(const QVector<QString> &vectors, const QString &device)
     out << QStringLiteral("void Reset_Handler(void);");
     out << QString();
 
-    // 系统异常的弱符号声明
-    static const char *kSysHandlers[] = {"NMI_Handler",        "HardFault_Handler",
-                                         "MemManage_Handler",  "BusFault_Handler",
-                                         "UsageFault_Handler", "SVC_Handler",
-                                         "DebugMon_Handler",   "PendSV_Handler",
-                                         "SysTick_Handler"};
-    for (const char *h : kSysHandlers) {
+    // 系统异常的弱符号声明（按内核布局，保留项不声明）
+    for (const QString &h : layout.handlers) {
         out << QStringLiteral("void %1(void) __attribute__((weak, alias(\"Default_Handler\")));")
-                   .arg(QLatin1String(h));
+                   .arg(h);
     }
     for (const QString &v : vectors) {
         if (v.isEmpty())
@@ -248,20 +307,10 @@ QString startupSources(const QVector<QString> &vectors, const QString &device)
     out << QStringLiteral("const vector_t g_pfnVectors[] = {");
     out << QStringLiteral("    (vector_t)&__StackTop,        /* 0x00 初始 MSP */");
     out << QStringLiteral("    Reset_Handler,                /* 0x04 Reset */");
-    out << QStringLiteral("    NMI_Handler,");
-    out << QStringLiteral("    HardFault_Handler,");
-    out << QStringLiteral("    MemManage_Handler,");
-    out << QStringLiteral("    BusFault_Handler,");
-    out << QStringLiteral("    UsageFault_Handler,");
-    out << QStringLiteral("    Default_Handler,              /* 保留 */");
-    out << QStringLiteral("    Default_Handler,              /* 保留 */");
-    out << QStringLiteral("    Default_Handler,              /* 保留 */");
-    out << QStringLiteral("    Default_Handler,              /* 保留 */");
-    out << QStringLiteral("    SVC_Handler,");
-    out << QStringLiteral("    DebugMon_Handler,");
-    out << QStringLiteral("    Default_Handler,              /* 保留 */");
-    out << QStringLiteral("    PendSV_Handler,");
-    out << QStringLiteral("    SysTick_Handler,");
+    // 核心异常段按内核布局出（v2.74）：M3/M4 与 M0/M0+ 的保留槽位置不同
+    for (const QString &line : layout.table) {
+        out << line;
+    }
     for (const QString &v : vectors) {
         if (v.isEmpty()) {
             out << QStringLiteral("    Default_Handler,");

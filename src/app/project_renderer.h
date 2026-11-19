@@ -39,7 +39,8 @@ QString cStringLiteral(const QString &raw);
 QString jsonEscape(const QString &raw);
 
 // 启动文件：向量表按 IRQn 序对齐设备头（SVD 只是兜底），系统异常 16 项固定
-QString startupSources(const QVector<QString> &vectors, const QString &device);
+QString startupSources(const QVector<QString> &vectors, const QString &device,
+                       const QString &coreCpu);
 
 // syscalls.c：newlib 通用骨架 + 档案给出的串口硬件代码块（mcupack_uart_baud / _write）
 QString syscallsSource(const Domain::ICoreProfile &profile, const QString &deviceHeader,

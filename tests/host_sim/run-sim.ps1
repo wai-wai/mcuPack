@@ -26,6 +26,20 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 
+# 环境里同时存在大小写互为镜像的重复变量（实测：宿主代理软件注入 HTTPS_PROXY +
+# https_proxy）时，PS5.1 的 Start-Process 构造环境字典按不区分大小写去重会直接
+# ArgumentException（"已添加项。字典中的关键字"）。这里把重复键合并成首次出现的
+# 那个——子进程环境语义不变，Start-Process 不再炸。
+$seenEnvKeys = @{}
+foreach ($envName in @([System.Environment]::GetEnvironmentVariables().Keys)) {
+    $envKey = $envName.ToUpperInvariant()
+    if ($seenEnvKeys.ContainsKey($envKey)) {
+        Remove-Item -LiteralPath ("Env:" + $envName) -ErrorAction SilentlyContinue
+    } else {
+        $seenEnvKeys[$envKey] = $true
+    }
+}
+
 $CmdExe = 'C:\Windows\System32\cmd.exe'
 
 # PS5.1 在 EAP=Stop 下把原生 exe stderr 的每一行包成 ErrorRecord 直接终止脚本，
@@ -58,13 +72,17 @@ New-Item -ItemType Directory -Force -Path $Work | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $Work 'obj') | Out-Null
 
 # D44：与 build.ps1 同款——vcvars 三层静默吞改成显式失败，缺环境直接抛不可见错。
-$envLines = & $CmdExe /c "`"$VcVars`" -vcvars_ver=$MsvcVer >nul 2>&1 && set"
-if ($LASTEXITCODE -ne 0) {
-    throw "vcvars 执行失败（exit=$LASTEXITCODE）：$VcVars -vcvars_ver=$MsvcVer"
-}
-if (-not $envLines) {
-    throw "vcvars 未导出任何环境变量（cmd set 无输出）：$VcVars"
-}
+# v2.74 补充：build.ps1 以 ScriptBlock 执行本脚本时，vcvars 环境已经导入（INCLUDE/
+# LIB 都在）——再跑一遍纯属冗余，而且 vcvars 内部的 reg.exe 探测在受限环境里会被
+# 安全策略随机拦截（实测 build.ps1 顶部那遍能过、这里第三遍被拦）。环境齐就跳过。
+if ([string]::IsNullOrEmpty($env:INCLUDE) -or [string]::IsNullOrEmpty($env:LIB)) {
+    $envLines = & $CmdExe /c "`"$VcVars`" -vcvars_ver=$MsvcVer >nul 2>&1 && set"
+    if ($LASTEXITCODE -ne 0) {
+        throw "vcvars 执行失败（exit=$LASTEXITCODE）：$VcVars -vcvars_ver=$MsvcVer"
+    }
+    if (-not $envLines) {
+        throw "vcvars 未导出任何环境变量（cmd set 无输出）：$VcVars"
+    }
 $seenInclude = $false; $seenLib = $false
 foreach ($line in $envLines) {
     $eq = $line.IndexOf('=')
@@ -82,6 +100,7 @@ foreach ($line in $envLines) {
 if (-not $seenInclude -or -not $seenLib) {
     throw "vcvars 输出缺少 INCLUDE/LIB（seenInclude=$seenInclude seenLib=$seenLib）：$VcVars"
 }
+}   # INCLUDE/LIB 已齐时跳过 vcvars（见上方注释）；SDK 路径补齐幂等，无条件执行
 $env:Path    = "$SdkBin;C:\Windows\System32;" + $env:Path
 $env:INCLUDE = "$SdkRoot\Include\$SdkVer\ucrt;$SdkRoot\Include\$SdkVer\um;$SdkRoot\Include\$SdkVer\shared;$SdkRoot\Include\$SdkVer\winrt;" + $env:INCLUDE
 $env:LIB     = "$SdkRoot\Lib\$SdkVer\um\x64;$SdkRoot\Lib\$SdkVer\ucrt\x64;" + $env:LIB

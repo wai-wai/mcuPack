@@ -176,6 +176,13 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
     const QString headerName = QFileInfo(dev->compileHeader).fileName();
     // M66：器件定了才推得出家族（SPL 对 F4 的拒绝、资产路径、conf 头名都按它走）
     const FamilyTraits family = familyTraitsFor(dev->name);
+    // v2.74：REG 设备头重定向（FamilyTraits.regDeviceHeader）——pdsc 的头是分发头
+    // 却 include 了 pack 里不存在的部件（Air001：air001xx.h → air001xx_hal.h 不随
+    // DFP 发布）时，REG/SPL 的 main include、向量抽取、拷贝匹配统一换到真正的
+    // CMSIS 设备头（air001_dev.h）。空 = 不重定向，用 pdsc 原名。
+    const QString regDeviceHeader = family.regDeviceHeader.isEmpty()
+        ? headerName
+        : family.regDeviceHeader;
     if (!TemplateCatalog::find(req.kind, &spec, family.key)) {
         res.message = QStringLiteral("未知模板");
         return res;
@@ -265,7 +272,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
         if (headerEntry.isEmpty()) {
             for (const QString &entry : packEntries) {
                 if (entry.startsWith(QLatin1String("Device/Include/"), Qt::CaseInsensitive)
-                    && QFileInfo(entry).fileName().compare(headerName, Qt::CaseInsensitive) == 0) {
+                    && QFileInfo(entry).fileName().compare(regDeviceHeader, Qt::CaseInsensitive) == 0) {
                     headerEntry = entry;
                     break;
                 }
@@ -403,7 +410,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
     // system_clock.c / syscalls.c 的寄存器位名两套头同源（都是 CMSIS 同系列位名），
     // 所以只换 include 的文件名。
     const bool useCubeHeader = req.kind == TemplateKind::Ll || req.kind == TemplateKind::Hal;
-    const QString runtimeHeader = useCubeHeader ? family.deviceHeader : headerName;
+    const QString runtimeHeader = useCubeHeader ? family.deviceHeader : regDeviceHeader;
 
     // LL/HAL 追加 Cube 器件 define（define 推不出已在门槛挡过）。USE_HAL_DRIVER
     // 只给 HAL：器件头 stm32f1xx.h 见到它会拉 stm32f1xx_hal.h → 需要 conf，
@@ -726,10 +733,10 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
     } else {
     switch (req.kind) {
     case TemplateKind::Reg:
-        mainSrc = ProjectRenderer::mainSource(*coreProfile, headerName, dev->name, req);
+        mainSrc = ProjectRenderer::mainSource(*coreProfile, regDeviceHeader, dev->name, req);
         break;
     case TemplateKind::Spl:
-        mainSrc = ProjectRenderer::splMainSource(*coreProfile, headerName, dev->name, req);
+        mainSrc = ProjectRenderer::splMainSource(*coreProfile, regDeviceHeader, dev->name, req);
         break;
     case TemplateKind::Ll:
         mainSrc = ProjectRenderer::llMainSource(*coreProfile, runtimeHeader, dev->name, req, family);
@@ -836,7 +843,10 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
                                                        req.gccDir);
     }
 
-    files.append({QStringLiteral("src/startup.c"), ProjectRenderer::startupSources(vectors, dev->name)});
+    // v2.74：startup 的核心异常段按内核出（M0+ 16 项布局与 M3/M4 不同，
+    // 硬套会错位 3 个向量）——cpu 取自档案，M0 映射表在渲染器。
+    files.append({QStringLiteral("src/startup.c"),
+                  ProjectRenderer::startupSources(vectors, dev->name, coreCpu)});
     files.append({QStringLiteral("src/system_clock.c"),
                   coreProfile->systemClockSource(runtimeHeader, req.hseHz)});
     files.append({QStringLiteral("src/syscalls.c"),
@@ -924,10 +934,29 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
             return res;
         }
         files.append({QStringLiteral("include/") + name, QString::fromUtf8(data)});
-        if (name.compare(headerName, Qt::CaseInsensitive) == 0)
+        // v2.74：拷贝匹配按重定向后的头名比——REG main include 的是
+        // regDeviceHeader（air001_dev.h），不是 pdsc 原名（air001xx.h）。
+        if (name.compare(regDeviceHeader, Qt::CaseInsensitive) == 0)
             copiedDeviceHeader = true;
         if (name.compare(coreProfile->systemHeaderName(), Qt::CaseInsensitive) == 0)
             hasSystemHeader = true;
+    }
+    // v2.74 重定向兜底：重定向头不在 Device/Include 批量拷贝里（罕见布局）时，
+    // 先按 basename 在 pack 全表里找重定向头；找到补拷，找不到再走原 pdsc 路径
+    // 兜底（此时工程会带病生成——重定向头缺失是档案表与 pack 不符，罕见于实盘）。
+    if (!copiedDeviceHeader && regDeviceHeader.compare(headerName, Qt::CaseInsensitive) != 0
+        && !regDeviceHeader.isEmpty()) {
+        for (const QString &entry : pack.filePaths()) {
+            if (QFileInfo(entry).fileName().compare(regDeviceHeader, Qt::CaseInsensitive) == 0) {
+                const QByteArray data = pack.read(entry);
+                if (!data.isEmpty()) {
+                    files.append({QStringLiteral("include/") + regDeviceHeader,
+                                  QString::fromUtf8(data)});
+                    copiedDeviceHeader = true;
+                }
+                break;
+            }
+        }
     }
     // compileHeader 写的是 pack 内完整路径但不落 Device/Include 的罕见布局：
     // 只要 main.c include 的那个头没被拷进去，就从它在 pack 里的原始路径补拷。
@@ -943,7 +972,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
     if (!hasSystemHeader) {
         const QString sysHeaderName = coreProfile->systemHeaderName();
         files.append({QStringLiteral("include/") + sysHeaderName,
-                      coreProfile->systemHeaderSource(headerName)});
+                      coreProfile->systemHeaderSource(regDeviceHeader)});
         res.warnings << QStringLiteral("pack 的 Device/Include 里没有 %1，"
                                        "已按 src/system_clock.c 的实现合成一份声明头")
                             .arg(sysHeaderName);

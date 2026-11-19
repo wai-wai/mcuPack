@@ -240,6 +240,7 @@ private slots:
     void p4SecondBatchGuardSourcePatterns();     // D61/D71/D74/D75/D76/D82 P4 第二批
     void p4ThirdBatchGuardSourcePatterns();      // D53/D59/D62/D66 P4 第三批（B 组）
     void p4FourthBatchGuardSourcePatterns();     // D54/D55 P4 第四批（生成代码健壮性/可读性）
+    void v274Air001GuardSourcePatterns();        // v2.74：CM0+/Air001 落地（REG 头重定向/startup 按内核出）
 
 private:
     QString repoRoot() const;
@@ -1171,6 +1172,62 @@ void TestLayering::p4FourthBatchGuardSourcePatterns()
         const QString code = QString::fromUtf8(f.readAll());
         QVERIFY2(code.contains(QStringLiteral("/* #define %2 */%3")),
                  "D55：注释行须拼回 tail 保留原行尾注释");
+    }
+}
+
+void TestLayering::v274Air001GuardSourcePatterns()
+{
+    // v2.74：Air001（M0+）落地三处结构性护栏——全肯定断言（避免注释误伤，D43/D76/D82 旧坑）
+    // 1) REG 设备头重定向：pdsc 头是分发头但 include 缺失部件时，统一换真 CMSIS 设备头
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/app/template_catalog.h"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 template_catalog.h");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("QString regDeviceHeader;")),
+                 "v2.74：FamilyTraits 须带 REG 设备头重定向字段");
+    }
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/app/template_catalog.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 template_catalog.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("air001_dev.h")),
+                 "v2.74：familyTraitsFor 须给 Air001 重定向到 air001_dev.h");
+    }
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/app/project_generator.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 project_generator.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(
+                     QStringLiteral("mainSrc = ProjectRenderer::mainSource(*coreProfile, regDeviceHeader, dev->name, req);")),
+                 "v2.74：REG main include 须用重定向后的设备头");
+    }
+    // 2) startup 核心异常段按内核出（M0+ 16 项布局与 M3/M4 不同，硬套错位 3 向量）
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/app/project_renderer.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 project_renderer.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("coreVectorLayoutFor")),
+                 "v2.74：startup 核心异常段须按 processor().cpu 走布局表");
+        QVERIFY2(code.contains(QStringLiteral("保留 4..10")),
+                 "v2.74：M0+ 布局须在 HardFault 与 SVC 之间放 7 个保留槽");
+    }
+    // 3) Air001 时钟树：TRIM 按官方 SystemInit 模式从厂校区读入（参考工程真机验证）
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/domain/cm0_air001_clock.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm0_air001_clock.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("*(uint32_t *)0x1fff0f04u")),
+                 "v2.74：HSI TRIM 须从 0x1fff0f04 厂校区读入（官方模式）");
+        QVERIFY2(code.contains(QStringLiteral("RCC_ICSCR_HSI_FS_Pos")),
+                 "v2.74：24 MHz 档须显式写 HSI_FS");
+    }
+    // 4) 档案注册：CoreProfileCatalog 须含 cm0-air001
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/domain/core_profile.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 core_profile.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("CM0Air001Profile")),
+                 "v2.74：CoreProfileCatalog 须注册 CM0Air001Profile");
     }
 }
 

@@ -48,6 +48,7 @@ private slots:
     void cppVariantSwitchesExtensionAndGuardsC();   // M49
     void cmakeRejectsUserTokenInjection();          // A10
     void flashDriverReportsErrors();                // A12
+    void startupCoreVectorLayouts();                // v2.74：M0+ 与 M3/M4 核心异常段不同
 };
 
 void TestRenderer::cmakeListsCarriesElfSuffix()
@@ -716,6 +717,45 @@ void TestRenderer::flashDriverReportsErrors()
     QVERIFY(drv.contains(QStringLiteral("写保护/校验错不再假装成功")));
     // 擦除与编程各调用一次 rt_wait_done（函数定义签名带 void，不计入空括号）
     QCOMPARE(drv.count(QStringLiteral("rt_wait_done()")), 2);
+}
+
+void TestRenderer::startupCoreVectorLayouts()
+{
+    // v2.74：核心异常段按内核出（cpu 来自档案的 processor()）。M0+ 与 M3/M4 的
+    // 保留槽位置不同——硬套 M3 布局会让外部中断向量整体错位 3 个槽
+    //（离线真编译 + 参考工程 startup_air001_dev.s 双重核实）。
+    const QVector<QString> externals{QStringLiteral("WWDG"), QStringLiteral("PVD")};
+
+    // M0+：16 项核心布局（HardFault 与 SVC 之间 7 个保留、SVC 后 2 个），
+    // 无 MemManage/BusFault/UsageFault/DebugMon
+    const QString m0 = ProjectRenderer::startupSources(
+        externals, QStringLiteral("AIR001Dev"), QStringLiteral("cortex-m0plus"));
+    QVERIFY(!m0.contains(QStringLiteral("MemManage_Handler")));
+    QVERIFY(!m0.contains(QStringLiteral("BusFault_Handler")));
+    QVERIFY(!m0.contains(QStringLiteral("UsageFault_Handler")));
+    QVERIFY(!m0.contains(QStringLiteral("DebugMon_Handler")));
+    QVERIFY(m0.contains(QStringLiteral("NMI_Handler,")));
+    QVERIFY(m0.contains(QStringLiteral("HardFault_Handler,")));
+    // HardFault 后紧跟连续 7 个保留，再是 SVC（对齐 M0+ 硬件向量序号：SVC 在槽 11）
+    QVERIFY(m0.contains(QStringLiteral(
+        "    HardFault_Handler,\r\n"
+        "    Default_Handler,              /* 保留 4..10（M0+ 无 MemManage/BusFault/UsageFault） */")));
+    QVERIFY(m0.contains(QStringLiteral("    SVC_Handler,")));
+    QVERIFY(m0.contains(QStringLiteral(
+        "    PendSV_Handler,\r\n    SysTick_Handler,\r\n    WWDG_IRQHandler,")));
+    QCOMPARE(m0.count(QStringLiteral("    Default_Handler,")), 9);   // 7+2 核心保留（此例外部无空洞）
+
+    // M3/M4：原 16 项布局不动（回归锚）
+    const QString m3 = ProjectRenderer::startupSources(
+        externals, QStringLiteral("STM32F103ZE"), QStringLiteral("cortex-m3"));
+    QVERIFY(m3.contains(QStringLiteral("MemManage_Handler,")));
+    QVERIFY(m3.contains(QStringLiteral("UsageFault_Handler,")));
+    QVERIFY(m3.contains(QStringLiteral("DebugMon_Handler,")));
+    QVERIFY(m3.contains(QStringLiteral("    UsageFault_Handler,\r\n"
+                                      "    Default_Handler,              /* 保留 */")));
+    QCOMPARE(m3.count(QStringLiteral("    Default_Handler,")), 5);   // 4+1 核心保留（此例外部无空洞）
+    QVERIFY(m3.contains(QStringLiteral(
+        "    PendSV_Handler,\r\n    SysTick_Handler,\r\n    WWDG_IRQHandler,")));
 }
 
 QTEST_GUILESS_MAIN(TestRenderer)

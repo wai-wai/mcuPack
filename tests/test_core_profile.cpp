@@ -9,6 +9,7 @@
 //   3. 渲染器/preset 真的"问档案要"：喂一份**假 F4 档案**，产出里出现的是假档案的
 //      片段而不是 F1 的 RCC/CRL/72 MHz —— 这就是"加 F4 只加档案、生成器不改"的可执行证明。
 
+#include "cm0_air001_profile.h"
 #include "cm3_f1_profile.h"
 #include "cm3_f2_profile.h"
 #include "cm4_f4_profile.h"
@@ -49,6 +50,18 @@ Domain::DeviceDescriptor makeF2()
     dev.compileHeader = QStringLiteral("Drivers/CMSIS/Device/ST/STM32F2xx/Include/stm32f2xx.h");
     dev.compileDefines = {QStringLiteral("STM32F207xx")};
     dev.clockHz = 120000000u;
+    return dev;
+}
+
+// 合宙 Air001（Keil.AIR001_DFP）：pdsc compile@header 是分发头 air001xx.h（include
+// pack 里不存在的 air001xx_hal.h），REG 真正用的 CMSIS 设备头是 air001_dev.h。
+Domain::DeviceDescriptor makeAir001()
+{
+    Domain::DeviceDescriptor dev;
+    dev.name = QStringLiteral("AIR001Dev");
+    dev.compileHeader = QStringLiteral("Device/Include/air001xx.h");
+    dev.compileDefines = {QStringLiteral("AIR001")};
+    dev.clockHz = 48000000u;
     return dev;
 }
 
@@ -137,6 +150,12 @@ private slots:
     void cm3f2ClockPllFromHse();
     void cm3f2ClockFallbackHsi();
     void cm3f2SystemHeaderIsDeclarationsOnly();
+    void cm0air001IdentityAndCore();
+    void cm0air001EvaluateGate();
+    void cm0air001GpioInitLines();
+    void cm0air001UartPlansAndCode();
+    void cm0air001ClockHsi24M();
+    void cm0air001SystemHeaderIsDeclarationsOnly();
     void catalogSelectsByDevice();
     void rendererConsumesProfileFragments();
     void presetsConsumeProcessorProfile();
@@ -570,11 +589,147 @@ void TestCoreProfile::cm3f2SystemHeaderIsDeclarationsOnly()
     QVERIFY(!h.contains(QStringLiteral("void SystemInit(void)\n{")));   // 只声明，不定义
 }
 
+void TestCoreProfile::cm0air001IdentityAndCore()
+{
+    const Domain::CM0Air001Profile p;
+    QCOMPARE(p.id(), QStringLiteral("cm0-air001"));
+    QCOMPARE(p.coreHeader(), QStringLiteral("core_cm0plus.h"));
+    QCOMPARE(p.systemHeaderName(), QStringLiteral("system_air001xx.h"));
+    QCOMPARE(p.maxClockHz(), 48000000u);
+    QCOMPARE(p.gpioPortRange(), QStringLiteral("ABF"));   // SVD 实盘：GPIOA/B/F
+
+    const Domain::ProcessorProfile proc = p.processor();
+    QCOMPARE(proc.cpu, QStringLiteral("cortex-m0plus"));
+    QVERIFY(proc.fpu.isEmpty());                                // M0+ 无 FPU
+    QCOMPARE(proc.floatAbi, QStringLiteral("soft"));
+    QCOMPARE(proc.runtimeDir, QStringLiteral("thumb/v6-m/nofp"));   // 离线真编译验证的 multilib
+    QVERIFY(proc.thumb);
+}
+
+void TestCoreProfile::cm0air001EvaluateGate()
+{
+    const Domain::CM0Air001Profile p;
+    const Domain::CoreSupport air = p.evaluate(makeAir001());
+    QVERIFY(air.matches);
+    QVERIFY(air.error.isEmpty());
+
+    // pdsc 原名 air001xx.h 与重定向后的 air001_dev.h 都算命中
+    Domain::DeviceDescriptor viaDevHeader = makeAir001();
+    viaDevHeader.compileHeader = QStringLiteral("Device/Include/air001_dev.h");
+    QVERIFY(p.evaluate(viaDevHeader).matches);
+
+    // 头不认识时 define 兜底（AIR001 前缀）
+    Domain::DeviceDescriptor viaDefine = makeAir001();
+    viaDefine.compileHeader = QStringLiteral("Device/Include/other.h");
+    QVERIFY(p.evaluate(viaDefine).matches);
+
+    QVERIFY(!p.evaluate(makeF1()).matches);   // F1/F2/F4 都不属于 Air001
+    QVERIFY(!p.evaluate(makeF2()).matches);
+    QVERIFY(!p.evaluate(makeF4()).matches);
+
+    Domain::DeviceDescriptor overclocked = makeAir001();
+    overclocked.clockHz = 96000000u;
+    const Domain::CoreSupport oc = p.evaluate(overclocked);
+    QVERIFY(oc.matches);                       // 系列相符……
+    QVERIFY(!oc.error.isEmpty());              // ……但超 48 MHz 不可生成
+
+    Domain::DeviceDescriptor noClock = makeAir001();
+    noClock.clockHz = 0;
+    QVERIFY(p.evaluate(noClock).error.isEmpty());
+}
+
+void TestCoreProfile::cm0air001GpioInitLines()
+{
+    const Domain::CM0Air001Profile p;
+    // GPIO 位域与 F4 同代（MODER/OTYPER），端口时钟在 IOPENR（G0 风，非 AHB1ENR）
+    const QStringList lines = p.gpioInitLines(QStringLiteral("B"), QStringLiteral("LED_PORT"), 0, 0x2u);
+    QCOMPARE(lines.size(), 4);
+    QVERIFY(lines.at(0).contains(QStringLiteral("RCC->IOPENR |= RCC_IOPENR_GPIOBEN;")));
+    QVERIFY(lines.at(2).contains(
+        QStringLiteral("LED_PORT->MODER = (LED_PORT->MODER & ~(0x3u << 0)) | (0x1 << 0);")));
+    QVERIFY(lines.at(3).contains(QStringLiteral("LED_PORT->OTYPER &= ~(0x1u << 0);")));
+
+    const QStringList other = p.gpioInitLines(QStringLiteral("F"), QStringLiteral("GPIOF"), 9, 0x2u);
+    QVERIFY(other.at(0).contains(QStringLiteral("RCC_IOPENR_GPIOFEN")));
+    QVERIFY(other.at(2).contains(QStringLiteral("(0x1 << 18);")));
+}
+
+void TestCoreProfile::cm0air001UartPlansAndCode()
+{
+    const Domain::CM0Air001Profile p;
+    const QVector<Domain::UartPlan> plans = p.uartPlans();
+    QCOMPARE(plans.size(), 2);
+    // 官方 PeripheralPins.c 实盘：USART1 TX=PA2/RX=PA3 AF1；USART2 TX=PA0/RX=PA1 AF9
+    QCOMPARE(plans.at(0).name, QStringLiteral("USART1"));
+    QCOMPARE(plans.at(0).txPin, 2);
+    QCOMPARE(plans.at(0).rxPin, 3);
+    QCOMPARE(plans.at(0).af, 1u);
+    QCOMPARE(plans.at(1).name, QStringLiteral("USART2"));
+    QCOMPARE(plans.at(1).txPin, 0);
+    QCOMPARE(plans.at(1).rxPin, 1);
+    QCOMPARE(plans.at(1).af, 9u);
+
+    // USART1 时钟在 APBENR2，端口时钟在 IOPENR
+    const Domain::UartCode u1 = p.uartCode(plans.at(0));
+    const QString b1 = u1.baudBody.join(QLatin1Char('\n'));
+    QVERIFY(b1.contains(QStringLiteral("RCC->IOPENR |= RCC_IOPENR_GPIOAEN;")));
+    QVERIFY(b1.contains(QStringLiteral("RCC->APBENR2 |= RCC_APBENR2_USART1EN;")));
+    QVERIFY(b1.contains(QStringLiteral("GPIOA->MODER = (GPIOA->MODER & ~(0x3u << 4)) | (0x2 << 4);")));
+    QVERIFY(b1.contains(QStringLiteral("GPIOA->AFR[0] = (GPIOA->AFR[0] & ~(0xFu << 8)) | (0x1 << 8);")));
+    QVERIFY(u1.writeBody.join(QLatin1Char('\n')).contains(QStringLiteral("USART1->DR = (uint8_t)ptr[i];")));
+
+    // Air001 只有一个 APB 分频 PPRE（位 12..14）——两个方案同款读法
+    QVERIFY(b1.contains(QStringLiteral("const uint32_t ppre = (RCC->CFGR >> 12) & 0x7u;")));
+    QVERIFY(b1.contains(QStringLiteral("USART1->BRR = (pclk + baud / 2u) / baud;")));
+    const Domain::UartCode u2 = p.uartCode(plans.at(1));
+    const QString b2 = u2.baudBody.join(QLatin1Char('\n'));
+    QVERIFY(b2.contains(QStringLiteral("RCC->APBENR1 |= RCC_APBENR1_USART2EN;")));
+    QVERIFY(b2.contains(QStringLiteral("GPIOA->MODER = (GPIOA->MODER & ~(0x3u << 0)) | (0x2 << 0);")));
+    QVERIFY(b2.contains(QStringLiteral("(0x9 << 0);")));   // AF9
+    QVERIFY(b2.contains(QStringLiteral("USART2->BRR = (pclk + baud / 2u) / baud;")));
+}
+
+void TestCoreProfile::cm0air001ClockHsi24M()
+{
+    const Domain::CM0Air001Profile p;
+    // REG 固定档：HSI 24 MHz 直供（HSI_FS=100b），TRIM 按官方 SystemInit 模式
+    // 从 0x1fff0f04 厂校区读入（参考工程 air001_cmt2119a_ok 真机验证）。
+    const QString c = p.systemClockSource(QStringLiteral("air001_dev.h"), 8000000u);
+    QVERIFY(c.contains(QStringLiteral("#include \"air001_dev.h\"")));
+    QVERIFY(c.contains(QStringLiteral("uint32_t SystemCoreClock = 8000000u;")));
+    QVERIFY(c.contains(QStringLiteral("RCC->ICSCR = (RCC->ICSCR & 0xFFFF0000u) | (0x4u << RCC_ICSCR_HSI_FS_Pos)")));
+    QVERIFY(c.contains(QStringLiteral("*(uint32_t *)0x1fff0f04u")));
+    QVERIFY(c.contains(QStringLiteral("SystemCoreClock = 24000000u;")));
+    QCOMPARE(c.count(QStringLiteral("0x20000u")), 1);   // 只有 HSIRDY 一处限时（M56 结构）
+    // 不碰 HSE/PLL/FLASH 延时——24 MHz 档 0 等待周期
+    QVERIFY(!c.contains(QStringLiteral("RCC_CR_HSEON")));
+    QVERIFY(!c.contains(QStringLiteral("RCC_CR_PLLON")));
+    QVERIFY(!c.contains(QStringLiteral("FLASH->ACR")));
+    QVERIFY(!c.contains(QStringLiteral("PWR->CR")));
+    // M48：Air001 的冻结寄存器名是 APBFZ1（非 F4 的 APB1FZ），CR 只有 DBG_STOP
+    QVERIFY(c.contains(QStringLiteral("DBGMCU->APBFZ1 |= DBGMCU_APB_FZ1_DBG_IWDG_STOP | DBGMCU_APB_FZ1_DBG_WWDG_STOP;")));
+    QVERIFY(c.contains(QStringLiteral("DBGMCU->CR |= DBGMCU_CR_DBG_STOP;")));
+    QVERIFY(!c.contains(QStringLiteral("DBG_STANDBY")));
+}
+
+void TestCoreProfile::cm0air001SystemHeaderIsDeclarationsOnly()
+{
+    const Domain::CM0Air001Profile p;
+    const QString h = p.systemHeaderSource(QStringLiteral("air001_dev.h"));
+    QVERIFY(h.contains(QStringLiteral("extern uint32_t SystemCoreClock;")));
+    QVERIFY(h.contains(QStringLiteral("extern void SystemInit(void);")));
+    QVERIFY(h.contains(QStringLiteral("extern void SystemCoreClockUpdate(void);")));
+    // 声明式：不许出现带函数体的定义（extern 行以分号结尾，精确匹配定义形态防子串误伤）
+    QVERIFY(!h.contains(QStringLiteral("SystemInit(void)\n{")));
+    QVERIFY(h.contains(QStringLiteral("SYSTEM_AIR001XX_H")));
+}
+
 void TestCoreProfile::catalogSelectsByDevice()
 {
-    // 注册顺序即声明顺序；加系列 = all() 里加一行，这里钉住三个都在
+    // 注册顺序即声明顺序；加系列 = all() 里加一行，这里钉住四个都在
     QCOMPARE(Domain::CoreProfileCatalog::ids(),
-             (QStringList{QStringLiteral("cm3-f1"), QStringLiteral("cm3-f2"), QStringLiteral("cm4-f4")}));
+             (QStringList{QStringLiteral("cm3-f1"), QStringLiteral("cm3-f2"),
+                          QStringLiteral("cm4-f4"), QStringLiteral("cm0-air001")}));
 
     const Domain::ICoreProfile *f1 = Domain::CoreProfileCatalog::forDevice(makeF1());
     QVERIFY(f1 != nullptr);

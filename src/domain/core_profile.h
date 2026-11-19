@@ -31,10 +31,12 @@ struct UartPlan
     QString port;          // GPIOA
     int txPin = 0;
     int rxPin = 0;
-    QString clockReg;      // 外设时钟寄存器：APB2ENR / APB1ENR
+    QString clockReg;      // 外设时钟寄存器：APB2ENR / APB1ENR / APBENR2（Air001）
     QString clockBit;      // 外设时钟位：RCC_APB2ENR_USART1EN
-    QString portClockBit;  // 端口时钟位：RCC_APB2ENR_IOPAEN
+    QString portClockBit;  // 端口时钟位：RCC_APB2ENR_IOPAEN / RCC_IOPENR_GPIOAEN
     bool onApb1 = false;   // APB1 外设时钟要按 CFGR 的 PPRE1 分频换算（审核问题 7）
+    unsigned af = 0;       // 复用编号（v2.74）：0 = 档案自己硬编码（F2/F4 的 AF7）；
+                           // 非 0 = 按方案行取（Air001 的 USART1=AF1 / USART2=AF9）
 };
 
 // 串口的系列特定代码块：newlib 骨架（_read/_sbrk/… 与函数外壳）由渲染器组装，

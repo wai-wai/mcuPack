@@ -48,6 +48,11 @@ struct FamilyTraits
     QString splConfHeader;     // stm32f10x_conf.h / 空
     // HAL GPIO_InitTypeDef 是否带 Alternate 字段（F4 起 AF 矩阵，串口引脚要给 AF 号）
     bool gpioHasAlternate = false;
+    // REG 设备头重定向（v2.74）：pdsc compile@header 是分发头却 include 了 pack 里
+    // 不存在的部件时（Air001：air001xx.h → air001xx_hal.h 不随 DFP 发布），REG 的
+    // main include / 向量抽取 / 拷贝匹配统一改用真正的 CMSIS 设备头。
+    // 空 = 不重定向，用 pdsc 原名（F1/F2/F4 pack 的头自足）。
+    QString regDeviceHeader;
 };
 
 // 器件名 → 家族特征。认不出的名字回退 F1（真正的系列门槛在内核档案，
