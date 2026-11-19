@@ -178,6 +178,10 @@ if ($Test) {
             # 由 test_generator 断言，不进编译门。
             $RealPack = Join-Path $SrcDir 'tools\Keil.STM32F1xx_DFP.2.4.0.pack'
             $RealPackF4 = Join-Path $SrcDir 'tools\Keil.STM32F4xx_DFP.2.17.1.pack'
+            # v2.73：F2 REG 组合真编译门——F2 与 F4 寄存器位域同代（GPIO
+            # MODER/AFR、PLLCFGR），已先经"F4 代码 + F2 原生头"离线真编译验证；
+            # F2 无 Cube 拆分资产，LL/HAL 不进编译门（cubeDeviceDefine 为空自动拒绝）
+            $RealPackF2 = Join-Path $SrcDir 'tools\Keil.STM32F2xx_DFP.2.9.0.pack'
             $CubeDir = Join-Path $SrcDir 'tools\sdk\cube'
             # v2.46-B：基础集四套 + 勾选外设三套（spl 带 can/misc 随行、hal 带 tim_ex/rtc→pwr
             # 依赖、ll 带 ll_rtc 分频表）——外设导入的资产拷贝/conf 宏/链接依赖全走真编译器验
@@ -190,6 +194,7 @@ if ($Test) {
                 @{ id = 'll-peri';  pack = $RealPack; cube = $CubeDir; peri = 'adc,rtc,dma'; dev = 'STM32F103ZE'; elf = 'stm32f103ze.elf'; syshdr = $null },
                 @{ id = 'hal-peri'; pack = $RealPack; cube = $CubeDir; peri = 'adc,spi,tim,rtc'; dev = 'STM32F103ZE'; elf = 'stm32f103ze.elf'; syshdr = $null },
                 @{ id = 'reg-f4'; pack = $RealPackF4; cube = $null; peri = $null; dev = 'STM32F407VE'; elf = 'stm32f407ve.elf'; syshdr = 'system_stm32f4xx.h' },
+                @{ id = 'reg-f2'; pack = $RealPackF2; cube = $null; peri = $null; dev = 'STM32F207ZG'; elf = 'stm32f207zg.elf'; syshdr = 'system_stm32f2xx.h' },
                 @{ id = 'll-f4';  pack = $RealPackF4; cube = $CubeDir; peri = $null; dev = 'STM32F407VE'; elf = 'stm32f407ve.elf'; syshdr = $null },
                 @{ id = 'hal-f4'; pack = $RealPackF4; cube = $CubeDir; peri = $null; dev = 'STM32F407VE'; elf = 'stm32f407ve.elf'; syshdr = $null },
                 @{ id = 'hal-peri-f4'; pack = $RealPackF4; cube = $CubeDir; peri = 'adc,spi,tim,rtc'; dev = 'STM32F407VE'; elf = 'stm32f407ve.elf'; syshdr = $null },
@@ -227,7 +232,7 @@ if ($Test) {
             foreach ($tpl in $Templates) {
                 # 标签 → 模板 id：hal-peri / hal-peri-f4 都用 hal 模板；
                 # m64-* 组合显式指定基模板（m64-f1→reg、m64-f4→hal）
-                $tplId = if ($tpl.base) { $tpl.base } else { ($tpl.id -replace '-peri(-f4)?$', '') -replace '-f4$', '' }
+                $tplId = if ($tpl.base) { $tpl.base } else { ($tpl.id -replace '-peri(-f[24])?$', '') -replace '-f[24]$', '' }
                 if (-not (Test-Path -LiteralPath $tpl.pack)) {
                     Write-Host ('[test] 跳过 ' + $tpl.id + ' 真编译：没有 pack ' + $tpl.pack) -ForegroundColor Yellow
                     continue

@@ -697,7 +697,7 @@ project/
 | 内核 | 家族 | pack | Cube 拆分仓库（hal-driver + cmsis-device） | CoreProfile | 现状 / 缺口 |
 |---|---|---|---|---|---|
 | CM3 | STM32F1 | ✅ 2.4.0 | ✅ | ✅ cm3-f1 | **全量基线**（四模板 + 外设目录 20 项 + 真机验收） |
-| CM3 | STM32F2 | ✅ 2.9.0 | ❌ | ❌ | reg 可试；时钟 120 MHz 档案待写 |
+| CM3 | STM32F2 | ✅ 2.9.0 | ❌ | ❌ | **✅ v2.73 REG 落地**：`cm3-f2` 档案（M3 无FPU/120MHz PLLCFGR N=240/3WS/APB1÷2·APB2÷1），GPIO/UART 位域工具复用 cm4_f4_pins.h（F2/F4 同代，先经"F4 代码+F2 原生头"离线真编译验证，唯一差异 PWR_CR_VOS 已按 F2 实情省去）；真编译门 reg-f2（STM32F207ZG） |
 | CM3 | STM32L1 | ❌ | ❌ | ❌ | 全缺 |
 | CM3 | APM32E1/F1、AIR32F103 | ✅ | —（无 Cube 拆分仓库） | 沿 cm3-f1 ❌ **证伪** | ⛔ 2026-11-19 真编译验证推翻"reg/SPL 直接可用"假设：① Geehy APM32F1 pack 的设备头是**自有寄存器 API 体系**（`RCC`→`RCM`、`GPIO_T` 无 `CRL/ODR`、`USART_T` 无 `DR/SR/BRR`、`DBGMCU_T` 无 `CR`、全部 `RCC_xxx` 宏名不同），与 ST CMSIS 头不兼容——REG/时钟/GPIO/UART 生成代码全面依赖 ST 命名，放行门槛后有 40+ 处编译错误；② APM32 设备头 include `system_apm32f10x.h`（非 ST 名）；③ AIR32 pack 自带 `system_air32f10x.h`，与合成逻辑撞"重复输出路径"。结论：支持它们 = 写全新寄存器级代码生成（新档案 + 全套时钟/GPIO/UART），等于从零支持一个家族，非白名单小改动。本轮实验改动已全部回退，构建产物已重编恢复 |
 | CM0+ | STM32F0/C0/G0/L0、Air001 | ✅ 仅 Air001 | ❌ | ❌ | M0+ 无 FPU：preset `-mfpu` 不发、系统头 core_cm0plus.h；时钟树各家族各写 |

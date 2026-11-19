@@ -8,6 +8,7 @@
 #include "core_profile.h"
 
 #include "cm3_f1_profile.h"
+#include "cm3_f2_profile.h"
 #include "cm4_f4_profile.h"
 
 namespace McuPack::Domain {
@@ -16,8 +17,9 @@ QVector<const ICoreProfile *> CoreProfileCatalog::all()
 {
     // 档案是无状态策略对象（纯数据 + 纯函数），用函数内 static const 复用一份即可。
     static const CM3F1Profile cm3f1;
+    static const CM3F2Profile cm3f2;
     static const CM4F4Profile cm4f4;
-    return {&cm3f1, &cm4f4};
+    return {&cm3f1, &cm3f2, &cm4f4};
 }
 
 const ICoreProfile *CoreProfileCatalog::forDevice(const DeviceDescriptor &dev)
