@@ -126,7 +126,14 @@ QByteArray PackArchive::read(const QString &entry)
         m_error = QStringLiteral("pack 内不存在：%1").arg(entry);
         return {};
     }
-    // 条目在、数据空：QZipReader 解不开这种 zip（extra field 变体 / version 788 警告）
+    // D77：条目在、声明大小 0 = 合法的空文件（占位符 .gitkeep / 空配置），
+    // 直接返回空数组，不要误判成"QZipReader 解不开"去白跑外部工具再报错。
+    // declared 已在 :113 按 M40 预检时取出，这里复用。
+    if (declared == 0) {
+        m_error.clear();
+        return {};
+    }
+    // 条目在、声明非空但读出空：QZipReader 解不开这种 zip（extra field 变体 / version 788 警告）
     const QByteArray fallback = readExternal(entry);
     if (!fallback.isEmpty())
         return acceptSize(entry, fallback);

@@ -385,20 +385,20 @@
 
 | ID | 问题 | 位置 |
 |---|---|---|
-| D51 | 生成 `_sbrk` 只查堆上界，负 incr 可把 brk 退到堆下静默破坏 | `project_renderer.cpp:362-375` |
+| D51 | 生成 `_sbrk` 只查堆上界，负 incr 可把 brk 退到堆下静默破坏 | `project_renderer.cpp:362-375` | **已修复（2026-11-19）**：生成代码加负 incr 分支，无符号差值校验 `(uintptr_t)(-incr) > (uintptr_t)(brk - &__end__)`（防 -INT_MIN 溢出）；test_layering 护栏 |
 | D52 | missingAssets Drivers/ 回退硬编码 F1 路径（当前死代码，将来 F4 走该分支截错） | `template_catalog.cpp:596-601` |
 | D53 | resolveNinja 兜底候选仅 Windows 形态，非 Windows 全落空 | `generation_defaults.cpp:126-131` |
 | D54 | 生成 HAL 示例 `HAL_UART_Init` 不接返回值，初始化失败静默 | `project_renderer.cpp:958` |
 | D55 | halConfSource 注释掉的模块行丢弃行尾原注释，可读性下降 | `project_renderer.cpp:1040-1042` |
-| D56 | mcu_project_file 缺键默认值绕过 min 校验：stackSize 隐式 0 可过、显式 0 被拒 | `mcu_project_file.cpp:28,44-47` |
-| D57 | environment_check aria2 检查传空目录，QDir("").filePath 相对 cwd 误报 OK | `environment_check.cpp:247-260,278-279` |
-| D58 | extractVersion 宽松正则可抓输出中日期样式数字 | `tool_catalog.cpp:119-124` |
+| D56 | mcu_project_file 缺键默认值绕过 min 校验：stackSize 隐式 0 可过、显式 0 被拒 | `mcu_project_file.cpp:28,44-47` | **澄清不改（2026-11-19）**：与现有契约冲突——test_generator:2276-2279 明确断言缺键 stackSize=0 合法（旧工程兼容，LdScriptBuilder 兜底 RAM/4），显式 0 被拒是"用户明确要 0 字节栈"的非法意图，两者口径不同且都有意为之；加校验会误伤全部旧工程。已就地留注释说明，护栏断言注释在位 |
+| D57 | environment_check aria2 检查传空目录，QDir("").filePath 相对 cwd 误报 OK | `environment_check.cpp:247-260,278-279` | **核实不成立（2026-11-19）**：optionalTool 早有 `!dir.isEmpty() && QFileInfo(candidate).isFile()` 守卫（自 P0 起），空 dir 跳过 filePath 检查，aria2 传空目录不会误报；test_layering 护栏锁定守卫在位 |
+| D58 | extractVersion 宽松正则可抓输出中日期样式数字 | `tool_catalog.cpp:119-124` | **已修复（2026-11-19）**：改 globalMatch 逐候选，跳过 4 位年份开头（19xx/20xx）的日期样式；test_toolcenter +2 断言（"built 2024.03.15"→空、日期+真版本→取真版本） |
 | D59 | 删除兜底 QFile::remove 与"挪 .bak 备份"注释承诺相悖（两套删除语义不一致） | `adjust_partitions.cpp:674-677` |
 | D60 | m_received 跨 attempt 不复位：双连失败回退单连后带着陈旧累计值提前 abort | `pack_downloader.cpp:139,344`（对照 :189） | **已修复（2026-11-18）**：startAttempt 复位 `m_received=0`（progress 是每 reply 累计，重试/回退新 reply 从 0 计，readyRead 先于 progress 时陈旧值误触 sizeCap）；retrySingleAfterDual 直调 singleAttempt 的路径同补；test_layering 护栏 |
 | D61 | template_page 默认 HSE 不在预设档位时静默落 8 MHz（如 9MHz 设置显示 8 且不自知） | `template_page.cpp:69-78` |
 | D62 | 分区首行上移/末行下移静默无反馈（与黄字提示口径不一致） | `partition_page.cpp:183-185,193-195` |
 | D63 | loadLayout 对分区大小 KB 整除截断，512B 粒度存档被静默缩界（待验证） | `partition_page.cpp:677-678` | **已修复（2026-11-18）**：loadLayout 记录非整 KB 分区名（`m_nonKbPartitions`），refreshState 状态行黄字明示「已按 KB 取整显示——保存将缩界」并照发 completeChanged；用户主动改大小即清警告；test_layering 护栏 |
-| D64 | 完成计数硬编码 `tools.size()-1`，目录条目增删后分母错 | `tool_center_dialog.cpp:163-165` |
+| D64 | 完成计数硬编码 `tools.size()-1`，目录条目增删后分母错 | `tool_center_dialog.cpp:163-165` | **已修复（2026-11-19）**：循环内 `++apiCandidates`（repo 非空且非离线才走 API），完成文案分母改 apiCandidates；test_layering 护栏 |
 | D65 | fillDevices 冗余 deviceChanged(nullptr) 双发，下游每按键被调两遍（信号抖动） | `pack_device_page.cpp:180-183,243-244` |
 | D66 | serial_pane.h:48 "拥有权归本 widget"注释与实际（link 归插件）矛盾，shutdown 后 widget 的 m_link 悬空窗口 | `serial_pane.h:48` + `serial_pane.cpp:32-184` + `mcupackplugin.cpp:99-107` |
 | D67 | debug_views hideTimer 计数裸 `new int(0)` 无人释放，每次 F5 泄 4 字节 | `debug_views.cpp:476-481` | **已修复（2026-11-18）**：计数改挂 hideTimer 动态属性（timer 有父对象随会话销毁，生命周期一致），删裸 new；test_layering 护栏 |
@@ -411,7 +411,7 @@
 | D74 | probe_detector J-Link 临时脚本两条早退路径不删除（每次扫描残留 *.jlink） | `probe_detector.cpp:423-455` |
 | D75 | diagnostic_bundle safeArchivePath 放行盘符绝对路径（`C:/foo` 拆段通过）+ 条目名可重复 | `diagnostic_bundle.cpp:17-32,101-114` |
 | D76 | rt_table.h 注释"≥40 只看前 40"与实现"必须 ≥48"矛盾；按文档传 40B 切片全槽判无效静默重写槽 0（待验证：调用方是否都传 48+） | `rt_table.h:44-45` vs `rt_table.cpp:42` |
-| D77 | pack_archive 0 字节 zip 条目被判"解不开"走外部工具兜底后报错 | `pack_archive.cpp:121-136` |
+| D77 | pack_archive 0 字节 zip 条目被判"解不开"走外部工具兜底后报错 | `pack_archive.cpp:121-136` | **已修复（2026-11-19）**：条目在、declared==0 直接返回空数组（合法空文件），不走 QZipReader 解不开兜底；复用 :113 已有 declared 变量；test_layering 护栏 |
 | D78 | test_upgrade_dialog 之外：test_debugserver processExists 超时返 true 用于反向断言可假失败（误导指向回收逻辑） | `tests/test_debugserver.cpp:79-80,334` |
 | D79 | `ENVIRONMENT_MODIFICATION` 测试属性需 CMake ≥3.22，工程下限 3.20（待验证：实际用 QtC 新版 CMake 不触发） | `tests/CMakeLists.txt:135-136` vs 顶层 `:1` |
 | D80 | CI 门禁只挂 master push，无 PR/分支触发，坏提交直达 master 才红 | `.workflow/MasterPipeline.yml:21-25` |

@@ -236,6 +236,7 @@ private slots:
     void p3LastGuardSourcePatterns();            // D16/D35/D41 F4 寄存器 + 串口重连时序
     void p3RemainingGuardSourcePatterns();       // D10/D44/D49 kit BC + vcvars 报错 + i18n 变体拒绝
     void p3LastTwoGuardSourcePatterns();         // D39/D43 supervisor 解耦 + pack 兜底有界
+    void p4FirstBatchGuardSourcePatterns();      // D51/D56/D57/D58/D64/D77 P4 首批量
 
 private:
     QString repoRoot() const;
@@ -978,6 +979,66 @@ void TestLayering::p3LastTwoGuardSourcePatterns()
                  "D43：循环开头必须检查总预算到点即放弃");
         QVERIFY2(!code.contains(QStringLiteral("waitForFinished(60000)")),
                  "D43：不得再保留 60s 单候选超时");
+    }
+}
+
+void TestLayering::p4FirstBatchGuardSourcePatterns()
+{
+    // D51：_sbrk 必须同时挡负 incr 下界
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/app/project_renderer.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 project_renderer.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("if (incr < 0)")),
+                 "D51：_sbrk 必须有负 incr 分支");
+        QVERIFY2(code.contains(QStringLiteral("(uintptr_t)(-incr) > (uintptr_t)(brk - &__end__)")),
+                 "D51：负 incr 必须校验下界（无符号差值防 -INT_MIN 溢出）");
+    }
+    // D56：缺键默认值绕过 min 是有意契约，注释须在位（防未来有人"顺手修"误伤旧工程）
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/app/mcu_project_file.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 mcu_project_file.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("D56 澄清")),
+                 "D56：缺键 default=0 是有意兼容语义，须留注释说明");
+    }
+    // D57：optionalTool 空目录守卫须在（相对 cwd 误报防护）
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/app/environment_check.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 environment_check.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("!dir.isEmpty() && QFileInfo(candidate).isFile()")),
+                 "D57：空目录必须跳过 QDir(dir).filePath 检查");
+    }
+    // D58：extractVersion 必须排除日期样式候选
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/app/tool_catalog.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 tool_catalog.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("rx.globalMatch(text)")),
+                 "D58：extractVersion 必须逐候选扫描而非只取首个匹配");
+        QVERIFY2(code.contains(QStringLiteral("major.size() == 4")),
+                 "D58：必须排除 4 位年份开头的日期样式");
+    }
+    // D64：完成计数分母按实际 API 候选数
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/ui/tool_center_dialog.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 tool_center_dialog.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("++apiCandidates")),
+                 "D64：必须按实际查询的工具计数");
+        QVERIFY2(code.contains(QStringLiteral(".arg(apiCandidates)")),
+                 "D64：完成文案分母必须用 apiCandidates");
+        QVERIFY2(!code.contains(QStringLiteral("tools.size() - 1")),
+                 "D64：不得再硬编码 size-1");
+    }
+    // D77：0 字节条目不得走外部工具兜底
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/infra/pack/pack_archive.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 pack_archive.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("declared == 0")),
+                 "D77：声明 0 字节的合法条目必须直接返回空数组");
     }
 }
 

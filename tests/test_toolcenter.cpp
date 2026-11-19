@@ -115,6 +115,10 @@ void TestToolCenter::extractsVersions()
              QStringLiteral("12.3.0"));
     QCOMPARE(extractVersion(QStringLiteral("Open On-Chip Debugger 0.12.0+dev")), QStringLiteral("0.12.0"));
     QCOMPARE(extractVersion(QStringLiteral("pyOCD 0.46.1")), QStringLiteral("0.46.1"));
+    // D58：日期样式（4 位年份开头）不得被当版本，须跳到真正的版本号
+    QCOMPARE(extractVersion(QStringLiteral("build 2024.03.15, tool 1.2.9")),
+             QStringLiteral("1.2.9"));
+    QVERIFY(extractVersion(QStringLiteral("built 2024.03.15")).isEmpty());
     QVERIFY(extractVersion(QStringLiteral("no version here")).isEmpty());
 }
 

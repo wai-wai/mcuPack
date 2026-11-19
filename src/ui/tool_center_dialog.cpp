@@ -111,6 +111,7 @@ void ToolCenterDialog::queryLatest()
 
     QNetworkAccessManager nam(this);
     int reachable = 0;
+    int apiCandidates = 0;   // D64：分母按实际走 API 查询的工具数算，不硬编码 size-1
     const QVector<ToolDef> tools = App::toolCatalog();
     for (int row = 0; row < tools.size(); ++row) {
         const ToolDef &def = tools.at(row);
@@ -120,6 +121,7 @@ void ToolCenterDialog::queryLatest()
         } else if (net.offline) {
             info.error = tr("离线模式");
         } else {
+            ++apiCandidates;
             QNetworkRequest req(
                 QUrl(QStringLiteral("https://api.github.com/repos/%1/releases/latest").arg(def.repo)));
             req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("mcuPlugin"));
@@ -164,9 +166,11 @@ void ToolCenterDialog::queryLatest()
                              "仍可用「从本地文件安装…」与「打开官网」。"));
         return;
     }
+    // D64：离线时 apiCandidates=0，但上面 reachable==0 已提前 return 走到降级文案，
+    // 不会到这里；这里分母恒 >0。
     m_status->setText(tr("查询完成：%1/%2 个工具有最新版本信息。")
                           .arg(reachable)
-                          .arg(tools.size() - 1));   // J-Link 不走 API
+                          .arg(apiCandidates));
 }
 
 // ---------------------------------------------------------------- 下载安装

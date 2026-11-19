@@ -118,9 +118,22 @@ ReleaseInfo parseReleaseJson(const QByteArray &json, const ToolDef &def)
 
 QString extractVersion(const QString &text)
 {
-    static const QRegularExpression rx(QStringLiteral("\\d+\\.\\d+(\\.\\d+)+"));
-    const QRegularExpressionMatch m = rx.match(text);
-    return m.hasMatch() ? m.captured(0) : QString();
+    // D58：原宽松正则会把工具 --version 输出里的日期（如 "built 2024.03.15"）当版本。
+    // 用 globalMatch 逐候选：排除首段是 4 位年份（19xx/20xx）或 8 位日期串的样式，
+    // 取第一个像版本号的。版本首段通常是 0/个位数或两位大版本（12.3.0 / 0.12.0）。
+    static const QRegularExpression rx(QStringLiteral("\\d+\\.\\d+(?:\\.\\d+)+"));
+    auto it = rx.globalMatch(text);
+    while (it.hasNext()) {
+        const QRegularExpressionMatch m = it.next();
+        const QString candidate = m.captured(0);
+        const QStringList parts = candidate.split(QLatin1Char('.'));
+        const QString &major = parts.first();
+        if (major.size() == 4 && (major.startsWith(QLatin1Char('1'))
+                                  || major.startsWith(QLatin1Char('2'))))
+            continue;   // 2024.03.15 这类日期样式
+        return candidate;
+    }
+    return QString();
 }
 
 namespace {

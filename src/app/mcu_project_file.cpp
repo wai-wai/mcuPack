@@ -42,6 +42,11 @@ U32FieldResult readU32Field(const QJsonObject &object, const U32FieldSpec &spec,
     const QString where = section.isEmpty() ? key : section + QLatin1Char('.') + key;
     const QJsonValue v = object.value(key);
     if (v.isUndefined()) {          // 缺键：v2.22 之前的旧工程没有这些段
+        // D56 澄清：这里有意为之绕过 min 校验，不是漏网。stackSize 的
+        // default=0 < min=512 是**合法兼容语义**——旧工程没写这个键，0 由
+        // LdScriptBuilder::buildFor 兜底成 RAM/4（见 test_generator 的 legacy 用例）；
+        // 而显式 0 被拒是"用户明确要 0 字节栈"的非法意图。两者口径不同且都有意为之。
+        // 校验默认值反而会误伤全部旧工程，故保持原状、仅在此说明。
         r.value = spec.defaultValue;
         return r;
     }

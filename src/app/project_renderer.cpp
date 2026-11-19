@@ -409,7 +409,15 @@ QString syscallsSource(const Domain::ICoreProfile &profile, const QString &devic
     out << QStringLiteral("        brk = &__end__;");
     out << QStringLiteral("    }");
     out << QStringLiteral("    char *prev = brk;");
-    out << QStringLiteral("    if (brk + incr > &__HeapLimit) {");
+    // D51：只查堆上界不够——newlib 释放路径会传负 incr，若绝对值超过当前已用堆量
+    // 就会把 brk 退到 __end__ 以下，静默覆盖 .data/.bss。下界同样要挡，且用无符号
+    // 差值比较，避免 incr=-INT_MIN 时 -incr 溢出。
+    out << QStringLiteral("    if (incr < 0) {");
+    out << QStringLiteral("        if ((uintptr_t)(-incr) > (uintptr_t)(brk - &__end__)) {");
+    out << QStringLiteral("            errno = ENOMEM;");
+    out << QStringLiteral("            return (void *)-1;");
+    out << QStringLiteral("        }");
+    out << QStringLiteral("    } else if (brk + incr > &__HeapLimit) {");
     out << QStringLiteral("        errno = ENOMEM;");
     out << QStringLiteral("        return (void *)-1;");
     out << QStringLiteral("    }");
