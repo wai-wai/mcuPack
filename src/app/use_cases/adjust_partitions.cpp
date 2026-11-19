@@ -696,16 +696,17 @@ bool applyAdjustPartitions(const QString &projectDir, const QVector<Infra::TextF
 {
     if (!Infra::writeTextFiles(projectDir, files, true, error))
         return false;
-    // 删除 target 的 ld 等生成物：先挪成 *.adjust-del.bak（与写路径的备份同
-    // 风格），删失败静默放过（不致命——残留文件只是没人引用）
+    // 删除 target 的 ld 等生成物：挪成 *.adjust-del.bak 保留可恢复副本。
+    // D59：rename 失败时保留原文件、不再硬删——否则备份承诺落空且原文件凭空消失
+    //（残留没人引用的文件不致命，但静默丢文件不行）；挪 bak 前先清同名旧备份。
     for (const QString &rel : deletes) {
         const QString abs = QDir(projectDir).filePath(rel);
         if (!QFileInfo::exists(abs))
             continue;
         const QString bak = abs + QStringLiteral(".adjust-del.bak");
         QFile::remove(bak);
-        if (!QFile::rename(abs, bak))
-            QFile::remove(abs);
+        // rename 失败则保留原文件（静默放过），绝不退化为硬删
+        QFile::rename(abs, bak);
     }
     // 重写了 CMakeLists（target 集变化）时重置 build 缓存：CMakeCache 是
     // sticky 的（见 upgrade_project_structure 的同款注释），残留的

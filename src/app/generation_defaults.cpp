@@ -122,13 +122,19 @@ QString GenerationDefaults::resolveNinja(const QString &toolsRoot)
         return onPath;
     // ninja 不随 Qt/IDE 分发：开发机是我们自己放进工具根的；安装态由 -Install 拷进
     // 插件资源 <plugins>/McuPack/bin/（Qt 自带的那份在 IDE 安装树里，不能依赖）。
+    // D53：兜底候选同时给 Windows（.exe）与非 Windows（无后缀）两种形态——
+    // Windows 上 .exe 命中优先，非 Windows 上 PATH 找不到时无后缀形态兜底，
+    // 不再因候选全是 *.exe 而全落空。
     QStringList candidates;
     if (!toolsRoot.isEmpty())
         candidates << QDir(toolsRoot).filePath(QStringLiteral("ninja.exe"))
-                   << QDir(toolsRoot).filePath(QStringLiteral("ninja-win/ninja.exe"));
+                   << QDir(toolsRoot).filePath(QStringLiteral("ninja"))
+                   << QDir(toolsRoot).filePath(QStringLiteral("ninja-win/ninja.exe"))
+                   << QDir(toolsRoot).filePath(QStringLiteral("ninja-win/ninja"));
     const QString bundledDir = installedResourceRoot();
     if (!bundledDir.isEmpty())
-        candidates << QDir(bundledDir).filePath(QStringLiteral("bin/ninja.exe"));
+        candidates << QDir(bundledDir).filePath(QStringLiteral("bin/ninja.exe"))
+                   << QDir(bundledDir).filePath(QStringLiteral("bin/ninja"));
     for (const QString &candidate : candidates) {
         if (QFileInfo(candidate).isFile())
             return candidate;

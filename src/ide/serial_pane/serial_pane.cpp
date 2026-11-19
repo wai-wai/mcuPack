@@ -97,6 +97,8 @@ SerialPaneWidget::SerialPaneWidget(Infra::ISerialLink *link, App::SerialSettings
     connect(m_flushTimer, &QTimer::timeout, this, &SerialPaneWidget::flushPending);
 
     connect(m_connectButton, &QPushButton::clicked, this, [this] {
+        if (!m_link)   // D66：插件已卸载、link 被 detach，按钮残留点击不再解引用
+            return;
         if (m_connected) {
             m_pendingError.clear();   // 手动断开不继承上一次错误
             m_link->close();
@@ -184,6 +186,19 @@ SerialPaneWidget::SerialPaneWidget(Infra::ISerialLink *link, App::SerialSettings
     updateConnectUi();
 }
 
+void SerialPaneWidget::detachLink()
+{
+    // D66：插件卸载时 link 即将被删，而本 widget 由 IDE 持有可能晚于 link 销毁。
+    // 先断开所有 link→widget 信号（否则 link 析构时虽自动断开，但 widget 的按钮
+    // lambda 仍会调 m_link），再置空，后续任何直接调用因判空而安全。
+    if (m_link) {
+        disconnect(m_link, nullptr, this, nullptr);
+        m_link = nullptr;
+    }
+    m_connected = false;
+    updateConnectUi();
+}
+
 void SerialPaneWidget::clear()
 {
     m_pending.clear();
@@ -194,7 +209,8 @@ void SerialPaneWidget::refreshPorts()
 {
     const QString keep = m_portCombo->currentText();
     m_portCombo->clear();
-    const QStringList ports = m_link->availablePortNames();
+    // D66：link 可能已被 detach（插件卸载），此时无端口可枚举
+    const QStringList ports = m_link ? m_link->availablePortNames() : QStringList{};
     m_portCombo->addItems(ports);
     const int at = m_portCombo->findText(keep);
     m_portCombo->setCurrentIndex(at >= 0 ? at : 0);
@@ -301,6 +317,15 @@ SerialPane::SerialPane(Infra::ISerialLink *link, App::SerialSettings *settings, 
     setId(Utils::Id("McuPack.SerialPane"));
     setDisplayName(tr("MCU 串口"));
     setPriorityInStatusBar(50);   // 普通档：低于编译输出，高于调试器杂项
+}
+
+SerialPane::~SerialPane()
+{
+    // D66：插件 shutdown 里先 delete m_serialPane 再 delete m_serialLink。
+    // m_widget 归 IDE 输出窗格持有、可能晚于两者销毁，析构时先切断它对 link
+    // 的借用，避免后续按钮点击/重枚举解引用已删的 link。
+    if (m_widget)
+        m_widget->detachLink();
 }
 
 QWidget *SerialPane::outputWidget(QWidget *parent)

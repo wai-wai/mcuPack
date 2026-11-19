@@ -238,6 +238,7 @@ private slots:
     void p3LastTwoGuardSourcePatterns();         // D39/D43 supervisor 解耦 + pack 兜底有界
     void p4FirstBatchGuardSourcePatterns();      // D51/D56/D57/D58/D64/D77 P4 首批量
     void p4SecondBatchGuardSourcePatterns();     // D61/D71/D74/D75/D76/D82 P4 第二批
+    void p4ThirdBatchGuardSourcePatterns();      // D53/D59/D62/D66 P4 第三批（B 组）
 
 private:
     QString repoRoot() const;
@@ -1101,6 +1102,54 @@ void TestLayering::p4SecondBatchGuardSourcePatterns()
                  "D76：注释须写明完整 48 字节");
         QVERIFY2(code.contains(QStringLiteral("D76")),
                  "D76：须就地留注释说明按 40B 传会被误判");
+    }
+}
+
+void TestLayering::p4ThirdBatchGuardSourcePatterns()
+{
+    // D53：resolveNinja 兜底须有非 Windows（无 .exe）候选
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/app/generation_defaults.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 generation_defaults.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("bin/ninja")),
+                 "D53：须有无 .exe 的 ninja 兜底候选");
+        QVERIFY2(code.contains(QStringLiteral("D53")), "D53：须就地留说明注释");
+    }
+    // D59：删除兜底失败时须保留原文件，不得硬删
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/app/use_cases/adjust_partitions.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 adjust_partitions.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("rename 失败则保留原文件")),
+                 "D59：rename 失败须保留原文件而非硬删");
+        QVERIFY2(!code.contains(QStringLiteral("QFile::remove(abs)")),
+                 "D59：不得再退化到硬删原文件");
+    }
+    // D62：分区首行上移/末行下移须有提示
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/ui/wizard/partition_page.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 partition_page.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("已是第一个分区，无法再上移")),
+                 "D62：首行上移须提示");
+        QVERIFY2(code.contains(QStringLiteral("已是最后一个分区，无法再下移")),
+                 "D62：末行下移须提示");
+    }
+    // D66：widget 须提供 detachLink 且 SerialPane 析构调用
+    {
+        QFile h(repoRoot() + QStringLiteral("/src/ide/serial_pane/serial_pane.h"));
+        QVERIFY2(h.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 serial_pane.h");
+        const QString head = QString::fromUtf8(h.readAll());
+        QVERIFY2(head.contains(QStringLiteral("void detachLink()")),
+                 "D66：widget 须提供 detachLink 断开 link 借用");
+        QFile cpp(repoRoot() + QStringLiteral("/src/ide/serial_pane/serial_pane.cpp"));
+        QVERIFY2(cpp.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 serial_pane.cpp");
+        const QString code = QString::fromUtf8(cpp.readAll());
+        QVERIFY2(code.contains(QStringLiteral("SerialPane::~SerialPane()")),
+                 "D66：SerialPane 析构须 detach widget 的 link");
+        QVERIFY2(code.contains(QStringLiteral("m_widget->detachLink()")),
+                 "D66：析构须实际调用 detachLink");
     }
 }
 

@@ -45,9 +45,15 @@ class SerialPaneWidget final : public QWidget
     Q_OBJECT
 
 public:
-    // link 必给（拥有权归本 widget）；settings 用于记忆上次端口/波特率/显示模式（可为空 = 不记忆）
+    // link 必给；拥有权归插件（mcupackplugin），本 widget 只借用。
+    // D66：widget 由 IDE 输出窗格持有，生命周期可能晚于插件卸载（link 被删）——
+    // 插件卸载时经 SerialPane 析构调 detachLink() 断开信号并置空，避免悬空。
+    // settings 用于记忆上次端口/波特率/显示模式（可为空 = 不记忆）。
     SerialPaneWidget(Infra::ISerialLink *link, App::SerialSettings *settings,
                      QWidget *parent = nullptr);
+
+    // 插件卸载时调用：断开与 link 的所有信号并置空 m_link（link 随后被删）。
+    void detachLink();
 
     bool isConnected() const { return m_connected; }
 
@@ -95,6 +101,7 @@ class SerialPane final : public Core::IOutputPane
 public:
     explicit SerialPane(Infra::ISerialLink *link, App::SerialSettings *settings,
                         QObject *parent = nullptr);
+    ~SerialPane() override;   // D66：卸载时先 detach widget 的 link 借用，防悬空
 
     QWidget *outputWidget(QWidget *parent) override;
     void clearContents() override;

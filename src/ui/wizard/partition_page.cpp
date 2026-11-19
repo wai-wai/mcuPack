@@ -180,8 +180,13 @@ PartitionPage::PartitionPage(QWidget *parent)
             m_state->setStyleSheet(QStringLiteral("color:#b8860b;"));
             return;
         }
-        if (r > 0)
+        if (r > 0) {
             moveRow(r, r - 1);
+        } else {
+            // D62：已在首行，上移无效果——给提示，避免与「无选中」同样静默
+            m_state->setText(tr("🟡 已是第一个分区，无法再上移。"));
+            m_state->setStyleSheet(QStringLiteral("color:#b8860b;"));
+        }
     });
     connect(m_moveDown, &QPushButton::clicked, this, [this] {
         const int r = m_table->currentRow();
@@ -190,8 +195,13 @@ PartitionPage::PartitionPage(QWidget *parent)
             m_state->setStyleSheet(QStringLiteral("color:#b8860b;"));
             return;
         }
-        if (r < m_table->rowCount() - 1)
+        if (r < m_table->rowCount() - 1) {
             moveRow(r, r + 1);
+        } else {
+            // D62：已在末行，下移无效果——给提示
+            m_state->setText(tr("🟡 已是最后一个分区，无法再下移。"));
+            m_state->setStyleSheet(QStringLiteral("color:#b8860b;"));
+        }
     });
 
     connect(m_table, &QTableWidget::cellChanged, this,
