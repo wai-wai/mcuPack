@@ -242,6 +242,7 @@ private slots:
     void p4FourthBatchGuardSourcePatterns();     // D54/D55 P4 第四批（生成代码健壮性/可读性）
     void v274Air001GuardSourcePatterns();        // v2.74：CM0+/Air001 落地（REG 头重定向/startup 按内核出）
     void v275F7GuardSourcePatterns();            // v2.75：CM7/F7 落地（PWR CR1 VOS/新式 USART/cachel1）
+    void v276H7GuardSourcePatterns();            // v2.76：CM7/H7 落地（PWR D3CR VOS0/PLL1 M-N-1 编码/D1-D2-D3CFGR/TXFE）
 
 private:
     QString repoRoot() const;
@@ -1284,6 +1285,62 @@ void TestLayering::v275F7GuardSourcePatterns()
         const QString code = QString::fromUtf8(f.readAll());
         QVERIFY2(code.contains(QStringLiteral("captured(1) == QLatin1String(\"7\")")),
                  "v2.75：familyTraitsFor 须把 STM32F7 归 f7 分支（防落回 F1 默认）");
+    }
+}
+
+void TestLayering::v276H7GuardSourcePatterns()
+{
+    // 1) 时钟树：480 MHz 必须 PWR VOS0（CR3 SCUEN 解锁 + D3CR.VOS=00b，非 F7 的 CR1 VOS_1）
+    //    + PLL1 家族 M-1/N-1 编码 + ACLK 240 4WS
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/domain/cm7_h7_clock.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm7_h7_clock.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("PWR->CR3 |= PWR_CR3_SCUEN;")),
+                 "v2.76：H7 写 D3CR 前须 SCUEN 解锁供电配置");
+        QVERIFY2(code.contains(QStringLiteral("PWR->D3CR = (PWR->D3CR & ~PWR_D3CR_VOS);")),
+                 "v2.76：480 MHz 必须 VOS0（D3CR.VOS=00b）");
+        QVERIFY2(code.contains(QStringLiteral("FLASH_ACR_LATENCY_4WS | FLASH_ACR_WRHIGHFREQ_1")),
+                 "v2.76：ACLK 240 @VOS0 = 4WS + 写延迟 10b（RM0433 表 17）");
+        QVERIFY2(code.contains(QStringLiteral("(%1u << 4) | RCC_PLLCKSELR_PLLSRC_HSE"))
+                     && code.contains(QStringLiteral(".arg(m - 1u)")),
+                 "v2.76：H7 的 PLL DIVM1 是 M-1 编码（HAL 读回 +1U 实锤）");
+        QVERIFY2(code.contains(QStringLiteral("RCC->PLL1DIVR = (%1u) | (1u << 9)"))
+                     && code.contains(QStringLiteral(".arg(n - 1u)")),
+                 "v2.76：H7 的 PLL DIVN1 是 N-1 编码");
+        QVERIFY2(code.contains(QStringLiteral("960u % in")),
+                 "v2.76：VCO 目标 960 MHz（P=2 → 480），输入 2~16MHz 整数解");
+        QVERIFY2(!code.contains(QStringLiteral("RCC->APB1ENR |= RCC_APB1ENR_PWREN")),
+                 "v2.76：H7 的 PWR 无时钟使能位，不得沿用 F7 的 APB1ENR.PWREN");
+    }
+    // 2) 串口：H7 无 USART_ISR_TXE（FIFO 版叫 TXFE）；BRR 按 D1CFGR/D2CFGR 换算
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/domain/cm7_h7_uart.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm7_h7_uart.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("%1->ISR & USART_ISR_TXFE")),
+                 "v2.76：H7 USART 无 TXE，发送轮询须用 FIFO 版 TXFE");
+        QVERIFY2(code.contains(QStringLiteral("(RCC->D1CFGR >> 0) & 0xFu")),
+                 "v2.76：HCLK 分频在 D1CFGR.HPRE（CFGR 里没有 HPRE）");
+        QVERIFY2(code.contains(QStringLiteral("(RCC->D2CFGR >> 10) & 0x7u")),
+                 "v2.76：APB2 分频在 D2CFGR.D2PPRE2（CFGR 里没有 PPRE）");
+    }
+    // 3) 档案注册与家族分支
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/domain/core_profile.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 core_profile.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("CM7H7Profile")),
+                 "v2.76：CoreProfileCatalog 须注册 CM7H7Profile");
+    }
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/app/template_catalog.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 template_catalog.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("startsWith(QLatin1String(\"STM32H7\"), Qt::CaseInsensitive)")),
+                 "v2.76：familyTraitsFor 须把 STM32H7 归 h7 分支（防落回 F1 默认）");
+        QVERIFY2(code.contains(QStringLiteral("STM32H743ZGTx")),
+                 "v2.76：家族 key 反推须映射 h7 → STM32H743ZGTx 代表器件");
     }
 }
 

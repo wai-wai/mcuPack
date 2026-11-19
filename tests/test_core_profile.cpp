@@ -14,6 +14,7 @@
 #include "cm3_f2_profile.h"
 #include "cm4_f4_profile.h"
 #include "cm7_f7_profile.h"
+#include "cm7_h7_profile.h"
 #include "core_profile.h"
 #include "project_renderer.h"
 
@@ -75,6 +76,18 @@ Domain::DeviceDescriptor makeF7()
     dev.compileHeader = QStringLiteral("Drivers/CMSIS/Device/ST/STM32F7xx/Include/stm32f7xx.h");
     dev.compileDefines = {QStringLiteral("STM32F746xx")};
     dev.clockHz = 216000000u;
+    return dev;
+}
+
+// H743（Keil.STM32H7xx_DFP 2.4.0）：pdsc compile@header 在 subFamily 层
+// （stm32h7xx.h + STM32H743xx），Dclock 480 MHz = 档案上限。
+Domain::DeviceDescriptor makeH7()
+{
+    Domain::DeviceDescriptor dev;
+    dev.name = QStringLiteral("STM32H743ZGTx");
+    dev.compileHeader = QStringLiteral("Drivers/CMSIS/Device/ST/STM32H7xx/Include/stm32h7xx.h");
+    dev.compileDefines = {QStringLiteral("STM32H743xx")};
+    dev.clockHz = 480000000u;
     return dev;
 }
 
@@ -176,6 +189,13 @@ private slots:
     void cm7f7ClockPll216M();
     void cm7f7ClockFallbackHsi();
     void cm7f7SystemHeaderIsDeclarationsOnly();
+    void cm7h7IdentityAndCore();
+    void cm7h7EvaluateGate();
+    void cm7h7GpioInitLines();
+    void cm7h7UartPlansAndCode();
+    void cm7h7ClockPll480M();
+    void cm7h7ClockFallbackHsi();
+    void cm7h7SystemHeaderIsDeclarationsOnly();
     void catalogSelectsByDevice();
     void rendererConsumesProfileFragments();
     void presetsConsumeProcessorProfile();
@@ -861,13 +881,163 @@ void TestCoreProfile::cm7f7SystemHeaderIsDeclarationsOnly()
     QVERIFY(h.contains(QStringLiteral("SYSTEM_STM32F7XX_H")));
 }
 
+void TestCoreProfile::cm7h7IdentityAndCore()
+{
+    const Domain::CM7H7Profile p;
+    QCOMPARE(p.id(), QStringLiteral("cm7-h7"));
+    QCOMPARE(p.coreHeader(), QStringLiteral("core_cm7.h"));
+    QCOMPARE(p.systemHeaderName(), QStringLiteral("system_stm32h7xx.h"));
+    QCOMPARE(p.maxClockHz(), 480000000u);
+    QCOMPARE(p.gpioPortRange(), QStringLiteral("ABCDEFGHI"));   // LQFP144 真实端口 A~I
+
+    const Domain::ProcessorProfile proc = p.processor();
+    QCOMPARE(proc.cpu, QStringLiteral("cortex-m7"));
+    QCOMPARE(proc.fpu, QStringLiteral("fpv5-d16"));   // M7 DP FPU（H743 双精度）
+    QCOMPARE(proc.floatAbi, QStringLiteral("hard"));
+    QCOMPARE(proc.runtimeDir, QStringLiteral("thumb/v7e-m+dp/hard"));
+    QVERIFY(proc.thumb);
+}
+
+void TestCoreProfile::cm7h7EvaluateGate()
+{
+    const Domain::CM7H7Profile p;
+    const Domain::CoreSupport h7 = p.evaluate(makeH7());
+    QVERIFY(h7.matches);
+    QVERIFY(h7.error.isEmpty());
+
+    // define 风格（STM32H743xx，混合大小写）也认
+    Domain::DeviceDescriptor defOnly = makeH7();
+    defOnly.compileHeader = QStringLiteral("Other/stm32foo.h");
+    QVERIFY(p.evaluate(defOnly).matches);
+
+    // 与 F1/F2/F4/F7 在 define 前缀互斥（H vs F）：其他家族器件不属于 H7 档案
+    QVERIFY(!p.evaluate(makeF7()).matches);
+    QVERIFY(!p.evaluate(makeF2()).matches);
+    QVERIFY(!p.evaluate(makeF4()).matches);
+    QVERIFY(!p.evaluate(makeF1()).matches);
+    QVERIFY(!p.evaluate(makeAir001()).matches);
+
+    // 超上限 → matches 但给 error
+    Domain::DeviceDescriptor overclocked = makeH7();
+    overclocked.clockHz = 550000000u;
+    const Domain::CoreSupport over = p.evaluate(overclocked);
+    QVERIFY(over.matches);
+    QVERIFY(!over.error.isEmpty());
+}
+
+void TestCoreProfile::cm7h7GpioInitLines()
+{
+    const Domain::CM7H7Profile p;
+    // 与 F4 同代位域（离线真编译实验实锤），但端口时钟在 AHB4ENR（非 AHB1）
+    const QStringList lines = p.gpioInitLines(QStringLiteral("B"), QStringLiteral("GPIOB"), 0, 0x2u);
+    QVERIFY(lines.contains(QStringLiteral("    RCC->AHB4ENR |= RCC_AHB4ENR_GPIOBEN;")));
+    QVERIFY(!lines.contains(QStringLiteral("RCC->AHB1ENR")));
+    QVERIFY(lines.contains(QStringLiteral("    GPIOB->MODER = (GPIOB->MODER & ~(0x3u << 0)) | (0x1 << 0);")));
+    QVERIFY(lines.contains(QStringLiteral("    GPIOB->OTYPER &= ~(0x1u << 0);   /* 推挽 */")));
+}
+
+void TestCoreProfile::cm7h7UartPlansAndCode()
+{
+    const Domain::CM7H7Profile p;
+    const QVector<Domain::UartPlan> plans = p.uartPlans();
+    QCOMPARE(plans.size(), 3);
+    QVERIFY(plans[0].onApb1 == false);   // USART1 在 APB2
+    QVERIFY(plans[1].onApb1 == true);    // USART2 在 APB1L（H7 拆 APB1L/H）
+    // H7 的 USART2/3 时钟位在 APB1LENR（离线真编译实验实锤），端口时钟在 AHB4ENR
+    QCOMPARE(plans[1].clockReg, QStringLiteral("APB1LENR"));
+    QCOMPARE(plans[1].clockBit, QStringLiteral("RCC_APB1LENR_USART2EN"));
+    QCOMPARE(plans[1].portClockBit, QStringLiteral("RCC_AHB4ENR_GPIOAEN"));
+    QCOMPARE(plans[2].clockBit, QStringLiteral("RCC_APB1LENR_USART3EN"));
+
+    const Domain::UartCode code = p.uartCode(plans[0]);
+    // BRR 按 D1CFGR.HPRE + D2CFGR.D2PPRE2 实际分频位换算（H7 的 CFGR 里没有 HPRE/PPRE）
+    QVERIFY(code.baudBody.contains(QStringLiteral("    const uint32_t hpre = (RCC->D1CFGR >> 0) & 0xFu;   /* 1000b=÷2 ... 1111b=÷512，其余=÷1 */")));
+    QVERIFY(code.baudBody.contains(QStringLiteral("    const uint32_t ppre2 = (RCC->D2CFGR >> 10) & 0x7u;   /* 100=÷2 101=÷4 110=÷8 111=÷16 */")));
+    QVERIFY(!code.baudBody.contains(QStringLiteral("RCC->CFGR >> 13")));
+    // H7 无 USART_ISR_TXE——FIFO 版叫 TXFE；发送循环写 TDR（与 F7 同形）
+    QVERIFY(code.writeBody.contains(QStringLiteral("        while ((USART1->ISR & USART_ISR_TXFE) == 0u) {")));
+    QVERIFY(code.writeBody.contains(QStringLiteral("        USART1->TDR = (uint8_t)ptr[i];")));
+    QVERIFY(!code.writeBody.contains(QStringLiteral("USART_ISR_TXE)")));   // TXFE 的子串不会撞（TXE 后紧跟 `)`）
+    QVERIFY(!code.writeBody.contains(QStringLiteral("USART1->SR")));
+    QVERIFY(!code.writeBody.contains(QStringLiteral("USART1->DR")));
+    // 端口时钟 AHB4ENR（非 F4/F7 的 AHB1ENR）
+    QVERIFY(code.baudBody.contains(QStringLiteral("    RCC->AHB4ENR |= RCC_AHB4ENR_GPIOAEN;")));
+    QVERIFY(!code.baudBody.contains(QStringLiteral("RCC->AHB1ENR")));
+    QVERIFY(code.baudBody.contains(QStringLiteral("    RCC->APB2ENR |= RCC_APB2ENR_USART1EN;")));
+}
+
+void TestCoreProfile::cm7h7ClockPll480M()
+{
+    const Domain::CM7H7Profile p;
+    // HSE 8 MHz：÷M=1 ×N=120 ÷P=2 → 480 MHz（VCO 960，宽 VCO 档 in=8MHz=RGE_3）
+    const QString c = p.systemClockSource(QStringLiteral("stm32h7xx.h"), 8000000u);
+    QVERIFY(c.contains(QStringLiteral("#include \"stm32h7xx.h\"")));
+    // H7 的 M/N/P 全是"值-1"编码（HAL 读回全部 +1U 实锤）：M-1=0、N-1=119、P-1=1
+    QVERIFY(c.contains(QStringLiteral("RCC->PLLCKSELR = (0u << 4) | RCC_PLLCKSELR_PLLSRC_HSE;")));
+    QVERIFY(c.contains(QStringLiteral("RCC->PLL1DIVR = (119u) | (1u << 9) | (3u << 16) | (3u << 24);")));
+    QVERIFY(c.contains(QStringLiteral("    RCC->PLLCFGR = (2u << 2);   /* PLL1RGE 输入档；VCOSEL=0 宽档、FRACEN=0 */")));
+    // ACLK 240 @VOS0 = 4WS + WRHIGHFREQ_1（RM0433 表 17）；无 PRFTEN/ARTEN 位名
+    QVERIFY(c.contains(QStringLiteral("FLASH_ACR_LATENCY_4WS | FLASH_ACR_WRHIGHFREQ_1")));
+    QVERIFY(!c.contains(QStringLiteral("FLASH_ACR_PRFTEN")));
+    QVERIFY(!c.contains(QStringLiteral("FLASH_ACR_ARTEN")));
+    // 480 MHz 必须 VOS0：SCUEN 解锁 + D3CR.VOS=00b（非 F7 的 CR1 VOS_1）
+    QVERIFY(c.contains(QStringLiteral("PWR->CR3 |= PWR_CR3_SCUEN;")));
+    QVERIFY(c.contains(QStringLiteral("PWR->D3CR = (PWR->D3CR & ~PWR_D3CR_VOS);")));
+    QVERIFY(!c.contains(QStringLiteral("PWR_CR1_VOS")));
+    // H7 的 PWR 无时钟使能位（APB4ENR 无 PWREN——完整代码形态的负断言，不撞注释）
+    QVERIFY(!c.contains(QStringLiteral("RCC->APB4ENR |= RCC_APB4ENR_PWREN;")));
+    // 总线分频在 D1/D2/D3CFGR（CFGR 里没有 HPRE/PPRE）
+    QVERIFY(c.contains(QStringLiteral("RCC->D1CFGR = RCC_D1CFGR_D1CPRE_DIV1 | RCC_D1CFGR_HPRE_DIV2")));
+    QVERIFY(c.contains(QStringLiteral("RCC->D2CFGR = RCC_D2CFGR_D2PPRE1_DIV2 | RCC_D2CFGR_D2PPRE2_DIV2;")));
+    QVERIFY(c.contains(QStringLiteral("RCC->D3CFGR = RCC_D3CFGR_D3PPRE_DIV2;")));
+    QVERIFY(!c.contains(QStringLiteral("RCC_CFGR_HPRE")));
+    // PLL1 家族位名（非 F7 的 PLLON/PLLRDY/SW_PLL）
+    QVERIFY(c.contains(QStringLiteral("RCC->CR |= RCC_CR_PLL1ON;")));
+    QVERIFY(c.contains(QStringLiteral("RCC_CFGR_SW_PLL1")));
+    QVERIFY(!c.contains(QStringLiteral("RCC_CR_PLLON")));
+    QVERIFY(c.contains(QStringLiteral("SystemCoreClock = 480000000u;")));
+    QCOMPARE(c.count(QStringLiteral("0x20000u")), 3);   // M56：VOSRDY + PLL1RDY + SWS 三处限时
+    // M48：H7 的 WWDG1 在 APB3FZ1、IWDG1 在 APB4FZ1（F4/F7 同在 APB1FZ）
+    QVERIFY(c.contains(QStringLiteral("DBGMCU->APB3FZ1 |= DBGMCU_APB3FZ1_DBG_WWDG1;")));
+    QVERIFY(c.contains(QStringLiteral("DBGMCU->APB4FZ1 |= DBGMCU_APB4FZ1_DBG_IWDG1;")));
+    QVERIFY(!c.contains(QStringLiteral("DBGMCU->APB1FZ")));
+    QVERIFY(c.contains(QStringLiteral("DBGMCU_CR_DBG_STOPD1 | DBGMCU_CR_DBG_STANDBYD1")));
+
+    // HSE 25 MHz：÷M=5 ×N=192 ÷P=2（in=5MHz，N=192 ∈ [8,420]）——CubeMX 25M 档同解
+    const QString c25 = p.systemClockSource(QStringLiteral("stm32h7xx.h"), 25000000u);
+    QVERIFY(c25.contains(QStringLiteral("RCC->PLLCKSELR = (4u << 4) | RCC_PLLCKSELR_PLLSRC_HSE;")));
+    QVERIFY(c25.contains(QStringLiteral("RCC->PLL1DIVR = (191u) | (1u << 9) | (3u << 16) | (3u << 24);")));
+    QVERIFY(c25.contains(QStringLiteral("RCC->PLLCFGR = (2u << 2);")));   // in=5MHz → RGE_2（4-8MHz 档）
+}
+
+void TestCoreProfile::cm7h7ClockFallbackHsi()
+{
+    const Domain::CM7H7Profile p;
+    // 非 MHz 整数晶振拉不到 480 MHz：停 HSI 64 MHz，不碰 PLL（M56 结构；回退基准 64M 非 16M）
+    const QString c = p.systemClockSource(QStringLiteral("stm32h7xx.h"), 12288000u);
+    QVERIFY(c.contains(QStringLiteral("SystemCoreClock = 64000000u;")));
+    QVERIFY(!c.contains(QStringLiteral("RCC->PLLCKSELR")));
+    QVERIFY(!c.contains(QStringLiteral("RCC_CR_PLL1ON")));
+}
+
+void TestCoreProfile::cm7h7SystemHeaderIsDeclarationsOnly()
+{
+    const Domain::CM7H7Profile p;
+    const QString h = p.systemHeaderSource(QStringLiteral("stm32h7xx.h"));
+    QVERIFY(h.contains(QStringLiteral("extern uint32_t SystemCoreClock;")));
+    QVERIFY(h.contains(QStringLiteral("extern void SystemInit(void);")));
+    QVERIFY(h.contains(QStringLiteral("extern void SystemCoreClockUpdate(void);")));
+    QVERIFY(!h.contains(QStringLiteral("SystemInit(void)\n{")));
+    QVERIFY(h.contains(QStringLiteral("SYSTEM_STM32H7XX_H")));
+}
+
 void TestCoreProfile::catalogSelectsByDevice()
 {
-    // 注册顺序即声明顺序；加系列 = all() 里加一行，这里钉住五个都在
+    // 注册顺序即声明顺序；加系列 = all() 里加一行，这里钉住六个都在
     QCOMPARE(Domain::CoreProfileCatalog::ids(),
              (QStringList{QStringLiteral("cm3-f1"), QStringLiteral("cm3-f2"),
                           QStringLiteral("cm4-f4"), QStringLiteral("cm0-air001"),
-                          QStringLiteral("cm7-f7")}));
+                          QStringLiteral("cm7-f7"), QStringLiteral("cm7-h7")}));
 
     const Domain::ICoreProfile *f1 = Domain::CoreProfileCatalog::forDevice(makeF1());
     QVERIFY(f1 != nullptr);
@@ -887,6 +1057,11 @@ void TestCoreProfile::catalogSelectsByDevice()
     const Domain::ICoreProfile *f7 = Domain::CoreProfileCatalog::forDevice(makeF7());
     QVERIFY(f7 != nullptr);
     QCOMPARE(f7->id(), QStringLiteral("cm7-f7"));
+
+    // v2.76：H7 = 一份档案 + 一行注册，同样生成器一行没动
+    const Domain::ICoreProfile *h7 = Domain::CoreProfileCatalog::forDevice(makeH7());
+    QVERIFY(h7 != nullptr);
+    QCOMPARE(h7->id(), QStringLiteral("cm7-h7"));
 
     // 不认识 L 系列（设备头是 stm32l1xx.h）→ 无档案
     Domain::DeviceDescriptor l1 = makeF1();

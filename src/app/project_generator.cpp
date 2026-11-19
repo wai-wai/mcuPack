@@ -918,6 +918,30 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
                     headerEntries << entry;   // define 推出的器件头（stm32f407xx.h）
             }
         }
+        // v2.76：同名头在 pack 里可能有多份（H7 的 CMSIS/Flash 下 Flasher/CM4/CM7/
+        // H7A-B3 例程副本与 Drivers/CMSIS/Device 正身各一份 stm32h7xx.h/system_
+        // stm32h7xx.h）。全收会映射到同一 include/<basename> 目标路径 → "重复的
+        // 生成路径"。正身 = 与 pdsc compileHeader 同目录的那份，优先保留；其余
+        // 同名只取第一份。旧布局（Device/Include 命中或单份）不受影响。
+        if (headerEntries.size() > 1 && !dev->compileHeader.isEmpty()) {
+            const QString canonicalDir = QFileInfo(dev->compileHeader).path();
+            QVector<QString> unique;
+            QStringList seenNames;
+            for (const QString &e : headerEntries) {
+                if (QFileInfo(e).path().compare(canonicalDir, Qt::CaseInsensitive) == 0) {
+                    unique << e;
+                    seenNames << QFileInfo(e).fileName();
+                }
+            }
+            for (const QString &e : headerEntries) {
+                const QString name = QFileInfo(e).fileName();
+                if (unique.contains(e) || seenNames.contains(name))
+                    continue;
+                seenNames << name;
+                unique << e;
+            }
+            headerEntries = unique;
+        }
     }
     // 审核问题 8：设备头是必需资产——没有它工程当场编不过，缺失必须拒绝而不是带病生成
     if (headerEntries.isEmpty()) {

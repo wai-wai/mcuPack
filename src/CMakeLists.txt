@@ -56,6 +56,10 @@ add_library(mcupack_domain STATIC
   domain/cm7_f7_profile.cpp
   domain/cm7_f7_clock.cpp
   domain/cm7_f7_uart.cpp
+  domain/cm7_h7_profile.h
+  domain/cm7_h7_profile.cpp
+  domain/cm7_h7_clock.cpp
+  domain/cm7_h7_uart.cpp
   domain/cm4_f4_profile.h
   domain/cm4_f4_profile.cpp
   domain/cm4_f4_clock.cpp

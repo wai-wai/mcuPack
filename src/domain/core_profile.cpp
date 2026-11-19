@@ -9,6 +9,7 @@
 
 #include "cm0_air001_profile.h"
 #include "cm7_f7_profile.h"
+#include "cm7_h7_profile.h"
 #include "cm3_f1_profile.h"
 #include "cm3_f2_profile.h"
 #include "cm4_f4_profile.h"
@@ -23,7 +24,8 @@ QVector<const ICoreProfile *> CoreProfileCatalog::all()
     static const CM4F4Profile cm4f4;
     static const CM0Air001Profile cm0air001;
     static const CM7F7Profile cm7f7;
-    return {&cm3f1, &cm3f2, &cm4f4, &cm0air001, &cm7f7};
+    static const CM7H7Profile cm7h7;
+    return {&cm3f1, &cm3f2, &cm4f4, &cm0air001, &cm7f7, &cm7h7};
 }
 
 const ICoreProfile *CoreProfileCatalog::forDevice(const DeviceDescriptor &dev)

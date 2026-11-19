@@ -30,6 +30,19 @@ FamilyTraits familyTraitsFor(const QString &deviceName)
         f.supportsSpl = false;
         return f;
     }
+    if (deviceName.startsWith(QLatin1String("STM32H7"), Qt::CaseInsensitive)) {
+        // v2.76：H7 归自己（REG-only）。pack（DFP 2.4.0）带完整 CubeH7 资产，
+        // 但 LL/HAL 模板的 cubeDeviceDefine 不在此给——选中即被档案门槛/资产
+        // 缺失挡下，与 F7/Air001 同口径；下一步可扩 HAL/LL。
+        f.key = QStringLiteral("h7");
+        f.deviceHeader = QStringLiteral("stm32h7xx.h");
+        f.systemHeader = QStringLiteral("system_stm32h7xx.h");
+        f.halDriverRepo = QStringLiteral("stm32h7xx-hal-driver");
+        f.deviceRepo = QStringLiteral("cmsis-device-h7");
+        f.supportsSpl = false;      // H7 无 StdPeriph（v7 家族都没有 SPL）
+        f.gpioHasAlternate = true;  // H7 与 F4 同代 AF 矩阵
+        return f;
+    }
     static const QRegularExpression name(QStringLiteral("^STM32F(\\d)"));
     const auto m = name.match(deviceName);
     if (m.hasMatch() && m.captured(1) == QLatin1String("7")) {
@@ -171,6 +184,8 @@ QVector<PeripheralModule> TemplateCatalog::peripheralCatalog(const QString &fami
         probe = QStringLiteral("STM32F407VG");
     else if (familyKey == QLatin1String("f7"))
         probe = QStringLiteral("STM32F746ZG");
+    else if (familyKey == QLatin1String("h7"))
+        probe = QStringLiteral("STM32H743ZGTx");
     const FamilyTraits f = familyTraitsFor(probe);
 
     // SPL 行（supportsSpl 才有路径；F4 整族置空，UI 自然隐藏勾选框）
@@ -504,6 +519,8 @@ QVector<TemplateSpec> TemplateCatalog::all(const QString &familyKey)
         probe = QStringLiteral("STM32F407VG");
     else if (familyKey == QLatin1String("f7"))
         probe = QStringLiteral("STM32F746ZG");
+    else if (familyKey == QLatin1String("h7"))
+        probe = QStringLiteral("STM32H743ZGTx");
     const FamilyTraits f = familyTraitsFor(probe);
     return {makeReg(), makeSpl(f), makeLl(f), makeHal(f)};
 }
@@ -547,6 +564,8 @@ CubeDirs TemplateCatalog::resolveCubeDirs(const QString &cubeDir, const QString 
         probe = QStringLiteral("STM32F407VG");
     else if (familyKey == QLatin1String("f7"))
         probe = QStringLiteral("STM32F746ZG");
+    else if (familyKey == QLatin1String("h7"))
+        probe = QStringLiteral("STM32H743ZGTx");
     const FamilyTraits f = familyTraitsFor(probe);
     CubeDirs d;
     if (cubeDir.isEmpty() || !QFileInfo::exists(cubeDir))
