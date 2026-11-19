@@ -52,6 +52,10 @@ add_library(mcupack_domain STATIC
   domain/cm0_air001_profile.cpp
   domain/cm0_air001_clock.cpp
   domain/cm0_air001_uart.cpp
+  domain/cm7_f7_profile.h
+  domain/cm7_f7_profile.cpp
+  domain/cm7_f7_clock.cpp
+  domain/cm7_f7_uart.cpp
   domain/cm4_f4_profile.h
   domain/cm4_f4_profile.cpp
   domain/cm4_f4_clock.cpp

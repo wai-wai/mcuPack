@@ -981,7 +981,8 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
 
     const QString cmsisDir = req.cmsisIncludeDir;
     // 审核问题 8：前四个头缺任何一个工程都当场编不过——必需资产缺失即失败；
-    // mpu_armv7.h 只被带 MPU 的内核引用，缺了降级为警告。
+    // mpu_armv7.h 只被带 MPU 的内核引用，cachel1_armv7.h 只被 M7 的
+    // core_cm7.h 无条件引用（v2.75）——缺了都降级为警告（M3/M0+ 用不到）。
     const QStringList requiredCoreFiles = {res.coreHeader, QStringLiteral("cmsis_gcc.h"),
                                            QStringLiteral("cmsis_compiler.h"),
                                            QStringLiteral("cmsis_version.h")};
@@ -992,7 +993,9 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
             return res;
         }
     }
-    const QStringList coreFiles = requiredCoreFiles + QStringList{QStringLiteral("mpu_armv7.h")};
+    const QStringList coreFiles = requiredCoreFiles
+                                  + QStringList{QStringLiteral("mpu_armv7.h"),
+                                                QStringLiteral("cachel1_armv7.h")};
     for (const QString &f : coreFiles) {
         const QString src = ProjectRenderer::toSlash(cmsisDir + QLatin1Char('/') + f);
         if (!QFileInfo::exists(src)) {

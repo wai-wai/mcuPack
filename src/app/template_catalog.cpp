@@ -32,6 +32,19 @@ FamilyTraits familyTraitsFor(const QString &deviceName)
     }
     static const QRegularExpression name(QStringLiteral("^STM32F(\\d)"));
     const auto m = name.match(deviceName);
+    if (m.hasMatch() && m.captured(1) == QLatin1String("7")) {
+        // v2.75：F7 归自己（REG-only）。pack（DFP 2.13.0）带完整 CubeF7 资产，
+        // 但 LL/HAL 模板的 cubeDeviceDefine 不在此给——选中即被档案门槛/资产
+        // 缺失挡下，与 F2/Air001 同口径；下一步可扩 HAL/LL。
+        f.key = QStringLiteral("f7");
+        f.deviceHeader = QStringLiteral("stm32f7xx.h");
+        f.systemHeader = QStringLiteral("system_stm32f7xx.h");
+        f.halDriverRepo = QStringLiteral("stm32f7xx-hal-driver");
+        f.deviceRepo = QStringLiteral("cmsis-device-f7");
+        f.supportsSpl = false;      // F7 无 StdPeriph（v7 家族都没有 SPL）
+        f.gpioHasAlternate = true;  // F7 与 F4 同代 AF 矩阵
+        return f;
+    }
     if (m.hasMatch() && m.captured(1) == QLatin1String("4")) {
         f.key = QStringLiteral("f4");
         f.halPrefix = QStringLiteral("stm32f4xx_");
@@ -151,8 +164,14 @@ TemplateSpec makeHal(const FamilyTraits &f)
 //   （hal 主文件引用 Ex 函数，实测少了就链接失败）；F4 的 i2c 带 _ex（时钟源配置）。
 QVector<PeripheralModule> TemplateCatalog::peripheralCatalog(const QString &familyKey)
 {
-    const FamilyTraits f = familyTraitsFor(
-        familyKey == QLatin1String("f4") ? QStringLiteral("STM32F407VG") : familyKey);
+    // 家族 key 反推代表性器件名（f7 = v2.75）：familyTraitsFor 认设备名，
+    // key 只有 f1/f4/f7/air001 四种，逐个映射回代表器件。
+    QString probe = familyKey;
+    if (familyKey == QLatin1String("f4"))
+        probe = QStringLiteral("STM32F407VG");
+    else if (familyKey == QLatin1String("f7"))
+        probe = QStringLiteral("STM32F746ZG");
+    const FamilyTraits f = familyTraitsFor(probe);
 
     // SPL 行（supportsSpl 才有路径；F4 整族置空，UI 自然隐藏勾选框）
     const QString spl = QStringLiteral("Device/StdPeriph_Driver/src/") + f.splPrefix;
@@ -478,8 +497,14 @@ QString TemplateCatalog::cubeDeviceDefine(const Domain::DeviceDescriptor &dev)
 
 QVector<TemplateSpec> TemplateCatalog::all(const QString &familyKey)
 {
-    const FamilyTraits f = familyTraitsFor(
-        familyKey == QLatin1String("f4") ? QStringLiteral("STM32F407VG") : familyKey);
+    // 家族 key 反推代表性器件名（f7 = v2.75）：familyTraitsFor 认设备名，
+    // key 只有 f1/f4/f7/air001 四种，逐个映射回代表器件。
+    QString probe = familyKey;
+    if (familyKey == QLatin1String("f4"))
+        probe = QStringLiteral("STM32F407VG");
+    else if (familyKey == QLatin1String("f7"))
+        probe = QStringLiteral("STM32F746ZG");
+    const FamilyTraits f = familyTraitsFor(probe);
     return {makeReg(), makeSpl(f), makeLl(f), makeHal(f)};
 }
 
@@ -515,8 +540,14 @@ QString TemplateCatalog::id(TemplateKind kind)
 
 CubeDirs TemplateCatalog::resolveCubeDirs(const QString &cubeDir, const QString &familyKey)
 {
-    const FamilyTraits f = familyTraitsFor(
-        familyKey == QLatin1String("f4") ? QStringLiteral("STM32F407VG") : familyKey);
+    // 家族 key 反推代表性器件名（f7 = v2.75）：familyTraitsFor 认设备名，
+    // key 只有 f1/f4/f7/air001 四种，逐个映射回代表器件。
+    QString probe = familyKey;
+    if (familyKey == QLatin1String("f4"))
+        probe = QStringLiteral("STM32F407VG");
+    else if (familyKey == QLatin1String("f7"))
+        probe = QStringLiteral("STM32F746ZG");
+    const FamilyTraits f = familyTraitsFor(probe);
     CubeDirs d;
     if (cubeDir.isEmpty() || !QFileInfo::exists(cubeDir))
         return d;

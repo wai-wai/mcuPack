@@ -241,6 +241,7 @@ private slots:
     void p4ThirdBatchGuardSourcePatterns();      // D53/D59/D62/D66 P4 第三批（B 组）
     void p4FourthBatchGuardSourcePatterns();     // D54/D55 P4 第四批（生成代码健壮性/可读性）
     void v274Air001GuardSourcePatterns();        // v2.74：CM0+/Air001 落地（REG 头重定向/startup 按内核出）
+    void v275F7GuardSourcePatterns();            // v2.75：CM7/F7 落地（PWR CR1 VOS/新式 USART/cachel1）
 
 private:
     QString repoRoot() const;
@@ -1228,6 +1229,61 @@ void TestLayering::v274Air001GuardSourcePatterns()
         const QString code = QString::fromUtf8(f.readAll());
         QVERIFY2(code.contains(QStringLiteral("CM0Air001Profile")),
                  "v2.74：CoreProfileCatalog 须注册 CM0Air001Profile");
+    }
+}
+
+void TestLayering::v275F7GuardSourcePatterns()
+{
+    // 1) 时钟树：216 MHz 必须 VOS Scale 1 升压（PWR CR1，非 F4 的 CR）+ 6WS
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/domain/cm7_f7_clock.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm7_f7_clock.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("RCC->APB1ENR |= RCC_APB1ENR_PWREN;")),
+                 "v2.75：写 PWR CR1 前须先开 APB1 的 PWR 时钟");
+        QVERIFY2(code.contains(QStringLiteral("PWR->CR1 = (PWR->CR1 & ~PWR_CR1_VOS) | PWR_CR1_VOS_1;")),
+                 "v2.75：216 MHz 必须 PWR Scale 1 升压（CR1 VOS_1）");
+        QVERIFY2(code.contains(QStringLiteral("FLASH_ACR_LATENCY_6WS")),
+                 "v2.75：216 MHz @3.3V 档须 6 等待周期");
+        QVERIFY2(code.contains(QStringLiteral("FLASH_ACR_PRFTEN | FLASH_ACR_ARTEN")),
+                 "v2.75：F7 无 ICEN/DCEN 位名，FLASH ACR 用 PRFTEN+ARTEN");
+        QVERIFY2(code.contains(QStringLiteral("vcoOutMhz = 432u")),
+                 "v2.75：PLL 目标 VCO 432 MHz（P=2 → 216）");
+    }
+    // 2) 串口：F7 新式寄存器 ISR/TDR（非 F4 的 SR/DR）
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/domain/cm7_f7_uart.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm7_f7_uart.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("%1->ISR & USART_ISR_TXE")),
+                 "v2.75：F7 USART 状态在 ISR（新式），不能沿用 F4 的 SR");
+        QVERIFY2(code.contains(QStringLiteral("%1->TDR = (uint8_t)ptr[i];")),
+                 "v2.75：F7 发送写 TDR（新式），不能沿用 F4 的 DR");
+        QVERIFY2(!code.contains(QStringLiteral("->SR & USART_SR_TXE")),
+                 "v2.75：F7 不得出现 F4 老式 SR/DR 写法");
+    }
+    // 3) 生成器：M7 的 core_cm7.h 无条件 include cachel1_armv7.h，须进 CMSIS Core 拷贝清单
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/app/project_generator.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 project_generator.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("cachel1_armv7.h")),
+                 "v2.75：CMSIS Core 拷贝清单须含 cachel1_armv7.h（M7 必需）");
+    }
+    // 4) 档案注册与家族分支
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/domain/core_profile.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 core_profile.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("CM7F7Profile")),
+                 "v2.75：CoreProfileCatalog 须注册 CM7F7Profile");
+    }
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/app/template_catalog.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 template_catalog.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("captured(1) == QLatin1String(\"7\")")),
+                 "v2.75：familyTraitsFor 须把 STM32F7 归 f7 分支（防落回 F1 默认）");
     }
 }
 

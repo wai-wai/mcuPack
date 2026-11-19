@@ -703,14 +703,14 @@ project/
 | CM0+ | STM32F0/C0/G0/L0、Air001 | ✅ 仅 Air001 | ❌ | ✅ cm0-air001 | **✅ v2.74 REG 落地（Air001）**：`cm0-air001` 档案（M0+ 无FPU/thumb v6-m/core_cm0plus.h、HSI 24MHz 固定档 + TRIM 厂校 0x1fff0f04 官方模式）；REG 设备头重定向 air001xx.h→air001_dev.h（pdsc 头 include 缺失的 hal 头）；startup 核心异常段按内核出（M0+ 16 项布局）；GPIO 复用 cm4_f4_pins.h + IOPENR 端口时钟；USART1 PA2/PA3 AF1、USART2 PA0/PA1 AF9（官方 PeripheralPins.c 实盘）；真编译门 reg-air001（AIR001Dev 7.5KB elf，先离线真编译验证）；F0/C0/G0/L0 仍缺 pack |
 | CM4F | STM32F4 | ✅ 2.17.1 | ✅ v2.47 入库（stm32f4xx-hal-driver + cmsis-device-f4） | ✅ cm4-f4 | **v2.47 全模板落地（M67 第一站）**：reg/ll/hal + hal-peri 真编译门全绿、SPL@F4 拒绝报人话、外设目录 F4 版、FamilyTraits 家族化、J-Link@F407VE 真机验收 ✅ |
 | CM4F | STM32F3/L4/G4、GD32F4xx、HC32F460、SWM32 | GD32/HC32/SWM32 ✅ | ❌ | ❌ | GD32F4 兼容 F4 HAL 资产可复用；档案逐家族写 |
-| CM7 | STM32F7/H7 | ❌ | ❌ | ❌ | pack + Cube + 档案全缺；H7 双核（H7x）仅取主核 |
+| CM7 | STM32F7/H7 | ✅ F7 REG（DFP 2.13.0）| ❌（Cube 资产在 pack 内但档案未扩） | ✅ cm7-f7 | **✅ v2.75 REG 落地（F746）**：`cm7-f7` 档案（M7 DP FPU fpv5-d16 hard、216 MHz = VCO 432 ÷P=2、PWR CR1 VOS Scale1、FLASH 6WS+PRFTEN/ARTEN、APB1÷4/APB2÷2）；USART 新式 ISR/TDR/RDR 另写；GPIO 复用 cm4_f4_pins.h；真编译门 reg-f7（STM32F746ZG，先离线真编译验证）；H7 待 pack（寄存器差异更大：BSRR 写法/RCC 布局重排） |
 | CM23 | GD32E23x 等 | ❌ | —（无 HAL，寄存器直写） | ❌ | armv8-M base：`-march=armv8-m.base` preset 分支；reg 模板优先 |
 | CM33 | STM32L5/U5/H5、WL(主核M4) | ❌ | ❌ | ❌ | armv8-m dsp/fp：`-mcpu=cortex-m33` + `-mfpu=fpv5-sp-d16`；Secure/NonSecure 先只做 TrustZone 关闭态 |
 
 **机制侧**（M66 已定）：目录/档案/模板按家族参数化，`missingAssets` 门槛兜底——本节只解决「资料在哪」，不重述机制。
 
 **M67 家族资产清单与逐家族落地**（🔴 换家族前必做，配合 M66）：
-① 按上表生成下载清单文件（仓库根 `资产下载清单.md`，git clone 拆分仓库 + Keil pack 直链/页面链接 + 放置路径 + 体积估计），用户自行下载或 GitHub 直取；② 每落地一个家族 = 下载资产 → 写 CoreProfile（时钟树/GPIO/UART）→ `deviceSupportError`/`cubeDeviceDefine` 家族分支 → build.ps1 真编译门加该家族组合（缺资产自动 skip，资产齐必须过）；③ 验收口径沿用 v2.44/v2.46：真编译过 + 真机断点 main；④ 优先级：~~F4 全模板~~（✅ v2.47）> ~~F2 reg~~（✅ v2.73）> ~~CM0+ Air001~~（✅ v2.74，F0/C0/G0/L0 待 pack）> F7/H7 > CM23/CM33。
+① 按上表生成下载清单文件（仓库根 `资产下载清单.md`，git clone 拆分仓库 + Keil pack 直链/页面链接 + 放置路径 + 体积估计），用户自行下载或 GitHub 直取；② 每落地一个家族 = 下载资产 → 写 CoreProfile（时钟树/GPIO/UART）→ `deviceSupportError`/`cubeDeviceDefine` 家族分支 → build.ps1 真编译门加该家族组合（缺资产自动 skip，资产齐必须过）；③ 验收口径沿用 v2.44/v2.46：真编译过 + 真机断点 main；④ 优先级：~~F4 全模板~~（✅ v2.47）> ~~F2 reg~~（✅ v2.73）> ~~CM0+ Air001~~（✅ v2.74，F0/C0/G0/L0 待 pack）> ~~F7 reg~~（✅ v2.75）> H7 > CM23/CM33。
 **F4 落地实录（v2.47，后续家族照此走）**：资产 = 克隆两拆分仓库至 `tools/sdk/cube` + DFP 2.17.1 已在 → FamilyTraits 表加 f4 行（M66 首战：模板工厂/目录/resolveCubeDirs/missingAssets/cubeDeviceDefine 全线吃家族参数）→ SPL 整族拒绝（F4 pack 无 StdPeriph）→ 外设目录 F4 版（SPL 置空、bkp 消失、fsmc→ll_fsmc、i2c 带 _ex、rtc 带 pwr_ex、cec HAL 在）→ LL/HAL main F4 分支（AHB1 GPIO 时钟、AF7 引脚、四参 SetBaudRate、HAL Alternate）→ 分频表实盘核对（F1/F4 值一致共用）→ 真编译门 reg-f4/ll-f4/hal-f4/hal-peri-f4 → J-Link@F407VE 真机。
 
 #### 6.4.5 分区可视化与 Boot/App 分区工程（M68，2026-11-13 定盘；**①② 已于 v2.49 落地，③ 已于 v2.50 落地**）

@@ -756,6 +756,16 @@ void TestRenderer::startupCoreVectorLayouts()
     QCOMPARE(m3.count(QStringLiteral("    Default_Handler,")), 5);   // 4+1 核心保留（此例外部无空洞）
     QVERIFY(m3.contains(QStringLiteral(
         "    PendSV_Handler,\r\n    SysTick_Handler,\r\n    WWDG_IRQHandler,")));
+
+    // v2.75：M7 与 M3/M4 同 16 项 v7-M 布局（coreVectorLayoutFor 默认分支）——
+    // F7 门禁的向量表不另写，锚住这一等价性
+    const QString m7 = ProjectRenderer::startupSources(
+        externals, QStringLiteral("STM32F746ZG"), QStringLiteral("cortex-m7"));
+    QVERIFY(m7.contains(QStringLiteral("MemManage_Handler,")));
+    QVERIFY(m7.contains(QStringLiteral("DebugMon_Handler,")));
+    QCOMPARE(m7.count(QStringLiteral("    Default_Handler,")), 5);
+    QVERIFY(m7.contains(QStringLiteral(
+        "    PendSV_Handler,\r\n    SysTick_Handler,\r\n    WWDG_IRQHandler,")));
 }
 
 QTEST_GUILESS_MAIN(TestRenderer)
