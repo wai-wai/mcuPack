@@ -57,13 +57,30 @@ $Work = Join-Path $env:TEMP 'mcupack-host-sim'
 New-Item -ItemType Directory -Force -Path $Work | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $Work 'obj') | Out-Null
 
+# D44：与 build.ps1 同款——vcvars 三层静默吞改成显式失败，缺环境直接抛不可见错。
 $envLines = & $CmdExe /c "`"$VcVars`" -vcvars_ver=$MsvcVer >nul 2>&1 && set"
+if ($LASTEXITCODE -ne 0) {
+    throw "vcvars 执行失败（exit=$LASTEXITCODE）：$VcVars -vcvars_ver=$MsvcVer"
+}
+if (-not $envLines) {
+    throw "vcvars 未导出任何环境变量（cmd set 无输出）：$VcVars"
+}
+$seenInclude = $false; $seenLib = $false
 foreach ($line in $envLines) {
     $eq = $line.IndexOf('=')
     if ($eq -lt 1) { continue }
     $name = $line.Substring(0, $eq)
     $value = $line.Substring($eq + 1)
-    try { Set-Item -Path "Env:$name" -Value $value -ErrorAction Stop } catch { }
+    if ($name -ieq 'INCLUDE') { $seenInclude = $true }
+    if ($name -ieq 'LIB') { $seenLib = $true }
+    try {
+        Set-Item -Path "Env:$name" -Value $value -ErrorAction Stop
+    } catch {
+        throw "写入 vcvars 环境变量 $name 失败：$($_.Exception.Message)"
+    }
+}
+if (-not $seenInclude -or -not $seenLib) {
+    throw "vcvars 输出缺少 INCLUDE/LIB（seenInclude=$seenInclude seenLib=$seenLib）：$VcVars"
 }
 $env:Path    = "$SdkBin;C:\Windows\System32;" + $env:Path
 $env:INCLUDE = "$SdkRoot\Include\$SdkVer\ucrt;$SdkRoot\Include\$SdkVer\um;$SdkRoot\Include\$SdkVer\shared;$SdkRoot\Include\$SdkVer\winrt;" + $env:INCLUDE

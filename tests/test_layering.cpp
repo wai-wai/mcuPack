@@ -234,6 +234,7 @@ private slots:
     void p3TailGuardSourcePatterns();            // D3/D5/D36 文件名白名单 + 单行块 fail-safe + 分片完整性
     void p3FinalGuardSourcePatterns();           // D34/D40 dock 不自动弹出 + 输出缓冲帽
     void p3LastGuardSourcePatterns();            // D16/D35/D41 F4 寄存器 + 串口重连时序
+    void p3RemainingGuardSourcePatterns();       // D10/D44/D49 kit BC + vcvars 报错 + i18n 变体拒绝
 
 private:
     QString repoRoot() const;
@@ -906,6 +907,49 @@ void TestLayering::p3LastGuardSourcePatterns()
                  "D16：boot_deinit 必须按家族条件化");
         QVERIFY2(code.contains(QStringLiteral("RCC->AHB1ENR = 0u;")),
                  "D16：F4 分支必须输出 AHB1ENR（F4 无 AHBENR）");
+    }
+}
+
+void TestLayering::p3RemainingGuardSourcePatterns()
+{
+    // D10：kit 接管只激活本次新建的 BC
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/ide/kit_setup/mcu_kit_setup.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 mcu_kit_setup.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("created << bc")),
+                 "D10：接管时必须收集本次新建的 BC");
+        QVERIFY2(code.contains(QStringLiteral("setActiveBuildConfiguration(created.first()")),
+                 "D10：活动配置必须取本次新建的首条，不能用 buildConfigurations().first()");
+        QVERIFY2(!code.contains(QStringLiteral("setActiveBuildConfiguration(target->buildConfigurations().first()")),
+                 "D10：不得再钉到接管前残留的旧 BC");
+    }
+    // D44：vcvars 三层静默吞改成显式失败（build.ps1 + run-sim.ps1 同款）
+    for (const QString &rel : {QStringLiteral("/build.ps1"),
+                               QStringLiteral("/tests/host_sim/run-sim.ps1")}) {
+        QFile f(repoRoot() + rel);
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), qPrintable("读不到 " + rel));
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("if ($LASTEXITCODE -ne 0)")),
+                 "D44：vcvars 退出码必须显式检查");
+        QVERIFY2(code.contains(QStringLiteral("if (-not $seenInclude -or -not $seenLib)")),
+                 "D44：必须校验 vcvars 导出了 INCLUDE/LIB");
+        QVERIFY2(!code.contains(QStringLiteral("ErrorAction Stop } catch { }")),
+                 "D44：catch 不得再空吞");
+    }
+    // D49：i18n 变体 / vanished 必须拒绝归一化
+    {
+        QFile f(repoRoot() + QStringLiteral("/tools/i18n_update.py"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 i18n_update.py");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("def translation_variant_issues")),
+                 "D49：必须有变体检测纯函数");
+        QVERIFY2(code.contains(QStringLiteral("len(translations) > 1")),
+                 "D49：多条 translation 变体必须检出");
+        QVERIFY2(code.contains(QStringLiteral("ttype != \"unfinished\"")),
+                 "D49：vanished 等非标准 type 必须检出");
+        QVERIFY2(code.contains(QStringLiteral("raise SystemExit(2)")),
+                 "D49：检出变体必须拒绝归一化，不能静默剥 type");
     }
 }
 

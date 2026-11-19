@@ -252,6 +252,10 @@ void adoptPresetBuildConfigurations(Target *target, const Utils::FilePath &proje
         target->removeBuildConfiguration(bc);
     }
 
+    // D10：只从「本次新建」的 BC 里选活动配置。A15 修复后用户自建 BC 不再被清，
+    // buildConfigurations().first() 可能钉到接管前就存在的旧配置（全新工程不受影响，
+    // 但重新生成含自定义配置工程时必现）。
+    QList<BuildConfiguration *> created;
     for (const QJsonValue &v : presets) {
         const QJsonObject preset = v.toObject();
         const QString name = preset.value(QStringLiteral("name")).toString();
@@ -304,16 +308,16 @@ void adoptPresetBuildConfigurations(Target *target, const Utils::FilePath &proje
             bc->setCMakeBuildType(cmakeBuildType, true);
 
         target->addBuildConfiguration(bc);
+        created << bc;
         SetupLog::write(Tr::tr("[presets] 接管 %1 → %2（初始参数 %3 条，环境改动 %4 条，构建步骤 %5 个）")
                             .arg(name, binaryDir)
                             .arg(args.size())
                             .arg(fixes.itemsFromUser().size())
                             .arg(bc->buildSteps()->count()));
     }
-    if (!target->buildConfigurations().isEmpty()) {
-        target->setActiveBuildConfiguration(target->buildConfigurations().first(),
-                                            SetActive::NoCascade);
-    }
+    // D10：只激活本次按首个 preset 新建的 BC，不碰用户自建或接管前残留的旧配置。
+    if (!created.isEmpty())
+        target->setActiveBuildConfiguration(created.first(), SetActive::NoCascade);
 }
 
 } // namespace

@@ -74,13 +74,31 @@ foreach ($p in @($QtcRoot, $QtRoot)) {
 }
 
 # ---- 把 vcvars 的环境变量导入当前 PowerShell 会话 ---------------------------
+# D44：vcvars 三层静默吞（&& 短路 / 行过滤 / catch{}）曾让环境缺失的根因不可见——
+# 后面 cmake 报一堆莫名其妙的编译器/头文件错。这里三层全部改成显式失败。
 $envLines = & $CmdExe /c "`"$VcVars`" -vcvars_ver=$MsvcVer >nul && set"
+if ($LASTEXITCODE -ne 0) {
+    throw "vcvars 执行失败（exit=$LASTEXITCODE）：$VcVars -vcvars_ver=$MsvcVer"
+}
+if (-not $envLines) {
+    throw "vcvars 未导出任何环境变量（cmd set 无输出）：$VcVars"
+}
+$seenInclude = $false; $seenLib = $false
 foreach ($line in $envLines) {
     $eq = $line.IndexOf('=')
     if ($eq -lt 1) { continue }
     $name = $line.Substring(0, $eq)
     $value = $line.Substring($eq + 1)
-    try { Set-Item -Path "Env:$name" -Value $value -ErrorAction Stop } catch { }
+    if ($name -ieq 'INCLUDE') { $seenInclude = $true }
+    if ($name -ieq 'LIB') { $seenLib = $true }
+    try {
+        Set-Item -Path "Env:$name" -Value $value -ErrorAction Stop
+    } catch {
+        throw "写入 vcvars 环境变量 $name 失败：$($_.Exception.Message)"
+    }
+}
+if (-not $seenInclude -or -not $seenLib) {
+    throw "vcvars 输出缺少 INCLUDE/LIB（seenInclude=$seenInclude seenLib=$seenLib）：$VcVars"
 }
 # 注册表 SDK 根目录是坏的（指向没有 bin 的 C:\Program Files\Windows Kits\10），vcvars 因此
 # 没设 WindowsSdkDir → INCLUDE/LIB/PATH 全缺 SDK 部分。这里显式补齐，不改注册表。

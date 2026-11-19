@@ -329,7 +329,7 @@
 | D9 | `appendWindowLog` 用函数级 static QFile 长期持写句柄：诊断包导出该日志因共享冲突**永远缺失**、双开 QtC 第二实例日志失效、文件无轮转 | `ide/peripherals_panel.cpp:140-153` + `ide/menu_actions.cpp:209-217`（导出只读打开失败静默跳过） | 改"每次 open-append-close"；诊断导出加独立读取路径；补轮转上限 |
 
 > **D9 处置（2026-11-18）**：`appendWindowLog` 改**每次 open-append-close**（无常驻句柄 → 诊断导出的普通只读打开不再有共享冲突，menu_actions 读取路径即天然恢复）；写入前按 **1 MiB 轮转一代**（`.1`），日志体量有上限；路径换 `toFSPathString()` 消 C4996 弃用警告。护栏：`test_layering::windowLogOpensPerAppendWithRotation()` 源码级断言（禁 static QFile 句柄 / 必须有 Append / 必须有轮转上限）。门禁 ctest 24/24 + 交叉编译 20/20。
-| D10 | kit 接管末尾 `setActiveBuildConfiguration(bc.first())` 可能钉到接管前已存在的旧 BC（待验证：向导全新工程不受影响） | `ide/kit_setup/mcu_kit_setup.cpp:313-316` | 按 id 后缀匹配本次新建的首条 preset BC 再 set；或记录 addBuildConfiguration 返回顺序 |
+| D10 | kit 接管末尾 `setActiveBuildConfiguration(bc.first())` 可能钉到接管前已存在的旧 BC（待验证：向导全新工程不受影响） | `ide/kit_setup/mcu_kit_setup.cpp:313-316` | **已修复（2026-11-19）**：循环内 `created << bc` 收集本次新建 BC，末尾 `setActiveBuildConfiguration(created.first())`，不再取 `target->buildConfigurations().first()`（A15 后用户自建 BC 不再被清，旧 first() 会钉残旧配置）；test_layering 护栏 |
 | D11 | aria2 RPC→CLI 降级后 500ms 残留轮询与 addUri 重试链不停止，`m_pollTries>10` 触发 rpcFailed → `stopProcess()` **杀死健康的 CLI 下载**，调用方再回退 QtDownloader 重下 | `infra/pack_downloader/aria2_downloader.cpp:247-353`（降级不清轮询定时器/m_gid） | 进 CLI 时停轮询清 m_gid；rpcCall 错误分支加 `if(m_cliMode) return` 闸门 |
 
 > **D11 处置（2026-11-18）**：① 轮询定时器提为成员 `m_pollTimer`，`startCli` 停+deleteLater+`m_gid.clear()`+计数复位；② `rpcCall` 入口与**在途回复** lambda 都加 `m_done || !m_running || m_cliMode` 闸门（addUri 300ms 重试链经入口闸门静默）；③ `download()` 复位时清旧定时器，防上一轮残留与新定时器双轮询。护栏：`test_layering::aria2CliFallbackCutsRpcTraffic()` 源码级断言（同 A9/A15/A16 先例——行为级测试需真实 aria2c 且 RPC 端口由下载器自选、假服务器无法注入，成本环境强相关故取源码护栏）。门禁 ctest 24/24 + 交叉编译 20/20。
@@ -373,12 +373,12 @@
 | D41 | serial_link 读/写 IO 错自动重连在 open 成功时复位 m_reconnectTried → 坏线无限循环 错→close→open→错 | `serial_link.cpp:51-69,115` | **已修复（2026-11-19）**：D35 延后重连的回调里 open() 成功后重新置位 `m_reconnectTried=true`（open() 内部 :115 复位是用户显式 open 语义，错误恢复重连要覆盖它），坏线只重连一次就报错关断；test_layering 护栏 |
 | D42 | 分区名可与保留 MEMORY 区名 RAM/RAM2 冲突（validator 不查保留名），生成重名 region 的必失败 ld | `ld_script_builder.cpp:333-342` + `partitions.cpp:28-122` | **已修复（2026-11-18）**：validator 增保留名检查（upper==RAM/RAM2 fail「保留区名」），校验期拦下而非生成必失败 ld；test_domain +2 用例（RAM / ram2 大小写） |
 | D43 | PackArchive::readExternal 同步 waitForFinished(60000)×最多 5 候选，未 prime 路径上 UI 线程触发即冻结最长分钟级 | `pack_archive.cpp:159-210` + `pack_locator.cpp:51-131` |
-| D44 | vcvars 失败被三层静默吞（短路 set/行过滤/catch{}），根因不可见 | `build.ps1:76-83` + `run-sim.ps1:60-67` |
+| D44 | vcvars 失败被三层静默吞（短路 set/行过滤/catch{}），根因不可见 | `build.ps1:76-83` + `run-sim.ps1:60-67` | **已修复（2026-11-19）**：两脚本同款——查 `$LASTEXITCODE`、非空检查、`catch` 内 throw、校验导出含 INCLUDE/LIB；test_layering 护栏断言三处 |
 | D45 | test_generator 清空 PATH 后失败路径不恢复 → 同进程后续用例连环假红 | `tests/test_generator.cpp:1434-1454` | **已修复（2026-11-18）**：恢复改 `qScopeGuard` 兜底（QVERIFY 提前 return 也不漏）；test_layering 护栏 |
 | D46 | 循环内嵌 if 断言无"必须命中"守卫：plan 清单缺 partitions.h 时测试静默绿（同文件 762/981 行是正确范式） | `tests/test_usecases.cpp:867-873` | **已修复（2026-11-19）**：循环加 `foundPartitionsHeader` 命中标志，循环后 `QVERIFY2(foundPartitionsHeader, ...)`，清单缺件时不再静默绿（对齐同文件 :804-805 范式） |
 | D47 | 负向定时断言依赖墙钟 10ms 窗口（<30ms 才成立），CI 负载波动假红 | `tests/test_serial_pane.cpp:36,242-247` | **已修复（2026-11-19）**：负断言改确定性判据——产品 m_flushTimer 加 objectName `flushTimer`，push 后直接断言 `isActive()`（singleShot 活动=仍在攒批窗口、未到 flush 点），移除两处 qWait(10) 墙钟等待；不再因 CI 调度抖动睡过头假红 |
 | D48 | 3 处硬编码 `E:/work/mcuPlugin` 兜底路径（环境泄漏进源码，换机指向不存在盘） | `tests/test_usecases.cpp:46`、`test_generator.cpp:56`、`test_pack_locator.cpp:33` | **已修复（2026-11-18）**：实际共 6 处（另有 test_packstore/test_upgrade_dialog/test_ota_dialog，后两者连 walk-up 都没有）——全部改 MCUPACK_REPO/walk-up/空兜底，`QDir::fromNativeSeparators` 归一化 env；test_layering 护栏扫 6 文件无残留盘符。顺带暴露并修复真问题：MCUPACK_REPO 反斜杠混 `/` 后缀曾致 dialog 测试假红（旧硬编码正斜杠掩盖） |
-| D49 | i18n 归一化对多 translation 变体/type="vanished" 静默降级（剥 type 属性），当前无命中属潜伏（潜在：变体出现时译文错位挂载不报错） | `tools/i18n_update.py:60-63,85-92` |
+| D49 | i18n 归一化对多 translation 变体/type="vanished" 静默降级（剥 type 属性），当前无命中属潜伏（潜在：变体出现时译文错位挂载不报错） | `tools/i18n_update.py:60-63,85-92` | **已修复（2026-11-19）**：抽 `translation_variant_issues()` 纯函数检出多 translation / 非 unfinished type，normalize 开头即 fail-safe 拒绝（SystemExit 2）交 Linguist 人工处理；当前真实 ts 无命中（实测 multi=0/badtype=0）不破坏正常流程；test_layering 护栏 |
 | D50 | test_partition_page 固定 qWait(100) 后做像素几何换算，offscreen 首帧布局慢时偶发假红 | `tests/test_partition_page.cpp:240-242` | **已修复（2026-11-19）**：改轮询等条宽真正稳定——`QTRY_VERIFY(bar->width()>16, 3s)` + 连续两轮 20ms 间隔宽度同值才继续换算，语义不变、去掉错误的固定时长假设 |
 
 ### D · P4（32 条，紧凑表）
