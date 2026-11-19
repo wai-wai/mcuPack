@@ -4,6 +4,7 @@
 #include "pack/pack_archive.h"
 
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QProcess>
@@ -178,7 +179,17 @@ QByteArray PackArchive::readExternal(const QString &entry)
     }
 
     QByteArray out;
+    // D43：外部工具是 QZipReader 解不开特定 zip 时的兜底，只抽一个 pdsc（几十 KB）。
+    // 原每候选 60 秒超时×5 = 最坏冻结 UI 5 分钟（未 prime 路径上
+    // PackLocator 同步调 read 触发）。主路径现已 worker 化 + prime（见 pack_parse_task.h），
+    // 但兜底仍须有界：单候选 8s、跨候选总预算 20s，到点 kill 换下一个/放弃。
+    constexpr int kPerCandidateMs = 8000;
+    constexpr qint64 kTotalBudgetMs = 20000;
+    QElapsedTimer budget;
+    budget.start();
     for (const QString &exe : candidates) {
+        if (budget.hasExpired(kTotalBudgetMs))
+            break;
         const QString base = QFileInfo(exe).fileName().toLower();
         QStringList args;
         if (base.startsWith(QLatin1String("7z")))
@@ -192,7 +203,7 @@ QByteArray PackArchive::readExternal(const QString &entry)
         process.setProgram(exe);
         process.setArguments(args);
         process.start();
-        if (!process.waitForFinished(60000)) {
+        if (!process.waitForFinished(kPerCandidateMs)) {
             process.kill();
             process.waitForFinished(2000);
             continue;

@@ -235,6 +235,7 @@ private slots:
     void p3FinalGuardSourcePatterns();           // D34/D40 dock 不自动弹出 + 输出缓冲帽
     void p3LastGuardSourcePatterns();            // D16/D35/D41 F4 寄存器 + 串口重连时序
     void p3RemainingGuardSourcePatterns();       // D10/D44/D49 kit BC + vcvars 报错 + i18n 变体拒绝
+    void p3LastTwoGuardSourcePatterns();         // D39/D43 supervisor 解耦 + pack 兜底有界
 
 private:
     QString repoRoot() const;
@@ -950,6 +951,33 @@ void TestLayering::p3RemainingGuardSourcePatterns()
                  "D49：vanished 等非标准 type 必须检出");
         QVERIFY2(code.contains(QStringLiteral("raise SystemExit(2)")),
                  "D49：检出变体必须拒绝归一化，不能静默剥 type");
+    }
+}
+
+void TestLayering::p3LastTwoGuardSourcePatterns()
+{
+    // D39：stop() / finishFailure() 摘除 proc 时必须 disconnect 迟到信号
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/infra/debugserver/debug_server_supervisor.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 debug_server_supervisor.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        const int discCount = code.count(QStringLiteral("disconnect(proc, nullptr, this, nullptr)"));
+        QVERIFY2(discCount >= 2,
+                 "D39：stop 与 finishFailure 两条摘除路径都必须 disconnect 旧进程信号");
+    }
+    // D43：外部工具兜底必须有总预算 + 单候选短超时，不能 5×60s 冻分钟级
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/infra/pack/pack_archive.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 pack_archive.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("kPerCandidateMs = 8000")),
+                 "D43：单候选超时必须收到 8s");
+        QVERIFY2(code.contains(QStringLiteral("kTotalBudgetMs = 20000")),
+                 "D43：跨候选必须有总预算（20s）");
+        QVERIFY2(code.contains(QStringLiteral("budget.hasExpired(kTotalBudgetMs)")),
+                 "D43：循环开头必须检查总预算到点即放弃");
+        QVERIFY2(!code.contains(QStringLiteral("waitForFinished(60000)")),
+                 "D43：不得再保留 60s 单候选超时");
     }
 }
 

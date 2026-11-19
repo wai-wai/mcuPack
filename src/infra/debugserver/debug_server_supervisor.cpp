@@ -860,6 +860,10 @@ void DebugServerSupervisor::stop()
     QProcess *proc = m_process;
     m_process = nullptr;   // 先摘：后面的 finished 信号不要再走失败路径
     m_stopping = true;
+    // D39：光靠 m_stopping 布尔挡不住迟到信号——它在 stop 末尾就会复位，
+    // 而 deleteLater() 排队的 finished/errorOccurred 可能在 stop 返回后才投递，
+    // 那时 m_stopping=false 就被当成真异常补发 failed。摘除即断开，彻底解耦。
+    disconnect(proc, nullptr, this, nullptr);
 
     if (proc->state() != QProcess::NotRunning) {
         // M40b：GDB server 常是个壳（cmd / python launcher 之类），杀壳子会留下真占探针的
@@ -946,6 +950,7 @@ void DebugServerSupervisor::finishFailure(const QString &reason)
         QProcess *proc = m_process;
         m_process = nullptr;
         m_stopping = true;
+        disconnect(proc, nullptr, this, nullptr);   // D39：同 stop()，摘除即断开迟到信号
         // v2.69（评审 A5）：与 stop() 同一套有界回收，失败路径不再单独留一个无超时的 execute
         if (proc->state() != QProcess::NotRunning)
             killProcessTreeBounded(proc->processId(), 500);
