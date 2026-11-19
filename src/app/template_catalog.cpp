@@ -30,6 +30,20 @@ FamilyTraits familyTraitsFor(const QString &deviceName)
         f.supportsSpl = false;
         return f;
     }
+    if (deviceName.startsWith(QLatin1String("STM32F0"), Qt::CaseInsensitive)) {
+        // v2.77：F0 归自己（REG-only，M0 无 FPU 无 MPU）。pack（DFP 2.1.1）的
+        // 设备头是"壳 + 分发"（stm32f0xx.h 按 define include stm32f030x8.h），
+        // 双拷/向量抽取走 v2.76 泛化路径；LL/HAL 模板的 cubeDeviceDefine 不在此
+        // 给——选中即被档案门槛/资产缺失挡下，与 F7/H7/Air001 同口径。
+        f.key = QStringLiteral("f0");
+        f.deviceHeader = QStringLiteral("stm32f0xx.h");
+        f.systemHeader = QStringLiteral("system_stm32f0xx.h");
+        f.halDriverRepo = QStringLiteral("stm32f0xx-hal-driver");
+        f.deviceRepo = QStringLiteral("cmsis-device-f0");
+        f.supportsSpl = false;      // F0 无 StdPeriph 随 pack 发布（ST 是独立 zip）
+        f.gpioHasAlternate = true;  // F0 与 F4 同代 AF 矩阵
+        return f;
+    }
     if (deviceName.startsWith(QLatin1String("STM32H7"), Qt::CaseInsensitive)) {
         // v2.76：H7 归自己（REG-only）。pack（DFP 2.4.0）带完整 CubeH7 资产，
         // 但 LL/HAL 模板的 cubeDeviceDefine 不在此给——选中即被档案门槛/资产
@@ -186,6 +200,8 @@ QVector<PeripheralModule> TemplateCatalog::peripheralCatalog(const QString &fami
         probe = QStringLiteral("STM32F746ZG");
     else if (familyKey == QLatin1String("h7"))
         probe = QStringLiteral("STM32H743ZGTx");
+    else if (familyKey == QLatin1String("f0"))
+        probe = QStringLiteral("STM32F030R8Tx");
     const FamilyTraits f = familyTraitsFor(probe);
 
     // SPL 行（supportsSpl 才有路径；F4 整族置空，UI 自然隐藏勾选框）
@@ -521,6 +537,8 @@ QVector<TemplateSpec> TemplateCatalog::all(const QString &familyKey)
         probe = QStringLiteral("STM32F746ZG");
     else if (familyKey == QLatin1String("h7"))
         probe = QStringLiteral("STM32H743ZGTx");
+    else if (familyKey == QLatin1String("f0"))
+        probe = QStringLiteral("STM32F030R8Tx");
     const FamilyTraits f = familyTraitsFor(probe);
     return {makeReg(), makeSpl(f), makeLl(f), makeHal(f)};
 }
@@ -566,6 +584,8 @@ CubeDirs TemplateCatalog::resolveCubeDirs(const QString &cubeDir, const QString 
         probe = QStringLiteral("STM32F746ZG");
     else if (familyKey == QLatin1String("h7"))
         probe = QStringLiteral("STM32H743ZGTx");
+    else if (familyKey == QLatin1String("f0"))
+        probe = QStringLiteral("STM32F030R8Tx");
     const FamilyTraits f = familyTraitsFor(probe);
     CubeDirs d;
     if (cubeDir.isEmpty() || !QFileInfo::exists(cubeDir))

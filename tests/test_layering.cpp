@@ -243,6 +243,7 @@ private slots:
     void v274Air001GuardSourcePatterns();        // v2.74：CM0+/Air001 落地（REG 头重定向/startup 按内核出）
     void v275F7GuardSourcePatterns();            // v2.75：CM7/F7 落地（PWR CR1 VOS/新式 USART/cachel1）
     void v276H7GuardSourcePatterns();            // v2.76：CM7/H7 落地（PWR D3CR VOS0/PLL1 M-N-1 编码/D1-D2-D3CFGR/TXFE）
+    void v277F0GuardSourcePatterns();            // v2.77：CM0/F0 落地（M0 无 VTOR/AHBENR/ISR-TDR/PLLMUL12/APB1FZ）
 
 private:
     QString repoRoot() const;
@@ -1341,6 +1342,57 @@ void TestLayering::v276H7GuardSourcePatterns()
                  "v2.76：familyTraitsFor 须把 STM32H7 归 h7 分支（防落回 F1 默认）");
         QVERIFY2(code.contains(QStringLiteral("STM32H743ZGTx")),
                  "v2.76：家族 key 反推须映射 h7 → STM32H743ZGTx 代表器件");
+    }
+}
+
+void TestLayering::v277F0GuardSourcePatterns()
+{
+    // 1) 时钟树：HSI 8M ÷2 ×12 = 48M（CFGR 老结构 PLLMUL12）；M0 无 VTOR 不得写 SCB->VTOR
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/domain/cm0_f0_clock.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm0_f0_clock.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("RCC->CFGR = (RCC->CFGR & ~(RCC_CFGR_PLLSRC | RCC_CFGR_PLLMUL)) | RCC_CFGR_PLLMUL12;")),
+                 "v2.77：F0 的 PLL 是 CFGR 老结构（PLLSRC=0 HSI/2 + PLLMUL12 ×12 = 48M）");
+        QVERIFY2(code.contains(QStringLiteral("FLASH->ACR = FLASH_ACR_PRFTBE | FLASH_ACR_LATENCY;")),
+                 "v2.77：F0 的 ACR 只有 1 位 LATENCY（48M=1WS）+ PRFTBE，无 ICEN/DCEN/WRHIGHFREQ");
+        QVERIFY2(code.contains(QStringLiteral("RCC->CR |= RCC_CR_PLLON;"))
+                     && code.contains(QStringLiteral("(RCC->CR & RCC_CR_PLLRDY) == 0u")),
+                 "v2.77：F0 的 PLL 使能/就绪位是 CR.PLLON/PLLRDY");
+        QVERIFY2(!code.contains(QStringLiteral("SCB->VTOR =")),
+                 "v2.77：Cortex-M0 没有 VTOR（core_cm0.h 无该字段），SystemInit 不得写");
+        QVERIFY2(code.contains(QStringLiteral("DBGMCU->APB1FZ |= DBGMCU_APB1_FZ_DBG_WWDG_STOP | DBGMCU_APB1_FZ_DBG_IWDG_STOP;")),
+                 "v2.77：F0 冻结成员 APB1FZ（无下划线）+ 位宏 APB1_FZ_*（带下划线）");
+    }
+    // 2) 串口：F0 新式 USART（ISR/TDR，与 F7 同代）；端口时钟 AHBENR；单组 PPRE@8
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/domain/cm0_f0_uart.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm0_f0_uart.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("%1->ISR & USART_ISR_TXE"))
+                     && code.contains(QStringLiteral("%1->TDR = (uint8_t)ptr[i];")),
+                 "v2.77：F0 USART 是新式 ISR/TDR（不是 Air001/F1 的 SR/DR）");
+        QVERIFY2(code.contains(QStringLiteral("RCC->AHBENR |= %1;")),
+                 "v2.77：F0 端口时钟在 AHBENR（非 Air001 的 IOPENR）");
+        QVERIFY2(code.contains(QStringLiteral("const uint32_t ppre = (RCC->CFGR >> 8) & 0x7u;")),
+                 "v2.77：F0 单组 PPRE 在 CFGR 位 8..10（Air001 是 12..14）");
+    }
+    // 3) 档案注册与家族分支
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/domain/core_profile.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 core_profile.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("CM0F0Profile")),
+                 "v2.77：CoreProfileCatalog 须注册 CM0F0Profile");
+    }
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/app/template_catalog.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 template_catalog.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("startsWith(QLatin1String(\"STM32F0\"), Qt::CaseInsensitive)")),
+                 "v2.77：familyTraitsFor 须把 STM32F0 归 f0 分支（防落回 F1 默认）");
+        QVERIFY2(code.contains(QStringLiteral("STM32F030R8Tx")),
+                 "v2.77：家族 key 反推须映射 f0 → STM32F030R8Tx 代表器件");
     }
 }
 
