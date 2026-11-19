@@ -244,6 +244,7 @@ private slots:
     void v275F7GuardSourcePatterns();            // v2.75：CM7/F7 落地（PWR CR1 VOS/新式 USART/cachel1）
     void v276H7GuardSourcePatterns();            // v2.76：CM7/H7 落地（PWR D3CR VOS0/PLL1 M-N-1 编码/D1-D2-D3CFGR/TXFE）
     void v277F0GuardSourcePatterns();            // v2.77：CM0/F0 落地（M0 无 VTOR/AHBENR/ISR-TDR/PLLMUL12/APB1FZ）
+    void v278G0GuardSourcePatterns();            // v2.78：CM0+/G0 落地（PLL M-1-N直-R-1/DBG 外设/TXE_TXFNF/APBENR1-2/IOPENR）
 
 private:
     QString repoRoot() const;
@@ -1393,6 +1394,63 @@ void TestLayering::v277F0GuardSourcePatterns()
                  "v2.77：familyTraitsFor 须把 STM32F0 归 f0 分支（防落回 F1 默认）");
         QVERIFY2(code.contains(QStringLiteral("STM32F030R8Tx")),
                  "v2.77：家族 key 反推须映射 f0 → STM32F030R8Tx 代表器件");
+    }
+}
+
+void TestLayering::v278G0GuardSourcePatterns()
+{
+    // 1) 时钟树：HSI 16 ÷1 ×8 ÷2 = 64M；PLL 编码三方向（M-1/N 直接值/R-1）；M0+ 写 VTOR
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/domain/cm0_g0_clock.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm0_g0_clock.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("RCC->PLLCFGR = RCC_PLLCFGR_PLLSRC_HSI")),
+                 "v2.78：G0 的 PLL 在 RCC_PLLCFGR（不是 F0 的 CFGR 一把梭、不是 H7 的 PLLCKSELR/PLL1DIVR）");
+        QVERIFY2(code.contains(QStringLiteral("(8u << RCC_PLLCFGR_PLLN_Pos)   /* N=8 → 写直接值 */")),
+                 "v2.78：G0 的 PLLN 写直接值（HAL 读回原值不 +1，与 H7 的 N-1 相反）");
+        QVERIFY2(code.contains(QStringLiteral("(0u << RCC_PLLCFGR_PLLM_Pos)"))
+                     && code.contains(QStringLiteral("(1u << RCC_PLLCFGR_PLLR_Pos)")),
+                 "v2.78：G0 的 PLLM/PLLR 是值-1 编码（HAL 读回 +1U）");
+        QVERIFY2(code.contains(QStringLiteral("FLASH->ACR = FLASH_ACR_PRFTEN | FLASH_ACR_LATENCY_2;")),
+                 "v2.78：G0 的 64MHz = 2WS（LATENCY 3 位）+ PRFTEN");
+        QVERIFY2(code.contains(QStringLiteral("SCB->VTOR = 0x08000000u;")),
+                 "v2.78：G0 是 M0+（core_cm0plus.h 有 VTOR 字段）——SystemInit 写 VTOR，与 F0 的 M0 相反");
+        QVERIFY2(code.contains(QStringLiteral("DBG->APBFZ1 |= DBG_APB_FZ1_DBG_WWDG_STOP | DBG_APB_FZ1_DBG_IWDG_STOP;")),
+                 "v2.78：G0 的调试外设叫 DBG（器件头里 DBGMCU_TypeDef 不存在），成员 APBFZ1 + 位宏带下划线");
+        QVERIFY2(!code.contains(QStringLiteral("DBGMCU->")),
+                 "v2.78：G0 不得写 DBGMCU->（器件头里根本没有该外设名）");
+    }
+    // 2) 串口：TXE_TXFNF 合并位 + APBENR1/2 + IOPENR + PPRE@12
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/domain/cm0_g0_uart.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm0_g0_uart.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("%1->ISR & USART_ISR_TXE_TXFNF")),
+                 "v2.78：G0 无裸 TXE 位宏——发送轮询位是合并位 TXE_TXFNF");
+        QVERIFY2(code.contains(QStringLiteral("RCC->%1 |= %2;"))
+                     && code.contains(QStringLiteral("%1->ISR & USART_ISR_TXE_TXFNF")),
+                 "v2.78：G0 的外设时钟行走 RCC->APBENR1/2（寄存器改名，位名在 uartPlans 方案行参数化）");
+        QVERIFY2(code.contains(QStringLiteral("RCC->IOPENR |= %1;")),
+                 "v2.78：G0 端口时钟在 IOPENR（Air001 同款，非 F0 的 AHBENR）");
+        QVERIFY2(code.contains(QStringLiteral("const uint32_t ppre = (RCC->CFGR >> 12) & 0x7u;")),
+                 "v2.78：G0 的 PPRE 在 CFGR 位 12..14（F0 是位 8..10）");
+    }
+    // 3) 档案注册与家族分支
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/domain/core_profile.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 core_profile.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("CM0G0Profile")),
+                 "v2.78：CoreProfileCatalog 须注册 CM0G0Profile");
+    }
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/app/template_catalog.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 template_catalog.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("startsWith(QLatin1String(\"STM32G0\"), Qt::CaseInsensitive)")),
+                 "v2.78：familyTraitsFor 须把 STM32G0 归 g0 分支（防落回 F1 默认）");
+        QVERIFY2(code.contains(QStringLiteral("STM32G071RBTx")),
+                 "v2.78：家族 key 反推须映射 g0 → STM32G071RBTx 代表器件");
     }
 }
 

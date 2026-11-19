@@ -201,6 +201,12 @@ if ($Test) {
             # 老结构 PLLSRC=0 + PLLMUL12）、FLASH 1 位 LATENCY=1WS + PRFTBE、
             # DBGMCU 成员 APB1FZ + 位宏 APB1_FZ_*；无 Cube 拆分资产，LL/HAL 不进编译门
             $RealPackF0 = Join-Path $SrcDir 'tools\Keil.STM32F0xx_DFP.2.1.1.pack'
+            # v2.78：G0 REG 组合真编译门——M0+（同 Air001 底子但一批真实差异：
+            # PLL RCC_PLLCFGR 的 M-1/N 直接值/R-1 编码、64 MHz=2WS、调试外设叫
+            # DBG（DBGMCU_TypeDef 不存在）、USART TXE_TXFNF、APBENR1/2、IOPENR）；
+            # 离线真编译 tools/g0_exp 已实锤（armv6S-M ELF 900B）；无 Cube 拆分资产，
+            # LL/HAL 不进编译门
+            $RealPackG0 = Join-Path $SrcDir 'tools\Keil.STM32G0xx_DFP.1.4.0.pack'
             $CubeDir = Join-Path $SrcDir 'tools\sdk\cube'
             # v2.46-B：基础集四套 + 勾选外设三套（spl 带 can/misc 随行、hal 带 tim_ex/rtc→pwr
             # 依赖、ll 带 ll_rtc 分频表）——外设导入的资产拷贝/conf 宏/链接依赖全走真编译器验
@@ -226,6 +232,9 @@ if ($Test) {
                 # v2.77：F0 REG 门——48 MHz 上限（HSI/2 ×12）+ 1WS；LED 用 A5
                 #（Nucleo-F030R8 用户 LED = PA5），M0 无 FPU soft
                 @{ id = 'reg-f0'; pack = $RealPackF0; cube = $null; peri = $null; dev = 'STM32F030R8Tx'; elf = 'stm32f030r8tx.elf'; syshdr = 'system_stm32f0xx.h'; led = 'A5' },
+                # v2.78：G0 REG 门——64 MHz 上限（HSI/1 ×8 ÷2）；LED 用 A5
+                #（Nucleo-G071RB 用户 LED = PA5），M0+ 无 FPU soft
+                @{ id = 'reg-g0'; pack = $RealPackG0; cube = $null; peri = $null; dev = 'STM32G071RBTx'; elf = 'stm32g071rbtx.elf'; syshdr = 'system_stm32g0xx.h'; led = 'A5' },
                 @{ id = 'll-f4';  pack = $RealPackF4; cube = $CubeDir; peri = $null; dev = 'STM32F407VE'; elf = 'stm32f407ve.elf'; syshdr = $null },
                 @{ id = 'hal-f4'; pack = $RealPackF4; cube = $CubeDir; peri = $null; dev = 'STM32F407VE'; elf = 'stm32f407ve.elf'; syshdr = $null },
                 @{ id = 'hal-peri-f4'; pack = $RealPackF4; cube = $CubeDir; peri = 'adc,spi,tim,rtc'; dev = 'STM32F407VE'; elf = 'stm32f407ve.elf'; syshdr = $null },
@@ -263,7 +272,7 @@ if ($Test) {
             foreach ($tpl in $Templates) {
                 # 标签 → 模板 id：hal-peri / hal-peri-f4 都用 hal 模板；
                 # m64-* 组合显式指定基模板（m64-f1→reg、m64-f4→hal）
-                $tplId = if ($tpl.base) { $tpl.base } else { ($tpl.id -replace '-peri(-f[24])?$', '') -replace '-(f[0247]|air001|h7)$', '' }
+                $tplId = if ($tpl.base) { $tpl.base } else { ($tpl.id -replace '-peri(-f[24])?$', '') -replace '-(f[0247]|g0|air001|h7)$', '' }
                 if (-not (Test-Path -LiteralPath $tpl.pack)) {
                     Write-Host ('[test] 跳过 ' + $tpl.id + ' 真编译：没有 pack ' + $tpl.pack) -ForegroundColor Yellow
                     continue
