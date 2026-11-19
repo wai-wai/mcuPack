@@ -72,6 +72,29 @@ bool isSafeCMakeDefine(const QString &raw)
     return true;
 }
 
+bool isSafeVendorFileName(const QString &raw)
+{
+    // 文件名（basename）会被拼进 CMakeLists 源清单与生成物落盘路径。恶意 pack
+    // 可用含引号 / 括号 / $ / 分号 / 换行 / 路径分隔符的名字断句注入 CMake，
+    // 或用 ../ 穿越目录。这里统一按 ASCII 文件名白名单拦死，与 D15 同口径。
+    if (raw.isEmpty() || raw.size() > 255)
+        return false;
+    if (raw == QLatin1String(".") || raw == QLatin1String(".."))
+        return false;
+    auto asciiChar = [](QChar c) {
+        const ushort u = c.unicode();
+        return (u >= QLatin1Char('0').unicode() && u <= QLatin1Char('9').unicode())
+               || (u >= QLatin1Char('a').unicode() && u <= QLatin1Char('z').unicode())
+               || (u >= QLatin1Char('A').unicode() && u <= QLatin1Char('Z').unicode())
+               || u == QLatin1Char('_').unicode() || u == QLatin1Char('.').unicode()
+               || u == QLatin1Char('+').unicode() || u == QLatin1Char('-').unicode();
+    };
+    for (const QChar c : raw)
+        if (!asciiChar(c))
+            return false;
+    return true;
+}
+
 bool isSafeCMakeDir(const QString &raw)
 {
     if (raw.isEmpty() || raw.size() > 1024)

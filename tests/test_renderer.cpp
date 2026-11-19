@@ -631,6 +631,18 @@ void TestRenderer::cmakeRejectsUserTokenInjection()
     QVERIFY(!ProjectRenderer::isSafeCMakeDir(
         QStringLiteral("x\"); message(FATAL_ERROR injected) #")));
     QVERIFY(!ProjectRenderer::isSafeCMakeDir(QStringLiteral("a\nb")));
+    // D3：pack 条目名 / vendor 文件名白名单——合法 ASCII 名放行，路径穿越 /
+    // CMake 元字符 / CJK / 空与超长一律拒绝（这些名字会拼进 add_executable）
+    QVERIFY(ProjectRenderer::isSafeVendorFileName(QStringLiteral("stm32f10x_adc.c")));
+    QVERIFY(ProjectRenderer::isSafeVendorFileName(QStringLiteral("stm32f4xx-hal+drv.h")));
+    QVERIFY(!ProjectRenderer::isSafeVendorFileName(QStringLiteral("../evil.c")));
+    QVERIFY(!ProjectRenderer::isSafeVendorFileName(
+        QStringLiteral("x.c);add_custom_command(TARGET p POST_BUILD COMMAND calc)#")));
+    QVERIFY(!ProjectRenderer::isSafeVendorFileName(QStringLiteral("a/b.c")));
+    QVERIFY(!ProjectRenderer::isSafeVendorFileName(QStringLiteral("a b.c")));
+    QVERIFY(!ProjectRenderer::isSafeVendorFileName(QStringLiteral("..")));
+    QVERIFY(!ProjectRenderer::isSafeVendorFileName(QStringLiteral("启动.c")));
+    QVERIFY(!ProjectRenderer::isSafeVendorFileName(QString()));
 
     const QStringList evilDefines = {
         QStringLiteral("BOOTLOADER"),

@@ -352,8 +352,11 @@ void PackDownloader::connectPart(Part &part, qint64 offset)
         }
         part.received += incoming;
         emit progress(offset + part.received, m_dualTotal);
-        if (part.file && part.file->write(part.reply->readAll()) < 0)
-            abortDual(QStringLiteral("无法写入分片文件"));
+        // D36：write() 返回实际写入字节数——部分写（磁盘临界）会返回 0<n<len，
+        // 旧代码只判 <0 会漏，产出半截分片。必须判齐全长。
+        const QByteArray chunk = part.reply->readAll();
+        if (part.file && part.file->write(chunk) != chunk.size())
+            abortDual(QStringLiteral("无法写入分片文件（磁盘空间不足？）"));
     });
     const int index = &part == &m_parts[0] ? 0 : 1;
     connect(reply, &QNetworkReply::finished, this, [this, index] { onPartFinished(index); });
@@ -453,9 +456,17 @@ bool PackDownloader::mergeParts()
     QSaveFile out(m_destPath);
     if (!out.open(QIODevice::WriteOnly))
         return false;
+    qint64 mergedTotal = 0;
     for (int i = 0; i < 2; ++i) {
         QFile in(QStringLiteral("%1.part%2").arg(m_destPath).arg(i));
         if (!in.open(QIODevice::ReadOnly)) {
+            out.cancelWriting();
+            return false;
+        }
+        // D36：分片大小必须等于声明长度——磁盘临界写出半截时 onPartFinished 的
+        // received 计数（来自 bytesAvailable）仍可能对上，只有读回落盘字节才见真相。
+        if (in.size() != m_parts[i].expected) {
+            in.close();
             out.cancelWriting();
             return false;
         }
@@ -466,7 +477,13 @@ bool PackDownloader::mergeParts()
                 out.cancelWriting();
                 return false;
             }
+            mergedTotal += block.size();
         }
+    }
+    // 合并总长再兜一层：两片之和必须等于全文件长度，否决截断 pack 冒充成功。
+    if (mergedTotal != m_dualTotal) {
+        out.cancelWriting();
+        return false;
     }
     if (!out.commit())
         return false;

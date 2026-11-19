@@ -231,6 +231,7 @@ private slots:
     void f5ProbeFallbackGuardSourcePatterns(); // D30 F5 探针兜底只扫 pyOCD + 短超时
     void debugViewsAutonomyGuardSourcePatterns(); // D32/D33 寄存器清单自治 + 格式 setData 闸门
     void partitionAdjustGuardSourcePatterns();    // D20/D21 分区调整 CMake 证据与摘源边界
+    void p3TailGuardSourcePatterns();            // D3/D5/D36 文件名白名单 + 单行块 fail-safe + 分片完整性
 
 private:
     QString repoRoot() const;
@@ -805,6 +806,50 @@ void TestLayering::partitionAdjustGuardSourcePatterns()
                  "D8：设置页必须有析构（每开一次选项框泄 5 个 tab 对象）");
         QVERIFY2(code.contains(QStringLiteral("delete m_pathsTab")),
                  "D8：析构必须逐个 delete 五个 tab");
+    }
+}
+
+void TestLayering::p3TailGuardSourcePatterns()
+{
+    // D3：pack 条目名白名单必须存在且调用点在拼进 add_executable 之前
+    {
+        QFile h(repoRoot() + QStringLiteral("/src/app/project_renderer.h"));
+        QVERIFY2(h.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 project_renderer.h");
+        QVERIFY2(QString::fromUtf8(h.readAll()).contains(
+                     QStringLiteral("bool isSafeVendorFileName(const QString &raw);")),
+                 "D3：必须声明 isSafeVendorFileName 文件名白名单");
+        QFile f(repoRoot() + QStringLiteral("/src/app/project_generator.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 project_generator.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("ProjectRenderer::isSafeVendorFileName(name)")),
+                 "D3：pack 条目名拼进生成物前必须过白名单");
+    }
+    // D5：单行 defines/include 块必须 fail-safe（build_upgrade_artifacts 单 target 场景）
+    {
+        QFile f(repoRoot()
+                + QStringLiteral("/src/app/use_cases/build_upgrade_artifacts.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
+                 "读不到 build_upgrade_artifacts.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("hasSingleLineBlock")),
+                 "D5：必须有单行块探测函数");
+        QVERIFY2(code.contains(QStringLiteral("本次升级放弃")),
+                 "D5：单行 include/defines 块必须 fail-safe 报错放弃");
+    }
+    // D36：分片写入必须判齐全长 + mergeParts 核验每片大小与合并总长
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/infra/net/pack_downloader.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 pack_downloader.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("part.file->write(chunk) != chunk.size()")),
+                 "D36：分片写入必须判 write 返回值 == 字节数（部分写也要拦）");
+        const int mergeAt = code.indexOf(QStringLiteral("bool PackDownloader::mergeParts()"));
+        QVERIFY2(mergeAt >= 0, "D36：找不到 mergeParts 定义");
+        const QString merge = code.mid(mergeAt);
+        QVERIFY2(merge.contains(QStringLiteral("in.size() != m_parts[i].expected")),
+                 "D36：mergeParts 必须核验每片落盘大小 == 声明长度");
+        QVERIFY2(merge.contains(QStringLiteral("mergedTotal != m_dualTotal")),
+                 "D36：mergeParts 必须核验合并总长 == 全文件长度");
     }
 }
 

@@ -521,6 +521,13 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
         confHeaders.removeDuplicates();
         for (const QString &entry : pack.filePaths()) {
             const QString name = QFileInfo(entry).fileName();
+            // D3：pack 条目名不可信——文件名会拼进 add_executable/落盘路径，
+            // 非法名（路径穿越 / CMake 元字符）直接跳过并记 warning，不进生成物。
+            if (!ProjectRenderer::isSafeVendorFileName(name)) {
+                res.warnings << QStringLiteral("pack 条目 %1 文件名不合法，已忽略")
+                                    .arg(entry.left(120));
+                continue;
+            }
             if (entry.startsWith(QLatin1String("Device/StdPeriph_Driver/src/"), Qt::CaseInsensitive)
                 && splSources.contains(name, Qt::CaseInsensitive)) {
                 const QByteArray data = pack.read(entry);
@@ -877,7 +884,8 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
     if (!useCubeHeader) {
     for (const QString &entry : pack.filePaths()) {
         if (entry.startsWith(QLatin1String("Device/Include/"), Qt::CaseInsensitive)
-            && entry.endsWith(QLatin1String(".h"), Qt::CaseInsensitive)) {
+            && entry.endsWith(QLatin1String(".h"), Qt::CaseInsensitive)
+            && ProjectRenderer::isSafeVendorFileName(QFileInfo(entry).fileName())) {
             headerEntries << entry;
         }
     }
@@ -889,6 +897,8 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
             if (!entry.endsWith(QLatin1String(".h"), Qt::CaseInsensitive))
                 continue;
             const QString name = QFileInfo(entry).fileName();
+            if (!ProjectRenderer::isSafeVendorFileName(name))
+                continue;   // D3：非法文件名不进生成物
             if (name.compare(headerName, Qt::CaseInsensitive) == 0) {
                 headerEntries << entry;   // 主头（分发头 stm32f4xx.h）
                 continue;

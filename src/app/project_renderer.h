@@ -113,6 +113,11 @@ bool isSafeCMakeDefine(const QString &raw);
 // 目录：拒绝换行、引号、美元、分号（可断句或展开的元字符），其余（含中文/空格）放行；
 // 渲染时统一走 cmakeQuotedString。
 bool isSafeCMakeDir(const QString &raw);
+// D3：pack 内 zip 条目名 / 拷贝到生成物的文件名白名单。这些名字会拼进
+// CMakeLists 的 add_executable（extraSources）与落盘路径（vendorFiles），
+// 必须拒绝路径穿越与可断句元字符。只接受 ASCII [A-Za-z0-9][A-Za-z0-9_.+-]*，
+// 长度上限，且不得为 "." / ".."。纯函数，生成器 / 测试共用。
+bool isSafeVendorFileName(const QString &raw);
 // CMake 引号内字符串转义（反斜杠 / 双引号 / $ / ;），用于 gccDir 与头目录。
 QString cmakeQuotedString(const QString &raw, bool escapeDollar = true);
 

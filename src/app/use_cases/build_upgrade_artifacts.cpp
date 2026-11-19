@@ -65,6 +65,18 @@ QStringList blockLines(const QString &text, const QString &marker)
     return result;
 }
 
+// D5：blockLines 遇到"marker 与 ')' 同行"的单行手写形式会返回空串，调用方若以
+// 空串判"没有该块"就会静默丢掉 defines/include 目录（器件宏/头目录消失且不提示）。
+// 这里单独探测单行形式，让 defines/include 也能按 add_executable 同口径 fail-safe。
+bool hasSingleLineBlock(const QString &text, const QString &marker)
+{
+    const QStringList lines = text.split(QLatin1Char('\n'));
+    for (const QString &line : lines)
+        if (line.contains(marker) && line.contains(QLatin1Char(')')))
+            return true;
+    return false;
+}
+
 QString crlf(const QJsonDocument &doc)
 {
     return QString::fromUtf8(doc.toJson(QJsonDocument::Indented))
@@ -173,11 +185,25 @@ UpgradeArtifactsResult buildUpgradeArtifacts(const QString &projectDir,
                                    "CMakeLists.txt 可能被手工改过，为避免丢失配置，本次升级放弃"));
     QStringList appExtraSources;
     for (const QString &line : exeBlock) {
-        if (!isFixedSource(line) && (line.endsWith(QLatin1String(".c"))
-                                     || line.endsWith(QLatin1String(".cpp"))
-                                     || line.startsWith(QLatin1String("${"))))
-            appExtraSources << line;
+        // D5：带引号源行（旧版手写 "src/xxx.c"）剥引号再判后缀，否则endsWith(".c")
+        // 落空、整行丢失；生成器标准输出不带引号，这一步对它是 no-op。
+        QString src = line.trimmed();
+        if (src.size() >= 2 && src.startsWith(QLatin1Char('"')) && src.endsWith(QLatin1Char('"')))
+            src = src.mid(1, src.size() - 2);
+        if (!isFixedSource(src) && (src.endsWith(QLatin1String(".c"))
+                                    || src.endsWith(QLatin1String(".cpp"))
+                                    || src.startsWith(QLatin1String("${"))))
+            appExtraSources << src;
     }
+
+    // D5：单行形式的 include/defines 块会让 blockLines 返回空串→头目录/器件宏静默消失。
+    // 原文含该块却单行写法时 fail-safe 放弃，不猜、不带病升级。
+    if (hasSingleLineBlock(cmakeText,
+                           QStringLiteral("target_include_directories(${PROJECT_NAME} PRIVATE"))
+        || hasSingleLineBlock(cmakeText,
+                              QStringLiteral("target_compile_definitions(${PROJECT_NAME} PRIVATE")))
+        return fail(QStringLiteral("CMakeLists.txt 的 include / defines 块是单行写法，"
+                                   "升级解析不出芯片配置，为避免丢失器件宏与头目录，本次升级放弃"));
 
     const QString prefix = QStringLiteral("${CMAKE_CURRENT_SOURCE_DIR}/");
     QStringList includeDirs;
