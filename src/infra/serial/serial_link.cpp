@@ -62,9 +62,24 @@ QSerialPortLink::QSerialPortLink(QObject *parent) : ISerialLink(parent)
             }
             m_reconnectTried = true;
             m_port->close();   // 直接落盘端口，open() 里再抬
-            if (open(m_portName, m_baudRate))
-                emit noticeOccurred(QStringLiteral("串口读写出错，已自动重连 %1 @%2")
-                                        .arg(m_portName).arg(m_baudRate));
+            // D35：不在 errorOccurred 槽内同步 close→open——QSerialPort 出错误信号时
+            // 内部状态机尚在处理，Windows 上立刻重开句柄偶发 AccessDenied。排到下一
+            // 事件循环 tick，让 Qt 先把错误路径收尾。
+            // D41：open() 成功会复位 m_reconnectTried（用户显式 open 语义），但这次是
+            // 错误恢复重连——重新置位，保证坏线只重连一次就报错关断，不会无限循环。
+            const QString port = m_portName;
+            const qint32 baud = m_baudRate;
+            QTimer::singleShot(0, this, [this, port, baud] {
+                if (!m_reconnecting)   // 期间可能被用户 close/析构，避免复活端口
+                    return;
+                m_reconnecting = false;
+                if (open(port, baud)) {
+                    m_reconnectTried = true;   // D41：重连成功也保持"已试过"
+                    emit noticeOccurred(QStringLiteral("串口读写出错，已自动重连 %1 @%2")
+                                            .arg(port).arg(baud));
+                }
+            });
+            m_reconnecting = true;
             return;   // 重连失败时 open() 已发错误消息与 stateChanged(false)
         }
         m_lastError = serialErrorText(err, m_port->errorString());
@@ -98,6 +113,8 @@ QSerialPortLink::~QSerialPortLink()
 
 bool QSerialPortLink::open(const QString &portName, qint32 baudRate)
 {
+    // D35：用户显式 open 撤销挂起的重连（关闭后立刻手动开，不让迟到回调覆盖）
+    m_reconnecting = false;
     if (m_port->isOpen())
         close();
     m_lastError.clear();
@@ -120,6 +137,7 @@ bool QSerialPortLink::open(const QString &portName, qint32 baudRate)
 
 void QSerialPortLink::close()
 {
+    m_reconnecting = false;   // D35：用户显式 close 撤销挂起的重连
     m_presenceTimer->stop();
     if (!m_port->isOpen())
         return;

@@ -611,6 +611,16 @@ void TestRenderer::rtTemplatesCarryRollbackAndAppApis()
     QVERIFY(boot.contains(QStringLiteral("mcupack_rt_bump_attempts();")));
     QVERIFY(boot.contains(QStringLiteral("mcupack_rt_save(other->name)")));
     QVERIFY(boot.contains(QStringLiteral("p->kind != MCUPACK_PARTITION_KIND_APP || p == app")));
+    // D16：boot_deinit 的时钟清零寄存器按家族条件化——F1 的 AHBENR vs
+    // F4 的 AHB1/2/3ENR（F4 CMSIS 无 AHBENR，写死会生成即编不过）
+    QVERIFY(boot.contains(QStringLiteral("RCC->AHBENR  = 0u;")));
+    QVERIFY(!boot.contains(QStringLiteral("RCC->AHB1ENR")));
+    const QString bootF4 = ProjectRenderer::bootMainSource(
+        QStringLiteral("stm32f4xx.h"), false, QStringLiteral("f4"));
+    QVERIFY(bootF4.contains(QStringLiteral("RCC->AHB1ENR = 0u;")));
+    QVERIFY(bootF4.contains(QStringLiteral("RCC->AHB2ENR = 0u;")));
+    QVERIFY(bootF4.contains(QStringLiteral("RCC->AHB3ENR = 0u;")));
+    QVERIFY(!bootF4.contains(QStringLiteral("RCC->AHBENR  = 0u;")));
 }
 
 void TestRenderer::cmakeRejectsUserTokenInjection()

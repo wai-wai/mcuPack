@@ -233,6 +233,7 @@ private slots:
     void partitionAdjustGuardSourcePatterns();    // D20/D21 分区调整 CMake 证据与摘源边界
     void p3TailGuardSourcePatterns();            // D3/D5/D36 文件名白名单 + 单行块 fail-safe + 分片完整性
     void p3FinalGuardSourcePatterns();           // D34/D40 dock 不自动弹出 + 输出缓冲帽
+    void p3LastGuardSourcePatterns();            // D16/D35/D41 F4 寄存器 + 串口重连时序
 
 private:
     QString repoRoot() const;
@@ -878,6 +879,33 @@ void TestLayering::p3FinalGuardSourcePatterns()
                  "D40：pumpOutput 必须调用 capPendingOutputBytes 给尾巴加帽");
         QVERIFY2(code.contains(QStringLiteral("buffer = buffer.last(maxBytes)")),
                  "D40：capPendingOutputBytes 必须保留尾部而非前缀");
+    }
+}
+
+void TestLayering::p3LastGuardSourcePatterns()
+{
+    // D35/D41：错误恢复重连必须排到下一 tick（不在 errorOccurred 槽内同步
+    // close→open），且成功重连后保持"已试过"标志，坏线不无限循环
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/infra/serial/serial_link.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 serial_link.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("QTimer::singleShot(0, this")),
+                 "D35：读写出错重连必须排到下一事件循环 tick");
+        QVERIFY2(code.contains(QStringLiteral("m_reconnectTried = true;   // D41")),
+                 "D41：重连成功必须保持已试过标志（open 会复位它）");
+        QVERIFY2(code.contains(QStringLiteral("m_reconnecting = false;   // D35")),
+                 "D35：用户显式 open/close 必须撤销挂起的重连");
+    }
+    // D16：boot_deinit 寄存器必须按家族条件化（F4 无 AHBENR）
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/app/project_renderer.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 project_renderer.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("familyKey == QLatin1String(\"f4\")")),
+                 "D16：boot_deinit 必须按家族条件化");
+        QVERIFY2(code.contains(QStringLiteral("RCC->AHB1ENR = 0u;")),
+                 "D16：F4 分支必须输出 AHB1ENR（F4 无 AHBENR）");
     }
 }
 

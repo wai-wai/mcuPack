@@ -86,6 +86,10 @@ private:
     QString m_portName;
     qint32 m_baudRate = 0;
     bool m_reconnectTried = false;
+    // D35：错误恢复重连排到下一事件循环 tick（不在 errorOccurred 槽内同步
+    // close→open）。此标志标记"有挂起的重连"，用户显式 open/close 时撤销，
+    // 避免迟到回调把用户刚关的端口又打开。
+    bool m_reconnecting = false;
 };
 
 } // namespace McuPack::Infra

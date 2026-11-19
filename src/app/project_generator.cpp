@@ -722,7 +722,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
     // include 不存在的文件，生成即编不过。
     QString mainSrc;
     if (bootActive && !multiTarget) {
-        mainSrc = ProjectRenderer::bootMainSource(runtimeHeader);
+        mainSrc = ProjectRenderer::bootMainSource(runtimeHeader, false, family.key);
     } else {
     switch (req.kind) {
     case TemplateKind::Reg:
@@ -823,7 +823,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
             req.cpp, req.gccDir);
         // boot 的 main 单独落 src/boot/main.c（C++ 变体随 mainExt，M49）
         files.append({QStringLiteral("src/boot/main.") + mainExt,
-                      ProjectRenderer::bootMainSource(runtimeHeader, req.cpp)});
+                      ProjectRenderer::bootMainSource(runtimeHeader, req.cpp, family.key)});
     } else {
         files.append({QStringLiteral("ld/") + ldName, ld});
         // v2.61 ⑥：分区工程的启动镜像槽名进编译定义（main.c 的 tick 打印带槽名）

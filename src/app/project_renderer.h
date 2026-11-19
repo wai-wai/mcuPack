@@ -104,7 +104,10 @@ QString partitionFlashF1Source(const QString &deviceHeader);
 // M68-②：boot 跳转样板（启动镜像 = Boot 分区时替换常规 main.c）：
 // 关中断 → 运行期表指定的 App 优先、回落第一个 App（M68-③）→ 校验初始 SP /
 // Reset 向量 → VTOR → 换栈跳转。cpp：C++ 变体注释随语言（M49）。
-QString bootMainSource(const QString &deviceHeader, bool cpp = false);
+// D16：familyKey（"f1"/"f4"）决定 boot_deinit 里外设时钟清零寄存器名——F1 只有
+// AHBENR，F4 是 AHB1ENR/AHB2ENR/AHB3ENR 三条。默认 f1 保持既有调用兼容。
+QString bootMainSource(const QString &deviceHeader, bool cpp = false,
+                       const QString &familyKey = QStringLiteral("f1"));
 
 // A10（2026-11-18）：用户宏 / 头目录直接进入 CMakeLists，必须在这里（唯一可信边界）
 // 拦住注入（如 `"); add_custom_command(...); #`）。纯函数，UI / 生成器 / 测试共用。

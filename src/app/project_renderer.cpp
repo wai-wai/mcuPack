@@ -1319,7 +1319,7 @@ QString partitionsTableSource(const Domain::PartitionLayout &layout)
 // 关中断 → 分区表找活动 App → 校验初始 SP / Reset 向量 → boot_deinit 清硬件
 // （停 SysTick/NVIC 全关/RCC 外设时钟全清/时钟树回复位，M70-④⑨）→ VTOR → 换栈跳转。
 // 双 App 的 active 切换与 CRC 校验随 M68-③ 的运行期分区表落地。
-QString bootMainSource(const QString &deviceHeader, bool cpp)
+QString bootMainSource(const QString &deviceHeader, bool cpp, const QString &familyKey)
 {
     QStringList out;
     out << QStringLiteral("/*");
@@ -1341,8 +1341,8 @@ QString bootMainSource(const QString &deviceHeader, bool cpp)
     out << QString();
     out << QStringLiteral("/* M70-④⑨：跳转前把 boot 开过的一切收干净——app 必须拿到「复位等价」状态，");
     out << QStringLiteral(" * 否则外设时钟/中断使能残留会让 app 一开中断就炸。");
-    out << QStringLiteral(" * 注意寄存器名当前按 F1（§5.6.2 生成器 F1 专用前置声明）；");
-    out << QStringLiteral(" * F4 的 AHB1ENR 差异随 F4 分区支持一起条件化。 */");
+    out << QStringLiteral(" * 寄存器名按家族条件化（D16）：F1 的 AHBENR / F4 的 AHB1/2/3ENR。");
+    out << QStringLiteral(" * F4 的完整时钟树复位仍待专项真机验证（PLLI2S/PLLSAI 等）。 */");
     out << QStringLiteral("static void boot_deinit(void)");
     out << QStringLiteral("{");
     out << QStringLiteral("    /* 1. 停系统滴答：不停的话 SysTick 会打进 app 的启动早期 */");
@@ -1361,7 +1361,16 @@ QString bootMainSource(const QString &deviceHeader, bool cpp)
     out << QStringLiteral("     * app 重新开时钟时拿到的是干净外设 */");
     out << QStringLiteral("    RCC->APB1ENR = 0u;");
     out << QStringLiteral("    RCC->APB2ENR = 0u;");
-    out << QStringLiteral("    RCC->AHBENR  = 0u;");
+    if (familyKey == QLatin1String("f4")) {
+        // D16：F4 没有 AHBENR（F1 才有），外设时钟分 AHB1/2/3 三条。
+        // 注意 F4 的时钟树复位（PLLI2S/PLLSAI 等）仍需专项真机验证，这里只纠正
+        // 「生成即编不过」的寄存器名——F4 分区工程此前会卡在 RCC->AHBENR 未定义。
+        out << QStringLiteral("    RCC->AHB1ENR = 0u;");
+        out << QStringLiteral("    RCC->AHB2ENR = 0u;");
+        out << QStringLiteral("    RCC->AHB3ENR = 0u;");
+    } else {
+        out << QStringLiteral("    RCC->AHBENR  = 0u;");
+    }
     out << QString();
     out << QStringLiteral("    /* 4. 时钟树回复位态（与实跑验证的参考工程序列对齐）：");
     out << QStringLiteral("     * 先显式开 HSI 等就绪（不假设 boot 用户代码没关它），切回 HSI 等");
