@@ -67,13 +67,18 @@ TemplatePage::TemplatePage(App::SettingsStore &settings, QWidget *parent)
     m_hse->addItem(QStringLiteral("25 MHz"), 25000000);
     m_hse->addItem(tr("自定义"), 0);
     int hseIndex = 0;
+    bool hseFound = false;
     for (int i = 0; i < m_hse->count(); ++i) {
         if (m_hse->itemData(i).toUInt() == m_defaultHse) {
             hseIndex = i;
+            hseFound = true;
             break;
         }
     }
-    if (m_hse->itemData(hseIndex).toUInt() == 0 && m_defaultHse != 0)
+    // D61：默认频率不在预设档（如 9MHz）时循环不命中，hseIndex 停在 0（8MHz）
+    // 且下方旧判断（itemData(0)==0）不成立 → 静默显示 8MHz、自定义值被吞。
+    // 未命中任何档且频率非 0 时直接落“自定义”档，让 spinbox 显出真实值。
+    if (!hseFound && m_defaultHse != 0)
         hseIndex = m_hse->count() - 1;   // 落到“自定义”
     m_hse->setCurrentIndex(hseIndex);
 

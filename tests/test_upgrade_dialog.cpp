@@ -291,11 +291,9 @@ void TestUpgradeDialog::addPartitionAutoRefreshesPreviewAndApply()
     QVERIFY(page->addPartition(McuPack::Domain::PartitionKind::Param));
     QCOMPARE(table->rowCount(), 4);
 
-    // 防抖 150ms 后预览必须自动重算（不点「刷新预览」）
-    QTest::qWait(400);
-    const QString text = preview->toPlainText();
-    QVERIFY2(text.contains(QStringLiteral("PARAM")),
-             qPrintable(QStringLiteral("预览应含 PARAM，实际：%1").arg(text.left(200))));
+    // D82：防抖 150ms 后预览必须自动重算（不点「刷新预览」）。
+    // 改轮询取代固定墙钟等待——慢机器上固定 400ms 不够会假红，快机器上白等。
+    QTRY_VERIFY_WITH_TIMEOUT(preview->toPlainText().contains(QStringLiteral("PARAM")), 3000);
     QVERIFY2(applyBtn->isEnabled(),
              qPrintable(QStringLiteral("布局变化后 apply 应保持可用，状态行：")));
 }

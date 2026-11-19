@@ -223,6 +223,11 @@ QString SerialPaneWidget::timestampPrefix() const
 void SerialPaneWidget::queueChunk(const QByteArray &data)
 {
     m_pending += data;
+    // D71：HEX 模式无行边界，flushPending 会整批 renderHex——持续数据流反复
+    // restart 攒批定时器期间 m_pending 可无界增长，单次渲染数 MB 长卡顿。
+    // HEX 丢最旧字节不破坏行结构，按 kMaxPending 保尾（与文本无换行流同口径）。
+    if (m_modeCombo->currentData() == QLatin1String("hex") && m_pending.size() > kMaxPending)
+        m_pending = m_pending.right(kMaxPending);
     // 已在攒批窗口内则顺延（持续到流不断重启定时器，攒成大批一次画）
     m_flushTimer->start();
 }
@@ -233,6 +238,9 @@ void SerialPaneWidget::flushPending()
         return;
     if (m_modeCombo->currentData() == QLatin1String("hex")) {
         // 二进制流没有行边界：整批直接 hex 渲染，不走行缓冲
+        // D71：防御性保尾——模式切到 HEX 前攒的文本缓冲可能已超大，避免单次渲染卡顿
+        if (m_pending.size() > kMaxPending)
+            m_pending = m_pending.right(kMaxPending);
         renderHex(m_pending);
         m_pending.clear();
         return;

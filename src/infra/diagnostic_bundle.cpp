@@ -8,12 +8,15 @@
 #include <QBuffer>
 #include <QDateTime>
 #include <QRegularExpression>
+#include <QSet>
 
 namespace McuPack::Infra {
 
 namespace {
 
 // zip 内路径白名单：仅相对路径、正斜杠分段、每段非空且不是 . / ..、不含控制字符。
+// D75：额外拒绝盘符绝对路径（"C:/foo" 首段 "C:" 非空非 .. 会误过白名单）——
+// 这类条目名解包到 Windows 上会被当作绝对路径落盘，是 zip-slip 的一种。
 bool safeArchivePath(const QString &path)
 {
     if (path.isEmpty() || path.startsWith(QLatin1Char('/')) || path.contains(QLatin1Char('\\')))
@@ -24,8 +27,13 @@ bool safeArchivePath(const QString &path)
             return false;
     }
     const QStringList segs = path.split(QLatin1Char('/'), Qt::KeepEmptyParts);
-    for (const QString &s : segs) {
+    for (int i = 0; i < segs.size(); ++i) {
+        const QString &s = segs.at(i);
         if (s.isEmpty() || s == QLatin1String(".") || s == QLatin1String(".."))
+            return false;
+        // 首段以 "C:" / "d:" 开头（单字母 + 冒号）= 盘符绝对路径，拒绝。
+        // 覆盖 "C:/foo"（首段恰为 "C:"）与 "d:evil.txt"（盘符紧接文件名）两种形态。
+        if (i == 0 && s.size() >= 2 && s.at(0).isLetter() && s.at(1) == QLatin1Char(':'))
             return false;
     }
     return true;
@@ -98,12 +106,20 @@ DiagnosticBundleResult buildDiagnosticBundle(const QVector<DiagnosticFile> &file
     DiagnosticBundleResult r;
 
     // 1. 先全量校验路径（有任何非法项就整包拒绝，不写半个包）
+    // D75：同时查重复条目名——QZipWriter 同名 addFile 会覆盖前一个，manifest
+    // 却按 files 全量列条目，导致清单与 zip 实际内容不符；整包拒绝更明确。
+    QSet<QString> seen;
     for (const DiagnosticFile &f : files) {
         if (!safeArchivePath(f.archivePath)) {
             r.error = QStringLiteral("诊断包条目路径非法（需相对路径、正斜杠、无 ..）：%1")
                           .arg(f.archivePath);
             return r;
         }
+        if (seen.contains(f.archivePath)) {
+            r.error = QStringLiteral("诊断包条目名重复：%1").arg(f.archivePath);
+            return r;
+        }
+        seen.insert(f.archivePath);
     }
     const QString manifestName = QStringLiteral("manifest.txt");
     for (const DiagnosticFile &f : files) {

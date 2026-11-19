@@ -41,7 +41,10 @@ struct RtRecordView
     quint32 attempts = 0;
 };
 
-// 解码一个槽（≥40 字节，只看前 40）：magic/version/CRC 任一关不过返回 nullopt
+// 解码一个记录槽：须传完整 48 字节（RtRecordSize，CRC 字段在第 40..43 字节），
+// 少于 48 直接 nullopt；magic/version/CRC 任一关不过也返回 nullopt。
+// D76：旧注释声称仅看前 40 字节，与实现（size < 48 即拒、get32(40) 读 CRC）矛盾，
+// 按旧口径传 40B 会全槽误判无效并触发重写槽 0——调用方务必传整槽。
 std::optional<RtRecordView> decodeRtRecord(const QByteArray &slotBytes);
 
 struct RtSlotChoice

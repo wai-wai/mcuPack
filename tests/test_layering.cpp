@@ -237,6 +237,7 @@ private slots:
     void p3RemainingGuardSourcePatterns();       // D10/D44/D49 kit BC + vcvars 报错 + i18n 变体拒绝
     void p3LastTwoGuardSourcePatterns();         // D39/D43 supervisor 解耦 + pack 兜底有界
     void p4FirstBatchGuardSourcePatterns();      // D51/D56/D57/D58/D64/D77 P4 首批量
+    void p4SecondBatchGuardSourcePatterns();     // D61/D71/D74/D75/D76/D82 P4 第二批
 
 private:
     QString repoRoot() const;
@@ -1039,6 +1040,67 @@ void TestLayering::p4FirstBatchGuardSourcePatterns()
         const QString code = QString::fromUtf8(f.readAll());
         QVERIFY2(code.contains(QStringLiteral("declared == 0")),
                  "D77：声明 0 字节的合法条目必须直接返回空数组");
+    }
+}
+
+void TestLayering::p4SecondBatchGuardSourcePatterns()
+{
+    // D75：诊断包路径白名单须拒绝盘符绝对路径 + 重复条目名
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/infra/diagnostic_bundle.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 diagnostic_bundle.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("s.at(1) == QLatin1Char(':')")),
+                 "D75：必须拒绝盘符绝对路径（C:/foo、d:evil）");
+        QVERIFY2(code.contains(QStringLiteral("seen.contains(f.archivePath)")),
+                 "D75：必须拒绝重复条目名");
+    }
+    // D61：HSE 未命中预设档须落“自定义”，不是留在 8MHz
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/ui/wizard/template_page.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 template_page.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("bool hseFound = false")),
+                 "D61：必须记录是否命中预设档");
+        QVERIFY2(code.contains(QStringLiteral("if (!hseFound && m_defaultHse != 0)")),
+                 "D61：未命中且非 0 必须落自定义档");
+    }
+    // D71：HEX 模式攒批缓冲必须保尾，不得无界增长
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/ide/serial_pane/serial_pane.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 serial_pane.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("m_pending.size() > kMaxPending")),
+                 "D71：HEX 攒批必须按 kMaxPending 保尾");
+    }
+    // D74：J-Link 临时脚本两条早退路径须清理
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/infra/probe/probe_detector.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 probe_detector.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        // 早退路径至少两处 remove（exe 空 / exe 不存在）+ 正常路径一处 = 3
+        QVERIFY2(code.count(QStringLiteral("QFile::remove(scriptPath)")) >= 3,
+                 "D74：两条早退 + 正常路径都须清理脚本");
+    }
+    // D82：固定 qWait(400) 须改轮询
+    {
+        QFile f(repoRoot() + QStringLiteral("/tests/test_upgrade_dialog.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 test_upgrade_dialog.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("QTRY_VERIFY_WITH_TIMEOUT")),
+                 "D82：预览自动刷新须改轮询而非固定等待");
+        QVERIFY2(!code.contains(QStringLiteral("QTest::qWait(400)")),
+                 "D82：不得再留 qWait(400) 固定等待调用");
+    }
+    // D76：rt_table 注释须与实现一致（≥48），不再说 ≥40
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/domain/rt_table.h"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 rt_table.h");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("完整 48 字节")),
+                 "D76：注释须写明完整 48 字节");
+        QVERIFY2(code.contains(QStringLiteral("D76")),
+                 "D76：须就地留注释说明按 40B 传会被误判");
     }
 }
 

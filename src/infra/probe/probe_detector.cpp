@@ -438,6 +438,9 @@ ProbeScanResult ProbeDetector::scan(const ProbeBackend &backend) const
     }
 
     if (b.exe.isEmpty()) {
+        // D74：早退也须清理上面已写出的 J-Link 脚本，避免每次扫描残留 *.jlink
+        if (!scriptPath.isEmpty())
+            QFile::remove(scriptPath);
         ProbeScanResult r;
         r.kind = b.kind;
         r.error = QStringLiteral("未配置可执行文件");
@@ -448,6 +451,8 @@ ProbeScanResult ProbeDetector::scan(const ProbeBackend &backend) const
     const bool hasDirPart = b.exe.contains(QLatin1Char('/'))
                             || b.exe.contains(QLatin1Char('\\'));
     if (hasDirPart && !QFileInfo::exists(b.exe)) {
+        if (!scriptPath.isEmpty())
+            QFile::remove(scriptPath);
         ProbeScanResult r;
         r.kind = b.kind;
         r.error = QStringLiteral("未找到 %1").arg(b.exe);

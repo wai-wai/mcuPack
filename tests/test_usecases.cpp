@@ -1300,6 +1300,10 @@ void TestUseCases::diagnosticBundleRejectsUnsafePaths()
         {{QStringLiteral("a\\b.txt"), "x"}},
         {{QStringLiteral("a/../b.txt"), "x"}},
         {{QStringLiteral("manifest.txt"), "x"}},  // 保留名不可占用
+        {{QStringLiteral("C:/evil.txt"), "x"}},   // D75：盘符绝对路径
+        {{QStringLiteral("d:evil.txt"), "x"}},    // D75：盘符无斜杠形态
+        // D75：重复条目名（QZipWriter 会覆盖，manifest 与内容不符）
+        {{QStringLiteral("a.txt"), "x"}, {QStringLiteral("a.txt"), "y"}},
     };
     for (const auto &files : badSets) {
         const Infra::DiagnosticBundleResult r =

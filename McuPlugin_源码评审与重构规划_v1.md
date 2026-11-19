@@ -395,7 +395,8 @@
 | D58 | extractVersion 宽松正则可抓输出中日期样式数字 | `tool_catalog.cpp:119-124` | **已修复（2026-11-19）**：改 globalMatch 逐候选，跳过 4 位年份开头（19xx/20xx）的日期样式；test_toolcenter +2 断言（"built 2024.03.15"→空、日期+真版本→取真版本） |
 | D59 | 删除兜底 QFile::remove 与"挪 .bak 备份"注释承诺相悖（两套删除语义不一致） | `adjust_partitions.cpp:674-677` |
 | D60 | m_received 跨 attempt 不复位：双连失败回退单连后带着陈旧累计值提前 abort | `pack_downloader.cpp:139,344`（对照 :189） | **已修复（2026-11-18）**：startAttempt 复位 `m_received=0`（progress 是每 reply 累计，重试/回退新 reply 从 0 计，readyRead 先于 progress 时陈旧值误触 sizeCap）；retrySingleAfterDual 直调 singleAttempt 的路径同补；test_layering 护栏 |
-| D61 | template_page 默认 HSE 不在预设档位时静默落 8 MHz（如 9MHz 设置显示 8 且不自知） | `template_page.cpp:69-78` |
+| D61 | template_page 默认 HSE 不在预设档位时静默落 8 MHz（如 9MHz 设置显示 8 且不自知） | `template_page.cpp:69-78` | **已修复（2026-11-19）**：循环加 `hseFound`，未命中预设档且频率非 0 时落「自定义」档（不再停在 8MHz），spinbox 显真实值；test_layering 护栏 |
+
 | D62 | 分区首行上移/末行下移静默无反馈（与黄字提示口径不一致） | `partition_page.cpp:183-185,193-195` |
 | D63 | loadLayout 对分区大小 KB 整除截断，512B 粒度存档被静默缩界（待验证） | `partition_page.cpp:677-678` | **已修复（2026-11-18）**：loadLayout 记录非整 KB 分区名（`m_nonKbPartitions`），refreshState 状态行黄字明示「已按 KB 取整显示——保存将缩界」并照发 completeChanged；用户主动改大小即清警告；test_layering 护栏 |
 | D64 | 完成计数硬编码 `tools.size()-1`，目录条目增删后分母错 | `tool_center_dialog.cpp:163-165` | **已修复（2026-11-19）**：循环内 `++apiCandidates`（repo 非空且非离线才走 API），完成文案分母改 apiCandidates；test_layering 护栏 |
@@ -405,20 +406,27 @@
 | D68 | SetupLog::write 打不开文件静默 return（事后分析唯一证据源无失败上报）；多实例 append 非原子行交错 | `setup_log.cpp:40-51` |
 | D69 | ensureBreakpointArmScript 每会话 WriteOnly\|Truncate 非原子覆写 bp_watch.py，gdb 正在 source 时可读半截（竞态窗口极小） | `mcurunconfigurationfactory.cpp:133-146` |
 | D70 | 四处 `singleShot(0, bc, [this]{...})` receiver 是 bc 但捕获工厂 this，shutdown 顺序无保证（窗口极窄，待验证） | `mcurunconfigurationfactory.cpp:192,217,224,227` |
-| D71 | queueChunk HEX 模式 m_pending 无上限，断点风暴期间数 MB 单次渲染长卡顿 | `serial_pane.cpp:222-240,267-284` |
+| D71 | queueChunk HEX 模式 m_pending 无上限，断点风暴期间数 MB 单次渲染长卡顿 | `serial_pane.cpp:222-240,267-284` | **已修复（2026-11-19）**：queueChunk 对 HEX 模式按 kMaxPending 保尾（丢最旧字节不破坏行结构），flushPending HEX 分支再加防御性保尾（覆盖模式切换前攒的大缓冲）；test_layering 护栏 |
+
 | D72 | setOverrideCursor 与 restore 分别在任务启动/finished lambda，异常卸载路径全局忙光标卡死；runSelfCheck 解引用 *m_settings 前判空口径不一 | `menu_actions.cpp:267-288,307-328,264` |
 | D73 | header_irqs 裸 `defined X`（无括号）判非法 → 整支按 false（待验证：目标器件头是否存在该风格） | `header_irqs.cpp:100-132` |
-| D74 | probe_detector J-Link 临时脚本两条早退路径不删除（每次扫描残留 *.jlink） | `probe_detector.cpp:423-455` |
-| D75 | diagnostic_bundle safeArchivePath 放行盘符绝对路径（`C:/foo` 拆段通过）+ 条目名可重复 | `diagnostic_bundle.cpp:17-32,101-114` |
-| D76 | rt_table.h 注释"≥40 只看前 40"与实现"必须 ≥48"矛盾；按文档传 40B 切片全槽判无效静默重写槽 0（待验证：调用方是否都传 48+） | `rt_table.h:44-45` vs `rt_table.cpp:42` |
+| D74 | probe_detector J-Link 临时脚本两条早退路径不删除（每次扫描残留 *.jlink） | `probe_detector.cpp:423-455` | **已修复（2026-11-19）**：exe 为空 / 带路径 exe 不存在两条早退 return 前补 `QFile::remove(scriptPath)`（与正常路径共 3 处）；脚本创建失败路径 open 未成功不落文件不处理；test_layering 护栏 |
+
+| D75 | diagnostic_bundle safeArchivePath 放行盘符绝对路径（`C:/foo` 拆段通过）+ 条目名可重复 | `diagnostic_bundle.cpp:17-32,101-114` | **已修复（2026-11-19）**：首段「单字母+冒号」判盘符绝对路径拒绝（覆盖 C:/foo 与 d:evil）；buildDiagnosticBundle 加 QSet 重复条目名检测（QZipWriter 同名覆盖会让 manifest 与内容不符）；test_usecases +3 用例，test_layering 护栏 |
+
+| D76 | rt_table.h 注释"≥40 只看前 40"与实现"必须 ≥48"矛盾；按文档传 40B 切片全槽判无效静默重写槽 0（待验证：调用方是否都传 48+） | `rt_table.h:44-45` vs `rt_table.cpp:42` | **已修复（2026-11-19）**：核实调用方 ota_slots.cpp:68-69 传整槽、test_domain 亦用整槽→注释改「须传完整 48 字节（CRC 在第 40..43）」，删误导性 ≥40 口径；test_layering 护栏 |
+
 | D77 | pack_archive 0 字节 zip 条目被判"解不开"走外部工具兜底后报错 | `pack_archive.cpp:121-136` | **已修复（2026-11-19）**：条目在、declared==0 直接返回空数组（合法空文件），不走 QZipReader 解不开兜底；复用 :113 已有 declared 变量；test_layering 护栏 |
 | D78 | test_upgrade_dialog 之外：test_debugserver processExists 超时返 true 用于反向断言可假失败（误导指向回收逻辑） | `tests/test_debugserver.cpp:79-80,334` |
 | D79 | `ENVIRONMENT_MODIFICATION` 测试属性需 CMake ≥3.22，工程下限 3.20（待验证：实际用 QtC 新版 CMake 不触发） | `tests/CMakeLists.txt:135-136` vs 顶层 `:1` |
 | D80 | CI 门禁只挂 master push，无 PR/分支触发，坏提交直达 master 才红 | `.workflow/MasterPipeline.yml:21-25` |
 | D81 | CI script 用 cmd 专属语法（setlocal/%VAR%/errorlevel），runner 默认 shell 若为 PowerShell 整段失效（待验证：hostGroupID 未接入） | `.workflow/MasterPipeline.yml:55-58` |
-| D82 | test_upgrade_dialog 150ms 防抖后固定 qWait(400) 验自动刷新，无轮询上界保证（与 D50 同属固定等待假红族） | `tests/test_upgrade_dialog.cpp:281` |
+| D82 | test_upgrade_dialog 150ms 防抖后固定 qWait(400) 验自动刷新，无轮询上界保证（与 D50 同属固定等待假红族） | `tests/test_upgrade_dialog.cpp:281` | **已修复（2026-11-19）**：改 `QTRY_VERIFY_WITH_TIMEOUT(preview 含 PARAM, 3000)` 轮询，消除固定等待假红（对齐 D50/D47 口径）；test_layering 护栏 |
+
 
 **计数（清单 D，2026-11-18 全量）**：82 条 = P1×1（D1）+ P2×12（D2~D13）+ P3×37（D14~D50）+ P4×32（D51~D82）。其中「待验证」14 条：D10/D13/D17/D18/D25/D27/D35/D39/D63/D70/D73/D76/D79/D81。**建议处置序**：D1（P1）→ 亲验 P2（D6/D7/D9/D11）→ 其余 P2 → P3 按模块顺手 → P4 触达即修。D36/D37/D38 同属下载链路可一并改；D31/D32/D33/D34 同属 debug_views/peripherals 面板可一并改；D47/D50/D78/D82 同属固定等待 flaky 族可一并治理。
+
+**P4 进度（2026-11-19）**：已闭环 15/32 = 早批 3（D60/D63/D67）+ 首批 6（D51/D56/D57/D58/D64/D77）+ 第二批 6（D61/D71/D74/D75/D76/D82）。剩余 17 条：D52/D53/D54/D55/D59/D62/D65/D66/D68/D69/D70/D72/D73/D78/D79/D80/D81。第二批审核判定：D52 疑不成立（F1xx/F4xx 后缀等长、remove 长度相同，且死代码）；D78 超时返 true 是有意保守设计不改；D79/D80/D81 属 CI/配置层待策略确认；D53/D54/D55/D59/D62/D65/D66/D68/D69/D70/D72/D73 为次要增量或窄窗口观察项。
 
 ---
 
