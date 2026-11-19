@@ -407,12 +407,12 @@
 | D66 | serial_pane.h:48 "拥有权归本 widget"注释与实际（link 归插件）矛盾，shutdown 后 widget 的 m_link 悬空窗口 | `serial_pane.h:48` + `serial_pane.cpp:32-184` + `mcupackplugin.cpp:99-107` | **已修复（2026-11-19）**：核实析构顺序 pane→link 正确，但 widget 归 IDE 持有可晚于 link 销毁→真悬空。改：注释更正（借用非拥有）+ widget 加 detachLink()（断开信号+置空）+ SerialPane 析构调 detachLink + 三处直接调用判空（close/open/availablePortNames）；test_layering 护栏 |
 
 | D67 | debug_views hideTimer 计数裸 `new int(0)` 无人释放，每次 F5 泄 4 字节 | `debug_views.cpp:476-481` | **已修复（2026-11-18）**：计数改挂 hideTimer 动态属性（timer 有父对象随会话销毁，生命周期一致），删裸 new；test_layering 护栏 |
-| D68 | SetupLog::write 打不开文件静默 return（事后分析唯一证据源无失败上报）；多实例 append 非原子行交错 | `setup_log.cpp:40-51` |
-| D69 | ensureBreakpointArmScript 每会话 WriteOnly\|Truncate 非原子覆写 bp_watch.py，gdb 正在 source 时可读半截（竞态窗口极小） | `mcurunconfigurationfactory.cpp:133-146` |
-| D70 | 四处 `singleShot(0, bc, [this]{...})` receiver 是 bc 但捕获工厂 this，shutdown 顺序无保证（窗口极窄，待验证） | `mcurunconfigurationfactory.cpp:192,217,224,227` |
+| D68 | SetupLog::write 打不开文件静默 return（事后分析唯一证据源无失败上报）；多实例 append 非原子行交错 | `setup_log.cpp:40-51` | ⏸ 2026-11-19 源码级核实不改：setup_log.h 契约「仅 UI 线程、天然单线程、不加锁」，多实例交错不成立；诊断日志写失败静默是为不阻塞向导主流程，符合辅助日志定位；强加上报反会弹窗干扰 |
+| D69 | ensureBreakpointArmScript 每会话 WriteOnly\|Truncate 非原子覆写 bp_watch.py，gdb 正在 source 时可读半截（竞态窗口极小） | `mcurunconfigurationfactory.cpp:133-146` | ⏸ 2026-11-19 源码级核实不改：调用点 :616 在 applyPyOcdDebugger 中同步写盘，写完才 setCommandsAfterConnect 启动 gdb→source，两者无重叠窗口；脚本内容是常量幂等。QSaveFile 原子替换可行但无实际问题 |
+| D70 | 四处 `singleShot(0, bc, [this]{...})` receiver 是 bc 但捕获工厂 this，shutdown 顺序无保证（窗口极窄，待验证） | `mcurunconfigurationfactory.cpp:192,217,224,227` | ⏸ 2026-11-19 源码级核实不改：四处外层 connect 的 context 均为工厂 this（192/217/224 在 context=this 的 lambda 内、227 在同保护函数内），工厂销毁→自动断开不再排定时器；receiver=bc，bc 销毁→定时器自动取消；0ms 下一 tick 即触发，shutdown 为 SynchronousShutdown（事件循环停后才 delete 工厂）无残留窗口。双向已覆盖，QPointer 收益近零 |
 | D71 | queueChunk HEX 模式 m_pending 无上限，断点风暴期间数 MB 单次渲染长卡顿 | `serial_pane.cpp:222-240,267-284` | **已修复（2026-11-19）**：queueChunk 对 HEX 模式按 kMaxPending 保尾（丢最旧字节不破坏行结构），flushPending HEX 分支再加防御性保尾（覆盖模式切换前攒的大缓冲）；test_layering 护栏 |
 
-| D72 | setOverrideCursor 与 restore 分别在任务启动/finished lambda，异常卸载路径全局忙光标卡死；runSelfCheck 解引用 *m_settings 前判空口径不一 | `menu_actions.cpp:267-288,307-328,264` |
+| D72 | setOverrideCursor 与 restore 分别在任务启动/finished lambda，异常卸载路径全局忙光标卡死；runSelfCheck 解引用 *m_settings 前判空口径不一 | `menu_actions.cpp:267-288,307-328,264` | ⏸ 2026-11-19 源码级核实不改：m_settings 在 McuPackPlugin::initialize new 为插件子对象（:126→:156 传入），实际非空，判空差异是风格非缺陷；restoreOverrideCursor 在 finished lambda，stopThread 有界等待后 terminate 仍发 finished（QThread 保证），光标可恢复；异常路径跨异步 RAII 复杂、风险大于收益 |
 | D73 | header_irqs 裸 `defined X`（无括号）判非法 → 整支按 false（待验证：目标器件头是否存在该风格） | `header_irqs.cpp:100-132` | ⏸ 2026-11-19 核实不改：CMSIS/ST 器件头（含本仓 f1StyleHeader 样本与 vendor 资产）`#if defined(...)` 均为带括号风格，裸 `defined X` 无实际样本；表达式解析器改动回归风险大于收益，保留现状；若将来遇到裸风格再按 `defined` 后可选括号扩展 |
 | D74 | probe_detector J-Link 临时脚本两条早退路径不删除（每次扫描残留 *.jlink） | `probe_detector.cpp:423-455` | **已修复（2026-11-19）**：exe 为空 / 带路径 exe 不存在两条早退 return 前补 `QFile::remove(scriptPath)`（与正常路径共 3 处）；脚本创建失败路径 open 未成功不落文件不处理；test_layering 护栏 |
 
@@ -430,7 +430,9 @@
 
 **计数（清单 D，2026-11-18 全量）**：82 条 = P1×1（D1）+ P2×12（D2~D13）+ P3×37（D14~D50）+ P4×32（D51~D82）。其中「待验证」14 条：D10/D13/D17/D18/D25/D27/D35/D39/D63/D70/D73/D76/D79/D81。**建议处置序**：D1（P1）→ 亲验 P2（D6/D7/D9/D11）→ 其余 P2 → P3 按模块顺手 → P4 触达即修。D36/D37/D38 同属下载链路可一并改；D31/D32/D33/D34 同属 debug_views/peripherals 面板可一并改；D47/D50/D78/D82 同属固定等待 flaky 族可一并治理。
 
-**P4 进度（2026-11-19）**：已闭环 21/32 = 早批 3（D60/D63/D67）+ 首批 6（D51/D56/D57/D58/D64/D77）+ 第二批 6（D61/D71/D74/D75/D76/D82）+ 第三批 B 组 4（D53/D59/D62/D66）+ 第四批 2（D54/D55）。剩余 11 条：D52/D65/D68/D69/D70/D72/D73/D78/D79/D80/D81。核实判定不改：D52 疑不成立（F1xx/F4xx 后缀等长、remove 长度相同，死代码）；D65 开头清空 + 结尾选中是两种语义非冗余；D73 CMSIS/ST 头均为带括号 defined 风格、裸风格无样本；D78 超时返 true 是有意保守设计。待策略确认：D79/D80/D81（CI/配置层）。窄窗口/低优先观察项：D68/D69/D70/D72（竞态/异常路径、窗口极窄，静态难确证）。
+**P4 进度（2026-11-19）**：已闭环 21/32 = 早批 3（D60/D63/D67）+ 首批 6（D51/D56/D57/D58/D64/D77）+ 第二批 6（D61/D71/D74/D75/D76/D82）+ 第三批 B 组 4（D53/D59/D62/D66）+ 第四批 2（D54/D55）。剩余 11 条已全部完成判定，**无剩余可静态闭环项**：
+- **核实不改（8 条）**：D52（F1xx/F4xx 后缀等长、死代码）；D65（开头清空+结尾选中两种语义非冗余）；D68（单线程契约下无交错、日志静默是防阻塞）；D69（写入先于 gdb source 无重叠窗口、内容幂等）；D70（外层 connect context=工厂 + receiver=bc 双向覆盖，SynchronousShutdown 无残留窗口）；D72（m_settings 实际非空、terminate 仍发 finished 光标可恢复）；D73（CMSIS/ST 头均带括号 defined）；D78（超时返 true 有意保守设计）。以上均有源码级证据，改动风险大于收益。
+- **待策略确认（3 条）**：D79（CMake 下限 3.20 vs ENVIRONMENT_MODIFICATION 需 3.22）、D80（CI 仅 master push 触发）、D81（CI script cmd 语法与 runner shell 匹配）——均属 CI/配置层，需用户拍板触发策略与下限，不擅自改。
 
 ---
 
