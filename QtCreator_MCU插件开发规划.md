@@ -699,7 +699,7 @@ project/
 | CM3 | STM32F1 | ✅ 2.4.0 | ✅ | ✅ cm3-f1 | **全量基线**（四模板 + 外设目录 20 项 + 真机验收） |
 | CM3 | STM32F2 | ✅ 2.9.0 | ❌ | ❌ | reg 可试；时钟 120 MHz 档案待写 |
 | CM3 | STM32L1 | ❌ | ❌ | ❌ | 全缺 |
-| CM3 | APM32E1/F1、AIR32F103 | ✅ | —（兼容 F1 SPL/Cube 资产） | 沿 cm3-f1 | reg/SPL 大概率直接可用；`deviceSupportError` 白名单放行后真编译门验证 |
+| CM3 | APM32E1/F1、AIR32F103 | ✅ | —（无 Cube 拆分仓库） | 沿 cm3-f1 ❌ **证伪** | ⛔ 2026-11-19 真编译验证推翻"reg/SPL 直接可用"假设：① Geehy APM32F1 pack 的设备头是**自有寄存器 API 体系**（`RCC`→`RCM`、`GPIO_T` 无 `CRL/ODR`、`USART_T` 无 `DR/SR/BRR`、`DBGMCU_T` 无 `CR`、全部 `RCC_xxx` 宏名不同），与 ST CMSIS 头不兼容——REG/时钟/GPIO/UART 生成代码全面依赖 ST 命名，放行门槛后有 40+ 处编译错误；② APM32 设备头 include `system_apm32f10x.h`（非 ST 名）；③ AIR32 pack 自带 `system_air32f10x.h`，与合成逻辑撞"重复输出路径"。结论：支持它们 = 写全新寄存器级代码生成（新档案 + 全套时钟/GPIO/UART），等于从零支持一个家族，非白名单小改动。本轮实验改动已全部回退，构建产物已重编恢复 |
 | CM0+ | STM32F0/C0/G0/L0、Air001 | ✅ 仅 Air001 | ❌ | ❌ | M0+ 无 FPU：preset `-mfpu` 不发、系统头 core_cm0plus.h；时钟树各家族各写 |
 | CM4F | STM32F4 | ✅ 2.17.1 | ✅ v2.47 入库（stm32f4xx-hal-driver + cmsis-device-f4） | ✅ cm4-f4 | **v2.47 全模板落地（M67 第一站）**：reg/ll/hal + hal-peri 真编译门全绿、SPL@F4 拒绝报人话、外设目录 F4 版、FamilyTraits 家族化、J-Link@F407VE 真机验收 ✅ |
 | CM4F | STM32F3/L4/G4、GD32F4xx、HC32F460、SWM32 | GD32/HC32/SWM32 ✅ | ❌ | ❌ | GD32F4 兼容 F4 HAL 资产可复用；档案逐家族写 |
