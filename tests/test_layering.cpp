@@ -252,6 +252,7 @@ private slots:
     void v283C0GuardSourcePatterns();            // v2.83：CM0+/C0 落地（无PLL/HSI48直达/SYSDIV-HSIDIV清零/LATENCY_1/IOPENR/APBENR/TXE_TXFNF/USART1 PB6-7 AF0）
     void v284L0GuardSourcePatterns();            // v2.84：CM0+/L0 落地（MSI复位/HSI16÷2×4 PLL查表/双APB PPRE1-2/DBGMCU/APB1ENR-2ENR/裸TXE/USART AF4）
     void v285Gd32f4GuardSourcePatterns();        // v2.85：CM4F/GD32F4 落地（第二份GD宏式/独立RCU_PLL+PMU升压三步/走PLLP/无FMC等待/RCU_AHB1EN/STAT0+共享DATA/AF7）
+    void v286ErrorCodesGuardSourcePatterns();    // v2.86：M28 统一错误码（domain 唯一数据源/诊断包 error_codes.txt/依赖单向 ide→domain）
 
 private:
     QString repoRoot() const;
@@ -2081,6 +2082,51 @@ void TestLayering::v285Gd32f4GuardSourcePatterns()
                  "v2.85：LED 宏式分支须按 id 含 gd32 判定（覆盖 cm4-gd32f4，非仅 cm23- 前缀）");
     }
     // 5) 生成器零改动：内核向量布局 M4 已由 F4 覆盖（GD32F4 不新增向量分支）
+}
+
+// v2.86：M28 统一错误码与诊断 ID。钉住三处口径同一数据源——domain/error_codes.h
+// 是唯一码表；诊断包恒导出 diagnostics/error_codes.txt；依赖单向（ide → domain，
+// domain 头不得反向 include ide/infra/app）。
+void TestLayering::v286ErrorCodesGuardSourcePatterns()
+{
+    const QString repo = repoRoot();
+    // 1) domain 字典：纯数据 + 纯函数，无 QObject/QSettings 依赖
+    {
+        QFile f(repo + QStringLiteral("/src/domain/error_codes.h"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 domain/error_codes.h");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("inline QVector<ErrorEntry> allErrorEntries()")),
+                 "v2.86：码表入口 allErrorEntries（header-only 同 D18/D22 先例）");
+        QVERIFY2(code.contains(QStringLiteral("MCU-E001")),
+                 "v2.86：ID 口径 MCU-E0xx");
+        QVERIFY2(code.contains(QStringLiteral("inline QString errorCodesDocument()")),
+                 "v2.86：文档/诊断包共用导出口");
+        QVERIFY2(!code.contains(QStringLiteral("#include \"../")),
+                 "v2.86：domain 头不得跨层 include（依赖单向）");
+        QVERIFY2(!code.contains(QStringLiteral("Q_OBJECT")) &&
+                     !code.contains(QStringLiteral("#include <QSettings")),
+                 "v2.86：错误码字典保持纯函数（无 Q_OBJECT 宏、不引 QSettings）");
+        // 五条核心码都在表内（E001 探针 / E002 工具链 / E003 pack / E004 资产 / E005 超频）
+        for (const char *id : {"MCU-E001", "MCU-E002", "MCU-E003", "MCU-E004", "MCU-E005"})
+            QVERIFY2(code.contains(QLatin1String(id)), qPrintable(QStringLiteral("缺 %1").arg(id)));
+    }
+    // 2) 诊断包接入：error_codes.txt 恒导出（无 if 条件，报障必带码表）
+    {
+        QFile f(repo + QStringLiteral("/src/ide/menu_actions.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 menu_actions.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("diagnostics/error_codes.txt")),
+                 "v2.86：诊断包须恒导出 error_codes.txt");
+        QVERIFY2(code.contains(QStringLiteral("McuPack::Domain::errorCodesDocument()")),
+                 "v2.86：导出内容须来自 domain 唯一数据源");
+    }
+    // 3) CMake 登记：domain/error_codes.h 进构建清单（漏注册会在链接期才炸）
+    {
+        QFile f(repo + QStringLiteral("/src/CMakeLists.txt"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 src/CMakeLists.txt");
+        QVERIFY2(QString::fromUtf8(f.readAll()).contains(QStringLiteral("domain/error_codes.h")),
+                 "v2.86：error_codes.h 须登记进 src/CMakeLists.txt");
+    }
 }
 
 QTEST_GUILESS_MAIN(TestLayering)

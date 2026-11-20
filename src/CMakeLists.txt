@@ -34,6 +34,8 @@ add_library(mcupack_domain STATIC
   domain/vendor_text_codec.h
   # D22：SVD 数值解码（二进制 0b/# 与 k/m 缩放，header-only 可直测）
   domain/numeric_decode.h
+  # M28：统一错误码与诊断 ID（MCU-E0xx 唯一数据源，header-only 可直测）
+  domain/error_codes.h
   domain/toolchain_profile.h
   domain/toolchain_profile.cpp
   # M58：内核/系列档案（时钟树、GPIO、printf 串口方案从生成器搬进档案）

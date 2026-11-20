@@ -60,4 +60,7 @@ private slots:
 
     // D18：vendor 文件拷贝的编码解析
     void vendorTextDecodeHandlesUtf8GbkAndPassthrough();
+
+    // M28：统一错误码表真值表（查表/拼装/文档导出三口径一致）
+    void errorCodesTableFormatAndDocument();
 };

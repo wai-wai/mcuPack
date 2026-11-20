@@ -16,6 +16,7 @@
 #include "thread_stop.h"
 #include "mcupack_version.h"
 #include "diagnostic_bundle.h"
+#include "domain/error_codes.h"
 #include "setup_log.h"
 #include "tool_center_dialog.h"
 #include "pack_updates_dialog.h"
@@ -204,6 +205,12 @@ void MenuActions::exportDiagnosticBundle()
     if (!diagText.trimmed().isEmpty())
         files << McuPack::Infra::DiagnosticFile{
             QStringLiteral("diagnostics/last_selfcheck.txt"), diagText.toUtf8()};
+
+    // M28：统一错误码表随包导出——用户报障可直接引用 MCU-E0xx ID，支持端
+    // 拿到包即知码表口径（与 UI/文档同一数据源 domain/error_codes.h）。
+    files << McuPack::Infra::DiagnosticFile{
+        QStringLiteral("diagnostics/error_codes.txt"),
+        McuPack::Domain::errorCodesDocument().toUtf8()};
 
     // 窗口/调试 dock 诊断日志（userResourcePath 下，appendWindowLog 写）
     const QString winLog = Core::ICore::userResourcePath()

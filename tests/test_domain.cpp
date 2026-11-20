@@ -7,6 +7,7 @@
 #include "test_domain.h"
 
 #include "breakpoint_arm.h"
+#include "error_codes.h"
 #include "header_irqs.h"
 #include "i18n_util.h"
 #include "ld_script_builder.h"
@@ -19,6 +20,7 @@
 
 #include <QCoreApplication>
 #include <QFile>
+#include <QSet>
 #include <QTranslator>
 #include <QXmlStreamReader>
 #include <QTest>
@@ -1514,6 +1516,62 @@ void DomainTests::vendorTextDecodeHandlesUtf8GbkAndPassthrough()
     // ④ 纯 ASCII：最常见路径，逐字节保真
     const QByteArray ascii("static void foo(void) { }\r\n");
     QCOMPARE(McuPack::Domain::decodeVendorText(ascii), QString::fromUtf8(ascii));
+}
+
+// M28（2026-11-20）：统一错误码表真值表。钉三件事：①表内 5 条核心码字段
+// 全非空且 ID 段合法；②formatError 对登记 ID 出「[ID] 原因 → 修复」拼装、
+// 对码表外 ID 出空串（不编造）；③errorCodesDocument 与表同源逐条对得上。
+void DomainTests::errorCodesTableFormatAndDocument()
+{
+    using McuPack::Domain::allErrorEntries;
+    using McuPack::Domain::errorById;
+    using McuPack::Domain::formatError;
+    using McuPack::Domain::errorCodesDocument;
+
+    // ① 码表字段完备性：首期 5 条核心高频码（M001 探针 / E002 工具链 /
+    //    E003 pack / E004 资产 / E005 超频），ID 唯一且字段全非空
+    const QVector<McuPack::Domain::ErrorEntry> table = allErrorEntries();
+    QCOMPARE(table.size(), 5);
+    QSet<QString> seen;
+    for (const McuPack::Domain::ErrorEntry &e : table) {
+        QVERIFY2(e.id.startsWith(QStringLiteral("MCU-E")),
+                 qPrintable(QStringLiteral("ID 口径: %1").arg(e.id)));
+        QVERIFY(!e.cause.trimmed().isEmpty());
+        QVERIFY(!e.fix.trimmed().isEmpty());
+        QVERIFY(!e.scene.trimmed().isEmpty());
+        QVERIFY2(!seen.contains(e.id), qPrintable(QStringLiteral("ID 重复: %1").arg(e.id)));
+        seen.insert(e.id);
+    }
+    // 五条 ID 钉住（后续扩表只能追加，不能改已有 ID——报障引用要稳定）
+    QVERIFY(seen.contains(QStringLiteral("MCU-E001")));
+    QVERIFY(seen.contains(QStringLiteral("MCU-E002")));
+    QVERIFY(seen.contains(QStringLiteral("MCU-E003")));
+    QVERIFY(seen.contains(QStringLiteral("MCU-E004")));
+    QVERIFY(seen.contains(QStringLiteral("MCU-E005")));
+
+    // ② 查表与拼装：命中出完整口径；带 detail 追加在原因后；未登记 ID 出空
+    const McuPack::Domain::ErrorEntry *e1 = errorById(QStringLiteral("MCU-E001"));
+    QVERIFY(e1 != nullptr);
+    const QString plain = formatError(QStringLiteral("MCU-E001"));
+    QVERIFY(plain.startsWith(QStringLiteral("[MCU-E001] ")));
+    QVERIFY(plain.contains(e1->cause));
+    QVERIFY(plain.contains(QStringLiteral(" → ") + e1->fix));
+    const QString detailed = formatError(QStringLiteral("MCU-E001"), QStringLiteral(" SN 0668FF"));
+    QVERIFY(detailed.contains(QStringLiteral("（SN 0668FF）")));
+    QVERIFY(!errorById(QStringLiteral("MCU-E999")));
+    QVERIFY(formatError(QStringLiteral("MCU-E999")).isEmpty());
+    QVERIFY(formatError(QString()).isEmpty());
+
+    // ③ 文档导出同源：表头 + 每条一行，行内含 ID/场景/原因/修复四段
+    const QString doc = errorCodesDocument();
+    QVERIFY(doc.startsWith(QStringLiteral("mcuPlugin 统一错误码表")));
+    const QStringList lines = doc.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+    QCOMPARE(lines.size(), 2 + table.size());   // 两行表头（标题 + 列头）+ 每码一行
+    for (const McuPack::Domain::ErrorEntry &e : table) {
+        const QString row = QStringLiteral("%1 | %2 | %3 | %4")
+                                .arg(e.id, e.scene, e.cause, e.fix);
+        QVERIFY2(doc.contains(row), qPrintable(QStringLiteral("文档缺行: %1").arg(e.id)));
+    }
 }
 
 QTEST_MAIN(DomainTests)
