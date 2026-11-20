@@ -245,6 +245,7 @@ private slots:
     void v276H7GuardSourcePatterns();            // v2.76：CM7/H7 落地（PWR D3CR VOS0/PLL1 M-N-1 编码/D1-D2-D3CFGR/TXFE）
     void v277F0GuardSourcePatterns();            // v2.77：CM0/F0 落地（M0 无 VTOR/AHBENR/ISR-TDR/PLLMUL12/APB1FZ）
     void v278G0GuardSourcePatterns();            // v2.78：CM0+/G0 落地（PLL M-1-N直-R-1/DBG 外设/TXE_TXFNF/APBENR1-2/IOPENR）
+    void v279Gd32e23GuardSourcePatterns();       // v2.79：CM23/GD32E23x 落地（GD 宏式/PLLMF=倍频-2/FMC_WS/GPIO_TG/TDATA/M23 布局）
 
 private:
     QString repoRoot() const;
@@ -1451,6 +1452,80 @@ void TestLayering::v278G0GuardSourcePatterns()
                  "v2.78：familyTraitsFor 须把 STM32G0 归 g0 分支（防落回 F1 默认）");
         QVERIFY2(code.contains(QStringLiteral("STM32G071RBTx")),
                  "v2.78：家族 key 反推须映射 g0 → STM32G071RBTx 代表器件");
+    }
+}
+
+void TestLayering::v279Gd32e23GuardSourcePatterns()
+{
+    // 1) 时钟树：GD 宏式（无 RCC-> 结构体写法）；PLLMF 编码 = 倍频-2；FMC_WS 等待；
+    //    M23 有 VTOR；DBG_CTL0 宏式位宏
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/domain/cm23_gd32e23_clock.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm23_gd32e23_clock.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("RCU_CFG0 |= RCU_PLLSRC_HXTAL | RCU_PLL_MUL9;")),
+                 "v2.79：GD32E23x 的 PLL 在 RCU_CFG0（PLLMF 编码 = 倍频-2，MUL9=7 = 8M×9=72M）");
+        QVERIFY2(code.contains(QStringLiteral("FMC_WS = (FMC_WS & (~FMC_WS_WSCNT)) | FMC_WS_PFEN | 0x2u;")),
+                 "v2.79：GD32E23x 的 FLASH 等待寄存器叫 FMC_WS（WSCNT=2 + PFEN 预取，非 ST 的 FLASH_ACR）");
+        QVERIFY2(code.contains(QStringLiteral("SCB->VTOR = 0x08000000u;")),
+                 "v2.79：M23 有 VTOR（core_cm23.h 有该字段）——SystemInit 写 VTOR，与 F0 的 M0 相反");
+        QVERIFY2(code.contains(QStringLiteral("DBG_CTL0 |= DBG_CTL0_WWDGT_HOLD | DBG_CTL0_FWDGT_HOLD;")),
+                 "v2.79：GD32E23x 调试外设是宏式 DBG_CTL0（位宏带下划线 _HOLD，无结构体）");
+        QVERIFY2(code.contains(QStringLiteral("RCU_AHB_CKSYS_DIV2;"))
+                     && code.contains(QStringLiteral("RCU_AHB_CKSYS_DIV1;")),
+                 "v2.79：官方 RCU_MODIFY_UP_2 展开——切 PLL 后 AHB 逐步 DIV2→DIV1 提速");
+        QVERIFY2(!code.contains(QStringLiteral("RCC->")),
+                 "v2.79：GD32E23x 是 GD 宏式寄存器（REG32 函数宏）——不得出现 ST 的 RCC-> 结构体写法");
+    }
+    // 2) 串口：GD 宏式（STAT_TBE/TDATA/CTL0 位名）；GPIO 宏式 CTL/PUD/AFSEL0/1
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/domain/cm23_gd32e23_uart.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm23_gd32e23_uart.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("USART_STAT(%1) & USART_STAT_TBE")),
+                 "v2.79：GD32E23x 发送轮询位是 USART_STAT_TBE@7（经典 SR 风格，非 F0/G0 的 ISR/TXE_TXFNF）");
+        QVERIFY2(code.contains(QStringLiteral("USART_TDATA(%1) = (uint8_t)ptr[i];")),
+                 "v2.79：GD32E23x 数据口是 TDATA/RDATA 分离寄存器（非 F1 的共享 DR）");
+        QVERIFY2(code.contains(QStringLiteral("USART_CTL0_UEN | USART_CTL0_TEN | USART_CTL0_REN")),
+                 "v2.79：GD32E23x CR1 位名是 UEN/TEN/REN（非 ST 的 UE/TE/RE）");
+        QVERIFY2(code.contains(QStringLiteral("GPIO_AFSEL0(")),
+                 "v2.79：GD32E23x 的 AF 编号在 GPIO_AFSEL0/1（4bit/pin，分半寄存器）");
+        QVERIFY2(code.contains(QStringLiteral("USART_BAUD(%1) = (pclk + baud / 2u) / baud;")),
+                 "v2.79：GD32E23x 波特率 16 过采样公式（官方 usart_baudrate_set 实锤）");
+        QVERIFY2(!code.contains(QStringLiteral("GPIOA->")),
+                 "v2.79：GD32E23x 是 GD 宏式寄存器——不得出现 ST 的 GPIOA-> 结构体写法");
+    }
+    // 3) 档案注册与家族分支（GD32E23 归自己 + extraHeaderDirs 补拷）
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/domain/core_profile.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 core_profile.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("CM23Gd32e23Profile")),
+                 "v2.79：CoreProfileCatalog 须注册 CM23Gd32e23Profile");
+    }
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/app/template_catalog.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 template_catalog.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("startsWith(QLatin1String(\"GD32E23\"), Qt::CaseInsensitive)")),
+                 "v2.79：familyTraitsFor 须把 GD32E23 归 gd32e23 分支（防落回 F1 默认）");
+        QVERIFY2(code.contains(QStringLiteral("GD32E230C8T6")),
+                 "v2.79：家族 key 反推须映射 gd32e23 → GD32E230C8T6 代表器件");
+        QVERIFY2(code.contains(QStringLiteral("extraHeaderDirs")),
+                 "v2.79：FamilyTraits 须带 extraHeaderDirs（gd32e23x.h 的 libopt 全家桶在 Device/Template）");
+    }
+    // 4) 渲染器：M23 核心异常布局并入 M0+ 分支（硬套 v7-M 会错位 3 向量）；
+    //    LED 行按 GD 宏式家族分支（GPIO_TG 翻转）
+    {
+        QFile f(repoRoot() + QStringLiteral("/src/app/project_renderer.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 project_renderer.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("cpu == QStringLiteral(\"cortex-m23\")")),
+                 "v2.79：coreVectorLayoutFor 须把 cortex-m23 并入 m0Like 16 项布局（M23 布局与 M0+ 相同）");
+        QVERIFY2(code.contains(QStringLiteral("GPIO_TG(LED_PORT) = (1u << LED_PIN);")),
+                 "v2.79：GD 宏式家族的 LED 翻转走 GPIO_TG（寄存器式翻转，非 ODR 异或）");
+        QVERIFY2(code.contains(QStringLiteral("GPIO_OCTL(LED_PORT) = (GPIO_OCTL(LED_PORT) & ~(1u << LED_PIN)) | (LED_OFF << LED_PIN);")),
+                 "v2.79：GD 宏式家族的 LED 电平走 GPIO_OCTL（非 ST 的 ODR）");
     }
 }
 

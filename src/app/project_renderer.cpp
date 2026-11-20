@@ -210,7 +210,11 @@ struct CoreVectorLayout
 namespace {
 CoreVectorLayout coreVectorLayoutFor(const QString &cpu)
 {
-    const bool m0Like = cpu.startsWith(QStringLiteral("cortex-m0"));
+    const bool m0Like = cpu.startsWith(QStringLiteral("cortex-m0"))
+                        || cpu == QStringLiteral("cortex-m23");
+    // M23 的核心异常布局与 M0+ 相同（官方 startup_gd32e23x.s 实锤：HardFault 与
+    // SVC 间 7 保留、SVC 后 2 保留，无 MemManage/BusFault/UsageFault/DebugMon）
+    // ——v2.79 加进 m0Like 分支，硬套 v7-M 布局会让外部中断向量整体错位 3 槽。
     if (m0Like) {
         return {
             {QStringLiteral("NMI_Handler"), QStringLiteral("HardFault_Handler"),
@@ -568,6 +572,10 @@ QString mainSource(const Domain::ICoreProfile &profile, const QString &deviceHea
     externCEnd(out);
     out << QString();
     if (hasLed) {
+        // v2.79：LED 的寄存器访问式按档案家族出（与 coreVectorLayoutFor 的按内核出
+        // 同构）。GD32E23x 起是 GD 宏式寄存器（REG32 函数宏）——无 GPIOx->ODR 结构体
+        // 写法：输出电平走 GPIO_OCTL、翻转走 GPIO_TG（寄存器式翻转）。
+        const bool gdMacroStyle = profile.id().startsWith(QStringLiteral("cm23-"));
         out << QStringLiteral("#define LED_PORT  %1").arg(portObj);
         out << QStringLiteral("#define LED_PIN   %1u").arg(pin);
         out << QStringLiteral("#define LED_ON    %1").arg(req.ledActiveLow ? QStringLiteral("0u") : QStringLiteral("1u"));
@@ -576,12 +584,20 @@ QString mainSource(const Domain::ICoreProfile &profile, const QString &deviceHea
         out << QStringLiteral("static void led_init(void)");
         out << QStringLiteral("{");
         out << profile.gpioInitLines(port, QStringLiteral("LED_PORT"), pin, 0x2u);
-        out << QStringLiteral("    LED_PORT->ODR = (LED_PORT->ODR & ~(1u << LED_PIN)) | (LED_OFF << LED_PIN);");
+        if (gdMacroStyle) {
+            out << QStringLiteral("    GPIO_OCTL(LED_PORT) = (GPIO_OCTL(LED_PORT) & ~(1u << LED_PIN)) | (LED_OFF << LED_PIN);");
+        } else {
+            out << QStringLiteral("    LED_PORT->ODR = (LED_PORT->ODR & ~(1u << LED_PIN)) | (LED_OFF << LED_PIN);");
+        }
         out << QStringLiteral("}");
         out << QString();
         out << QStringLiteral("static void led_toggle(void)");
         out << QStringLiteral("{");
-        out << QStringLiteral("    LED_PORT->ODR ^= (1u << LED_PIN);");
+        if (gdMacroStyle) {
+            out << QStringLiteral("    GPIO_TG(LED_PORT) = (1u << LED_PIN);");
+        } else {
+            out << QStringLiteral("    LED_PORT->ODR ^= (1u << LED_PIN);");
+        }
         out << QStringLiteral("}");
         out << QString();
     }

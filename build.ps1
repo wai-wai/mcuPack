@@ -207,6 +207,14 @@ if ($Test) {
             # 离线真编译 tools/g0_exp 已实锤（armv6S-M ELF 900B）；无 Cube 拆分资产，
             # LL/HAL 不进编译门
             $RealPackG0 = Join-Path $SrcDir 'tools\Keil.STM32G0xx_DFP.1.4.0.pack'
+            # v2.79：GD32E23x REG 组合真编译门——M23（本项目第一个非 ST 寄存器 API
+            # 档案：GD 宏式 REG32 函数宏 + 位宏，armv8-m.base 无 FPU）。
+            # 72 MHz = HXTAL 8M ×9（PLLMF 编码=倍频-2）、FMC_WS 2WS+PFEN、
+            # GPIO 宏式 CTL/PUD/AFSEL0/1 + GPIO_TG 翻转、USART_STAT_TBE/TDATA、
+            # M23 布局 16 项核心向量同 M0+；设备头"壳 + 全家桶"（libopt 在
+            # Device/Template）→ extraHeaderDirs 补拷。tools/gd32e23_exp 已实锤
+            # （940B armv8-m.base ELF）；GD 固件库自有 API 体系，LL/HAL 不进编译门
+            $RealPackGd32e23 = Join-Path $SrcDir 'tools\GigaDevice.GD32E23x_DFP.2.6.0.pack'
             $CubeDir = Join-Path $SrcDir 'tools\sdk\cube'
             # v2.46-B：基础集四套 + 勾选外设三套（spl 带 can/misc 随行、hal 带 tim_ex/rtc→pwr
             # 依赖、ll 带 ll_rtc 分频表）——外设导入的资产拷贝/conf 宏/链接依赖全走真编译器验
@@ -235,6 +243,11 @@ if ($Test) {
                 # v2.78：G0 REG 门——64 MHz 上限（HSI/1 ×8 ÷2）；LED 用 A5
                 #（Nucleo-G071RB 用户 LED = PA5），M0+ 无 FPU soft
                 @{ id = 'reg-g0'; pack = $RealPackG0; cube = $null; peri = $null; dev = 'STM32G071RBTx'; elf = 'stm32g071rbtx.elf'; syshdr = 'system_stm32g0xx.h'; led = 'A5' },
+                # v2.79：GD32E23x REG 门——72 MHz 上限（HXTAL ×9）；LED 用 PC13
+                #（GD32E230C_START 用户 LED = PC13），M23 无 FPU soft（armv8-m.base）。
+                # elf 名 = pdsc Dname（GD32E230C8——订购名 GD32E230C8T6 按前缀匹配后
+                # target 名取 Dname，T6 封装码不进工程名）
+                @{ id = 'reg-gd32e23'; pack = $RealPackGd32e23; cube = $null; peri = $null; dev = 'GD32E230C8T6'; elf = 'gd32e230c8.elf'; syshdr = 'system_gd32e23x.h'; led = 'C13' },
                 @{ id = 'll-f4';  pack = $RealPackF4; cube = $CubeDir; peri = $null; dev = 'STM32F407VE'; elf = 'stm32f407ve.elf'; syshdr = $null },
                 @{ id = 'hal-f4'; pack = $RealPackF4; cube = $CubeDir; peri = $null; dev = 'STM32F407VE'; elf = 'stm32f407ve.elf'; syshdr = $null },
                 @{ id = 'hal-peri-f4'; pack = $RealPackF4; cube = $CubeDir; peri = 'adc,spi,tim,rtc'; dev = 'STM32F407VE'; elf = 'stm32f407ve.elf'; syshdr = $null },
@@ -272,7 +285,7 @@ if ($Test) {
             foreach ($tpl in $Templates) {
                 # 标签 → 模板 id：hal-peri / hal-peri-f4 都用 hal 模板；
                 # m64-* 组合显式指定基模板（m64-f1→reg、m64-f4→hal）
-                $tplId = if ($tpl.base) { $tpl.base } else { ($tpl.id -replace '-peri(-f[24])?$', '') -replace '-(f[0247]|g0|air001|h7)$', '' }
+                $tplId = if ($tpl.base) { $tpl.base } else { ($tpl.id -replace '-peri(-f[24])?$', '') -replace '-(f[0247]|g0|air001|h7|gd32e23)$', '' }
                 if (-not (Test-Path -LiteralPath $tpl.pack)) {
                     Write-Host ('[test] 跳过 ' + $tpl.id + ' 真编译：没有 pack ' + $tpl.pack) -ForegroundColor Yellow
                     continue

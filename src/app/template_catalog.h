@@ -53,6 +53,12 @@ struct FamilyTraits
     // main include / 向量抽取 / 拷贝匹配统一改用真正的 CMSIS 设备头。
     // 空 = 不重定向，用 pdsc 原名（F1/F2/F4 pack 的头自足）。
     QString regDeviceHeader;
+    // REG 额外头目录（v2.79）：pdsc compile@header 的正身 include 了 Device/Include
+    // 之外的部件时（GD32E23x：gd32e23x.h → gd32e23x_libopt.h 在 Device/Template，
+    // 且 libopt 又 include Device/Firmware/Peripherals/inc 的 19 个外设头），拷贝
+    // 循环按这些 pack 内目录前缀把 .h 一并补拷进 include/。
+    // 空 = 只走既有 Device/Include / compileHeader 匹配路径（F1/F2/F4/F0/G0/…）。
+    QStringList extraHeaderDirs;
 };
 
 // 器件名 → 家族特征。认不出的名字回退 F1（真正的系列门槛在内核档案，

@@ -33,6 +33,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QSet>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -1000,6 +1001,33 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
         res.warnings << QStringLiteral("pack 的 Device/Include 里没有 %1，"
                                        "已按 src/system_clock.c 的实现合成一份声明头")
                             .arg(sysHeaderName);
+    }
+
+    // v2.79：REG 额外头目录（GD32E23x 首用）——pdsc 正身 include 了 Device/Include
+    // 之外的部件（gd32e23x.h → gd32e23x_libopt.h 在 Device/Template，libopt 又
+    // include Peripherals/inc 的外设头），按 FamilyTraits.extraHeaderDirs 的目录
+    // 前缀把 .h 一并补拷进 include/；已拷过的名字跳过（防同名重复路径）。
+    if (!family.extraHeaderDirs.isEmpty()) {
+        QSet<QString> copiedNames;
+        for (const Infra::TextFile &gf : files) {
+            if (gf.relativePath.startsWith(QLatin1String("include/")))
+                copiedNames.insert(gf.relativePath.mid(8));
+        }
+        for (const QString &dir : family.extraHeaderDirs) {
+            for (const QString &entry : pack.filePaths()) {
+                if (!entry.startsWith(dir, Qt::CaseInsensitive)
+                    || !entry.endsWith(QLatin1String(".h"), Qt::CaseInsensitive))
+                    continue;
+                const QString name = QFileInfo(entry).fileName();
+                if (!ProjectRenderer::isSafeVendorFileName(name) || copiedNames.contains(name))
+                    continue;
+                const QByteArray data = pack.read(entry);
+                if (data.isEmpty())
+                    continue;
+                files.append({QStringLiteral("include/") + name, QString::fromUtf8(data)});
+                copiedNames.insert(name);
+            }
+        }
     }
     } // !useCubeHeader
 

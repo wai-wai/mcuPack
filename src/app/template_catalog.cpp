@@ -30,6 +30,21 @@ FamilyTraits familyTraitsFor(const QString &deviceName)
         f.supportsSpl = false;
         return f;
     }
+    if (deviceName.startsWith(QLatin1String("GD32E23"), Qt::CaseInsensitive)) {
+        // v2.79：GD32E23x 归自己（REG-only，M23）。pack（DFP 2.6.0，官网 AddOn）
+        // 设备头是"壳 + 全家桶"：gd32e23x.h include gd32e23x_libopt.h（在 pack
+        // Device/Template，不在 Include）→ extraHeaderDirs 补拷 Template +
+        // Peripherals/inc 两目录（拷贝机制首用）；寄存器 API 是 GD 宏式（非 ST
+        // 结构体），硬碰硬件的代码全在档案三件套里。LL/HAL 由 deviceSupportError
+        // 自动拒绝（GD 固件库是自有 API 体系，模板不兼容）。
+        f.key = QStringLiteral("gd32e23");
+        f.deviceHeader = QStringLiteral("gd32e23x.h");
+        f.systemHeader = QStringLiteral("system_gd32e23x.h");
+        f.supportsSpl = false;
+        f.extraHeaderDirs = {QStringLiteral("Device/Template/"),
+                             QStringLiteral("Device/Firmware/Peripherals/inc/")};
+        return f;
+    }
     if (deviceName.startsWith(QLatin1String("STM32G0"), Qt::CaseInsensitive)) {
         // v2.78：G0 归自己（REG-only，M0+）。pack（DFP 1.4.0）的设备头是"壳 + 分发"
         // （stm32g0xx.h 按 define include stm32g071xx.h），双拷/向量抽取走 v2.76
@@ -218,6 +233,8 @@ QVector<PeripheralModule> TemplateCatalog::peripheralCatalog(const QString &fami
         probe = QStringLiteral("STM32F030R8Tx");
     else if (familyKey == QLatin1String("g0"))
         probe = QStringLiteral("STM32G071RBTx");
+    else if (familyKey == QLatin1String("gd32e23"))
+        probe = QStringLiteral("GD32E230C8T6");
     const FamilyTraits f = familyTraitsFor(probe);
 
     // SPL 行（supportsSpl 才有路径；F4 整族置空，UI 自然隐藏勾选框）
@@ -557,6 +574,8 @@ QVector<TemplateSpec> TemplateCatalog::all(const QString &familyKey)
         probe = QStringLiteral("STM32F030R8Tx");
     else if (familyKey == QLatin1String("g0"))
         probe = QStringLiteral("STM32G071RBTx");
+    else if (familyKey == QLatin1String("gd32e23"))
+        probe = QStringLiteral("GD32E230C8T6");
     const FamilyTraits f = familyTraitsFor(probe);
     return {makeReg(), makeSpl(f), makeLl(f), makeHal(f)};
 }
@@ -606,6 +625,8 @@ CubeDirs TemplateCatalog::resolveCubeDirs(const QString &cubeDir, const QString 
         probe = QStringLiteral("STM32F030R8Tx");
     else if (familyKey == QLatin1String("g0"))
         probe = QStringLiteral("STM32G071RBTx");
+    else if (familyKey == QLatin1String("gd32e23"))
+        probe = QStringLiteral("GD32E230C8T6");
     const FamilyTraits f = familyTraitsFor(probe);
     CubeDirs d;
     if (cubeDir.isEmpty() || !QFileInfo::exists(cubeDir))
