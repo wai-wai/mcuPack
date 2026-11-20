@@ -59,6 +59,21 @@ FamilyTraits familyTraitsFor(const QString &deviceName)
         f.gpioHasAlternate = true;  // L5 与 F4 同代 AF 矩阵
         return f;
     }
+    if (deviceName.startsWith(QLatin1String("STM32U5"), Qt::CaseInsensitive)) {
+        // v2.81：U5 归自己（REG-only，M33 + FPU + TrustZone 关闭态，160 MHz）。
+        // pack（DFP 2.2.1；3.0.0+ 移除 compile device header，同 F7/H7 取旧版）设备头
+        // 是"壳 + 分发"（stm32u5xx.h 按 define include stm32u575xx.h），双拷/向量抽取
+        // 走 v2.76 泛化路径；LL/HAL 模板未扩（CubeU5 资产在 pack 内但模板不兼容），
+        // 由 cubeDeviceDefine/资产缺失挡下，与 L5/F7/H7/G0 同口径。
+        f.key = QStringLiteral("u5");
+        f.deviceHeader = QStringLiteral("stm32u5xx.h");
+        f.systemHeader = QStringLiteral("system_stm32u5xx.h");
+        f.halDriverRepo = QStringLiteral("stm32u5xx-hal-driver");
+        f.deviceRepo = QStringLiteral("cmsis-device-u5");
+        f.supportsSpl = false;      // U5 无 StdPeriph（v7/M33 家族都没有 SPL）
+        f.gpioHasAlternate = true;  // U5 与 F4 同代 AF 矩阵
+        return f;
+    }
     if (deviceName.startsWith(QLatin1String("STM32G0"), Qt::CaseInsensitive)) {
         // v2.78：G0 归自己（REG-only，M0+）。pack（DFP 1.4.0）的设备头是"壳 + 分发"
         // （stm32g0xx.h 按 define include stm32g071xx.h），双拷/向量抽取走 v2.76
@@ -251,6 +266,8 @@ QVector<PeripheralModule> TemplateCatalog::peripheralCatalog(const QString &fami
         probe = QStringLiteral("GD32E230C8T6");
     else if (familyKey == QLatin1String("l5"))
         probe = QStringLiteral("STM32L552ZETxQ");
+    else if (familyKey == QLatin1String("u5"))
+        probe = QStringLiteral("STM32U575ZITxQ");
     const FamilyTraits f = familyTraitsFor(probe);
 
     // SPL 行（supportsSpl 才有路径；F4 整族置空，UI 自然隐藏勾选框）
@@ -594,6 +611,8 @@ QVector<TemplateSpec> TemplateCatalog::all(const QString &familyKey)
         probe = QStringLiteral("GD32E230C8T6");
     else if (familyKey == QLatin1String("l5"))
         probe = QStringLiteral("STM32L552ZETxQ");
+    else if (familyKey == QLatin1String("u5"))
+        probe = QStringLiteral("STM32U575ZITxQ");
     const FamilyTraits f = familyTraitsFor(probe);
     return {makeReg(), makeSpl(f), makeLl(f), makeHal(f)};
 }
@@ -647,6 +666,8 @@ CubeDirs TemplateCatalog::resolveCubeDirs(const QString &cubeDir, const QString 
         probe = QStringLiteral("GD32E230C8T6");
     else if (familyKey == QLatin1String("l5"))
         probe = QStringLiteral("STM32L552ZETxQ");
+    else if (familyKey == QLatin1String("u5"))
+        probe = QStringLiteral("STM32U575ZITxQ");
     const FamilyTraits f = familyTraitsFor(probe);
     CubeDirs d;
     if (cubeDir.isEmpty() || !QFileInfo::exists(cubeDir))

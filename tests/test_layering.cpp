@@ -247,6 +247,7 @@ private slots:
     void v278G0GuardSourcePatterns();            // v2.78：CM0+/G0 落地（PLL M-1-N直-R-1/DBG 外设/TXE_TXFNF/APBENR1-2/IOPENR）
     void v279Gd32e23GuardSourcePatterns();       // v2.79：CM23/GD32E23x 落地（GD 宏式/PLLMF=倍频-2/FMC_WS/GPIO_TG/TDATA/M23 布局）
     void v280L5GuardSourcePatterns();            // v2.80：CM33/L5 落地（PLL N直/R半-1/VOS0/两段式5WS/TZ-NS/AHB2ENR/裸TXE/SecureFault）
+    void v281U5GuardSourcePatterns();            // v2.81：CM33/U5 落地（PLL1三输出M/N/R-1/VOSR SCALE1/AHB3ENR/LATENCY4+PRFTEN/CFGR1-2/AHB2ENR1）
 
 private:
     QString repoRoot() const;
@@ -1605,6 +1606,82 @@ void TestLayering::v280L5GuardSourcePatterns()
                  "v2.80：coreVectorLayoutFor 须给 M33 专属分支（SecureFault@槽7）");
         QVERIFY2(code.contains(QStringLiteral("SecureFault_Handler,          /* M33 专有：槽7 */")),
                  "v2.80：M33 核心异常槽7 = SecureFault_Handler（v7-M 此处是保留）");
+    }
+}
+
+void TestLayering::v281U5GuardSourcePatterns()
+{
+    // v2.81：CM33/U5 落地。护栏钉住 U5 与 L5/F4/G0 的关键差异——
+    // H7 家族式三输出 PLL1（M/N/R 全 -1）、VOSR SCALE1、AHB3ENR PWR 时钟、
+    // LATENCY_4WS + PRFTEN、CFGR1/CFGR2 分离、AHB2ENR1 端口时钟、CFGR2 分频。
+    const QString repo = repoRoot();
+    // 1) 时钟：PLL1 三输出编码 / VOSR SCALE1 / AHB3ENR / FLASH PRFTEN / CFGR1-2
+    {
+        QFile f(repo + QStringLiteral("/src/domain/cm33_u5_clock.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm33_u5_clock.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("(0u << RCC_PLL1CFGR_PLL1M_Pos)")),
+                 "v2.81：U5 的 PLL1M 写 M-1=0（H7 家族式；非 L5 的单 PLLCFGR）");
+        QVERIFY2(code.contains(QStringLiteral("(9u << RCC_PLL1DIVR_PLL1N_Pos)")),
+                 "v2.81：U5 的 PLL1N 写 N-1=9（非 L5 的 N 直接值）");
+        QVERIFY2(code.contains(QStringLiteral("(0u << RCC_PLL1DIVR_PLL1R_Pos)")),
+                 "v2.81：U5 的 PLL1R 写 R-1=0（非 L5 的 (R/2)-1）");
+        QVERIFY2(code.contains(QStringLiteral("RCC_PLL1CFGR_PLL1MBOOST_1")),
+                 "v2.81：U5 160MHz 必需 MBOOST=DIV4（L5 无此字段）");
+        QVERIFY2(code.contains(QStringLiteral("RCC->AHB3ENR |= RCC_AHB3ENR_PWREN;")),
+                 "v2.81：U5 的 PWR 时钟在 AHB3ENR（非 L5 的 APB1ENR1）");
+        QVERIFY2(code.contains(QStringLiteral("PWR->VOSR = (PWR->VOSR & ~PWR_VOSR_VOS)")),
+                 "v2.81：U5 电压档在 PWR->VOSR（非 L5 的 PWR_CR1.VOS）");
+        QVERIFY2(code.contains(QStringLiteral("PWR->SVMSR & PWR_SVMSR_ACTVOSRDY")),
+                 "v2.81：U5 等 VOSRDY 在 PWR_SVMSR（非 L5 的 SR2_VOSF）");
+        QVERIFY2(code.contains(QStringLiteral("FLASH_ACR_LATENCY_4WS"))
+                 && code.contains(QStringLiteral("FLASH_ACR_PRFTEN")),
+                 "v2.81：U5 单段 LATENCY_4WS + PRFTEN（L5 两段式且无 PRFTEN）");
+        QVERIFY2(code.contains(QStringLiteral("RCC->CFGR2 = (RCC->CFGR2 &")),
+                 "v2.81：U5 分频在 CFGR2（非 L5 的单 CFGR）");
+        QVERIFY2(code.contains(QStringLiteral("RCC->CFGR1 = (RCC->CFGR1 & ~RCC_CFGR1_SW_Msk)")),
+                 "v2.81：U5 的 SW 在 CFGR1（非 L5 的 CFGR）");
+        QVERIFY2(code.contains(QStringLiteral("非安全区")),
+                 "v2.81：TrustZone 关闭态——device header 外设别名到 _NS");
+    }
+    // 2) UART：AHB2ENR1 + 裸 TXE + CFGR2 分频
+    {
+        QFile f(repo + QStringLiteral("/src/domain/cm33_u5_uart.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm33_u5_uart.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("RCC->AHB2ENR1 |= %1;")),
+                 "v2.81：U5 端口时钟在 AHB2ENR1（非 L5 的 AHB2ENR）");
+        QVERIFY2(code.contains(QStringLiteral("USART_ISR_TXE")),
+                 "v2.81：U5 发送轮询是裸 TXE@7（G0 是 TXE_TXFNF 合并位）");
+        QVERIFY2(code.contains(QStringLiteral("RCC->CFGR2 >> 4")),
+                 "v2.81：U5 双 APB——USART2 按 CFGR2.PPRE1@4 换算 PCLK（L5 是 CFGR@8）");
+    }
+    // 3) 档案注册 + 家族分支
+    {
+        QFile f(repo + QStringLiteral("/src/domain/core_profile.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 core_profile.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("CM33U5Profile")),
+                 "v2.81：CoreProfileCatalog 须注册 CM33U5Profile");
+    }
+    {
+        QFile f(repo + QStringLiteral("/src/app/template_catalog.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 template_catalog.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("startsWith(QLatin1String(\"STM32U5\"), Qt::CaseInsensitive)")),
+                 "v2.81：familyTraitsFor 须把 STM32U5 归 u5 分支");
+        QVERIFY2(code.contains(QStringLiteral("STM32U575ZITxQ")),
+                 "v2.81：家族 key 反推须映射 u5 → STM32U575ZITxQ 代表器件");
+    }
+    // 4) 真编译门：reg-u5 组合 + DFP 2.2.1（3.0.0+ 移除设备头）
+    {
+        QFile f(repo + QStringLiteral("/build.ps1"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 build.ps1");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("Keil.STM32U5xx_DFP.2.2.1.pack")),
+                 "v2.81：真编译门须用 DFP 2.2.1（3.0.0+ 移除 compile device header）");
+        QVERIFY2(code.contains(QStringLiteral("id = 'reg-u5'")),
+                 "v2.81：真编译门须含 reg-u5 组合");
     }
 }
 
