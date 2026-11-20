@@ -207,6 +207,12 @@ if ($Test) {
             # 离线真编译 tools/g0_exp 已实锤（armv6S-M ELF 900B）；无 Cube 拆分资产，
             # LL/HAL 不进编译门
             $RealPackG0 = Join-Path $SrcDir 'tools\Keil.STM32G0xx_DFP.1.4.0.pack'
+            # v2.83：C0 REG 组合真编译门——M0+ 无 PLL，48 MHz HSI 直达（清 SYSDIV÷1
+            # + HSIDIV÷1）、FLASH LATENCY_1、DBG APBFZ1、IOPENR/APBENR1/2、
+            # USART TXE_TXFNF、USART1=PB6/PB7 AF0 + USART2=PA2/PA3 AF1。
+            # 离线真编译 tools/c0_exp 已实锤（armv6S-M ELF 11KB）；无 Cube 拆分资产，
+            # LL/HAL 不进编译门。DFP 1.0.0（2.0.0+ 移除 compile device header）
+            $RealPackC0 = Join-Path $SrcDir 'tools\Keil.STM32C0xx_DFP.1.0.0.pack'
             # v2.79：GD32E23x REG 组合真编译门——M23（本项目第一个非 ST 寄存器 API
             # 档案：GD 宏式 REG32 函数宏 + 位宏，armv8-m.base 无 FPU）。
             # 72 MHz = HXTAL 8M ×9（PLLMF 编码=倍频-2）、FMC_WS 2WS+PFEN、
@@ -263,6 +269,7 @@ if ($Test) {
                 # v2.78：G0 REG 门——64 MHz 上限（HSI/1 ×8 ÷2）；LED 用 A5
                 #（Nucleo-G071RB 用户 LED = PA5），M0+ 无 FPU soft
                 @{ id = 'reg-g0'; pack = $RealPackG0; cube = $null; peri = $null; dev = 'STM32G071RBTx'; elf = 'stm32g071rbtx.elf'; syshdr = 'system_stm32g0xx.h'; led = 'A5' },
+                @{ id = 'reg-c0'; pack = $RealPackC0; cube = $null; peri = $null; dev = 'STM32C031C6Tx'; elf = 'stm32c031c6tx.elf'; syshdr = 'system_stm32c0xx.h'; led = 'A5' },
                 # v2.79：GD32E23x REG 门——72 MHz 上限（HXTAL ×9）；LED 用 PC13
                 #（GD32E230C_START 用户 LED = PC13），M23 无 FPU soft（armv8-m.base）。
                 # elf 名 = pdsc Dname（GD32E230C8——订购名 GD32E230C8T6 按前缀匹配后
@@ -315,7 +322,7 @@ if ($Test) {
             foreach ($tpl in $Templates) {
                 # 标签 → 模板 id：hal-peri / hal-peri-f4 都用 hal 模板；
                 # m64-* 组合显式指定基模板（m64-f1→reg、m64-f4→hal）
-                $tplId = if ($tpl.base) { $tpl.base } else { ($tpl.id -replace '-peri(-f[24])?$', '') -replace '-(f[0247]|g0|air001|h7|h5|gd32e23|l5|u5)$', '' }
+                $tplId = if ($tpl.base) { $tpl.base } else { ($tpl.id -replace '-peri(-f[24])?$', '') -replace '-(f[0247]|g0|c0|air001|h7|h5|gd32e23|l5|u5)$', '' }
                 if (-not (Test-Path -LiteralPath $tpl.pack)) {
                     Write-Host ('[test] 跳过 ' + $tpl.id + ' 真编译：没有 pack ' + $tpl.pack) -ForegroundColor Yellow
                     continue

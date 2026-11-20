@@ -10,6 +10,7 @@
 #include "cm0_air001_profile.h"
 #include "cm0_f0_profile.h"
 #include "cm0_g0_profile.h"
+#include "cm0_c0_profile.h"
 #include "cm23_gd32e23_profile.h"
 #include "cm33_l5_profile.h"
 #include "cm33_u5_profile.h"
@@ -31,13 +32,14 @@ QVector<const ICoreProfile *> CoreProfileCatalog::all()
     static const CM0Air001Profile cm0air001;
     static const CM0F0Profile cm0f0;
     static const CM0G0Profile cm0g0;
+    static const CM0C0Profile cm0c0;
     static const CM7F7Profile cm7f7;
     static const CM7H7Profile cm7h7;
     static const CM23Gd32e23Profile cm23gd32e23;
     static const CM33L5Profile cm33l5;
     static const CM33U5Profile cm33u5;
     static const CM33H5Profile cm33h5;
-    return {&cm3f1, &cm3f2, &cm4f4, &cm0air001, &cm0f0, &cm0g0, &cm7f7, &cm7h7,
+    return {&cm3f1, &cm3f2, &cm4f4, &cm0air001, &cm0f0, &cm0g0, &cm0c0, &cm7f7, &cm7h7,
             &cm23gd32e23, &cm33l5, &cm33u5, &cm33h5};
 }
 
