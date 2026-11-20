@@ -228,6 +228,13 @@ if ($Test) {
             # tools/u5_exp 已实锤（11KB hard-float ELF）。CubeU5 资产未扩，
             # LL/HAL 不进编译门
             $RealPackU5 = Join-Path $SrcDir 'tools\Keil.STM32U5xx_DFP.2.2.1.pack'
+            # v2.82：H5（CM33 + FPv5-SP FPU，TrustZone 关闭态）。DFP 1.3.0 从
+            # keilpack.azureedge.net 直取（2.0.0 changelog 明确移除 compile device
+            # header，同 U5/F7/H7 须取旧版）；250 MHz = HSE25 ÷5 ×100 ÷2，M 直接写
+            # + N/P-1 + VCOSEL WIDE + VOSCR SCALE0 + LATENCY_5WS；
+            # tools/h5_exp 已实锤（11KB hard-float ELF）。CubeH5 资产未扩，
+            # LL/HAL 不进编译门
+            $RealPackH5 = Join-Path $SrcDir 'tools\Keil.STM32H5xx_DFP.1.3.0.pack'
             $CubeDir = Join-Path $SrcDir 'tools\sdk\cube'
             # v2.46-B：基础集四套 + 勾选外设三套（spl 带 can/misc 随行、hal 带 tim_ex/rtc→pwr
             # 依赖、ll 带 ll_rtc 分频表）——外设导入的资产拷贝/conf 宏/链接依赖全走真编译器验
@@ -268,6 +275,9 @@ if ($Test) {
                 # LATENCY_4WS/PRFTEN；LED 用 PB13（Nucleo-U575ZI-Q 用户 LED），
                 # M33 FPv5-SP hard FPU（与 L5 同内核、时钟/寄存器形态大不同）
                 @{ id = 'reg-u5'; pack = $RealPackU5; cube = $null; peri = $null; dev = 'STM32U575ZITxQ'; elf = 'stm32u575zitxq.elf'; syshdr = 'system_stm32u5xx.h'; led = 'B13' },
+                # v2.82：H5 REG 门——250 MHz 上限（HSE25 ÷5 ×100 ÷2）+ VOSCR SCALE0 +
+                # LATENCY_5WS/PRFTEN；LED 用 PB13，M33 FPv5-SP hard FPU
+                @{ id = 'reg-h5'; pack = $RealPackH5; cube = $null; peri = $null; dev = 'STM32H563ZITxQ'; elf = 'stm32h563zitxq.elf'; syshdr = 'system_stm32h5xx.h'; led = 'B13' },
                 @{ id = 'll-f4';  pack = $RealPackF4; cube = $CubeDir; peri = $null; dev = 'STM32F407VE'; elf = 'stm32f407ve.elf'; syshdr = $null },
                 @{ id = 'hal-f4'; pack = $RealPackF4; cube = $CubeDir; peri = $null; dev = 'STM32F407VE'; elf = 'stm32f407ve.elf'; syshdr = $null },
                 @{ id = 'hal-peri-f4'; pack = $RealPackF4; cube = $CubeDir; peri = 'adc,spi,tim,rtc'; dev = 'STM32F407VE'; elf = 'stm32f407ve.elf'; syshdr = $null },
@@ -305,7 +315,7 @@ if ($Test) {
             foreach ($tpl in $Templates) {
                 # 标签 → 模板 id：hal-peri / hal-peri-f4 都用 hal 模板；
                 # m64-* 组合显式指定基模板（m64-f1→reg、m64-f4→hal）
-                $tplId = if ($tpl.base) { $tpl.base } else { ($tpl.id -replace '-peri(-f[24])?$', '') -replace '-(f[0247]|g0|air001|h7|gd32e23|l5|u5)$', '' }
+                $tplId = if ($tpl.base) { $tpl.base } else { ($tpl.id -replace '-peri(-f[24])?$', '') -replace '-(f[0247]|g0|air001|h7|h5|gd32e23|l5|u5)$', '' }
                 if (-not (Test-Path -LiteralPath $tpl.pack)) {
                     Write-Host ('[test] 跳过 ' + $tpl.id + ' 真编译：没有 pack ' + $tpl.pack) -ForegroundColor Yellow
                     continue

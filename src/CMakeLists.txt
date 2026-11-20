@@ -72,6 +72,10 @@ add_library(mcupack_domain STATIC
   domain/cm33_u5_profile.cpp
   domain/cm33_u5_clock.cpp
   domain/cm33_u5_uart.cpp
+  domain/cm33_h5_profile.h
+  domain/cm33_h5_profile.cpp
+  domain/cm33_h5_clock.cpp
+  domain/cm33_h5_uart.cpp
   domain/cm7_f7_profile.h
   domain/cm7_f7_profile.cpp
   domain/cm7_f7_clock.cpp

@@ -15,6 +15,7 @@
 #include "cm23_gd32e23_profile.h"
 #include "cm33_l5_profile.h"
 #include "cm33_u5_profile.h"
+#include "cm33_h5_profile.h"
 #include "cm3_f1_profile.h"
 #include "cm3_f2_profile.h"
 #include "cm4_f4_profile.h"
@@ -156,6 +157,18 @@ Domain::DeviceDescriptor makeU5()
     return dev;
 }
 
+// STM32H563ZITxQ（Keil.STM32H5xx_DFP 1.3.0）：pdsc compile@header 在系列层
+// （stm32h5xx.h + STM32H563xx define），Dclock 250 MHz = 档案上限（M33 FPU）。
+Domain::DeviceDescriptor makeH5()
+{
+    Domain::DeviceDescriptor dev;
+    dev.name = QStringLiteral("STM32H563ZITxQ");
+    dev.compileHeader = QStringLiteral("Drivers/CMSIS/Device/ST/STM32H5xx/Include/stm32h5xx.h");
+    dev.compileDefines = {QStringLiteral("STM32H563xx")};
+    dev.clockHz = 250000000u;
+    return dev;
+}
+
 // 假 F4 档案：每个方法都返回带 "FAKE" 标记的片段，便于断言渲染器确实取了档案的输出。
 // 它不注册进 CoreProfileCatalog（注册表是生成器的唯一入口），只直接喂给渲染器，
 // 证明渲染器对档案接口编程，而不是对 STM32F1 编程。
@@ -277,6 +290,12 @@ private slots:
     void cm33u5UartPlansAndCode();
     void cm33u5ClockPll160M();
     void cm33u5SystemHeaderIsDeclarationsOnly();
+    void cm33h5IdentityAndCore();
+    void cm33h5EvaluateGate();
+    void cm33h5GpioInitLines();
+    void cm33h5UartPlansAndCode();
+    void cm33h5ClockPll250M();
+    void cm33h5SystemHeaderIsDeclarationsOnly();
     void cm7f7IdentityAndCore();
     void cm7f7EvaluateGate();
     void cm7f7GpioInitLines();
@@ -1479,6 +1498,7 @@ void TestCoreProfile::cm33u5EvaluateGate()
     QVERIFY(!p.evaluate(makeAir001()).matches);
     QVERIFY(!p.evaluate(makeGd32E23()).matches);
     QVERIFY(!p.evaluate(makeL5()).matches);
+    QVERIFY(!p.evaluate(makeH5()).matches);
 
     Domain::DeviceDescriptor overclocked = makeU5();
     overclocked.clockHz = 200000000u;
@@ -1596,6 +1616,167 @@ void TestCoreProfile::cm33u5SystemHeaderIsDeclarationsOnly()
     QVERIFY(h.contains(QStringLiteral("extern void SystemCoreClockUpdate(void);")));
     QVERIFY(!h.contains(QStringLiteral("SystemInit(void)\n{")));
     QVERIFY(h.contains(QStringLiteral("SYSTEM_STM32U5XX_H")));
+}
+
+void TestCoreProfile::cm33h5IdentityAndCore()
+{
+    const Domain::CM33H5Profile p;
+    QCOMPARE(p.id(), QStringLiteral("cm33-h5"));
+    QCOMPARE(p.coreHeader(), QStringLiteral("core_cm33.h"));
+    QCOMPARE(p.systemHeaderName(), QStringLiteral("system_stm32h5xx.h"));
+    QCOMPARE(p.maxClockHz(), 250000000u);
+    QCOMPARE(p.gpioPortRange(), QStringLiteral("ABCDEFGHI"));   // H563ZI LQFP144 A~I
+
+    const Domain::ProcessorProfile proc = p.processor();
+    QCOMPARE(proc.cpu, QStringLiteral("cortex-m33"));
+    QCOMPARE(proc.fpu, QStringLiteral("fpv5-sp-d16"));          // M33 单精度 FPU（路线图指定）
+    QCOMPARE(proc.floatAbi, QStringLiteral("hard"));
+    QCOMPARE(proc.runtimeDir, QStringLiteral("thumb/v8-m.main+fp/hard"));  // 离线真编译验证
+    QVERIFY(proc.thumb);
+}
+
+void TestCoreProfile::cm33h5EvaluateGate()
+{
+    const Domain::CM33H5Profile p;
+    const Domain::CoreSupport h5 = p.evaluate(makeH5());
+    QVERIFY(h5.matches);
+    QVERIFY(h5.error.isEmpty());
+
+    // 头不认识时 define 兜底（STM32H5 前缀：STM32H563xx/STM32H573xx）
+    Domain::DeviceDescriptor viaDefine = makeH5();
+    viaDefine.compileHeader = QStringLiteral("Drivers/CMSIS/other.h");
+    QVERIFY(p.evaluate(viaDefine).matches);
+
+    QVERIFY(!p.evaluate(makeF1()).matches);
+    QVERIFY(!p.evaluate(makeF2()).matches);
+    QVERIFY(!p.evaluate(makeF4()).matches);
+    QVERIFY(!p.evaluate(makeF7()).matches);
+    QVERIFY(!p.evaluate(makeH7()).matches);
+    QVERIFY(!p.evaluate(makeF0()).matches);
+    QVERIFY(!p.evaluate(makeG0()).matches);
+    QVERIFY(!p.evaluate(makeAir001()).matches);
+    QVERIFY(!p.evaluate(makeGd32E23()).matches);
+    QVERIFY(!p.evaluate(makeL5()).matches);
+    QVERIFY(!p.evaluate(makeU5()).matches);
+
+    Domain::DeviceDescriptor overclocked = makeH5();
+    overclocked.clockHz = 300000000u;
+    const Domain::CoreSupport oc = p.evaluate(overclocked);
+    QVERIFY(oc.matches);                       // 系列相符……
+    QVERIFY(!oc.error.isEmpty());              // ……但超 250 MHz 不可生成
+
+    Domain::DeviceDescriptor noClock = makeH5();
+    noClock.clockHz = 0;
+    QVERIFY(p.evaluate(noClock).error.isEmpty());
+}
+
+void TestCoreProfile::cm33h5GpioInitLines()
+{
+    const Domain::CM33H5Profile p;
+    // H5 端口时钟在 AHB2ENR（非 U5 的 AHB2ENR1 / F4 的 AHB1ENR / G0 的 IOPENR）；
+    // MODER 位域与 F4 同代（复用 cm4_f4_pins.h）
+    const QStringList lines = p.gpioInitLines(QStringLiteral("B"), QStringLiteral("LED_PORT"), 13, 0x2u);
+    QCOMPARE(lines.size(), 4);
+    QVERIFY(lines.at(0).contains(QStringLiteral("RCC->AHB2ENR |= RCC_AHB2ENR_GPIOBEN;")));
+    QVERIFY(lines.at(2).contains(
+        QStringLiteral("LED_PORT->MODER = (LED_PORT->MODER & ~(0x3u << 26)) | (0x1 << 26);")));
+    QVERIFY(lines.at(3).contains(QStringLiteral("LED_PORT->OTYPER &= ~(0x1u << 13);")));
+
+    const QStringList other = p.gpioInitLines(QStringLiteral("A"), QStringLiteral("GPIOA"), 0, 0x2u);
+    QVERIFY(other.at(0).contains(QStringLiteral("RCC_AHB2ENR_GPIOAEN")));
+}
+
+void TestCoreProfile::cm33h5UartPlansAndCode()
+{
+    const Domain::CM33H5Profile p;
+    const QVector<Domain::UartPlan> plans = p.uartPlans();
+    QCOMPARE(plans.size(), 2);
+    // 官方 HAL gpio_ex.h 实盘：USART1 PA9/PA10 AF7、USART2 PA2/PA3 AF7（U5 的 USART2 是 AF3）
+    QCOMPARE(plans.at(0).name, QStringLiteral("USART1"));
+    QCOMPARE(plans.at(0).txPin, 9);
+    QCOMPARE(plans.at(0).rxPin, 10);
+    QCOMPARE(plans.at(0).af, 7u);
+    QVERIFY(!plans.at(0).onApb1);              // USART1 挂 APB2
+    QCOMPARE(plans.at(1).name, QStringLiteral("USART2"));
+    QCOMPARE(plans.at(1).txPin, 2);
+    QCOMPARE(plans.at(1).rxPin, 3);
+    QCOMPARE(plans.at(1).af, 7u);
+    QVERIFY(plans.at(1).onApb1);               // USART2 挂 APB1
+
+    const Domain::UartCode u2 = p.uartCode(plans.at(1));
+    const QString b2 = u2.baudBody.join(QLatin1Char('\n'));
+    QVERIFY(b2.contains(QStringLiteral("RCC->AHB2ENR |= RCC_AHB2ENR_GPIOAEN;")));
+    QVERIFY(b2.contains(QStringLiteral("RCC->APB1LENR |= RCC_APB1LENR_USART2EN;")));
+    QVERIFY(b2.contains(QStringLiteral("GPIOA->AFR[0] = (GPIOA->AFR[0] & ~(0xFu << 8)) | (0x7 << 8);")));
+    // 双 APB：H5 分频在 CFGR2（PPRE1@4，同 U5）
+    QVERIFY(b2.contains(QStringLiteral("const uint32_t ppre = (RCC->CFGR2 >> 4) & 0x7u;")));
+    QVERIFY(b2.contains(QStringLiteral("USART2->BRR = (pclk + baud / 2u) / baud;")));
+    QVERIFY(b2.contains(QStringLiteral("USART2->CR1 = USART_CR1_UE | USART_CR1_TE | USART_CR1_RE;")));
+    // 裸 TXE@7（同 U5/L5/F7），写 TDR
+    const QString w2 = u2.writeBody.join(QLatin1Char('\n'));
+    QVERIFY(w2.contains(QStringLiteral("USART2->ISR & USART_ISR_TXE")));
+    QVERIFY(w2.contains(QStringLiteral("USART2->TDR = (uint8_t)ptr[i];")));
+
+    const Domain::UartCode u1 = p.uartCode(plans.at(0));
+    const QString b1 = u1.baudBody.join(QLatin1Char('\n'));
+    QVERIFY(b1.contains(QStringLiteral("RCC->APB2ENR |= RCC_APB2ENR_USART1EN;")));
+    QVERIFY(b1.contains(QStringLiteral("const uint32_t ppre = (RCC->CFGR2 >> 8) & 0x7u;")));  // PPRE2@8
+    QVERIFY(b1.contains(QStringLiteral("(0x7 << 4)")));   // PA9 AF7 在 AFR[1]（pin>=8）
+}
+
+void TestCoreProfile::cm33h5ClockPll250M()
+{
+    const Domain::CM33H5Profile p;
+    // REG 固定档：HSE 25M ÷5（M 直接）×100（N-1=99）÷2（P-1） = 250 MHz
+    const QString c = p.systemClockSource(QStringLiteral("stm32h5xx.h"), 25000000u);
+    QVERIFY(c.contains(QStringLiteral("#include \"stm32h5xx.h\"")));
+    QVERIFY(c.contains(QStringLiteral("uint32_t SystemCoreClock = 64000000u;")));  // 复位 HSI 64M
+    // TrustZone 关闭态：RCC/FLASH/PWR 别名到 _NS
+    QVERIFY(c.contains(QStringLiteral("非安全区")));
+    // M33 FPU：CPACR CP10/CP11 全访问 + VTOR
+    QVERIFY(c.contains(QStringLiteral("SCB->CPACR |= ((3UL << 20U) | (3UL << 22U));")));
+    QVERIFY(c.contains(QStringLiteral("SCB->VTOR = 0x08000000u;")));
+    // 电压 SCALE0：H5 无 PWR 时钟使能（无 AHB3ENR），直接写 VOSCR.VOS + VOSSR ACTVOSRDY
+    QVERIFY(!c.contains(QStringLiteral("RCC->AHB3ENR")));
+    QVERIFY(c.contains(QStringLiteral("PWR->VOSCR = (PWR->VOSCR & ~PWR_VOSCR_VOS)")));
+    QVERIFY(c.contains(QStringLiteral("PWR_VOSCR_VOS_0 | PWR_VOSCR_VOS_1")));
+    QVERIFY(c.contains(QStringLiteral("PWR->VOSSR & PWR_VOSSR_ACTVOSRDY")));
+    // PLL1：M 直接写 5（U5 写 M-1）、N-1=99、P-1=1（U5 走 R）、HSE=11b、VCOSEL WIDE
+    QVERIFY(c.contains(QStringLiteral("RCC_PLL1CFGR_PLL1SRC_0 | RCC_PLL1CFGR_PLL1SRC_1")));
+    QVERIFY(c.contains(QStringLiteral("RCC_PLL1CFGR_PLL1VCOSEL_Pos")));
+    QVERIFY(c.contains(QStringLiteral("(5u << RCC_PLL1CFGR_PLL1M_Pos)")));
+    QVERIFY(c.contains(QStringLiteral("(99u << RCC_PLL1DIVR_PLL1N_Pos)")));
+    QVERIFY(c.contains(QStringLiteral("(1u << RCC_PLL1DIVR_PLL1P_Pos)")));
+    QVERIFY(c.contains(QStringLiteral("RCC_PLL1CFGR_PLL1PEN")));
+    QVERIFY(!c.contains(QStringLiteral("RCC_PLL1CFGR_PLL1REN")));
+    QVERIFY(c.contains(QStringLiteral("RCC_CR_HSEON")));
+    QVERIFY(c.contains(QStringLiteral("RCC->CR |= RCC_CR_PLL1ON;")));
+    QVERIFY(c.contains(QStringLiteral("RCC_CR_PLL1RDY")));
+    // FLASH LATENCY_5WS（U5 是 4WS）+ PRFTEN
+    QVERIFY(c.contains(QStringLiteral("FLASH_ACR_LATENCY_5WS")));
+    QVERIFY(c.contains(QStringLiteral("FLASH_ACR_PRFTEN")));
+    // CFGR1/CFGR2 分离：H5 有 PPRE3@12（U5 无）
+    QVERIFY(c.contains(QStringLiteral("RCC->CFGR2 = (RCC->CFGR2 &")));
+    QVERIFY(c.contains(QStringLiteral("RCC_CFGR2_PPRE3_Msk")));
+    QVERIFY(c.contains(QStringLiteral("RCC->CFGR1 = (RCC->CFGR1 & ~RCC_CFGR1_SW_Msk)")));
+    QVERIFY(c.contains(QStringLiteral("(3u << RCC_CFGR1_SWS_Pos)")));
+    QVERIFY(c.contains(QStringLiteral("SystemCoreClock = 250000000u;")));
+    // 降级：PLL 没锁 / 没切过去 → 切回 HSI 64 MHz（M56）
+    QVERIFY(c.contains(QStringLiteral("g_mcupack_clock_failed = 1u;")));
+    QVERIFY(c.contains(QStringLiteral("RCC->CFGR1 = (RCC->CFGR1 & ~RCC_CFGR1_SW_Msk);")));
+    // M48：DBGMCU（非 G0 的 DBG），成员 APB1FZR1 带 R
+    QVERIFY(c.contains(QStringLiteral("DBGMCU->APB1FZR1 |= DBGMCU_APB1FZR1_DBG_WWDG_STOP;")));
+}
+
+void TestCoreProfile::cm33h5SystemHeaderIsDeclarationsOnly()
+{
+    const Domain::CM33H5Profile p;
+    const QString h = p.systemHeaderSource(QStringLiteral("stm32h5xx.h"));
+    QVERIFY(h.contains(QStringLiteral("extern uint32_t SystemCoreClock;")));
+    QVERIFY(h.contains(QStringLiteral("extern void SystemInit(void);")));
+    QVERIFY(h.contains(QStringLiteral("extern void SystemCoreClockUpdate(void);")));
+    QVERIFY(!h.contains(QStringLiteral("SystemInit(void)\n{")));
+    QVERIFY(h.contains(QStringLiteral("SYSTEM_STM32H5XX_H")));
 }
 
 void TestCoreProfile::cm7f7IdentityAndCore()
@@ -1874,7 +2055,7 @@ void TestCoreProfile::catalogSelectsByDevice()
                           QStringLiteral("cm0-f0"), QStringLiteral("cm0-g0"),
                           QStringLiteral("cm7-f7"), QStringLiteral("cm7-h7"),
                           QStringLiteral("cm23-gd32e23"), QStringLiteral("cm33-l5"),
-                          QStringLiteral("cm33-u5")}));
+                          QStringLiteral("cm33-u5"), QStringLiteral("cm33-h5")}));
 
     const Domain::ICoreProfile *f1 = Domain::CoreProfileCatalog::forDevice(makeF1());
     QVERIFY(f1 != nullptr);
@@ -1923,6 +2104,10 @@ void TestCoreProfile::catalogSelectsByDevice()
     const Domain::ICoreProfile *u5 = Domain::CoreProfileCatalog::forDevice(makeU5());
     QVERIFY(u5 != nullptr);
     QCOMPARE(u5->id(), QStringLiteral("cm33-u5"));
+
+    const Domain::ICoreProfile *h5 = Domain::CoreProfileCatalog::forDevice(makeH5());
+    QVERIFY(h5 != nullptr);
+    QCOMPARE(h5->id(), QStringLiteral("cm33-h5"));
 
     // 不认识 L 系列（设备头是 stm32l1xx.h）→ 无档案
     Domain::DeviceDescriptor l1 = makeF1();
