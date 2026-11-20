@@ -13,6 +13,7 @@
 #include "cm0_f0_profile.h"
 #include "cm0_g0_profile.h"
 #include "cm0_c0_profile.h"
+#include "cm0_l0_profile.h"
 #include "cm23_gd32e23_profile.h"
 #include "cm33_l5_profile.h"
 #include "cm33_u5_profile.h"
@@ -132,6 +133,19 @@ Domain::DeviceDescriptor makeC0()
     dev.compileHeader = QStringLiteral("Drivers/CMSIS/Device/ST/STM32C0xx/Include/stm32c0xx.h");
     dev.compileDefines = {QStringLiteral("STM32C031xx")};
     dev.clockHz = 48000000u;
+    return dev;
+}
+
+// L072CZ（Keil.STM32L0xx_DFP 2.3.0；3.0.0+ 移除 compile device header）：pdsc
+// compile@header 在 subFamily 层（stm32l0xx.h + STM32L072xx 风格 define），
+// Dclock 32 MHz = 档案上限（HSI16 ÷PLLDIV2 ×PLLMUL4）。
+Domain::DeviceDescriptor makeL0()
+{
+    Domain::DeviceDescriptor dev;
+    dev.name = QStringLiteral("STM32L072CZTx");
+    dev.compileHeader = QStringLiteral("Drivers/CMSIS/Device/ST/STM32L0xx/Include/stm32l0xx.h");
+    dev.compileDefines = {QStringLiteral("STM32L072xx")};
+    dev.clockHz = 32000000u;
     return dev;
 }
 
@@ -292,6 +306,12 @@ private slots:
     void cm0c0UartPlansAndCode();
     void cm0c0ClockHsi48M();
     void cm0c0SystemHeaderIsDeclarationsOnly();
+    void cm0l0IdentityAndCore();
+    void cm0l0EvaluateGate();
+    void cm0l0GpioInitLines();
+    void cm0l0UartPlansAndCode();
+    void cm0l0ClockPll32M();
+    void cm0l0SystemHeaderIsDeclarationsOnly();
     void cm23gd32e23IdentityAndCore();
     void cm23gd32e23EvaluateGate();
     void cm23gd32e23GpioInitLines();
@@ -1319,6 +1339,147 @@ void TestCoreProfile::cm0c0SystemHeaderIsDeclarationsOnly()
     QVERIFY(h.contains(QStringLiteral("SYSTEM_STM32C0XX_H")));
 }
 
+void TestCoreProfile::cm0l0IdentityAndCore()
+{
+    const Domain::CM0L0Profile p;
+    QCOMPARE(p.id(), QStringLiteral("cm0-l0"));
+    QCOMPARE(p.coreHeader(), QStringLiteral("core_cm0plus.h"));
+    QCOMPARE(p.systemHeaderName(), QStringLiteral("system_stm32l0xx.h"));
+    QCOMPARE(p.maxClockHz(), 32000000u);
+    QCOMPARE(p.gpioPortRange(), QStringLiteral("ABCDEFGH"));   // 设备头定义端口 A~H 全集
+
+    const Domain::ProcessorProfile proc = p.processor();
+    QCOMPARE(proc.cpu, QStringLiteral("cortex-m0plus"));
+    QVERIFY(proc.fpu.isEmpty());                                // M0+ 无 FPU
+    QCOMPARE(proc.floatAbi, QStringLiteral("soft"));
+    QCOMPARE(proc.runtimeDir, QStringLiteral("thumb/v6-m/nofp"));
+    QVERIFY(proc.thumb);
+}
+
+void TestCoreProfile::cm0l0EvaluateGate()
+{
+    const Domain::CM0L0Profile p;
+    const Domain::CoreSupport l0 = p.evaluate(makeL0());
+    QVERIFY(l0.matches);
+    QVERIFY(l0.error.isEmpty());
+
+    // define 兜底（STM32L0 前缀：STM32L072xx/STM32L083xx 风格）
+    Domain::DeviceDescriptor viaDefine = makeL0();
+    viaDefine.compileHeader = QStringLiteral("Device/Include/other.h");
+    QVERIFY(p.evaluate(viaDefine).matches);
+
+    QVERIFY(!p.evaluate(makeF1()).matches);
+    QVERIFY(!p.evaluate(makeF2()).matches);
+    QVERIFY(!p.evaluate(makeF4()).matches);
+    QVERIFY(!p.evaluate(makeF7()).matches);
+    QVERIFY(!p.evaluate(makeH7()).matches);
+    QVERIFY(!p.evaluate(makeF0()).matches);
+    QVERIFY(!p.evaluate(makeG0()).matches);
+    QVERIFY(!p.evaluate(makeC0()).matches);      // C0 不是 L0
+    QVERIFY(!p.evaluate(makeAir001()).matches);
+
+    Domain::DeviceDescriptor overclocked = makeL0();
+    overclocked.clockHz = 48000000u;
+    const Domain::CoreSupport oc = p.evaluate(overclocked);
+    QVERIFY(oc.matches);
+    QVERIFY(!oc.error.isEmpty());              // 超 32 MHz 不可生成
+
+    Domain::DeviceDescriptor noClock = makeL0();
+    noClock.clockHz = 0;
+    QVERIFY(p.evaluate(noClock).error.isEmpty());
+}
+
+void TestCoreProfile::cm0l0GpioInitLines()
+{
+    const Domain::CM0L0Profile p;
+    const QStringList lines = p.gpioInitLines(QStringLiteral("A"), QStringLiteral("LED_PORT"), 5, 0x2u);
+    QCOMPARE(lines.size(), 4);
+    QVERIFY(lines.at(0).contains(QStringLiteral("RCC->IOPENR |= RCC_IOPENR_GPIOAEN;")));
+    QVERIFY(lines.at(2).contains(
+        QStringLiteral("LED_PORT->MODER = (LED_PORT->MODER & ~(0x3u << 10)) | (0x1 << 10);")));
+    QVERIFY(lines.at(3).contains(QStringLiteral("LED_PORT->OTYPER &= ~(0x1u << 5);")));
+
+    const QStringList other = p.gpioInitLines(QStringLiteral("F"), QStringLiteral("GPIOF"), 0, 0x2u);
+    QVERIFY(other.at(0).contains(QStringLiteral("RCC_IOPENR_GPIOFEN")));
+}
+
+void TestCoreProfile::cm0l0UartPlansAndCode()
+{
+    const Domain::CM0L0Profile p;
+    const QVector<Domain::UartPlan> plans = p.uartPlans();
+    QCOMPARE(plans.size(), 2);
+    // 官方 HAL AF 表（L072 段）：USART1=PA9/PA10 AF4、USART2=PA2/PA3 AF4
+    QCOMPARE(plans.at(0).name, QStringLiteral("USART1"));
+    QCOMPARE(plans.at(0).port, QStringLiteral("GPIOA"));
+    QCOMPARE(plans.at(0).txPin, 9);
+    QCOMPARE(plans.at(0).rxPin, 10);
+    QCOMPARE(plans.at(0).af, 4u);
+    QVERIFY(!plans.at(0).onApb1);               // USART1 挂 APB2
+    QCOMPARE(plans.at(1).name, QStringLiteral("USART2"));
+    QCOMPARE(plans.at(1).txPin, 2);
+    QCOMPARE(plans.at(1).rxPin, 3);
+    QCOMPARE(plans.at(1).af, 4u);
+    QVERIFY(plans.at(1).onApb1);                // USART2 挂 APB1
+
+    // 外设时钟 APB2ENR/APB1ENR（不是 G0/C0 的 APBENR2/APBENR1）
+    const Domain::UartCode u1 = p.uartCode(plans.at(0));
+    const QString b1 = u1.baudBody.join(QLatin1Char('\n'));
+    QVERIFY(b1.contains(QStringLiteral("RCC->IOPENR |= RCC_IOPENR_GPIOAEN;")));
+    QVERIFY(b1.contains(QStringLiteral("RCC->APB2ENR |= RCC_APB2ENR_USART1EN;")));
+    // PA9→AFR[0] shift 36→AFR[1]? pin9>7 → AFR[1] shift (9-8)*4=4；PA10→AFR[1] shift 8
+    QVERIFY(b1.contains(QStringLiteral("GPIOA->AFR[1] = (GPIOA->AFR[1] & ~(0xFu << 4)) | (0x4 << 4);")));
+    // L0 裸 TXE@7（不是 G0/C0 的 TXE_TXFNF）
+    QVERIFY(u1.writeBody.join(QLatin1Char('\n')).contains(QStringLiteral("USART1->ISR & USART_ISR_TXE")));
+    QVERIFY(!u1.writeBody.join(QLatin1Char('\n')).contains(QStringLiteral("TXE_TXFNF")));
+    // 双 APB：USART1 读 PPRE2@11、USART2 读 PPRE1@8
+    QVERIFY(b1.contains(QStringLiteral("const uint32_t ppre = (RCC->CFGR >> 11) & 0x7u;")));
+    QVERIFY(b1.contains(QStringLiteral("USART1->BRR = (pclk + baud / 2u) / baud;")));
+    const Domain::UartCode u2 = p.uartCode(plans.at(1));
+    const QString b2 = u2.baudBody.join(QLatin1Char('\n'));
+    QVERIFY(b2.contains(QStringLiteral("RCC->APB1ENR |= RCC_APB1ENR_USART2EN;")));
+    QVERIFY(b2.contains(QStringLiteral("const uint32_t ppre = (RCC->CFGR >> 8) & 0x7u;")));
+    QVERIFY(b2.contains(QStringLiteral("GPIOA->AFR[0] = (GPIOA->AFR[0] & ~(0xFu << 8)) | (0x4 << 8);")));
+}
+
+void TestCoreProfile::cm0l0ClockPll32M()
+{
+    const Domain::CM0L0Profile p;
+    // REG 固定档：HSI16 ÷PLLDIV2 ×PLLMUL4 = 32 MHz（复位默认 MSI 2 MHz）
+    const QString c = p.systemClockSource(QStringLiteral("stm32l0xx.h"), 8000000u);
+    QVERIFY(c.contains(QStringLiteral("#include \"stm32l0xx.h\"")));
+    QVERIFY(c.contains(QStringLiteral("uint32_t SystemCoreClock = 2097152u;")));   // 复位默认 MSI
+    // PLLMUL 写 1=×4（查表 index）、PLLDIV 写 1=÷2（写值+1）
+    QVERIFY(c.contains(QStringLiteral("(1u << RCC_CFGR_PLLMUL_Pos)")));
+    QVERIFY(c.contains(QStringLiteral("(1u << RCC_CFGR_PLLDIV_Pos)")));
+    QVERIFY(c.contains(QStringLiteral("RCC->CR |= RCC_CR_PLLON;")));
+    QVERIFY(c.contains(QStringLiteral("RCC->CR &= ~RCC_CR_HSIDIVEN;")));
+    // FLASH LATENCY 单 bit（1=1WS，不是 G0 的 LATENCY_2 / C0 的 LATENCY_0）
+    QVERIFY(c.contains(QStringLiteral("FLASH->ACR = FLASH_ACR_PRFTEN | FLASH_ACR_LATENCY;")));
+    // 双 APB：PPRE1@8/PPRE2@11（不是 G0/C0 单 PPRE@12）
+    QVERIFY(c.contains(QStringLiteral("RCC_CFGR_PPRE1 | RCC_CFGR_PPRE2")));
+    // SYSCLK = PLL(3)
+    QVERIFY(c.contains(QStringLiteral("| (3u << RCC_CFGR_SW_Pos);")));
+    QVERIFY(c.contains(QStringLiteral("SystemCoreClock = 32000000u;")));
+    // 不碰 HSE（固定档走内部 HSI）
+    QVERIFY(!c.contains(QStringLiteral("RCC_CR_HSEON")));
+    // M0+ 有 VTOR
+    QVERIFY(c.contains(QStringLiteral("SCB->VTOR = 0x08000000u;")));
+    // M48：调试外设叫 DBGMCU（不是 G0/C0 的 DBG）
+    QVERIFY(c.contains(QStringLiteral("DBGMCU->APB1FZ |= DBGMCU_APB1_FZ_DBG_WWDG_STOP")));
+    QVERIFY(c.contains(QStringLiteral("DBGMCU->CR |= DBGMCU_CR_DBG_STOP;")));
+}
+
+void TestCoreProfile::cm0l0SystemHeaderIsDeclarationsOnly()
+{
+    const Domain::CM0L0Profile p;
+    const QString h = p.systemHeaderSource(QStringLiteral("stm32l0xx.h"));
+    QVERIFY(h.contains(QStringLiteral("extern uint32_t SystemCoreClock;")));
+    QVERIFY(h.contains(QStringLiteral("extern void SystemInit(void);")));
+    QVERIFY(h.contains(QStringLiteral("extern void SystemCoreClockUpdate(void);")));
+    QVERIFY(!h.contains(QStringLiteral("SystemInit(void)\n{")));
+    QVERIFY(h.contains(QStringLiteral("SYSTEM_STM32L0XX_H")));
+}
+
 void TestCoreProfile::cm23gd32e23IdentityAndCore()
 {
     const Domain::CM23Gd32e23Profile p;
@@ -2217,12 +2378,13 @@ void TestCoreProfile::cm7h7SystemHeaderIsDeclarationsOnly()
 
 void TestCoreProfile::catalogSelectsByDevice()
 {
-    // 注册顺序即声明顺序；加系列 = all() 里加一行，这里钉住十一个都在
+    // 注册顺序即声明顺序；加系列 = all() 里加一行，这里钉住十四个都在
     QCOMPARE(Domain::CoreProfileCatalog::ids(),
              (QStringList{QStringLiteral("cm3-f1"), QStringLiteral("cm3-f2"),
                           QStringLiteral("cm4-f4"), QStringLiteral("cm0-air001"),
                           QStringLiteral("cm0-f0"), QStringLiteral("cm0-g0"),
-                          QStringLiteral("cm0-c0"), QStringLiteral("cm7-f7"), QStringLiteral("cm7-h7"),
+                          QStringLiteral("cm0-c0"), QStringLiteral("cm0-l0"),
+                          QStringLiteral("cm7-f7"), QStringLiteral("cm7-h7"),
                           QStringLiteral("cm23-gd32e23"), QStringLiteral("cm33-l5"),
                           QStringLiteral("cm33-u5"), QStringLiteral("cm33-h5")}));
 
@@ -2264,6 +2426,11 @@ void TestCoreProfile::catalogSelectsByDevice()
     const Domain::ICoreProfile *c0 = Domain::CoreProfileCatalog::forDevice(makeC0());
     QVERIFY(c0 != nullptr);
     QCOMPARE(c0->id(), QStringLiteral("cm0-c0"));
+
+    // v2.84：L0 = 一份档案 + 一行注册，同样生成器一行没动
+    const Domain::ICoreProfile *l0 = Domain::CoreProfileCatalog::forDevice(makeL0());
+    QVERIFY(l0 != nullptr);
+    QCOMPARE(l0->id(), QStringLiteral("cm0-l0"));
 
     // v2.79：GD32E23x = 一份档案 + 一行注册，同样生成器一行没动
     const Domain::ICoreProfile *gd = Domain::CoreProfileCatalog::forDevice(makeGd32E23());

@@ -213,6 +213,14 @@ if ($Test) {
             # 离线真编译 tools/c0_exp 已实锤（armv6S-M ELF 11KB）；无 Cube 拆分资产，
             # LL/HAL 不进编译门。DFP 1.0.0（2.0.0+ 移除 compile device header）
             $RealPackC0 = Join-Path $SrcDir 'tools\Keil.STM32C0xx_DFP.1.0.0.pack'
+            # v2.84：L0 REG 组合真编译门——M0+（时钟/串口寄存器形态与 G0/C0 都不同）：
+            # 复位默认 MSI 2MHz → HSI16 ÷PLLDIV2 ×PLLMUL4 = 32MHz（PLLMUL 查表 index、
+            # PLLDIV 写值+1=除数）、FLASH LATENCY 单 bit 1WS、DBGMCU APB1FZ、双 APB
+            # PPRE1@8/PPRE2@11、USART 时钟 APB1ENR/APB2ENR（非 APBENR1/2）、裸 TXE@7、
+            # USART1=PA9/PA10 AF4 + USART2=PA2/PA3 AF4。tools/l0_exp 已实锤
+            # （1036B soft-float ELF）；无 Cube 拆分资产，LL/HAL 不进编译门。
+            # DFP 2.3.0（3.0.0+ 移除 compile device header）
+            $RealPackL0 = Join-Path $SrcDir 'tools\Keil.STM32L0xx_DFP.2.3.0.pack'
             # v2.79：GD32E23x REG 组合真编译门——M23（本项目第一个非 ST 寄存器 API
             # 档案：GD 宏式 REG32 函数宏 + 位宏，armv8-m.base 无 FPU）。
             # 72 MHz = HXTAL 8M ×9（PLLMF 编码=倍频-2）、FMC_WS 2WS+PFEN、
@@ -270,6 +278,7 @@ if ($Test) {
                 #（Nucleo-G071RB 用户 LED = PA5），M0+ 无 FPU soft
                 @{ id = 'reg-g0'; pack = $RealPackG0; cube = $null; peri = $null; dev = 'STM32G071RBTx'; elf = 'stm32g071rbtx.elf'; syshdr = 'system_stm32g0xx.h'; led = 'A5' },
                 @{ id = 'reg-c0'; pack = $RealPackC0; cube = $null; peri = $null; dev = 'STM32C031C6Tx'; elf = 'stm32c031c6tx.elf'; syshdr = 'system_stm32c0xx.h'; led = 'A5' },
+                @{ id = 'reg-l0'; pack = $RealPackL0; cube = $null; peri = $null; dev = 'STM32L072CZTx'; elf = 'stm32l072cztx.elf'; syshdr = 'system_stm32l0xx.h'; led = 'A5' },
                 # v2.79：GD32E23x REG 门——72 MHz 上限（HXTAL ×9）；LED 用 PC13
                 #（GD32E230C_START 用户 LED = PC13），M23 无 FPU soft（armv8-m.base）。
                 # elf 名 = pdsc Dname（GD32E230C8——订购名 GD32E230C8T6 按前缀匹配后
@@ -322,7 +331,7 @@ if ($Test) {
             foreach ($tpl in $Templates) {
                 # 标签 → 模板 id：hal-peri / hal-peri-f4 都用 hal 模板；
                 # m64-* 组合显式指定基模板（m64-f1→reg、m64-f4→hal）
-                $tplId = if ($tpl.base) { $tpl.base } else { ($tpl.id -replace '-peri(-f[24])?$', '') -replace '-(f[0247]|g0|c0|air001|h7|h5|gd32e23|l5|u5)$', '' }
+                $tplId = if ($tpl.base) { $tpl.base } else { ($tpl.id -replace '-peri(-f[24])?$', '') -replace '-(f[0247]|g0|c0|l0|air001|h7|h5|gd32e23|l5|u5)$', '' }
                 if (-not (Test-Path -LiteralPath $tpl.pack)) {
                     Write-Host ('[test] 跳过 ' + $tpl.id + ' 真编译：没有 pack ' + $tpl.pack) -ForegroundColor Yellow
                     continue

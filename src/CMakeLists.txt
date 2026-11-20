@@ -64,6 +64,10 @@ add_library(mcupack_domain STATIC
   domain/cm0_c0_profile.cpp
   domain/cm0_c0_clock.cpp
   domain/cm0_c0_uart.cpp
+  domain/cm0_l0_profile.h
+  domain/cm0_l0_profile.cpp
+  domain/cm0_l0_clock.cpp
+  domain/cm0_l0_uart.cpp
   domain/cm23_gd32e23_profile.h
   domain/cm23_gd32e23_profile.cpp
   domain/cm23_gd32e23_clock.cpp

@@ -250,6 +250,7 @@ private slots:
     void v281U5GuardSourcePatterns();            // v2.81：CM33/U5 落地（PLL1三输出M/N/R-1/VOSR SCALE1/AHB3ENR/LATENCY4+PRFTEN/CFGR1-2/AHB2ENR1）
     void v282H5GuardSourcePatterns();            // v2.82：CM33/H5 落地（M直接写/P输出/HSE3/VCOSEL/VOSCR SCALE0/无PWREN/LATENCY5/PPRE3/AHB2ENR/APB1LENR）
     void v283C0GuardSourcePatterns();            // v2.83：CM0+/C0 落地（无PLL/HSI48直达/SYSDIV-HSIDIV清零/LATENCY_1/IOPENR/APBENR/TXE_TXFNF/USART1 PB6-7 AF0）
+    void v284L0GuardSourcePatterns();            // v2.84：CM0+/L0 落地（MSI复位/HSI16÷2×4 PLL查表/双APB PPRE1-2/DBGMCU/APB1ENR-2ENR/裸TXE/USART AF4）
 
 private:
     QString repoRoot() const;
@@ -1877,6 +1878,108 @@ void TestLayering::v283C0GuardSourcePatterns()
                  "v2.83：真编译门须含 reg-c0 组合");
     }
     // 5) 生成器零改动：渲染器 M0+ 前缀分支覆盖 cortex-m0plus（C0 不新增专属分支）
+}
+
+void TestLayering::v284L0GuardSourcePatterns()
+{
+    // v2.84：CM0+/L0 落地。护栏钉住 L0 相对 G0/C0 的关键差异——
+    // 复位 MSI 2MHz、HSI16 ÷PLLDIV2 ×PLLMUL4（PLLMUL 查表 index / PLLDIV 写值+1）、
+    // FLASH LATENCY 单 bit、双 APB PPRE1@8/PPRE2@11、DBGMCU（非 DBG）、
+    // 外设时钟 APB1ENR/APB2ENR（非 APBENR1/2）、裸 TXE@7（非 TXE_TXFNF）、
+    // USART1=PA9/PA10 + USART2=PA2/PA3 均 AF4（非 G0/C0 的 AF1）。
+    const QString repo = repoRoot();
+    // 1) 时钟
+    {
+        QFile f(repo + QStringLiteral("/src/domain/cm0_l0_clock.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm0_l0_clock.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("uint32_t SystemCoreClock = 2097152u;")),
+                 "v2.84：L0 复位默认 MSI 2.097MHz（不是 G0/C0 的 HSI）");
+        QVERIFY2(code.contains(QStringLiteral("(1u << RCC_CFGR_PLLMUL_Pos)")),
+                 "v2.84：PLLMUL 写 1=×4（查表 index，非直接倍频值）");
+        QVERIFY2(code.contains(QStringLiteral("(1u << RCC_CFGR_PLLDIV_Pos)")),
+                 "v2.84：PLLDIV 写 1=÷2（写值+1=除数）");
+        QVERIFY2(code.contains(QStringLiteral("RCC->CR |= RCC_CR_PLLON;")),
+                 "v2.84：L0 32MHz 走 PLL（C0 无 PLL，此句不该出现在 C0）");
+        QVERIFY2(code.contains(QStringLiteral("FLASH->ACR = FLASH_ACR_PRFTEN | FLASH_ACR_LATENCY;")),
+                 "v2.84：L0 FLASH LATENCY 单 bit=1WS（非 G0 的 LATENCY_2/C0 的 LATENCY_0）");
+        QVERIFY2(code.contains(QStringLiteral("RCC_CFGR_PPRE1 | RCC_CFGR_PPRE2")),
+                 "v2.84：L0 双 APB PPRE1@8/PPRE2@11（非 G0/C0 单 PPRE@12）");
+        QVERIFY2(!code.contains(QStringLiteral("RCC_CR_HSEON")),
+                 "v2.84：L0 REG 固定档走内部 HSI，不碰 HSE");
+        QVERIFY2(code.contains(QStringLiteral("SCB->VTOR = 0x08000000u;")),
+                 "v2.84：L0 是 M0+ 有 VTOR");
+        QVERIFY2(code.contains(QStringLiteral("DBGMCU->APB1FZ |= DBGMCU_APB1_FZ_DBG_WWDG_STOP")),
+                 "v2.84：L0 调试外设叫 DBGMCU（非 G0/C0 的 DBG）");
+    }
+    // 2) profile：门槛 STM32L0 / 32MHz 上限 / M0+ soft-fp / USART1 PA9-10 AF4
+    {
+        QFile f(repo + QStringLiteral("/src/domain/cm0_l0_profile.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm0_l0_profile.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("QStringLiteral(\"cm0-l0\")")),
+                 "v2.84：档案 id 须为 cm0-l0");
+        QVERIFY2(code.contains(QStringLiteral("STM32L0"), Qt::CaseInsensitive),
+                 "v2.84：门槛须认 STM32L0 前缀");
+        QVERIFY2(code.contains(QStringLiteral("return 32000000u;")),
+                 "v2.84：L0 上限 32MHz");
+        QVERIFY2(code.contains(QStringLiteral("thumb/v6-m/nofp")),
+                 "v2.84：M0+ multilib 目录 thumb/v6-m/nofp");
+        QVERIFY2(code.contains(QStringLiteral("QStringLiteral(\"GPIOA\"), 9, 10")),
+                 "v2.84：USART1 引脚须 PA9/PA10（L072 AF 表实盘）");
+    }
+    // 3) uart：APB1ENR/APB2ENR / 裸 TXE / 双 APB 读 CFGR / AF4
+    {
+        QFile f(repo + QStringLiteral("/src/domain/cm0_l0_uart.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm0_l0_uart.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("RCC->%1 |= %2;")),
+                 "v2.84：外设时钟寄存器由方案行给（APB1ENR/APB2ENR）");
+        QVERIFY2(code.contains(QStringLiteral("USART_ISR_TXE)")),
+                 "v2.84：轮询位用裸 TXE@7（L0 有裸 TXE，非 G0/C0 的 TXE_TXFNF）");
+        QVERIFY2(!code.contains(QStringLiteral("USART_ISR_TXE_TXFNF")),
+                 "v2.84：不得用 TXE_TXFNF（L0 没有该合并位）");
+        QVERIFY2(code.contains(QStringLiteral("(RCC->CFGR >> 8) & 0x7u")),
+                 "v2.84：APB1 分频读 CFGR PPRE1@8");
+        QVERIFY2(code.contains(QStringLiteral("(RCC->CFGR >> 11) & 0x7u")),
+                 "v2.84：APB2 分频读 CFGR PPRE2@11");
+    }
+    // 4) 注册链路
+    {
+        QFile f(repo + QStringLiteral("/src/domain/core_profile.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 core_profile.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("CM0L0Profile cm0l0;")),
+                 "v2.84：core_profile 须构造 cm0l0 档案");
+        QVERIFY2(code.contains(QStringLiteral("&cm0l0,")),
+                 "v2.84：cm0l0 须进档案目录（十四档案）");
+    }
+    {
+        QFile f(repo + QStringLiteral("/src/CMakeLists.txt"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 src/CMakeLists.txt");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("domain/cm0_l0_clock.cpp")),
+                 "v2.84：CMakeLists 须含 L0 三件套");
+    }
+    {
+        QFile f(repo + QStringLiteral("/src/app/template_catalog.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 template_catalog.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("STM32L0"), Qt::CaseInsensitive),
+                 "v2.84：FamilyTraits 须认 STM32L0");
+        QVERIFY2(code.contains(QStringLiteral("STM32L072CZTx")),
+                 "v2.84：三处 probe 反推须指向 STM32L072CZTx");
+    }
+    {
+        QFile f(repo + QStringLiteral("/build.ps1"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 build.ps1");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("Keil.STM32L0xx_DFP.2.3.0.pack")),
+                 "v2.84：真编译门须用 DFP 2.3.0（3.0.0+ 移除 compile device header）");
+        QVERIFY2(code.contains(QStringLiteral("id = 'reg-l0'")),
+                 "v2.84：真编译门须含 reg-l0 组合");
+    }
+    // 5) 生成器零改动：渲染器 M0+ 前缀分支覆盖 cortex-m0plus（L0 不新增专属分支）
 }
 
 QTEST_GUILESS_MAIN(TestLayering)
