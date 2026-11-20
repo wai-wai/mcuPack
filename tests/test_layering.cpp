@@ -257,6 +257,7 @@ private slots:
     void v288ErrorCodesExpandedSegments();       // v2.88：M28 二期扩段——码表 5→14 条（E010/E011 环境自检、E030-E033 调试服务器、E040-E042 串口挂码）
     void v289ErrorCodesUiOneLiners();            // v2.89：M28 UI 一行式挂码——向导探针/pack 器件/调试页 + OTA 检测槽（errorTag 前缀，tr 字面量不动）
     void v290ErrorCodesDownloadSegment();        // v2.90：M28 三期扩段——E050-E053 下载与资产获取（tool_center/pack_store 六站点挂码）
+    void v291ErrorCodesFlashSegment();           // v2.91：M28 四期扩段——E060-E063 烧写与 Flash（mcupack_debug CLI 七站点挂码）
 
 private:
     QString repoRoot() const;
@@ -2342,6 +2343,44 @@ void TestLayering::v290ErrorCodesDownloadSegment()
         QVERIFY2(code.contains(QStringLiteral("Domain::errorTag(QStringLiteral(\"MCU-E053\"))")),
                  "v2.90：pack 商店索引解析失败须挂 MCU-E053");
     }
+}
+
+// v2.91：M28 四期扩段——码表 18 → 22 条，E060-E069 烧写与 Flash 段：
+//   E060 烧写失败 / E061 探针进程起不来或超时 / E062 未停在预期断点 /
+//   E063 烧写结果无法确认（NoEvidence）。挂码站点在 mcupack_debug CLI
+// （输出透传到 IDE 应用程序输出/OTA 日志，是烧写失败的用户可见主体）；
+// server 未就绪复用已登记的 E033 不新开码。CLI 在 McuPack 命名空间外，
+// 调用形态是 McuPack::Domain::errorTag（与 UI 层裸 Domain:: 不同）。
+void TestLayering::v291ErrorCodesFlashSegment()
+{
+    const QString repo = repoRoot();
+    QFile f(repo + QStringLiteral("/src/tools/debug_probe/main.cpp"));
+    QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 tools/debug_probe/main.cpp");
+    const QString code = QString::fromUtf8(f.readAll());
+
+    // 码表本体：4 条新 ID 全在 domain/error_codes.h 内
+    {
+        QFile t(repo + QStringLiteral("/src/domain/error_codes.h"));
+        QVERIFY2(t.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 domain/error_codes.h");
+        const QString table = QString::fromUtf8(t.readAll());
+        for (const char *id : {"MCU-E060", "MCU-E061", "MCU-E062", "MCU-E063"})
+            QVERIFY2(table.contains(QLatin1String(id)), qPrintable(QStringLiteral("缺 %1").arg(id)));
+    }
+    // E060：探针进程退出码非 0（OTA 烧镜像路径）+ 复位运行 Failed 分支
+    QVERIFY2(code.count(QStringLiteral("McuPack::Domain::errorTag(QStringLiteral(\"MCU-E060\"))")) >= 2,
+             "v2.91：烧写失败两处（探针退出码/复位运行 Failed）须挂 MCU-E060");
+    // E061：探针起不来 + 超时两分支
+    QVERIFY2(code.count(QStringLiteral("McuPack::Domain::errorTag(QStringLiteral(\"MCU-E061\"))")) >= 2,
+             "v2.91：探针起不来与超时须挂 MCU-E061");
+    // E062：continue 超时 + 断点未命中两处
+    QVERIFY2(code.count(QStringLiteral("McuPack::Domain::errorTag(QStringLiteral(\"MCU-E062\"))")) >= 2,
+             "v2.91：continue 超时与断点未命中须挂 MCU-E062");
+    // E063：NoEvidence 分支（与 E060 在同一三元里分语义）
+    QVERIFY2(code.contains(QStringLiteral("McuPack::Domain::errorTag(QStringLiteral(\"MCU-E063\"))")),
+             "v2.91：烧写结果无法确认（NoEvidence）须挂 MCU-E063");
+    // E033 复用：server 未就绪（CLI 自有 server 启动路径）
+    QVERIFY2(code.contains(QStringLiteral("McuPack::Domain::errorTag(QStringLiteral(\"MCU-E033\"))")),
+             "v2.91：CLI server 未就绪须复用 MCU-E033");
 }
 
 QTEST_GUILESS_MAIN(TestLayering)

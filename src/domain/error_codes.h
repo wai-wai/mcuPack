@@ -4,7 +4,8 @@
 // M28（2026-11-20）：统一错误码与诊断 ID。
 //   首期 v2.86/87：5 条核心高频码挂进报错现场；
 //   二期 v2.88：按段扩 9 条（环境自检/调试服务器/串口）；
-//   三期 v2.90：扩 4 条（下载与资产获取段），tool_center/pack_store 现场挂码。
+//   三期 v2.90：扩 4 条（下载与资产获取段），tool_center/pack_store 现场挂码；
+//   四期 v2.91：扩 4 条（烧写与 Flash 段），mcupack_debug CLI 现场挂码。
 //
 // 背景：错误提示字符串散落在 ide/app/infra 多处（Tr::tr 字面量），用户截图
 // 报障时没有可引用的 ID，诊断包/文档/UI 三处口径各说各话。本模块把「ID →
@@ -18,6 +19,7 @@
 // 命名口径：MCU-E0xx，E 段按场景分组（首期只铺高频 5 条，后续按段扩展）：
 //   E001-E009 调试探针  E010-E019 工具链  E020-E029 生成器
 //   E030-E039 调试服务器  E040-E049 串口  E050-E059 下载与资产获取
+//   E060-E069 烧写与 Flash
 
 #pragma once
 
@@ -34,7 +36,7 @@ struct ErrorEntry
     QString scene;      // 场景段（探针/工具链/生成器/…），文档分组用
 };
 
-// 码表：18 条（v2.90 三期）。顺序即文档展示顺序；查表线性扫（表小无所谓）。
+// 码表：22 条（v2.91 四期）。顺序即文档展示顺序；查表线性扫（表小无所谓）。
 inline QVector<ErrorEntry> allErrorEntries()
 {
     QVector<ErrorEntry> t;
@@ -114,6 +116,23 @@ inline QVector<ErrorEntry> allErrorEntries()
               QStringLiteral("pack 索引解析失败（缓存文件损坏或格式不认识）"),
               QStringLiteral("删除 pack 商店缓存索引后点「刷新」重新下载；或用「手动 URL…」直接装指定版本的 pack"),
               QStringLiteral("下载与资产获取")});
+    // ---- v2.91 四期扩段：E060-E069 烧写与 Flash（mcupack_debug CLI 现场挂码）----
+    t.append({QStringLiteral("MCU-E060"),
+              QStringLiteral("烧写失败（写入/擦除/校验失败：探针进程退出码非 0，或 gdb 输出含失败标记）"),
+              QStringLiteral("看输出里的失败标记（MIS-MATCH / cannot access memory 等）定位环节；确认器件与 pack 选对、地址没有越过 Flash 边界后重试"),
+              QStringLiteral("烧写与 Flash")});
+    t.append({QStringLiteral("MCU-E061"),
+              QStringLiteral("探针进程无法启动或超时（探针没连上/器件选错）"),
+              QStringLiteral("确认探针已接、器件已上电、目标名与 pack 一致；超时上限可在命令行 --timeout 调大后重试"),
+              QStringLiteral("烧写与 Flash")});
+    t.append({QStringLiteral("MCU-E062"),
+              QStringLiteral("烧录后未停在预期断点（continue 超时或没看到断点命中）"),
+              QStringLiteral("确认 elf 带调试信息（-g）且没把 main 优化掉；「下载后=复位运行」与 F5 调试冲突时改回「停在 main 断点」"),
+              QStringLiteral("烧写与 Flash")});
+    t.append({QStringLiteral("MCU-E063"),
+              QStringLiteral("烧写结果无法确认（gdb 输出证据不足）"),
+              QStringLiteral("重试一次并保留完整输出；若稳定复现，把 [gdb] 段日志随诊断包一起报障"),
+              QStringLiteral("烧写与 Flash")});
     return t;
 }
 

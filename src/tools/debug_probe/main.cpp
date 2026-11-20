@@ -34,6 +34,7 @@
 // 退出码：0 命中 main（主流程）/ 模式成功；2 server 起不来；3 gdb 超时；
 //         4 没命中断点；5 参数错误
 
+#include "error_codes.h"
 #include "debugserver/debug_server_supervisor.h"
 #include "probe/probe_detector.h"
 
@@ -152,14 +153,15 @@ int runProbeProcess(const QString &exe, const QStringList &args, int timeoutMs)
     proc.setProcessEnvironment(debugServerProcessEnvironment());
     proc.start();
     if (!proc.waitForStarted(5000)) {
-        out() << "[probe] 起不来：" << proc.errorString() << Qt::endl;
+        out() << "[probe] " << McuPack::Domain::errorTag(QStringLiteral("MCU-E061"))
+              << "起不来：" << proc.errorString() << Qt::endl;
         return 2;
     }
     if (!proc.waitForFinished(timeoutMs)) {
         proc.kill();
         proc.waitForFinished(2000);
-        out() << "[probe] " << (timeoutMs / 1000) << " 秒内没结束（探针没连上/器件选错？）"
-              << Qt::endl;
+        out() << "[probe] " << McuPack::Domain::errorTag(QStringLiteral("MCU-E061"))
+              << (timeoutMs / 1000) << " 秒内没结束（探针没连上/器件选错？）" << Qt::endl;
         return 2;
     }
     for (const QString &line : decodeProcessOutput(proc.readAllStandardOutput())
@@ -168,7 +170,8 @@ int runProbeProcess(const QString &exe, const QStringList &args, int timeoutMs)
             out() << "[probe] " << line << Qt::endl;
     }
     if (proc.exitCode() != 0) {
-        out() << "[probe] 退出码 " << proc.exitCode() << "，烧写失败" << Qt::endl;
+        out() << "[probe] " << McuPack::Domain::errorTag(QStringLiteral("MCU-E060"))
+              << "退出码 " << proc.exitCode() << "，烧写失败" << Qt::endl;
         return 2;
     }
     return 0;
@@ -500,7 +503,9 @@ int main(int argc, char **argv)
             loop.exec();
         }
         if (readyPort <= 0) {
-            out() << "[server] 没等到 listening："
+            // v2.91 M28：server 未就绪复用已登记的 MCU-E033（调试服务器未能就绪）
+            out() << "[server] " << McuPack::Domain::errorTag(QStringLiteral("MCU-E033"))
+                  << "没等到 listening："
                   << (serverError.isEmpty() ? QStringLiteral("超时") : serverError) << Qt::endl;
             for (const QString &line : sup.recentLog())
                 out() << "  | " << line << Qt::endl;
@@ -691,7 +696,8 @@ int main(int argc, char **argv)
             out() << "[gdb] " << line << Qt::endl;
     }
     if (!finished && !runAfterFlash) {
-        out() << "[gdb] " << timeoutMs << " ms 内没结束（continue 没命中断点？）" << Qt::endl;
+        out() << "[gdb] " << McuPack::Domain::errorTag(QStringLiteral("MCU-E062"))
+              << timeoutMs << " ms 内没结束（continue 没命中断点？）" << Qt::endl;
         sup.stop();
         return 3;
     }
@@ -705,7 +711,13 @@ int main(int argc, char **argv)
         // A2：不靠"gdb 正常退出"判成败（continue 后它根本不会退），只看输出证据。
         const FlashRunEvidence evidence = evaluateFlashRun(gdbOut, gdbOptions.loadImage);
         if (evidence.verdict != FlashRunVerdict::Succeeded) {
-            out() << "[result] 复位运行未完成：" << evidence.reason << Qt::endl;
+            // v2.91 M28：Failed（输出含失败标记）挂 E060，NoEvidence（证据不足）
+            // 挂 E063——两种判定语义不同，不能混同一个码
+            out() << "[result] "
+                  << (evidence.verdict == FlashRunVerdict::Failed
+                          ? McuPack::Domain::errorTag(QStringLiteral("MCU-E060"))
+                          : McuPack::Domain::errorTag(QStringLiteral("MCU-E063")))
+                  << "复位运行未完成：" << evidence.reason << Qt::endl;
             return evidence.verdict == FlashRunVerdict::Failed ? 2 : 3;
         }
         out() << "[result] 烧录完成，已复位运行（load/verify 证据齐全），server 已回收"
@@ -713,7 +725,8 @@ int main(int argc, char **argv)
         return 0;
     }
     if (!hit) {
-        out() << "[result] 没看到断点命中（退出码 " << gdb.exitCode() << "）" << Qt::endl;
+        out() << "[result] " << McuPack::Domain::errorTag(QStringLiteral("MCU-E062"))
+              << "没看到断点命中（退出码 " << gdb.exitCode() << "）" << Qt::endl;
         return 4;
     }
     out() << "[result] 命中断点 main，server 已回收" << Qt::endl;
