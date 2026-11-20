@@ -1518,10 +1518,11 @@ void DomainTests::vendorTextDecodeHandlesUtf8GbkAndPassthrough()
     QCOMPARE(McuPack::Domain::decodeVendorText(ascii), QString::fromUtf8(ascii));
 }
 
-// M28（2026-11-20）：统一错误码表真值表。钉三件事：①表内 14 条码字段
-// 全非空且 ID 段合法（v2.88 二期扩到 E010/E011/E030-E033/E040-E042）；②
-// formatError 对登记 ID 出「[ID] 原因 → 修复」拼装、对码表外 ID 出空串
-// （不编造）；③errorCodesDocument 与表同源逐条对得上。
+// M28（2026-11-20）：统一错误码表真值表。钉三件事：①表内 18 条码字段
+// 全非空且 ID 段合法（v2.88 二期扩 E010/E011/E030-E033/E040-E042；v2.90
+// 三期扩 E050-E053 下载与资产获取段）；②formatError 对登记 ID 出
+// 「[ID] 原因 → 修复」拼装、对码表外 ID 出空串（不编造）；③
+// errorCodesDocument 与表同源逐条对得上。
 void DomainTests::errorCodesTableFormatAndDocument()
 {
     using McuPack::Domain::allErrorEntries;
@@ -1529,10 +1530,10 @@ void DomainTests::errorCodesTableFormatAndDocument()
     using McuPack::Domain::formatError;
     using McuPack::Domain::errorCodesDocument;
 
-    // ① 码表字段完备性：5 条核心码（v2.86/87）+ v2.88 二期 9 条扩段码，
-    //    ID 唯一且字段全非空
+    // ① 码表字段完备性：5 条核心码（v2.86/87）+ 二期 9 条（v2.88）+ 三期 4 条
+    //    （v2.90），ID 唯一且字段全非空
     const QVector<McuPack::Domain::ErrorEntry> table = allErrorEntries();
-    QCOMPARE(table.size(), 14);
+    QCOMPARE(table.size(), 18);
     QSet<QString> seen;
     for (const McuPack::Domain::ErrorEntry &e : table) {
         QVERIFY2(e.id.startsWith(QStringLiteral("MCU-E")),
@@ -1560,6 +1561,11 @@ void DomainTests::errorCodesTableFormatAndDocument()
     QVERIFY(seen.contains(QStringLiteral("MCU-E040")));
     QVERIFY(seen.contains(QStringLiteral("MCU-E041")));
     QVERIFY(seen.contains(QStringLiteral("MCU-E042")));
+    // v2.90 三期扩段 4 条钉住：E050-E059 下载与资产获取
+    QVERIFY(seen.contains(QStringLiteral("MCU-E050")));
+    QVERIFY(seen.contains(QStringLiteral("MCU-E051")));
+    QVERIFY(seen.contains(QStringLiteral("MCU-E052")));
+    QVERIFY(seen.contains(QStringLiteral("MCU-E053")));
 
     // ② 查表与拼装：命中出完整口径；带 detail 追加在原因后；未登记 ID 出空
     const McuPack::Domain::ErrorEntry *e1 = errorById(QStringLiteral("MCU-E001"));

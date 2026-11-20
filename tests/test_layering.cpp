@@ -256,6 +256,7 @@ private slots:
     void v287ErrorCodesWiredAtSites();           // v2.87：M28 第二步——5 条核心码挂进报错现场（E001 探针/E002 工具链/E003 pack/E004 资产/E005 超频 15 档案）
     void v288ErrorCodesExpandedSegments();       // v2.88：M28 二期扩段——码表 5→14 条（E010/E011 环境自检、E030-E033 调试服务器、E040-E042 串口挂码）
     void v289ErrorCodesUiOneLiners();            // v2.89：M28 UI 一行式挂码——向导探针/pack 器件/调试页 + OTA 检测槽（errorTag 前缀，tr 字面量不动）
+    void v290ErrorCodesDownloadSegment();        // v2.90：M28 三期扩段——E050-E053 下载与资产获取（tool_center/pack_store 六站点挂码）
 
 private:
     QString repoRoot() const;
@@ -2294,6 +2295,52 @@ void TestLayering::v289ErrorCodesUiOneLiners()
         readSrc(repo + QStringLiteral("/src/ui/ota_update_dialog.cpp"), &code);
         QVERIFY2(code.contains(QStringLiteral("Domain::errorTag(QStringLiteral(\"MCU-E001\"))")),
                  "v2.89：OTA 检测槽失败须挂 MCU-E001");
+    }
+}
+
+// v2.90：M28 三期扩段——码表 14 → 18 条，E050-E053 下载与资产获取段：
+//   E050 网络不可达/离线 / E051 下载失败 / E052 解压失败 / E053 索引解析失败。
+// 挂码六站点：tool_center（GitHub 不可达/下载失败/解压失败×2）+
+// pack_store（离线模式/索引下载失败/索引解析失败）。口径同 v289：
+// errorTag 前缀拼接，Tr::tr 字面量零改动。
+void TestLayering::v290ErrorCodesDownloadSegment()
+{
+    const QString repo = repoRoot();
+    const auto readSrc = [](const QString &relPath, QString *out) {
+        QFile f(relPath);
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
+                 qPrintable(QStringLiteral("读不到 %1").arg(relPath)));
+        *out = QString::fromUtf8(f.readAll());
+    };
+
+    // 1) 码表本体：4 条新 ID 全在 domain/error_codes.h 内
+    {
+        QString code;
+        readSrc(repo + QStringLiteral("/src/domain/error_codes.h"), &code);
+        for (const char *id : {"MCU-E050", "MCU-E051", "MCU-E052", "MCU-E053"})
+            QVERIFY2(code.contains(QLatin1String(id)), qPrintable(QStringLiteral("缺 %1").arg(id)));
+    }
+    // 2) 工具中心：GitHub 不可达挂 E050、下载失败挂 E051、解压失败两路径挂 E052
+    {
+        QString code;
+        readSrc(repo + QStringLiteral("/src/ui/tool_center_dialog.cpp"), &code);
+        QVERIFY2(code.contains(QStringLiteral("Domain::errorTag(QStringLiteral(\"MCU-E050\"))")),
+                 "v2.90：工具中心 GitHub 不可达须挂 MCU-E050");
+        QVERIFY2(code.contains(QStringLiteral("Domain::errorTag(QStringLiteral(\"MCU-E051\"))")),
+                 "v2.90：工具中心下载失败须挂 MCU-E051");
+        QVERIFY2(code.count(QStringLiteral("Domain::errorTag(QStringLiteral(\"MCU-E052\"))")) >= 2,
+                 "v2.90：工具中心解压失败（在线下载/本地安装两路径）须挂 MCU-E052");
+    }
+    // 3) pack 商店：离线模式挂 E050、索引下载失败挂 E051、索引解析失败挂 E053
+    {
+        QString code;
+        readSrc(repo + QStringLiteral("/src/ui/pack_store_dialog.cpp"), &code);
+        QVERIFY2(code.contains(QStringLiteral("Domain::errorTag(QStringLiteral(\"MCU-E050\"))")),
+                 "v2.90：pack 商店离线模式须挂 MCU-E050");
+        QVERIFY2(code.contains(QStringLiteral("Domain::errorTag(QStringLiteral(\"MCU-E051\"))")),
+                 "v2.90：pack 商店索引下载失败须挂 MCU-E051");
+        QVERIFY2(code.contains(QStringLiteral("Domain::errorTag(QStringLiteral(\"MCU-E053\"))")),
+                 "v2.90：pack 商店索引解析失败须挂 MCU-E053");
     }
 }
 

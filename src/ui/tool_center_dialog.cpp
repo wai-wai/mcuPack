@@ -8,6 +8,7 @@
 #include "net/pack_downloader.h"
 #include "pack/pack_archive.h"
 #include "settings_store.h"
+#include "error_codes.h"
 #include "tool_catalog.h"
 
 #include <QApplication>
@@ -162,8 +163,10 @@ void ToolCenterDialog::queryLatest()
     m_installBtn->setEnabled(true);
     if (reachable == 0) {
         // §6.8.4：取不到联网数据 → 整页降级「手动安装」，不报错不阻塞
-        m_status->setText(tr("无法访问 GitHub（离线/限流/防火墙）：已切换手动安装模式，"
-                             "仍可用「从本地文件安装…」与「打开官网」。"));
+        // v2.90 M28：UI 一行式挂 MCU-E050（tr 字面量不动，i18n .ts 不受影响）
+        m_status->setText(Domain::errorTag(QStringLiteral("MCU-E050"))
+                          + tr("无法访问 GitHub（离线/限流/防火墙）：已切换手动安装模式，"
+                               "仍可用「从本地文件安装…」与「打开官网」。"));
         return;
     }
     // D64：离线时 apiCandidates=0，但上面 reachable==0 已提前 return 走到降级文案，
@@ -209,7 +212,9 @@ void ToolCenterDialog::downloadInstall()
         m_queryBtn->setEnabled(true);
         m_installBtn->setEnabled(true);
         m_localBtn->setEnabled(true);
-        m_status->setText(tr("下载失败：%1。可「打开官网」手动下载后「从本地文件安装…」。").arg(error));
+        // v2.90 M28：下载失败挂 MCU-E051
+        m_status->setText(Domain::errorTag(QStringLiteral("MCU-E051"))
+                          + tr("下载失败：%1。可「打开官网」手动下载后「从本地文件安装…」。").arg(error));
         return;
     }
 
@@ -221,7 +226,9 @@ void ToolCenterDialog::downloadInstall()
         m_status->setText(tr("安装完成（解压到 %1）。路径可在「设置 → 环境与路径」里指定。")
                               .arg(QDir(env.toolsRoot).filePath(QStringLiteral("sdk"))));
     } else {
-        m_status->setText(tr("解压失败：%1").arg(extractError));
+        // v2.90 M28：解压失败挂 MCU-E052（在线下载与本地安装两路径同码）
+        m_status->setText(Domain::errorTag(QStringLiteral("MCU-E052"))
+                          + tr("解压失败：%1").arg(extractError));
     }
 
     m_progress->hide();
@@ -332,7 +339,9 @@ void ToolCenterDialog::installFromLocalFile()
         fillLocalColumn();
         m_status->setText(tr("安装完成（%1）。").arg(file));
     } else {
-        m_status->setText(tr("解压失败：%1").arg(error));
+        // v2.90 M28：本地安装解压失败同样挂 MCU-E052
+        m_status->setText(Domain::errorTag(QStringLiteral("MCU-E052"))
+                          + tr("解压失败：%1").arg(error));
     }
 
     m_progress->hide();

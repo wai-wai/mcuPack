@@ -3,7 +3,8 @@
 //
 // M28（2026-11-20）：统一错误码与诊断 ID。
 //   首期 v2.86/87：5 条核心高频码挂进报错现场；
-//   二期 v2.88：按段扩 9 条（环境自检/调试服务器/串口）。
+//   二期 v2.88：按段扩 9 条（环境自检/调试服务器/串口）；
+//   三期 v2.90：扩 4 条（下载与资产获取段），tool_center/pack_store 现场挂码。
 //
 // 背景：错误提示字符串散落在 ide/app/infra 多处（Tr::tr 字面量），用户截图
 // 报障时没有可引用的 ID，诊断包/文档/UI 三处口径各说各话。本模块把「ID →
@@ -16,7 +17,7 @@
 //
 // 命名口径：MCU-E0xx，E 段按场景分组（首期只铺高频 5 条，后续按段扩展）：
 //   E001-E009 调试探针  E010-E019 工具链  E020-E029 生成器
-//   E030-E039 调试服务器  E040-E049 串口
+//   E030-E039 调试服务器  E040-E049 串口  E050-E059 下载与资产获取
 
 #pragma once
 
@@ -33,7 +34,7 @@ struct ErrorEntry
     QString scene;      // 场景段（探针/工具链/生成器/…），文档分组用
 };
 
-// 码表：14 条（v2.88 二期）。顺序即文档展示顺序；查表线性扫（表小无所谓）。
+// 码表：18 条（v2.90 三期）。顺序即文档展示顺序；查表线性扫（表小无所谓）。
 inline QVector<ErrorEntry> allErrorEntries()
 {
     QVector<ErrorEntry> t;
@@ -96,6 +97,23 @@ inline QVector<ErrorEntry> allErrorEntries()
               QStringLiteral("串口操作超时"),
               QStringLiteral("检查波特率与流控设置是否与设备一致；线缆/驱动异常也会导致超时，必要时降低波特率重试"),
               QStringLiteral("串口")});
+    // ---- v2.90 三期扩段：E050-E059 下载与资产获取 ----
+    t.append({QStringLiteral("MCU-E050"),
+              QStringLiteral("网络不可达（无法访问下载源，或处于离线模式）"),
+              QStringLiteral("检查网络/代理/防火墙；离线时用「从本地文件安装…」或「手动 URL…」，工具中心会自动切换手动安装模式"),
+              QStringLiteral("下载与资产获取")});
+    t.append({QStringLiteral("MCU-E051"),
+              QStringLiteral("下载失败（aria2/下载引擎报错）"),
+              QStringLiteral("看报错里的 aria2/网络错误详情；可打开官网手动下载后「从本地文件安装…」，pack 商店还会继续显示缓存索引"),
+              QStringLiteral("下载与资产获取")});
+    t.append({QStringLiteral("MCU-E052"),
+              QStringLiteral("解压失败（压缩包损坏或路径不可写）"),
+              QStringLiteral("重新下载压缩包（校验大小是否一致）；确认 sdk 目录所在磁盘可写、路径无特殊字符后重试"),
+              QStringLiteral("下载与资产获取")});
+    t.append({QStringLiteral("MCU-E053"),
+              QStringLiteral("pack 索引解析失败（缓存文件损坏或格式不认识）"),
+              QStringLiteral("删除 pack 商店缓存索引后点「刷新」重新下载；或用「手动 URL…」直接装指定版本的 pack"),
+              QStringLiteral("下载与资产获取")});
     return t;
 }
 

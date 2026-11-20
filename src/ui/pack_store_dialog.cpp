@@ -8,6 +8,7 @@
 #include "net/pack_downloader.h"
 #include "pack_store_task.h"
 #include "settings_store.h"
+#include "error_codes.h"
 
 #include <QDir>
 #include <QEventLoop>
@@ -121,8 +122,10 @@ bool PackStoreDialog::refreshIndex(bool force)
         }
         // 过期缓存 + 在线：继续往下重下更新
     } else if (offline) {
-        m_status->setText(tr("当前处于离线模式：无法获取索引。"
-                             "仍可「手动 URL…」或「从本地文件安装…」。"));
+        // v2.90 M28：离线模式取不到索引挂 MCU-E050
+        m_status->setText(Domain::errorTag(QStringLiteral("MCU-E050"))
+                          + tr("当前处于离线模式：无法获取索引。"
+                               "仍可「手动 URL…」或「从本地文件安装…」。"));
         return false;
     }
 
@@ -151,13 +154,17 @@ bool PackStoreDialog::refreshIndex(bool force)
 
     if (!downloadError.isEmpty()) {
         // v2.55 M70-②：重下失败时树上还是过期缓存——把这点说清楚，不让用户误当最新
-        m_status->setText(tr("索引下载失败：%1。当前显示的是更新于 %2 的缓存索引，"
-                             "仍可「手动 URL…」或「从本地文件安装…」。")
+        // v2.90 M28：索引下载失败挂 MCU-E051
+        m_status->setText(Domain::errorTag(QStringLiteral("MCU-E051"))
+                          + tr("索引下载失败：%1。当前显示的是更新于 %2 的缓存索引，"
+                               "仍可「手动 URL…」或「从本地文件安装…」。")
                               .arg(downloadError, Infra::formatCacheAge(cache.ageMs())));
         return false;
     }
     if (!cache.load(&m_entries, &error)) {
-        m_status->setText(tr("索引解析失败：%1").arg(error));
+        // v2.90 M28：索引解析失败挂 MCU-E053
+        m_status->setText(Domain::errorTag(QStringLiteral("MCU-E053"))
+                          + tr("索引解析失败：%1").arg(error));
         return false;
     }
     m_installed = App::InstalledPacks::load(m_packsRoot);
