@@ -762,15 +762,9 @@ void registerRunWorkerFactories()
     static McuDebugWorkerFactory theDebugFactory;
 
     // A8：断点自动武装适配器常驻，跟随 EngineManager 的当前 engine 切换绑定。
-    // autoResume 是显式策略，默认关——用户手动暂停绝不被顶掉；只有显式把
-    // McuPack/Debug/autoResumeAfterArm 设为 true 才在停点武装后自动续跑。
+    // autoResume 由 armer 在断点新增事件时实时读（设置页「调试与烧录」/
+    // McuPack/debug/autoResumeAfterArm），默认关——用户手动暂停绝不被顶掉。
     static McuPack::Ide::McuBreakpointArmer theArmer;
-    const bool autoResume = Core::ICore::settings()
-                                ->value(Utils::keyFromString(
-                                            QStringLiteral("McuPack/Debug/autoResumeAfterArm")),
-                                        false)
-                                .toBool();
-    theArmer.setAutoResume(autoResume);
 }
 
 } // namespace McuPack::Internal

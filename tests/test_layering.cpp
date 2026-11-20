@@ -258,6 +258,8 @@ private slots:
     void v289ErrorCodesUiOneLiners();            // v2.89：M28 UI 一行式挂码——向导探针/pack 器件/调试页 + OTA 检测槽（errorTag 前缀，tr 字面量不动）
     void v290ErrorCodesDownloadSegment();        // v2.90：M28 三期扩段——E050-E053 下载与资产获取（tool_center/pack_store 六站点挂码）
     void v291ErrorCodesFlashSegment();           // v2.91：M28 四期扩段——E060-E063 烧写与 Flash（mcupack_debug CLI 七站点挂码）
+    void c2AutoResumeSettingGuard();             // C2：autoResumeAfterArm 设置页接线（键统一/复选框/实时读）
+    void c1InfraStringsI18n();                   // C1：infra 用户可见文案走 Tr::tr（中文 QStringLiteral 清零）
 
 private:
     QString repoRoot() const;
@@ -960,7 +962,10 @@ void TestLayering::p3RemainingGuardSourcePatterns()
         QVERIFY2(!code.contains(QStringLiteral("ErrorAction Stop } catch { }")),
                  "D44：catch 不得再空吞");
     }
-    // D49：i18n 变体 / vanished 必须拒绝归一化
+    // D49（2026-11-20 随 C1 更新）：多 translation 变体必须拒绝归一化；
+    // vanished 不再拒绝（lupdate 每轮把上轮 normalize 的 QtC::McuPack 条目标
+    // vanished，拒绝 = 管线死锁），改为单 translation 的 vanished 当 finished
+    // 消费、多余丢弃（等同 lupdate -no-obsolete）。
     {
         QFile f(repoRoot() + QStringLiteral("/tools/i18n_update.py"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 i18n_update.py");
@@ -969,10 +974,10 @@ void TestLayering::p3RemainingGuardSourcePatterns()
                  "D49：必须有变体检测纯函数");
         QVERIFY2(code.contains(QStringLiteral("len(translations) > 1")),
                  "D49：多条 translation 变体必须检出");
-        QVERIFY2(code.contains(QStringLiteral("ttype != \"unfinished\"")),
-                 "D49：vanished 等非标准 type 必须检出");
         QVERIFY2(code.contains(QStringLiteral("raise SystemExit(2)")),
                  "D49：检出变体必须拒绝归一化，不能静默剥 type");
+        QVERIFY2(code.contains(QStringLiteral("vanished_pool")),
+                 "D49/C1：vanished 必须进回退池消化，不再整体拒绝归一化");
     }
 }
 
@@ -2381,6 +2386,115 @@ void TestLayering::v291ErrorCodesFlashSegment()
     // E033 复用：server 未就绪（CLI 自有 server 启动路径）
     QVERIFY2(code.contains(QStringLiteral("McuPack::Domain::errorTag(QStringLiteral(\"MCU-E033\"))")),
              "v2.91：CLI server 未就绪须复用 MCU-E033");
+}
+
+// C2（2026-11-20）：autoResumeAfterArm 接入 SettingsStore 调试组 + 设置页。
+// 防回归点：(1) 键统一为小写 debug/autoResumeAfterArm（旧大写 D 键作废，
+// 源码里不得再出现）；(2) 设置页有可见复选框；(3) armer 事件触发时实时读
+// （删掉了快照式 setAutoResume）——改设置即生效不必重启。
+void TestLayering::c2AutoResumeSettingGuard()
+{
+    const QString repo = repoRoot();
+    const auto readSrc = [](const QString &relPath, QString *out) {
+        QFile f(relPath);
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
+                 qPrintable(QStringLiteral("读不到 %1").arg(relPath)));
+        *out = QString::fromUtf8(f.readAll());
+    };
+
+    {
+        QString code;
+        readSrc(repo + QStringLiteral("/src/app/settings_groups.cpp"), &code);
+        QVERIFY2(code.contains(QStringLiteral("\"debug/autoResumeAfterArm\"")),
+                 "C2：DebugSettings 键必须是小写 debug/autoResumeAfterArm");
+        QVERIFY2(code.contains(QStringLiteral("flag(kAutoResume, false)"))
+                     && code.contains(QStringLiteral("putIfNotDefault(kAutoResume,")),
+                 "C2：DebugSettings read/write 必须覆盖 autoResumeAfterArm");
+    }
+    {
+        QString code;
+        readSrc(repo + QStringLiteral("/src/ui/settings_page/settings_tabs.cpp"), &code);
+        QVERIFY2(code.contains(QStringLiteral("nameWidget(m_autoResume, \"autoResumeAfterArm\")")),
+                 "C2：设置页调试子页必须暴露 autoResumeAfterArm 复选框");
+    }
+    {
+        QString code;
+        readSrc(repo + QStringLiteral("/src/ide/breakpoint_armer.cpp"), &code);
+        QVERIFY2(code.contains(QStringLiteral("McuPack/debug/autoResumeAfterArm")),
+                 "C2：armer 必须实时读 McuPack/debug/autoResumeAfterArm");
+        QVERIFY2(!code.contains(QStringLiteral("m_autoResume")),
+                 "C2：armer 不再保留快照式成员（改设置须即生效）");
+    }
+    // 旧大写 D 键全仓清零（防两套键并存）
+    {
+        QString code;
+        readSrc(repo + QStringLiteral("/src/ide/mcurunconfigurationfactory.cpp"), &code);
+        QVERIFY2(!code.contains(QStringLiteral("McuPack/Debug/autoResumeAfterArm")),
+                 "C2：旧大写 D 键 McuPack/Debug/autoResumeAfterArm 已作废，不得回潮");
+    }
+}
+
+// C1（2026-11-20）：infra 层 192 处用户可见中文文案转 Tr::tr 后的护栏。
+//  · i18n_update.py 的 SCAN_ROOTS 必须含 src/infra（漏掉 = 新串永远不入 .ts）；
+//  · mcupack_infra 必须保留 src 根 include（mcupacktr.h 可达）；
+//  · infra 的 .cpp 代码区（剥掉 // 注释）不得再出现 QStringLiteral 包中文 ——
+//    用户可见诊断一律 Tr::tr；日志/内部串也不该用中文 QStringLiteral 新增。
+void TestLayering::c1InfraStringsI18n()
+{
+    const QString repo = repoRoot();
+
+    {
+        QFile f(repo + QStringLiteral("/tools/i18n_update.py"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 tools/i18n_update.py");
+        const QString py = QString::fromUtf8(f.readAll());
+        QVERIFY2(py.contains(QStringLiteral("SCAN_ROOTS = [\"src/ui\", \"src/ide\", \"src/app\", \"src/infra\"]")),
+                 "C1：SCAN_ROOTS 必须含 src/infra，否则 infra 新串不入 .ts");
+    }
+    {
+        QFile f(repo + QStringLiteral("/src/CMakeLists.txt"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 src/CMakeLists.txt");
+        const QString cmake = QString::fromUtf8(f.readAll());
+        QVERIFY2(cmake.contains(QStringLiteral("target_include_directories(mcupack_infra PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})")),
+                 "C1：mcupack_infra 需要根目录 include 才能 #include \"mcupacktr.h\"");
+    }
+
+    // 剥 // 注释后扫描中文 QStringLiteral 残留
+    const QDir infraDir(repo + QStringLiteral("/src/infra"));
+    QFileInfoList entries;
+    for (const QFileInfo &fi : infraDir.entryInfoList(QDir::AllDirs | QDir::NoDotAndDotDot))
+        entries << QDir(fi.absoluteFilePath()).entryInfoList({QStringLiteral("*.cpp")}, QDir::Files);
+    entries << QDir(repo + QStringLiteral("/src/infra")).entryInfoList({QStringLiteral("*.cpp")}, QDir::Files);
+
+    QVERIFY2(!entries.isEmpty(), "C1：src/infra 下没扫到任何 .cpp（目录约定变了？）");
+    for (const QFileInfo &fi : entries) {
+        QFile f(fi.absoluteFilePath());
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
+                 qPrintable(QStringLiteral("读不到 %1").arg(fi.fileName())));
+        const QString code = QString::fromUtf8(f.readAll());
+        QString stripped;
+        stripped.reserve(code.size());
+        for (const QString &line : code.split(QLatin1Char('\n'))) {
+            bool inStr = false;
+            int cut = line.size();
+            for (int i = 0; i < line.size(); ++i) {
+                const QChar c = line.at(i);
+                if (c == QLatin1Char('"') && (i == 0 || line.at(i - 1) != QLatin1Char('\\')))
+                    inStr = !inStr;
+                if (!inStr && c == QLatin1Char('/') && i + 1 < line.size()
+                    && line.at(i + 1) == QLatin1Char('/')) {
+                    cut = i;
+                    break;
+                }
+            }
+            stripped += line.left(cut) + QLatin1Char('\n');
+        }
+        const QRegularExpression re(QStringLiteral(
+            "QStringLiteral\\(\"[^\"]*[\\x{4e00}-\\x{9fff}][^\"]*\"\\)"));
+        const QRegularExpressionMatch hit = re.match(stripped);
+        QVERIFY2(!hit.hasMatch(),
+                 qPrintable(QStringLiteral("C1：%1 代码区仍有中文 QStringLiteral（用户可见文案应走 Tr::tr）→ 命中：%2")
+                                .arg(fi.fileName(), hit.captured(0).left(120))));
+    }
 }
 
 QTEST_GUILESS_MAIN(TestLayering)

@@ -9,6 +9,9 @@
 #include <debugger/debuggerengine.h>
 #include <debugger/enginemanager.h>
 
+#include <coreplugin/icore.h>
+#include <utils/qtcsettings.h>
+
 #include <QAbstractItemModel>
 #include <QModelIndex>
 #include <QTimer>
@@ -81,11 +84,19 @@ void McuBreakpointArmer::onBreakpointsInserted(const QModelIndex &parent, int fi
     (void)last;
 
     // 会话在跑 = engine 在册；目标全速 = InferiorRunOk。
+    // autoResume 每次事件实时读（C2：设置页「调试与烧录」写
+    // McuPack/debug/autoResumeAfterArm，与 App::DebugSettings 同键），
+    // 不在插件初始化时快照——用户改设置不必重启
+    const bool autoResume = Core::ICore::settings()
+                                ->value(Utils::keyFromString(
+                                            QStringLiteral("McuPack/debug/autoResumeAfterArm")),
+                                        false)
+                                .toBool();
     const Domain::ArmInput in{true,
                               m_engine->state() == Debugger::InferiorRunOk,
                               true,   // rowsInserted 即"新增"
                               true,   // 类型过滤放宽（见上）
-                              m_autoResume};
+                              autoResume};
     const Domain::ArmDecision decision = Domain::decideArm(in);
     if (!decision.interruptTarget)
         return;

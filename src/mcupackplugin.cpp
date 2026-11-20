@@ -134,8 +134,10 @@ void McuPackPlugin::initialize()
         m_translator = new QTranslator(this);
         if (m_translator->load(QStringLiteral(":/i18n/mcupack_en.qm")))
             QCoreApplication::installTranslator(m_translator);
-        else
+        else {
             m_translator->deleteLater();   // 资源缺失时不静默吞掉：退回源语言
+            m_translator = nullptr;   // C7：deleteLater 后立刻脱钩，不留悬空成员
+        }
     }
 
     registerSettingsPage();

@@ -3,6 +3,8 @@
 
 #include "toolchain_probe.h"
 
+#include "mcupacktr.h"
+
 #include "toolchain_profile.h"
 
 #include <QDir>
@@ -17,8 +19,8 @@ QString ToolchainReport::summary() const
     QStringList lines;
     lines << QStringLiteral("root      : ") + root;
     lines << QStringLiteral("profile   : ") + profileId;
-    lines << QStringLiteral("version   : ") + (compilerVersion.isEmpty() ? QStringLiteral("(未取到)") : compilerVersion);
-    lines << QStringLiteral("triple    : ") + (targetTriple.isEmpty() ? QStringLiteral("(未取到)") : targetTriple);
+    lines << QStringLiteral("version   : ") + (compilerVersion.isEmpty() ? Tr::tr("(未取到)") : compilerVersion);
+    lines << QStringLiteral("triple    : ") + (targetTriple.isEmpty() ? Tr::tr("(未取到)") : targetTriple);
 
     QStringList caps;
     for (const QString &c : capabilities)
@@ -28,10 +30,10 @@ QString ToolchainReport::summary() const
     lines << QStringLiteral("caps      : ") + caps.join(QStringLiteral(" "));
 
     if (!missingPrograms.isEmpty())
-        lines << QStringLiteral("缺程序    : ") + missingPrograms.join(QStringLiteral(", "));
+        lines << Tr::tr("缺程序    : ") + missingPrograms.join(QStringLiteral(", "));
     for (const QString &d : degradations)
-        lines << QStringLiteral("降级      : ") + d;
-    lines << QStringLiteral("结论      : ") + (ok ? QStringLiteral("可用") : QStringLiteral("不可用"));
+        lines << Tr::tr("降级      : ") + d;
+    lines << Tr::tr("结论      : ") + (ok ? Tr::tr("可用") : Tr::tr("不可用"));
     return lines.join(QLatin1Char('\n'));
 }
 
@@ -132,10 +134,10 @@ ToolchainReport ToolchainProbe::probe(const QString &root,
     }
 
     // gdb / size / objcopy 是否存在，也作为能力记一笔（它们不是"文件"能力而是"程序"能力）
-    const struct { const char *name; const char *label; const char *fallback; } toolCaps[] = {
-        {"gdb",     "gdb",     "无 gdb：只能编译+烧录，不能调试"},
-        {"size",    "size",    "无 size：产物体积只能靠 objdump 粗估"},
-        {"objcopy", "objcopy", "无 objcopy：生成不了 .hex/.bin"},
+    const struct { const char *name; const char *label; QString fallback; } toolCaps[] = {
+        {"gdb",     "gdb",     Tr::tr("无 gdb：只能编译+烧录，不能调试")},
+        {"size",    "size",    Tr::tr("无 size：产物体积只能靠 objdump 粗估")},
+        {"objcopy", "objcopy", Tr::tr("无 objcopy：生成不了 .hex/.bin")},
     };
     for (const auto &tc : toolCaps) {
         const QString path = r.programPaths.value(QString::fromLatin1(tc.name));
@@ -143,22 +145,22 @@ ToolchainReport ToolchainProbe::probe(const QString &root,
             r.capabilities << QString::fromLatin1(tc.label);
         } else {
             r.missing << QString::fromLatin1(tc.label);
-            r.degradations << QString::fromUtf8(tc.fallback);
+            r.degradations << tc.fallback;
         }
     }
 
     // ---- 4. 降级说明（照 §6.12 的降级表说话，别只报"缺失"） ----
     if (!r.capabilities.contains(QStringLiteral("nanoSpecs")))
-        r.degradations << QStringLiteral("无 nano.specs：退回全量 newlib，Flash 占用变大（可编译，需提示）");
+        r.degradations << Tr::tr("无 nano.specs：退回全量 newlib，Flash 占用变大（可编译，需提示）");
     if (!r.capabilities.contains(QStringLiteral("nosysSpecs")))
-        r.degradations << QStringLiteral("无 nosys.specs：改用模板自带的 syscalls.c 顶上（附录 I.7）");
+        r.degradations << Tr::tr("无 nosys.specs：改用模板自带的 syscalls.c 顶上（附录 I.7）");
     if (!r.capabilities.contains(QStringLiteral("libmNano")) &&
         r.capabilities.contains(QStringLiteral("nanoSpecs")))
-        r.degradations << QStringLiteral("nano.specs 在，但 libm_nano.a 缺失：浮点运算会拉入全量 libm");
+        r.degradations << Tr::tr("nano.specs 在，但 libm_nano.a 缺失：浮点运算会拉入全量 libm");
 
     r.ok = r.missingPrograms.isEmpty() && anySpecs;
     if (!r.ok && r.missingPrograms.isEmpty() && !anySpecs)
-        r.degradations << QStringLiteral("nano.specs 与 nosys.specs 都没有：编译能过但链接会缺 _write 等符号");
+        r.degradations << Tr::tr("nano.specs 与 nosys.specs 都没有：编译能过但链接会缺 _write 等符号");
     return r;
 }
 

@@ -3,6 +3,8 @@
 
 #include "pack_downloader.h"
 
+#include "mcupacktr.h"
+
 #include <QFile>
 #include <QHostAddress>
 #include <QNetworkAccessManager>
@@ -109,25 +111,25 @@ void PackDownloader::download(const QUrl &url, const QString &destPath)
 void PackDownloader::downloadUrls(const QVector<QUrl> &urls, const QString &destPath)
 {
     if (m_running) {
-        emit finished(destPath, QStringLiteral("已有下载在进行中"));
+        emit finished(destPath, Tr::tr("已有下载在进行中"));
         return;
     }
     if (m_options.offline) {
-        emit finished(destPath, QStringLiteral("当前处于离线模式（设置 → 网络与下载）,请关闭离线模式或改用本地文件安装"));
+        emit finished(destPath, Tr::tr("当前处于离线模式（设置 → 网络与下载）,请关闭离线模式或改用本地文件安装"));
         return;
     }
     for (const QUrl &u : urls) {
         if (!isUrlAllowed(u)) {
-            emit finished(destPath, QStringLiteral("出于安全考虑只允许 https 下载（%1）").arg(u.toString()));
+            emit finished(destPath, Tr::tr("出于安全考虑只允许 https 下载（%1）").arg(u.toString()));
             return;
         }
     }
     if (urls.isEmpty()) {
-        emit finished(destPath, QStringLiteral("没有可用的下载地址"));
+        emit finished(destPath, Tr::tr("没有可用的下载地址"));
         return;
     }
     if (destPath.isEmpty()) {
-        emit finished(destPath, QStringLiteral("下载目标路径为空"));
+        emit finished(destPath, Tr::tr("下载目标路径为空"));
         return;
     }
 
@@ -212,7 +214,7 @@ void PackDownloader::onSingleFinished()
     if (m_upgrading) {
         m_upgrading = false;
         if (m_cancelRequested) {
-            settle(QStringLiteral("已取消"));
+            settle(Tr::tr("已取消"));
             return;
         }
         startDual(m_dualTotal);
@@ -220,12 +222,12 @@ void PackDownloader::onSingleFinished()
     }
 
     if (m_cancelRequested) {
-        settle(QStringLiteral("已取消"));
+        settle(Tr::tr("已取消"));
         return;
     }
 
     if (m_sizeCapHit) {
-        settle(QStringLiteral("下载超过大小上限（%1 MB）").arg(m_options.maxBytes >> 20));
+        settle(Tr::tr("下载超过大小上限（%1 MB）").arg(m_options.maxBytes >> 20));
         return;
     }
 
@@ -242,25 +244,25 @@ void PackDownloader::onSingleFinished()
             startAttempt();
             return;
         }
-        if (!tryNextSource(QStringLiteral("下载失败：%1").arg(reply->errorString())))
+        if (!tryNextSource(Tr::tr("下载失败：%1").arg(reply->errorString())))
             return;   // settle 已在 tryNextSource 里完成
         return;
     }
 
     const QByteArray data = reply->readAll();
     if (data.isEmpty()) {
-        if (!tryNextSource(QStringLiteral("下载内容为空")))
+        if (!tryNextSource(Tr::tr("下载内容为空")))
             return;
         return;
     }
     if (m_options.maxBytes > 0 && data.size() > m_options.maxBytes) {
-        settle(QStringLiteral("下载超过大小上限（%1 MB）").arg(m_options.maxBytes >> 20));
+        settle(Tr::tr("下载超过大小上限（%1 MB）").arg(m_options.maxBytes >> 20));
         return;
     }
 
     QSaveFile f(m_destPath);
     if (!f.open(QIODevice::WriteOnly) || f.write(data) != data.size() || !f.commit()) {
-        settle(QStringLiteral("无法写入下载文件：%1（%2）").arg(m_destPath, f.errorString()));
+        settle(Tr::tr("无法写入下载文件：%1（%2）").arg(m_destPath, f.errorString()));
         return;
     }
     settle(QString());
@@ -356,7 +358,7 @@ void PackDownloader::connectPart(Part &part, qint64 offset)
         // 旧代码只判 <0 会漏，产出半截分片。必须判齐全长。
         const QByteArray chunk = part.reply->readAll();
         if (part.file && part.file->write(chunk) != chunk.size())
-            abortDual(QStringLiteral("无法写入分片文件（磁盘空间不足？）"));
+            abortDual(Tr::tr("无法写入分片文件（磁盘空间不足？）"));
     });
     const int index = &part == &m_parts[0] ? 0 : 1;
     connect(reply, &QNetworkReply::finished, this, [this, index] { onPartFinished(index); });
@@ -375,13 +377,13 @@ void PackDownloader::onPartFinished(int index)
     if (m_cancelRequested) {
         cleanupDualParts();
         m_dual = false;
-        settle(QStringLiteral("已取消"));
+        settle(Tr::tr("已取消"));
         return;
     }
     if (m_sizeCapHit) {
         cleanupDualParts();
         m_dual = false;
-        settle(QStringLiteral("下载超过大小上限（%1 MB）").arg(m_options.maxBytes >> 20));
+        settle(Tr::tr("下载超过大小上限（%1 MB）").arg(m_options.maxBytes >> 20));
         return;
     }
     if (reply && reply->error() != QNetworkReply::NoError) {
@@ -391,7 +393,7 @@ void PackDownloader::onPartFinished(int index)
         return;
     }
     if (part.file && !part.file->commit()) {
-        abortDual(QStringLiteral("分片落盘失败"));
+        abortDual(Tr::tr("分片落盘失败"));
         retrySingleAfterDual();
         return;
     }

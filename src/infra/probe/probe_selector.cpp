@@ -3,6 +3,8 @@
 
 #include "probe/probe_selector.h"
 
+#include "mcupacktr.h"
+
 namespace McuPack::Infra {
 
 namespace {
@@ -54,7 +56,7 @@ QString probeRoleName(ProbeRole role)
     case ProbeRole::Unknown:
         break;
     }
-    return QStringLiteral("其他");
+    return Tr::tr("其他");
 }
 
 ProbeRole probeRoleFor(const ProbeInfo &probe)
@@ -94,14 +96,14 @@ bool selectProbe(const QList<ProbeScanResult> &results,
             errors << QStringLiteral("%1：%2").arg(probeKindName(r.kind), r.error);
         }
         if (failed > 0 && noProbes == 0)
-            *reason = QStringLiteral("探针扫描失败：%1").arg(errors.join(QStringLiteral("；")));
+            *reason = Tr::tr("探针扫描失败：%1").arg(errors.join(QStringLiteral("；")));
         else if (noProbes > 0 && failed == 0)
-            *reason = QStringLiteral("本机没有插探针（工具都正常回答了“没有”）");
+            *reason = Tr::tr("本机没有插探针（工具都正常回答了“没有”）");
         else if (noProbes > 0)
-            *reason = QStringLiteral("%1；另有 %2 个后端扫描失败")
-                          .arg(QStringLiteral("本机没有插探针"), QString::number(failed));
+            *reason = Tr::tr("%1；另有 %2 个后端扫描失败")
+                          .arg(Tr::tr("本机没有插探针"), QString::number(failed));
         else
-            *reason = QStringLiteral("列出了探针但没有一个带序列号，无法按 D30 选择");
+            *reason = Tr::tr("列出了探针但没有一个带序列号，无法按 D30 选择");
         return false;
     }
 
@@ -114,12 +116,12 @@ bool selectProbe(const QList<ProbeScanResult> &results,
                 if (out)
                     *out = p;
                 if (reason)
-                    *reason = QStringLiteral("按上次使用的序列号选中");
+                    *reason = Tr::tr("按上次使用的序列号选中");
                 return true;
             }
         }
         if (reason)
-            *reason = QStringLiteral("上次用的序列号 %1 这次不在位").arg(remembered);
+            *reason = Tr::tr("上次用的序列号 %1 这次不在位").arg(remembered);
     }
 
     const QList<ProbeRole> priority = priorityFor(preference);
@@ -130,9 +132,9 @@ bool selectProbe(const QList<ProbeScanResult> &results,
             if (out)
                 *out = p;
             if (reason) {
-                *reason = QStringLiteral("按优先级选中（%1 优先）").arg(probeRoleName(role));
+                *reason = Tr::tr("按优先级选中（%1 优先）").arg(probeRoleName(role));
                 if (!remembered.isEmpty())
-                    *reason += QStringLiteral("；上次用的序列号不在位");
+                    *reason += Tr::tr("；上次用的序列号不在位");
             }
             return true;
         }
@@ -141,7 +143,7 @@ bool selectProbe(const QList<ProbeScanResult> &results,
     if (out)
         *out = candidates.first();
     if (reason)
-        *reason = QStringLiteral("没有匹配的探针类型，取第一个列出的");
+        *reason = Tr::tr("没有匹配的探针类型，取第一个列出的");
     return true;
 }
 

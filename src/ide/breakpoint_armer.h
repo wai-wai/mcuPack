@@ -13,7 +13,9 @@
 //
 // 相比旧方案（gdb 每 300ms 轮询签名 + 主动 interrupt + 0.5s 无条件 continue）：
 //   · 不再轮询文本，改听 QtC 原生 model 信号，语义可靠、无后台定时器；
-//   · 自动续跑是显式策略且默认关（setAutoResume），用户手动暂停绝不被顶掉；
+//   · 自动续跑是显式策略且默认关（设置页「调试与烧录」或
+//     McuPack/debug/autoResumeAfterArm，事件触发时实时读，改完即生效），
+//     用户手动暂停绝不被顶掉；
 //   · 删除/禁用断点、非 C++ 断点、目标本就停着 —— 一律不打扰。
 
 #pragma once
@@ -40,10 +42,6 @@ public:
     explicit McuBreakpointArmer(QObject *parent = nullptr);
     ~McuBreakpointArmer() override;
 
-    // 显式策略：停点武装后是否自动续跑。默认 false —— 用户手动暂停优先。
-    void setAutoResume(bool on) { m_autoResume = on; }
-    bool autoResume() const { return m_autoResume; }
-
 private slots:
     void onEngineChanged();
     void onBreakpointsInserted(const QModelIndex &parent, int first, int last);
@@ -54,7 +52,6 @@ private:
 
     QPointer<Debugger::Internal::DebuggerEngine> m_engine;
     QPointer<QAbstractItemModel> m_breakpointModel;
-    bool m_autoResume = false;
 };
 
 } // namespace McuPack::Ide

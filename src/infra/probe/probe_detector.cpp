@@ -3,6 +3,8 @@
 
 #include "probe_detector.h"
 
+#include "mcupacktr.h"
+
 #include <QDir>
 #include <QFileInfo>
 #include <QProcess>
@@ -18,7 +20,7 @@ QString clipped(const QString &s, int maxBytes = 4096)
 {
     if (s.size() <= maxBytes)
         return s;
-    return s.left(maxBytes) + QStringLiteral("\n... (截断)");
+    return s.left(maxBytes) + Tr::tr("\n... (截断)");
 }
 
 int indexOfNoCase(const QString &hay, const QString &needle, int from = 0)
@@ -125,7 +127,7 @@ ProbeScanResult parsePyOcd(const QString &output, int exitCode)
 
         if (!r.probes.isEmpty()) {
             if (exitCode != 0)
-                r.toolNote = QStringLiteral(
+                r.toolNote = Tr::tr(
                                  "pyocd list 异常退出（退出码 %1），输出被截断；探针按已收到的内容识别")
                                  .arg(exitCode);
             return r;
@@ -133,7 +135,7 @@ ProbeScanResult parsePyOcd(const QString &output, int exitCode)
         // 表在但一行数据都没解析出来
         if (exitCode != 0)
             return failFast(ProbeKind::PyOcd, output,
-                            QStringLiteral("pyocd list 退出码 %1").arg(exitCode));
+                            Tr::tr("pyocd list 退出码 %1").arg(exitCode));
         r.noProbesReported = true;   // 表在、无数据行，仍算"没探针"
         return r;
     }
@@ -141,7 +143,7 @@ ProbeScanResult parsePyOcd(const QString &output, int exitCode)
     // 没有表头
     if (exitCode != 0)
         return failFast(ProbeKind::PyOcd, output,
-                        QStringLiteral("pyocd list 退出码 %1").arg(exitCode));
+                        Tr::tr("pyocd list 退出码 %1").arg(exitCode));
 
     if (containsAny(output, noProbeSignals)) {
         ProbeScanResult r;
@@ -152,7 +154,7 @@ ProbeScanResult parsePyOcd(const QString &output, int exitCode)
         return r;
     }
     return failFast(ProbeKind::PyOcd, output,
-                    QStringLiteral("认不出 pyocd list 的输出（既没有表头也没有「无探针」提示）"));
+                    Tr::tr("认不出 pyocd list 的输出（既没有表头也没有「无探针」提示）"));
 }
 
 // ---- SEGGER J-Link ----
@@ -168,7 +170,7 @@ ProbeScanResult parseJLink(const QString &output, int exitCode)
 
     if (exitCode != 0)
         return failFast(ProbeKind::JLink, output,
-                        QStringLiteral("J-Link Commander 退出码 %1：%2")
+                        Tr::tr("J-Link Commander 退出码 %1：%2")
                             .arg(exitCode)
                             .arg(clipped(output).simplified().left(200)));
 
@@ -319,12 +321,12 @@ QString ProbeScanResult::summary() const
     const QString k = probeKindName(kind);
     QString s;
     if (!ok)
-        s = QStringLiteral("%1: 失败 —— %2").arg(k, error);
+        s = Tr::tr("%1: 失败 —— %2").arg(k, error);
     else if (probes.isEmpty())
-        s = QStringLiteral("%1: 没有可用探针%2").arg(k,
-            noProbesReported ? QStringLiteral("（工具明确报告 0 个）") : QString());
+        s = Tr::tr("%1: 没有可用探针%2").arg(k,
+            noProbesReported ? Tr::tr("（工具明确报告 0 个）") : QString());
     else
-        s = QStringLiteral("%1: %2 个探针").arg(k).arg(probes.size());
+        s = Tr::tr("%1: %2 个探针").arg(k).arg(probes.size());
     if (!toolNote.isEmpty())
         s += QStringLiteral("（%1）").arg(toolNote);
     return s;
@@ -432,7 +434,7 @@ ProbeScanResult ProbeDetector::scan(const ProbeBackend &backend) const
         } else {
             ProbeScanResult r;
             r.kind = b.kind;
-            r.error = QStringLiteral("无法创建 J-Link 命令脚本（临时目录不可写）");
+            r.error = Tr::tr("无法创建 J-Link 命令脚本（临时目录不可写）");
             return r;
         }
     }
@@ -443,7 +445,7 @@ ProbeScanResult ProbeDetector::scan(const ProbeBackend &backend) const
             QFile::remove(scriptPath);
         ProbeScanResult r;
         r.kind = b.kind;
-        r.error = QStringLiteral("未配置可执行文件");
+        r.error = Tr::tr("未配置可执行文件");
         return r;
     }
 
@@ -455,7 +457,7 @@ ProbeScanResult ProbeDetector::scan(const ProbeBackend &backend) const
             QFile::remove(scriptPath);
         ProbeScanResult r;
         r.kind = b.kind;
-        r.error = QStringLiteral("未找到 %1").arg(b.exe);
+        r.error = Tr::tr("未找到 %1").arg(b.exe);
         return r;
     }
 
@@ -467,7 +469,7 @@ ProbeScanResult ProbeDetector::scan(const ProbeBackend &backend) const
     if (exitCode == -1 && out.isEmpty()) {
         ProbeScanResult r;
         r.kind = b.kind;
-        r.error = QStringLiteral("%1 没能跑起来（未安装 / 不在 PATH / 超时）").arg(b.exe);
+        r.error = Tr::tr("%1 没能跑起来（未安装 / 不在 PATH / 超时）").arg(b.exe);
         return r;
     }
     return parseProbeListing(b.kind, out, exitCode, QString());
@@ -491,7 +493,7 @@ QString ProbeDetector::describeAll(const QList<ProbeScanResult> &results)
         for (const ProbeInfo &p : r.probes)
             lines << QStringLiteral("    - ") + p.describe();
     }
-    lines << QStringLiteral("合计: %1 个探针").arg(total);
+    lines << Tr::tr("合计: %1 个探针").arg(total);
     return lines.join(QLatin1Char('\n'));
 }
 

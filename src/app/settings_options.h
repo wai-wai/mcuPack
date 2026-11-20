@@ -70,6 +70,9 @@ struct DebugOptions
     // 只在 CLI / Ctrl+R 烧录链路生效；Run 页可随时改（写 mcu_project.json）。
     bool runAfterFlash = false;
     QString resetType = QStringLiteral("auto");      // auto/hw/sysresetreq/core/vectreset（pyOCD 无等价）
+    // A8 断点武装后自动续跑（事件驱动 McuBreakpointArmer）：默认关，用户手动
+    // 暂停绝不被顶掉；显式勾上才在停点武装完成后自动 continue
+    bool autoResumeAfterArm = false;
 };
 
 // 子页 4：网络与下载

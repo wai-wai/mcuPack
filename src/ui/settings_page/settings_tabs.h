@@ -124,6 +124,7 @@ private:
     QCheckBox *m_flashVerify = nullptr;
     QComboBox *m_eraseMode = nullptr;
     QSpinBox *m_debugTimeout = nullptr;
+    QCheckBox *m_autoResume = nullptr;
 };
 
 // 子页 4：网络与下载

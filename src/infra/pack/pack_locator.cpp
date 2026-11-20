@@ -3,6 +3,8 @@
 
 #include "pack/pack_locator.h"
 
+#include "mcupacktr.h"
+
 #include "pack/pack_archive.h"
 #include "pdsc_reader.h"
 
@@ -18,19 +20,19 @@ QString PackEntry::displayName() const
 {
     if (!error.isEmpty())
         return fileName + QStringLiteral("（") + error + QStringLiteral("）");
-    return QStringLiteral("%1 %2（%3 器件）").arg(packName, version).arg(deviceCount);
+    return Tr::tr("%1 %2（%3 器件）").arg(packName, version).arg(deviceCount);
 }
 
 QString PackEntry::summary() const
 {
     if (!error.isEmpty())
         return QStringLiteral("%1：%2").arg(fileName, error);
-    return QStringLiteral("%1 %2  vendor=%3  器件=%4  %5%6")
+    return Tr::tr("%1 %2  vendor=%3  器件=%4  %5%6")
         .arg(packName, version, vendor)
         .arg(deviceCount)
         .arg(path)
         .arg(reader.isEmpty() ? QString()
-                              : QStringLiteral("（pdsc 由 %1 解出）").arg(reader));
+                              : Tr::tr("（pdsc 由 %1 解出）").arg(reader));
 }
 
 PackLocator::PackLocator(const QStringList &roots)
@@ -60,7 +62,7 @@ void PackLocator::ensureScanned()
     for (const QString &root : m_roots) {
         const QFileInfo rootInfo(root);
         if (!rootInfo.isDir()) {
-            m_lastError += QStringLiteral("%1 不是目录；").arg(root);
+            m_lastError += Tr::tr("%1 不是目录；").arg(root);
             continue;
         }
         QDirIterator it(rootInfo.absoluteFilePath(), {QStringLiteral("*.pack")},
@@ -77,14 +79,14 @@ void PackLocator::ensureScanned()
 
             Infra::PackArchive archive(path);
             if (!archive.isOpen()) {
-                entry.error = archive.errorString().isEmpty() ? QStringLiteral("无法打开")
+                entry.error = archive.errorString().isEmpty() ? Tr::tr("无法打开")
                                                               : archive.errorString();
                 m_packs << entry;
                 continue;
             }
             const QString pdsc = archive.findPdsc();
             if (pdsc.isEmpty()) {
-                entry.error = QStringLiteral("包内无 .pdsc");
+                entry.error = Tr::tr("包内无 .pdsc");
                 m_packs << entry;
                 continue;
             }
@@ -92,7 +94,7 @@ void PackLocator::ensureScanned()
             const QByteArray pdscData = archive.read(pdsc);
             if (pdscData.isEmpty()) {
                 entry.error = archive.lastError().isEmpty()
-                    ? QStringLiteral("pdsc 读取为空")
+                    ? Tr::tr("pdsc 读取为空")
                     : archive.lastError();
                 m_packs << entry;
                 continue;
@@ -109,7 +111,7 @@ void PackLocator::ensureScanned()
             entry.vendor = index.vendor.isEmpty() ? QString() : index.vendor;
             entry.deviceCount = index.count();
             if (entry.deviceCount == 0)
-                entry.error = QStringLiteral("该包不含器件描述（驱动/中间件包）");   // v2.53 人话
+                entry.error = Tr::tr("该包不含器件描述（驱动/中间件包）");   // v2.53 人话
 
             CachedIndex ci;
             ci.size = QFileInfo(path).size();
@@ -143,7 +145,7 @@ const Domain::DeviceIndex *PackLocator::deviceIndex(const QString &packPath)
     const QString path = QFileInfo(packPath).absoluteFilePath();
     const QFileInfo fi(path);
     if (!fi.exists()) {
-        m_lastError = QStringLiteral("pack 不存在：%1").arg(path);
+        m_lastError = Tr::tr("pack 不存在：%1").arg(path);
         return nullptr;
     }
 
@@ -161,7 +163,7 @@ const Domain::DeviceIndex *PackLocator::deviceIndex(const QString &packPath)
     }
     const QString pdsc = archive.findPdsc();
     if (pdsc.isEmpty()) {
-        m_lastError = QStringLiteral("包内无 .pdsc：%1").arg(path);
+        m_lastError = Tr::tr("包内无 .pdsc：%1").arg(path);
         return nullptr;
     }
     QString parseError;

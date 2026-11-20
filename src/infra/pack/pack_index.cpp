@@ -3,6 +3,8 @@
 
 #include "pack_index.h"
 
+#include "mcupacktr.h"
+
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -34,7 +36,7 @@ QVector<PackIndexEntry> PackIndexParser::parse(const QByteArray &xml,
         error->clear();
     if (xml.size() > limits.maxBytes) {
         if (error)
-            *error = QStringLiteral("索引超出大小上限（%1 字节）").arg(limits.maxBytes);
+            *error = Tr::tr("索引超出大小上限（%1 字节）").arg(limits.maxBytes);
         return {};
     }
 
@@ -46,7 +48,7 @@ QVector<PackIndexEntry> PackIndexParser::parse(const QByteArray &xml,
         if (type == QXmlStreamReader::StartElement) {
             if (++elements > limits.maxElements) {
                 if (error)
-                    *error = QStringLiteral("索引元素数超出上限（%1）").arg(limits.maxElements);
+                    *error = Tr::tr("索引元素数超出上限（%1）").arg(limits.maxElements);
                 return {};
             }
             if (r.name() != QLatin1String("pdsc"))
@@ -72,14 +74,14 @@ QVector<PackIndexEntry> PackIndexParser::parse(const QByteArray &xml,
     }
     if (r.hasError()) {
         if (error)
-            *error = QStringLiteral("索引 XML 解析失败：%1（行 %2）")
+            *error = Tr::tr("索引 XML 解析失败：%1（行 %2）")
                          .arg(r.errorString())
                          .arg(r.lineNumber());
         return {};
     }
     if (out.isEmpty()) {
         if (error)
-            *error = QStringLiteral("索引里没有可用的 pack 条目");
+            *error = Tr::tr("索引里没有可用的 pack 条目");
         return {};
     }
     return out;
@@ -125,14 +127,14 @@ qint64 PackIndexCache::ageMs() const
 QString formatCacheAge(qint64 ageMs)
 {
     if (ageMs < 0)
-        return QStringLiteral("未知时间");
+        return Tr::tr("未知时间");
     const qint64 minutes = qMax<qint64>(1, ageMs / 60000);
     if (minutes < 60)
-        return QStringLiteral("%1 分钟前").arg(minutes);
+        return Tr::tr("%1 分钟前").arg(minutes);
     const qint64 hours = minutes / 60;
     if (hours < 24)
-        return QStringLiteral("%1 小时前").arg(hours);
-    return QStringLiteral("%1 天前").arg(hours / 24);
+        return Tr::tr("%1 小时前").arg(hours);
+    return Tr::tr("%1 天前").arg(hours / 24);
 }
 
 bool PackIndexCache::load(QVector<PackIndexEntry> *entries, QString *error) const
@@ -140,7 +142,7 @@ bool PackIndexCache::load(QVector<PackIndexEntry> *entries, QString *error) cons
     QFile f(filePath());
     if (!f.open(QIODevice::ReadOnly)) {
         if (error)
-            *error = QStringLiteral("无法读取本地索引缓存：%1").arg(filePath());
+            *error = Tr::tr("无法读取本地索引缓存：%1").arg(filePath());
         return false;
     }
     const QByteArray xml = f.readAll();
@@ -154,13 +156,13 @@ bool PackIndexCache::save(const QByteArray &xml, QString *error) const
     QSaveFile f(filePath());
     if (!f.open(QIODevice::WriteOnly)) {
         if (error)
-            *error = QStringLiteral("无法写入索引缓存：%1").arg(filePath());
+            *error = Tr::tr("无法写入索引缓存：%1").arg(filePath());
         return false;
     }
     f.write(xml);
     if (!f.commit()) {
         if (error)
-            *error = QStringLiteral("索引缓存写入失败：%1").arg(f.errorString());
+            *error = Tr::tr("索引缓存写入失败：%1").arg(f.errorString());
         return false;
     }
     return true;

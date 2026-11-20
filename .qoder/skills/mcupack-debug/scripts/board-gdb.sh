@@ -36,7 +36,14 @@ LOG="$(mktemp)"; TMP_RECIPE="$(mktemp)"
 sed "s/@PORT@/$PORT/g" "$RECIPE" > "$TMP_RECIPE"
 
 echo "[board-gdb] target=$TARGET port=$PORT elf=$ELF"
-"$PYOCD" gdbserver --target "$TARGET" --pack "$PACK" -p "$PORT" > "$LOG" 2>&1 &
+# PROBE_UID env：多探针（如 CMSIS-DAP + J-Link 同插）时 pyocd 会进交互选择，
+# 无 stdin 直接 EOF 崩；钉死 uid 绕开。见 SKILL.md gotchas。
+UID_ARGS=""
+if [ -n "$PROBE_UID" ]; then
+  UID_ARGS="--uid $PROBE_UID"
+  echo "[board-gdb] probe uid=$PROBE_UID"
+fi
+"$PYOCD" gdbserver --target "$TARGET" --pack "$PACK" $UID_ARGS -p "$PORT" > "$LOG" 2>&1 &
 SRV=$!
 WINPID="$(cat /proc/$SRV/winpid 2>/dev/null || true)"
 

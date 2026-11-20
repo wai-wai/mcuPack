@@ -3,6 +3,8 @@
 
 #include "file_writer.h"
 
+#include "mcupacktr.h"
+
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -49,15 +51,15 @@ bool checkPath(QString path, bool file, QString *error)
     while (true) {
         const QFileInfo info(path);
         if (info.isSymbolicLink() || info.isJunction())
-            return fail(error, QStringLiteral("输出路径不能经过符号链接或目录联接：%1").arg(path));
+            return fail(error, Tr::tr("输出路径不能经过符号链接或目录联接：%1").arg(path));
         if (info.exists() && (file ? !info.isFile() : !info.isDir()))
-            return fail(error, QStringLiteral("输出路径类型冲突：%1").arg(path));
+            return fail(error, Tr::tr("输出路径类型冲突：%1").arg(path));
         const QString parent = info.absolutePath();
         if (parent == path) {
             // 走到根仍不存在（如未映射的盘符 Z:/）：absolutePath 会原地返回，
             // 不加这道闸门下面的向上遍历就是死循环。
             if (!info.exists())
-                return fail(error, QStringLiteral("输出根目录不存在：%1").arg(path));
+                return fail(error, Tr::tr("输出根目录不存在：%1").arg(path));
             return true;
         }
         path = parent;
@@ -82,13 +84,13 @@ bool makeDirectories(QString path, QStringList &created, QString *error)
     while (!QFileInfo::exists(path)) {
         const QString parent = QFileInfo(path).absolutePath();
         if (parent == path)
-            return fail(error, QStringLiteral("输出根目录不存在：%1").arg(path));
+            return fail(error, Tr::tr("输出根目录不存在：%1").arg(path));
         missing.prepend(path);
         path = parent;
     }
     for (const QString &dir : missing) {
         if (!QDir().mkdir(dir))
-            return fail(error, QStringLiteral("无法创建输出目录：%1").arg(dir));
+            return fail(error, Tr::tr("无法创建输出目录：%1").arg(dir));
         created.append(dir);
     }
     return true;
@@ -118,23 +120,23 @@ bool rollback(const QVector<AppliedFile> &applied, const QStringList &created,
             // 此时删掉的就是别人的文件，宁可保留并报告。
             const QFileInfo info(it->target);
             if (info.exists() && (info.size() != it->size || info.lastModified() != it->modified)) {
-                failures << QStringLiteral("文件已被外部修改，未撤回：%1").arg(it->target);
+                failures << Tr::tr("文件已被外部修改，未撤回：%1").arg(it->target);
             } else if (info.exists() && !QFile::remove(it->target)) {
-                failures << QStringLiteral("无法撤回新文件：%1").arg(it->target);
+                failures << Tr::tr("无法撤回新文件：%1").arg(it->target);
             }
         }
         if (!it->backup.isEmpty() && !QFile::rename(it->backup, it->target))
-            failures << QStringLiteral("无法恢复 %1，原文件保存在 %2").arg(it->target, it->backup);
+            failures << Tr::tr("无法恢复 %1，原文件保存在 %2").arg(it->target, it->backup);
     }
     for (auto it = created.crbegin(); it != created.crend(); ++it) {
         if (!QDir().rmdir(*it) && QFileInfo::exists(*it))
-            failures << QStringLiteral("无法移除已创建的目录：%1").arg(*it);
+            failures << Tr::tr("无法移除已创建的目录：%1").arg(*it);
     }
     if (!failures.isEmpty()) {
         // 回滚失败时不能让临时目录析构删除唯一的原文件备份。
         staging.setAutoRemove(false);
         if (error)
-            *error += QStringLiteral("；回滚未完成，保留恢复目录 %1：%2")
+            *error += Tr::tr("；回滚未完成，保留恢复目录 %1：%2")
                           .arg(staging.path(), failures.join(QStringLiteral("；")));
     }
     return false;
@@ -148,22 +150,22 @@ bool writeTextFiles(const QString &root, const QVector<TextFile> &files, bool ov
     if (error)
         error->clear();
     if (root.isEmpty())
-        return fail(error, QStringLiteral("未指定输出目录"));
+        return fail(error, Tr::tr("未指定输出目录"));
     const QString output = QDir(root).absolutePath();
     if (!checkPath(output, false, error))
         return false;
     if (!overwrite && QFileInfo::exists(output)
         && !QDir(output).entryList(QDir::AllEntries | QDir::Hidden | QDir::System
                                   | QDir::NoDotAndDotDot).isEmpty())
-        return fail(error, QStringLiteral("输出目录非空，未指定 force：%1").arg(output));
+        return fail(error, Tr::tr("输出目录非空，未指定 force：%1").arg(output));
 
     QSet<QString> paths;
     for (const TextFile &file : files) {
         if (!safeRelativePath(file.relativePath))
-            return fail(error, QStringLiteral("非法输出相对路径：%1").arg(file.relativePath));
+            return fail(error, Tr::tr("非法输出相对路径：%1").arg(file.relativePath));
         const QString key = file.relativePath.toCaseFolded();
         if (paths.contains(key))
-            return fail(error, QStringLiteral("重复的输出路径：%1").arg(file.relativePath));
+            return fail(error, Tr::tr("重复的输出路径：%1").arg(file.relativePath));
         paths.insert(key);
         if (!checkPath(QDir(output).filePath(file.relativePath), true, error))
             return false;
@@ -174,17 +176,17 @@ bool writeTextFiles(const QString &root, const QVector<TextFile> &files, bool ov
     // 暂存优先落在输出目录自身：共享父目录可能只读，而输出目录可写。
     const QString stagingParent = QFileInfo::exists(output) ? output : existingAncestor(output);
     if (stagingParent.isEmpty())
-        return fail(error, QStringLiteral("输出根目录不存在：%1").arg(output));
+        return fail(error, Tr::tr("输出根目录不存在：%1").arg(output));
     QTemporaryDir staging(QDir(stagingParent).filePath(QStringLiteral(".mcupack-stage-XXXXXX")));
     if (!staging.isValid())
-        return fail(error, QStringLiteral("无法创建生成暂存目录：%1").arg(staging.errorString()));
+        return fail(error, Tr::tr("无法创建生成暂存目录：%1").arg(staging.errorString()));
 
     for (qsizetype i = 0; i < files.size(); ++i) {
         QSaveFile file(staging.filePath(QStringLiteral("new-%1").arg(i)));
         const QByteArray bytes = files.at(i).text.toUtf8();
         if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size()
             || !file.commit())
-            return fail(error, QStringLiteral("暂存文件失败：%1（%2）")
+            return fail(error, Tr::tr("暂存文件失败：%1（%2）")
                                    .arg(files.at(i).relativePath, file.errorString()));
     }
 
@@ -198,7 +200,7 @@ bool writeTextFiles(const QString &root, const QVector<TextFile> &files, bool ov
         applied.append({target, {}, false});
         if (QFileInfo::exists(target)) {
             if (!overwrite) {
-                fail(error, QStringLiteral("输出文件已存在：%1").arg(target));
+                fail(error, Tr::tr("输出文件已存在：%1").arg(target));
                 return rollback(applied, created, staging, error);
             }
             const QString backup = staging.filePath(QStringLiteral("old-%1").arg(i));
@@ -208,7 +210,7 @@ bool writeTextFiles(const QString &root, const QVector<TextFile> &files, bool ov
                 return rollback(applied, created, staging, error);
             QFile original(target);
             if (!original.rename(backup)) {
-                fail(error, QStringLiteral("备份原文件失败：%1（%2）").arg(target, original.errorString()));
+                fail(error, Tr::tr("备份原文件失败：%1（%2）").arg(target, original.errorString()));
                 return rollback(applied, created, staging, error);
             }
             applied.last().backup = backup;
@@ -217,7 +219,7 @@ bool writeTextFiles(const QString &root, const QVector<TextFile> &files, bool ov
             return rollback(applied, created, staging, error);
         QFile replacement(staging.filePath(QStringLiteral("new-%1").arg(i)));
         if (!replacement.rename(target)) {
-            fail(error, QStringLiteral("提交生成文件失败：%1（%2）").arg(target, replacement.errorString()));
+            fail(error, Tr::tr("提交生成文件失败：%1（%2）").arg(target, replacement.errorString()));
             return rollback(applied, created, staging, error);
         }
         applied.last().installed = true;
@@ -260,9 +262,9 @@ bool rollbackOps(const QVector<AppliedOp> &applied, const QStringList &created,
             if (QFileInfo::exists(a.to)) {
                 const QFileInfo info(a.to);
                 if (info.size() != a.size || info.lastModified() != a.modified)
-                    failures << QStringLiteral("移动后的文件已被外部修改，未撤回：%1").arg(a.to);
+                    failures << Tr::tr("移动后的文件已被外部修改，未撤回：%1").arg(a.to);
                 else if (!QFile::rename(a.to, a.path))
-                    failures << QStringLiteral("无法撤回移动：%1").arg(a.to);
+                    failures << Tr::tr("无法撤回移动：%1").arg(a.to);
             }
             continue;
         }
@@ -273,22 +275,22 @@ bool rollbackOps(const QVector<AppliedOp> &applied, const QStringList &created,
         if (a.kind == FileOpKind::Write && a.installed && QFileInfo::exists(a.path)) {
             const QFileInfo info(a.path);
             if (info.size() != a.size || info.lastModified() != a.modified)
-                failures << QStringLiteral("新文件已被外部修改，未撤回：%1").arg(a.path);
+                failures << Tr::tr("新文件已被外部修改，未撤回：%1").arg(a.path);
             else if (!QFile::remove(a.path))
-                failures << QStringLiteral("无法撤回新文件：%1").arg(a.path);
+                failures << Tr::tr("无法撤回新文件：%1").arg(a.path);
         }
         if (!a.backup.isEmpty() && !QFile::rename(a.backup, a.path)) {
-            failures << QStringLiteral("无法恢复 %1，原文件保存在 %2").arg(a.path, a.backup);
+            failures << Tr::tr("无法恢复 %1，原文件保存在 %2").arg(a.path, a.backup);
         }
     }
     for (auto it = created.crbegin(); it != created.crend(); ++it) {
         if (!QDir().rmdir(*it) && QFileInfo::exists(*it))
-            failures << QStringLiteral("无法移除已创建的目录：%1").arg(*it);
+            failures << Tr::tr("无法移除已创建的目录：%1").arg(*it);
     }
     if (!failures.isEmpty()) {
         staging.setAutoRemove(false);
         if (error)
-            *error += QStringLiteral("；回滚未完成，保留恢复目录 %1：%2")
+            *error += Tr::tr("；回滚未完成，保留恢复目录 %1：%2")
                           .arg(staging.path(), failures.join(QStringLiteral("；")));
     }
     return false;
@@ -301,12 +303,12 @@ bool applyFileOps(const QString &root, const QVector<FileOp> &ops, QString *erro
     if (error)
         error->clear();
     if (root.isEmpty())
-        return fail(error, QStringLiteral("未指定输出目录"));
+        return fail(error, Tr::tr("未指定输出目录"));
     const QString output = QDir(root).absolutePath();
     if (!checkPath(output, false, error))
         return false;
     if (!QFileInfo::exists(output) || !QFileInfo(output).isDir())
-        return fail(error, QStringLiteral("输出根目录不存在或不是目录：%1").arg(output));
+        return fail(error, Tr::tr("输出根目录不存在或不是目录：%1").arg(output));
     if (ops.isEmpty())
         return true;
 
@@ -316,14 +318,14 @@ bool applyFileOps(const QString &root, const QVector<FileOp> &ops, QString *erro
     QSet<QString> sources;    // Move.path
     for (const FileOp &op : ops) {
         if (!safeRelativePath(op.path))
-            return fail(error, QStringLiteral("非法相对路径：%1").arg(op.path));
+            return fail(error, Tr::tr("非法相对路径：%1").arg(op.path));
         const QString absPath = QDir(output).filePath(op.path);
         if (!checkPath(absPath, true, error))
             return false;
         QString absTo;
         if (op.kind == FileOpKind::Move) {
             if (!safeRelativePath(op.to))
-                return fail(error, QStringLiteral("非法相对路径：%1").arg(op.to));
+                return fail(error, Tr::tr("非法相对路径：%1").arg(op.to));
             absTo = QDir(output).filePath(op.to);
             if (!checkPath(absTo, true, error))
                 return false;
@@ -331,45 +333,45 @@ bool applyFileOps(const QString &root, const QVector<FileOp> &ops, QString *erro
 
         if (op.kind == FileOpKind::Write) {
             if (QFileInfo::exists(absPath) && !QFileInfo(absPath).isFile())
-                return fail(error, QStringLiteral("写入目标不是普通文件：%1").arg(op.path));
+                return fail(error, Tr::tr("写入目标不是普通文件：%1").arg(op.path));
             const QString key = op.path.toCaseFolded();
             if (outputs.contains(key))
-                return fail(error, QStringLiteral("重复的输出路径：%1").arg(op.path));
+                return fail(error, Tr::tr("重复的输出路径：%1").arg(op.path));
             outputs.insert(key);
         } else if (op.kind == FileOpKind::Move) {
             const QString srcKey = op.path.toCaseFolded();
             if (sources.contains(srcKey))
-                return fail(error, QStringLiteral("重复的移动源：%1").arg(op.path));
+                return fail(error, Tr::tr("重复的移动源：%1").arg(op.path));
             sources.insert(srcKey);
             if (!QFileInfo::exists(absPath) || !QFileInfo(absPath).isFile())
-                return fail(error, QStringLiteral("移动的源不是普通文件：%1").arg(op.path));
+                return fail(error, Tr::tr("移动的源不是普通文件：%1").arg(op.path));
             if (QFileInfo::exists(absTo))
-                return fail(error, QStringLiteral("移动目标已存在，不覆盖用户文件：%1").arg(op.to));
+                return fail(error, Tr::tr("移动目标已存在，不覆盖用户文件：%1").arg(op.to));
             const QString outKey = op.to.toCaseFolded();
             if (outputs.contains(outKey))
-                return fail(error, QStringLiteral("重复的输出路径：%1").arg(op.to));
+                return fail(error, Tr::tr("重复的输出路径：%1").arg(op.to));
             outputs.insert(outKey);
         } else {  // Delete
             if (!QFileInfo::exists(absPath) || !QFileInfo(absPath).isFile())
-                return fail(error, QStringLiteral("删除目标不是普通文件（目录不删）：%1").arg(op.path));
+                return fail(error, Tr::tr("删除目标不是普通文件（目录不删）：%1").arg(op.path));
             const QString key = op.path.toCaseFolded();
             if (deletions.contains(key))
-                return fail(error, QStringLiteral("重复的删除路径：%1").arg(op.path));
+                return fail(error, Tr::tr("重复的删除路径：%1").arg(op.path));
             deletions.insert(key);
         }
     }
     for (const QString &key : sources) {
         if (outputs.contains(key) || deletions.contains(key))
-            return fail(error, QStringLiteral("同一路径既是移动源又是输出/删除目标：%1").arg(key));
+            return fail(error, Tr::tr("同一路径既是移动源又是输出/删除目标：%1").arg(key));
     }
     for (const QString &key : deletions) {
         if (outputs.contains(key))
-            return fail(error, QStringLiteral("同一路径既删除又写入：%1").arg(key));
+            return fail(error, Tr::tr("同一路径既删除又写入：%1").arg(key));
     }
 
     QTemporaryDir staging(QDir(output).filePath(QStringLiteral(".mcupack-upgrade-XXXXXX")));
     if (!staging.isValid())
-        return fail(error, QStringLiteral("无法创建升级暂存目录：%1").arg(staging.errorString()));
+        return fail(error, Tr::tr("无法创建升级暂存目录：%1").arg(staging.errorString()));
 
     // 新内容先全部落进暂存区：提交阶段只做 rename，不再有写失败
     QVector<QString> staged(int(ops.size()));
@@ -381,7 +383,7 @@ bool applyFileOps(const QString &root, const QVector<FileOp> &ops, QString *erro
         const QByteArray bytes = ops.at(i).text.toUtf8();
         if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size()
             || !file.commit())
-            return fail(error, QStringLiteral("暂存新文件失败：%1（%2）")
+            return fail(error, Tr::tr("暂存新文件失败：%1（%2）")
                                    .arg(ops.at(i).path, file.errorString()));
         staged[int(i)] = stagedPath;
     }
@@ -407,7 +409,7 @@ bool applyFileOps(const QString &root, const QVector<FileOp> &ops, QString *erro
                 return rollbackOps(applied, created, staging, error);
             QFile original(absPath);
             if (!original.rename(backup)) {
-                fail(error, QStringLiteral("备份待删文件失败：%1（%2）")
+                fail(error, Tr::tr("备份待删文件失败：%1（%2）")
                                 .arg(op.path, original.errorString()));
                 return rollbackOps(applied, created, staging, error);
             }
@@ -417,7 +419,7 @@ bool applyFileOps(const QString &root, const QVector<FileOp> &ops, QString *erro
                 return rollbackOps(applied, created, staging, error);
             QFile source(absPath);
             if (!source.rename(absTo)) {
-                fail(error, QStringLiteral("移动用户文件失败：%1 → %2（%3）")
+                fail(error, Tr::tr("移动用户文件失败：%1 → %2（%3）")
                                 .arg(op.path, op.to, source.errorString()));
                 return rollbackOps(applied, created, staging, error);
             }
@@ -434,7 +436,7 @@ bool applyFileOps(const QString &root, const QVector<FileOp> &ops, QString *erro
                     return rollbackOps(applied, created, staging, error);
                 QFile original(absPath);
                 if (!original.rename(ao.backup)) {
-                    fail(error, QStringLiteral("备份原文件失败：%1（%2）")
+                    fail(error, Tr::tr("备份原文件失败：%1（%2）")
                                     .arg(op.path, original.errorString()));
                     return rollbackOps(applied, created, staging, error);
                 }
@@ -443,7 +445,7 @@ bool applyFileOps(const QString &root, const QVector<FileOp> &ops, QString *erro
                 return rollbackOps(applied, created, staging, error);
             QFile replacement(staged.at(int(i)));
             if (!replacement.rename(absPath)) {
-                fail(error, QStringLiteral("提交新文件失败：%1（%2）")
+                fail(error, Tr::tr("提交新文件失败：%1（%2）")
                                 .arg(op.path, replacement.errorString()));
                 return rollbackOps(applied, created, staging, error);
             }

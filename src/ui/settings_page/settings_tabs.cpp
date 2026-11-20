@@ -503,6 +503,16 @@ QWidget *DebugTab::createWidget(QWidget *parent)
     m_debugTimeout->setRange(5, 300);
     m_debugTimeout->setSuffix(Tr::tr(" 秒"));
     form->addRow(Tr::tr("只烧录超时"), m_debugTimeout);
+
+    // C2：A8 断点武装的自动续跑——此前只能手改 ini（McuPack/Debug/
+    // autoResumeAfterArm），设置页不可达。挪进 SettingsStore 调试组统一管理
+    m_autoResume = new QCheckBox(Tr::tr("运行中加断点自动武装后自动续跑"), page);
+    nameWidget(m_autoResume, "autoResumeAfterArm");
+    m_autoResume->setToolTip(Tr::tr(
+        "pyOCD 后端运行中新下的断点需要「暂停→写入闪存断点寄存器→恢复」一次"
+        "（约半秒的停走闪烁）才生效。默认关：武装后保持暂停；勾上则自动恢复全速运行。"
+        "仅 pyOCD 后端需要，J-Link/OpenOCD 不受影响。"));
+    form->addRow(QString(), m_autoResume);
     return page;
 }
 
@@ -516,6 +526,7 @@ void DebugTab::load(SettingsStore &store)
     m_flashVerify->setChecked(opt.flashVerify);
     m_eraseMode->setCurrentText(opt.eraseMode);
     m_debugTimeout->setValue(opt.timeoutSec);
+    m_autoResume->setChecked(opt.autoResumeAfterArm);
 }
 
 void DebugTab::save(SettingsStore &store) const
@@ -528,6 +539,7 @@ void DebugTab::save(SettingsStore &store) const
     opt.flashVerify = m_flashVerify->isChecked();
     opt.eraseMode = m_eraseMode->currentText();
     opt.timeoutSec = m_debugTimeout->value();
+    opt.autoResumeAfterArm = m_autoResume->isChecked();
     store.debug().write(opt);
 }
 

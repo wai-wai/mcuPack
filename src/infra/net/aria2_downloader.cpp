@@ -3,6 +3,8 @@
 
 #include "aria2_downloader.h"
 
+#include "mcupacktr.h"
+
 #include "pack_downloader.h"
 
 #include <QDir>
@@ -121,18 +123,18 @@ Aria2Downloader::~Aria2Downloader()
 void Aria2Downloader::download(const QVector<QUrl> &urls, const QString &destPath)
 {
     if (m_running) {
-        emit finished(destPath, QStringLiteral("已有下载在进行中"));
+        emit finished(destPath, Tr::tr("已有下载在进行中"));
         return;
     }
     for (const QUrl &u : urls) {
         if (!isUrlAllowed(u)) {
             emit finished(destPath,
-                          QStringLiteral("出于安全考虑只允许 https 下载（%1）").arg(u.toString()));
+                          Tr::tr("出于安全考虑只允许 https 下载（%1）").arg(u.toString()));
             return;
         }
     }
     if (urls.isEmpty() || destPath.isEmpty()) {
-        emit finished(destPath, QStringLiteral("没有可用的下载地址或目标路径为空"));
+        emit finished(destPath, Tr::tr("没有可用的下载地址或目标路径为空"));
         return;
     }
 
@@ -171,7 +173,7 @@ void Aria2Downloader::cancelNow()
     if (m_running && !m_done) {
         m_done = true;
         m_running = false;
-        emit finished(m_destPath, QStringLiteral("已取消"));
+        emit finished(m_destPath, Tr::tr("已取消"));
     }
 }
 
@@ -228,13 +230,13 @@ void Aria2Downloader::startRpc(const QVector<QUrl> &urls, const QString &destPat
         if (!m_running || m_done || m_cliMode)
             return;
         if (m_gid.isEmpty())
-            rpcFailed(QStringLiteral("aria2c 进程启动失败"));   // RPC 未就绪 → 转 CLI
+            rpcFailed(Tr::tr("aria2c 进程启动失败"));   // RPC 未就绪 → 转 CLI
         else if (m_proc && m_proc->state() == QProcess::NotRunning)
-            rpcFailed(QStringLiteral("aria2c 进程退出"));
+            rpcFailed(Tr::tr("aria2c 进程退出"));
     });
     connect(m_proc, &QProcess::finished, this, [this](int, QProcess::ExitStatus) {
         if (m_running && !m_done && !m_cliMode && m_gid.isEmpty())
-            rpcFailed(QStringLiteral("aria2c 进程提前退出"));
+            rpcFailed(Tr::tr("aria2c 进程提前退出"));
     });
 
     // RPC 就绪探测：addUri 一次提交全部 URL（多源同一文件，§6.8.6 规范 1）
@@ -286,11 +288,11 @@ void Aria2Downloader::rpcCall(const QString &method, const QJsonArray &params)
                         rpcCall(QStringLiteral("aria2.addUri"), p);
                     });
                 } else {
-                    rpcFailed(QStringLiteral("aria2 RPC 无响应"));
+                    rpcFailed(Tr::tr("aria2 RPC 无响应"));
                 }
             } else if (!m_gid.isEmpty() && method == QLatin1String("aria2.tellStatus")) {
                 if (++m_pollTries > 10)
-                    rpcFailed(QStringLiteral("aria2 RPC 轮询失败"));
+                    rpcFailed(Tr::tr("aria2 RPC 轮询失败"));
             }
             return;
         }
@@ -300,9 +302,9 @@ void Aria2Downloader::rpcCall(const QString &method, const QJsonArray &params)
             const QString msg = resp.value(QStringLiteral("error")).toObject()
                                     .value(QStringLiteral("message")).toString();
             if (!m_gid.isEmpty()) {
-                rpcFailed(msg.isEmpty() ? QStringLiteral("aria2 RPC 错误") : msg);
+                rpcFailed(msg.isEmpty() ? Tr::tr("aria2 RPC 错误") : msg);
             } else {
-                rpcFailed(msg.isEmpty() ? QStringLiteral("aria2 RPC 拒绝请求") : msg);
+                rpcFailed(msg.isEmpty() ? Tr::tr("aria2 RPC 拒绝请求") : msg);
             }
             return;
         }
@@ -310,7 +312,7 @@ void Aria2Downloader::rpcCall(const QString &method, const QJsonArray &params)
         if (method == QLatin1String("aria2.addUri")) {
             m_gid = resp.value(QStringLiteral("result")).toString();
             if (m_gid.isEmpty()) {
-                rpcFailed(QStringLiteral("aria2 未返回 gid"));
+                rpcFailed(Tr::tr("aria2 未返回 gid"));
                 return;
             }
             // 就绪 → 开始轮询（D11：存成员句柄，转 CLI / 析构时必须停掉）
@@ -333,14 +335,14 @@ void Aria2Downloader::rpcCall(const QString &method, const QJsonArray &params)
                 const QFileInfo fi(m_destPath);
                 if (m_options.maxBytes > 0 && fi.size() > m_options.maxBytes) {
                     QFile::remove(m_destPath);
-                    finish(QStringLiteral("下载超过大小上限（%1 MB）").arg(m_options.maxBytes >> 20));
+                    finish(Tr::tr("下载超过大小上限（%1 MB）").arg(m_options.maxBytes >> 20));
                 } else {
                     finish(QString());
                 }
             } else if (status == QLatin1String("error") || status == QLatin1String("removed")) {
                 const QString msg = st.value(QStringLiteral("errorMessage")).toString();
                 QFile::remove(m_destPath);
-                rpcFailed(msg.isEmpty() ? QStringLiteral("下载失败") : msg);
+                rpcFailed(msg.isEmpty() ? Tr::tr("下载失败") : msg);
             }
         }
     });
@@ -392,7 +394,7 @@ void Aria2Downloader::startCli(const QVector<QUrl> &urls, const QString &destPat
     if (exe.isEmpty()) {
         m_done = true;
         m_running = false;
-        emit finished(destPath, QStringLiteral("找不到 aria2c.exe（设置 → 环境与路径 可指定，或放 tools/sdk/aria2/）"));
+        emit finished(destPath, Tr::tr("找不到 aria2c.exe（设置 → 环境与路径 可指定，或放 tools/sdk/aria2/）"));
         return;
     }
 
@@ -431,12 +433,12 @@ void Aria2Downloader::startCli(const QVector<QUrl> &urls, const QString &destPat
         if (code == 0 && fi.isFile() && fi.size() > 0
             && m_options.maxBytes > 0 && fi.size() > m_options.maxBytes) {
             QFile::remove(m_destPath);
-            finish(QStringLiteral("下载超过大小上限（%1 MB）").arg(m_options.maxBytes >> 20));
+            finish(Tr::tr("下载超过大小上限（%1 MB）").arg(m_options.maxBytes >> 20));
         } else if (code == 0 && fi.isFile() && fi.size() > 0) {
             finish(QString());
         } else {
             // 规范 3：不报「下载器故障」，只给一条可读的下载失败
-            finish(QStringLiteral("下载失败（aria2c 退出码 %1）").arg(code));
+            finish(Tr::tr("下载失败（aria2c 退出码 %1）").arg(code));
         }
     });
 }

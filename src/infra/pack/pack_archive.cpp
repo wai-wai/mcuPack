@@ -3,6 +3,8 @@
 
 #include "pack/pack_archive.h"
 
+#include "mcupacktr.h"
+
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -20,7 +22,7 @@ PackArchive::PackArchive(const QString &packPath, const Limits &limits)
     , m_zip(std::make_unique<QZipReader>(packPath))
 {
     if (!m_zip->isReadable()) {
-        m_error = QStringLiteral("pack 打不开或不是合法 zip：%1（status=%2）")
+        m_error = Tr::tr("pack 打不开或不是合法 zip：%1（status=%2）")
                       .arg(packPath)
                       .arg(int(m_zip->status()));
         m_zip.reset();
@@ -41,7 +43,7 @@ bool PackArchive::checkCatalog(const QStringList &paths, QString *why) const
 {
     if (paths.size() > m_limits.maxEntries) {
         if (why) {
-            *why = QStringLiteral("条目数超限：%1 条 > 上限 %2（疑似 zip 条目爆炸）")
+            *why = Tr::tr("条目数超限：%1 条 > 上限 %2（疑似 zip 条目爆炸）")
                        .arg(paths.size())
                        .arg(m_limits.maxEntries);
         }
@@ -54,7 +56,7 @@ bool PackArchive::checkCatalog(const QStringList &paths, QString *why) const
         total += qint64(info.size);
         if (total > m_limits.maxTotalBytes) {
             if (why) {
-                *why = QStringLiteral("声明的解压总量超限：> %1 MB（上限 %2 MB，疑似 zip bomb）")
+                *why = Tr::tr("声明的解压总量超限：> %1 MB（上限 %2 MB，疑似 zip bomb）")
                            .arg(total / (1024 * 1024))
                            .arg(m_limits.maxTotalBytes / (1024 * 1024));
             }
@@ -104,7 +106,7 @@ QByteArray PackArchive::read(const QString &entry)
 {
     if (!m_zip) {
         if (m_error.isEmpty())
-            m_error = QStringLiteral("pack 未打开");
+            m_error = Tr::tr("pack 未打开");
         return {};
     }
     m_readMethod.clear();
@@ -112,7 +114,7 @@ QByteArray PackArchive::read(const QString &entry)
     // M40：读之前先按中央目录声明的 size 预检，避免把一条几百 MB 的东西解进内存
     const qint64 declared = declaredSize(entry);
     if (declared > m_limits.maxEntryBytes) {
-        m_error = QStringLiteral("单条解压大小超限：%1 声明 %2 MB（上限 %3 MB）")
+        m_error = Tr::tr("单条解压大小超限：%1 声明 %2 MB（上限 %3 MB）")
                       .arg(entry)
                       .arg(declared / (1024 * 1024))
                       .arg(m_limits.maxEntryBytes / (1024 * 1024));
@@ -123,7 +125,7 @@ QByteArray PackArchive::read(const QString &entry)
     if (!data.isEmpty())
         return acceptSize(entry, data);
     if (!contains(entry)) {
-        m_error = QStringLiteral("pack 内不存在：%1").arg(entry);
+        m_error = Tr::tr("pack 内不存在：%1").arg(entry);
         return {};
     }
     // D77：条目在、声明大小 0 = 合法的空文件（占位符 .gitkeep / 空配置），
@@ -138,7 +140,7 @@ QByteArray PackArchive::read(const QString &entry)
     if (!fallback.isEmpty())
         return acceptSize(entry, fallback);
     if (m_error.isEmpty()) {
-        m_error = QStringLiteral("QZipReader 解不出 %1，且系统里找不到可用的解压工具"
+        m_error = Tr::tr("QZipReader 解不出 %1，且系统里找不到可用的解压工具"
                                  "（tar / bsdtar / 7z）").arg(entry);
     }
     return {};
@@ -148,7 +150,7 @@ QByteArray PackArchive::acceptSize(const QString &entry, const QByteArray &data)
 {
     // 读后再按实际长度复核：中央目录可以声明一个很小的 size 而真实解压很大
     if (qint64(data.size()) > m_limits.maxEntryBytes) {
-        m_error = QStringLiteral("单条解压大小超限：%1 实际 %2 MB（上限 %3 MB）")
+        m_error = Tr::tr("单条解压大小超限：%1 实际 %2 MB（上限 %3 MB）")
                       .arg(entry)
                       .arg(data.size() / (1024 * 1024))
                       .arg(m_limits.maxEntryBytes / (1024 * 1024));
@@ -156,7 +158,7 @@ QByteArray PackArchive::acceptSize(const QString &entry, const QByteArray &data)
     }
     m_totalRead += data.size();
     if (m_totalRead > m_limits.maxTotalBytes) {
-        m_error = QStringLiteral("累计解压总量超限：已读 %1 MB（上限 %2 MB）")
+        m_error = Tr::tr("累计解压总量超限：已读 %1 MB（上限 %2 MB）")
                       .arg(m_totalRead / (1024 * 1024))
                       .arg(m_limits.maxTotalBytes / (1024 * 1024));
         return {};
@@ -252,32 +254,32 @@ bool PackArchive::extractEntry(const QString &entry, const QString &destDir, QSt
     };
 
     if (!m_zip)
-        return fail(QStringLiteral("pack 未打开"));
+        return fail(Tr::tr("pack 未打开"));
     if (!contains(entry))
-        return fail(QStringLiteral("pack 内不存在：%1").arg(entry));
+        return fail(Tr::tr("pack 内不存在：%1").arg(entry));
 
     // ---- zip-slip 防护（M5）----
     if (entry.contains(QLatin1String("..")) || entry.startsWith(QLatin1Char('/'))
         || entry.startsWith(QLatin1Char('\\')) || entry.contains(QLatin1Char('\\'))
         || entry.contains(QLatin1Char(':'))) {
-        return fail(QStringLiteral("拒绝可疑路径：%1").arg(entry));
+        return fail(Tr::tr("拒绝可疑路径：%1").arg(entry));
     }
 
     const QDir targetRoot(destDir);
     const QString cleaned = QDir::cleanPath(targetRoot.absolutePath() + QLatin1Char('/') + entry);
     if (!cleaned.startsWith(targetRoot.absolutePath() + QLatin1Char('/')))
-        return fail(QStringLiteral("目标路径越界：%1").arg(cleaned));
+        return fail(Tr::tr("目标路径越界：%1").arg(cleaned));
 
     const QByteArray data = read(entry);
     if (data.isEmpty())
-        return fail(m_error.isEmpty() ? QStringLiteral("读取失败：%1").arg(entry) : m_error);
+        return fail(m_error.isEmpty() ? Tr::tr("读取失败：%1").arg(entry) : m_error);
 
     QFile out(cleaned);
     QDir().mkpath(QFileInfo(cleaned).absolutePath());
     if (!out.open(QIODevice::WriteOnly | QIODevice::Truncate))
-        return fail(QStringLiteral("写文件失败：%1（%2）").arg(cleaned, out.errorString()));
+        return fail(Tr::tr("写文件失败：%1（%2）").arg(cleaned, out.errorString()));
     if (out.write(data) != data.size())
-        return fail(QStringLiteral("写入不完整：%1").arg(cleaned));
+        return fail(Tr::tr("写入不完整：%1").arg(cleaned));
 
     return true;
 }

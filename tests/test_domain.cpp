@@ -20,6 +20,7 @@
 
 #include <QCoreApplication>
 #include <QFile>
+#include <QFileInfo>
 #include <QSet>
 #include <QTranslator>
 #include <QXmlStreamReader>
@@ -1450,8 +1451,13 @@ void DomainTests::i18nTranslationTsFullyFinished()
     // i18n 门禁：.ts 里不允许残留 unfinished —— lupdate 新增源串后必须补译才能过。
     // 防止"翻译悄悄掉了"：占位符（%1..%9）一致性在此由 tools/i18n_apply.py 把关，
     // 这里把"完备性"钉进常规 ctest。
+    // C4（2026-11-20）：MCUPACK_REPO 未设（裸跑 ctest，绕过 build.ps1）时改
+    // QSKIP 而非 FAIL——门禁本体依赖仓库源文件，没有仓库根就没法查；消息里
+    // 保留指引，CI 由 build.ps1 兜底必设。
     const QString repo = qEnvironmentVariable("MCUPACK_REPO");
-    QVERIFY2(!repo.isEmpty(), "MCUPACK_REPO 没设（build.ps1 会设）");
+    if (repo.isEmpty())
+        QSKIP("MCUPACK_REPO 没设（裸跑 ctest）；i18n 门禁需要仓库根，"
+              "build.ps1 会设置它。");
     const QString tsPath = repo + QStringLiteral("/src/i18n/mcupack_en.ts");
     QFile ts(tsPath);
     QVERIFY2(ts.open(QIODevice::ReadOnly | QIODevice::Text),
@@ -1478,8 +1484,30 @@ void DomainTests::i18nQmLoadsAndTranslates()
 {
     // 端到端：构建产出的 .qm 能被 QTranslator 加载，且 QtC::McuPack context 下的
     // 串能取到英文——这正是 mcupackplugin.cpp 运行时的加载路径（资源里同一份 .qm）。
-    const QString qm = QCoreApplication::applicationDirPath()
-                       + QStringLiteral("/../src/i18n/mcupack_en.qm");
+    // C3（2026-11-20）：不再死绑 build/tests/../src/i18n 布局——候选顺序
+    //   1) MCUPACK_QM 环境变量（异地/打包跑测试的显式出口）
+    //   2) build/tests/../src/i18n（标准构建树，CMake CURRENT_BINARY_DIR/src）
+    //   3) exe 同级 i18n/（部署布局）
+    // 都找不到才 FAIL，并把试过的路径全部列出来。
+    QStringList candidates;
+    const QString envQm = qEnvironmentVariable("MCUPACK_QM");
+    if (!envQm.isEmpty())
+        candidates << envQm;
+    candidates << QCoreApplication::applicationDirPath()
+                        + QStringLiteral("/../src/i18n/mcupack_en.qm")
+               << QCoreApplication::applicationDirPath()
+                        + QStringLiteral("/i18n/mcupack_en.qm");
+    QString qm;
+    for (const QString &c : candidates) {
+        if (QFileInfo::exists(c)) {
+            qm = c;
+            break;
+        }
+    }
+    QVERIFY2(!qm.isEmpty(),
+             qPrintable(QStringLiteral("找不到 mcupack_en.qm（试过：%1）——"
+                                      "可用 MCUPACK_QM 显式指定")
+                            .arg(candidates.join(QLatin1String("; ")))));
     QTranslator tr;
     QVERIFY2(tr.load(qm), qPrintable(QStringLiteral("加载失败: %1").arg(qm)));
     // 菜单入口（Tr::tr，context=QtC::McuPack）
@@ -1488,6 +1516,12 @@ void DomainTests::i18nQmLoadsAndTranslates()
     // 设置页 tab（Tr::tr）
     QCOMPARE(tr.translate("QtC::McuPack", "\xe7\x8e\xaf\xe5\xa2\x83\xe4\xb8\x8e\xe8\xb7\xaf\xe5\xbe\x84"),
              QStringLiteral("Environment and Paths"));
+    // C9（2026-11-20）：Q_OBJECT 类 context 的端到端锚——这些对话框用自带 tr()，
+    // context 是类名而非 QtC::McuPack；lrelease 对 finished 条目全 context 输出，
+    // 但历史上曾因 context 错位整批失效，钉一条防回归。
+    // '上移' 来自 PartitionPage 的 Q_OBJECT tr()，英文译文已入库（非 unfinished）。
+    QCOMPARE(tr.translate("McuPack::Ui::PartitionPage", "\xe4\xb8\x8a\xe7\xa7\xbb"),
+             QStringLiteral("Move Up"));
 }
 
 // D18（2026-11-18）：vendor 拷贝的编码解析——UTF-8 字节级保真、GBK 中文正确

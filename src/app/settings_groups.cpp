@@ -49,6 +49,7 @@ constexpr const char *kFlashVerify      = "debug/flashVerify";
 constexpr const char *kEraseMode        = "debug/eraseMode";
 constexpr const char *kRunAfterFlash    = "debug/runAfterFlash";
 constexpr const char *kResetType        = "debug/resetType";
+constexpr const char *kAutoResume       = "debug/autoResumeAfterArm";   // A8/C2
 constexpr const char *kDebugTimeout     = "debug/timeoutSec";
 
 constexpr const char *kOffline          = "net/offlineMode";
@@ -333,6 +334,7 @@ DebugOptions DebugSettings::read() const
     opt.eraseMode = str(kEraseMode, QStringLiteral("sector"));
     opt.runAfterFlash = flag(kRunAfterFlash, false);
     opt.resetType = str(kResetType, QStringLiteral("auto"));
+    opt.autoResumeAfterArm = flag(kAutoResume, false);
     const int timeout = number(kDebugTimeout, 30);
     opt.timeoutSec = timeout <= 0 ? 30 : timeout;
     return opt;
@@ -351,6 +353,7 @@ void DebugSettings::write(const DebugOptions &opt)
     putIfNotDefault(kEraseMode, opt.eraseMode, def.eraseMode);
     putIfNotDefault(kRunAfterFlash, opt.runAfterFlash, def.runAfterFlash);
     putIfNotDefault(kResetType, opt.resetType, def.resetType);
+    putIfNotDefault(kAutoResume, opt.autoResumeAfterArm, def.autoResumeAfterArm);
     putIfNotDefault(kDebugTimeout, opt.timeoutSec, def.timeoutSec);
 }
 

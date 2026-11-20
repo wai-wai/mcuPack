@@ -127,6 +127,21 @@ Launch `D:/Qt/qtcreator-20.0.2/bin/qtcreator.exe`. Screenshot-verification point
   with `UnicodeEncodeError` on non-GBK chars. board-gdb.sh sets these; do likewise for
   any manual pyocd run. The plugin probe scan also pins `PYTHONIOENCODING=utf-8` for the
   pyocd child (probe_detector.cpp).
+- **pyocd.exe was REPLACED (2026-11-20)**: the old PyInstaller-frozen exe ignored all env
+  vars (PYTHONIOENCODING/PYTHONHOME/PYOCD_LOG_LEVEL never reached the embedded Python) and
+  its frozen bytecode still had the ✖/✔ probe-table marks → `pyocd list`/`gdbserver` died on
+  GBK streams and editing `_internal` loose .py was a no-op (bytecode frozen in PYZ inside
+  the exe). Fix: portable CPython 3.11.14 at `tools/sdk/python311/` (downloaded from
+  npmmirror python-build-standalone) + pip pyocd 0.46.1; `tools/sdk/pyocd/pyocd.exe` is now
+  the pip trampoline (env propagates). Rollback: `pyocd.exe.frozen-broken` +
+  `_internal-frozen-broken/` kept beside it. Old exe also crashed printing row 2 of the
+  probe table — a **Segger J-Link PLUS is also attached**, so `pyocd list` shows 2 probes.
+- **Two probes attached**: without `--uid`, pyocd gdbserver goes interactive
+  ("Enter the number...") and EOF-crashes when stdin is closed. Always pass
+  `--uid 070000011a5a5cc60000000000068900a5a5a5a597969908` (CMSIS-DAP) for server runs;
+  board-gdb.sh takes `PROBE_UID` env for this. The mcupack_debug CLI has `--uid` (D30).
+- **`--pack` path must be absolute**: pyocd resolves it against its own cwd; the CLI's
+  relative path failed with `[Errno 2]` → MCU-E033 (tagging worked as designed).
 - **Git Bash taskkill**: use `//F //T //PID` (double slash avoids MSYS path mangling).
   `$!` is the MSYS PID, NOT the Windows PID — read `/proc/$!/winpid` for the real one.
   Prefer killing that PID's tree over `//IM pyocd.exe` (which kills unrelated sessions).

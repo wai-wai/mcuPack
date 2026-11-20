@@ -3,6 +3,8 @@
 
 #include "diagnostic_bundle.h"
 
+#include "mcupacktr.h"
+
 #include <QtCore/private/qzipwriter_p.h>
 
 #include <QBuffer>
@@ -95,7 +97,7 @@ QByteArray diagnosticManifest(const QVector<QString> &entryNames,
     for (const QString &name : entryNames)
         lines << QStringLiteral("  - %1").arg(name);
     lines << QStringLiteral("");
-    lines << QStringLiteral("注意：本包可能含工程路径与设置，请确认后再对外发送。");
+    lines << Tr::tr("注意：本包可能含工程路径与设置，请确认后再对外发送。");
     return (lines.join(QLatin1Char('\n')) + QLatin1Char('\n')).toUtf8();
 }
 
@@ -111,12 +113,12 @@ DiagnosticBundleResult buildDiagnosticBundle(const QVector<DiagnosticFile> &file
     QSet<QString> seen;
     for (const DiagnosticFile &f : files) {
         if (!safeArchivePath(f.archivePath)) {
-            r.error = QStringLiteral("诊断包条目路径非法（需相对路径、正斜杠、无 ..）：%1")
+            r.error = Tr::tr("诊断包条目路径非法（需相对路径、正斜杠、无 ..）：%1")
                           .arg(f.archivePath);
             return r;
         }
         if (seen.contains(f.archivePath)) {
-            r.error = QStringLiteral("诊断包条目名重复：%1").arg(f.archivePath);
+            r.error = Tr::tr("诊断包条目名重复：%1").arg(f.archivePath);
             return r;
         }
         seen.insert(f.archivePath);
@@ -124,7 +126,7 @@ DiagnosticBundleResult buildDiagnosticBundle(const QVector<DiagnosticFile> &file
     const QString manifestName = QStringLiteral("manifest.txt");
     for (const DiagnosticFile &f : files) {
         if (f.archivePath == manifestName) {
-            r.error = QStringLiteral("诊断包保留条目名 manifest.txt，不可占用");
+            r.error = Tr::tr("诊断包保留条目名 manifest.txt，不可占用");
             return r;
         }
     }
@@ -142,7 +144,7 @@ DiagnosticBundleResult buildDiagnosticBundle(const QVector<DiagnosticFile> &file
     QByteArray buffer;
     QBuffer io(&buffer);
     if (!io.open(QIODevice::WriteOnly)) {
-        r.error = QStringLiteral("诊断包缓冲区打开失败");
+        r.error = Tr::tr("诊断包缓冲区打开失败");
         return r;
     }
     {
@@ -155,7 +157,7 @@ DiagnosticBundleResult buildDiagnosticBundle(const QVector<DiagnosticFile> &file
     io.close();
 
     if (buffer.isEmpty()) {
-        r.error = QStringLiteral("诊断包压缩结果为空");
+        r.error = Tr::tr("诊断包压缩结果为空");
         return r;
     }
     r.ok = true;

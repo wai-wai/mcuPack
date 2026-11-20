@@ -146,6 +146,7 @@ add_library(mcupack_infra STATIC
   infra/diagnostic_bundle.cpp
 )
 target_include_directories(mcupack_infra PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/infra)
+target_include_directories(mcupack_infra PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})   # mcupacktr.h（C1：infra 用户可见文案走 Tr::tr）
 target_link_libraries(mcupack_infra PUBLIC mcupack_domain Qt6::Core Qt6::Network Qt6::SerialPort)   # SerialPort：v2.64 M45 串口终端
 
 # app 层：编排（生成器 / 模板目录 / 订购别名 / 设置与包索引），不认识具体型号，也不碰 UI
