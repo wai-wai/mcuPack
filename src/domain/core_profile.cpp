@@ -21,6 +21,7 @@
 #include "cm3_f1_profile.h"
 #include "cm3_f2_profile.h"
 #include "cm4_f4_profile.h"
+#include "cm4_gd32f4_profile.h"
 
 namespace McuPack::Domain {
 
@@ -30,6 +31,7 @@ QVector<const ICoreProfile *> CoreProfileCatalog::all()
     static const CM3F1Profile cm3f1;
     static const CM3F2Profile cm3f2;
     static const CM4F4Profile cm4f4;
+    static const CM4Gd32f4Profile cm4gd32f4;
     static const CM0Air001Profile cm0air001;
     static const CM0F0Profile cm0f0;
     static const CM0G0Profile cm0g0;
@@ -41,8 +43,8 @@ QVector<const ICoreProfile *> CoreProfileCatalog::all()
     static const CM33L5Profile cm33l5;
     static const CM33U5Profile cm33u5;
     static const CM33H5Profile cm33h5;
-    return {&cm3f1, &cm3f2, &cm4f4, &cm0air001, &cm0f0, &cm0g0, &cm0c0, &cm0l0, &cm7f7, &cm7h7,
-            &cm23gd32e23, &cm33l5, &cm33u5, &cm33h5};
+    return {&cm3f1, &cm3f2, &cm4f4, &cm4gd32f4, &cm0air001, &cm0f0, &cm0g0, &cm0c0, &cm0l0,
+            &cm7f7, &cm7h7, &cm23gd32e23, &cm33l5, &cm33u5, &cm33h5};
 }
 
 const ICoreProfile *CoreProfileCatalog::forDevice(const DeviceDescriptor &dev)

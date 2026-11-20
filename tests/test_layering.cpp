@@ -251,6 +251,7 @@ private slots:
     void v282H5GuardSourcePatterns();            // v2.82：CM33/H5 落地（M直接写/P输出/HSE3/VCOSEL/VOSCR SCALE0/无PWREN/LATENCY5/PPRE3/AHB2ENR/APB1LENR）
     void v283C0GuardSourcePatterns();            // v2.83：CM0+/C0 落地（无PLL/HSI48直达/SYSDIV-HSIDIV清零/LATENCY_1/IOPENR/APBENR/TXE_TXFNF/USART1 PB6-7 AF0）
     void v284L0GuardSourcePatterns();            // v2.84：CM0+/L0 落地（MSI复位/HSI16÷2×4 PLL查表/双APB PPRE1-2/DBGMCU/APB1ENR-2ENR/裸TXE/USART AF4）
+    void v285Gd32f4GuardSourcePatterns();        // v2.85：CM4F/GD32F4 落地（第二份GD宏式/独立RCU_PLL+PMU升压三步/走PLLP/无FMC等待/RCU_AHB1EN/STAT0+共享DATA/AF7）
 
 private:
     QString repoRoot() const;
@@ -1980,6 +1981,106 @@ void TestLayering::v284L0GuardSourcePatterns()
                  "v2.84：真编译门须含 reg-l0 组合");
     }
     // 5) 生成器零改动：渲染器 M0+ 前缀分支覆盖 cortex-m0plus（L0 不新增专属分支）
+}
+
+void TestLayering::v285Gd32f4GuardSourcePatterns()
+{
+    // v2.85：CM4F/GD32F4 落地。护栏钉住第二份 GD 宏式档案相对 GD32E23x 的关键差异——
+    // 独立 RCU_PLL 寄存器 + PMU 升压三步 + SYSCLK 走 PLLP、FMC 不配等待、
+    // RCU_AHB1EN 端口时钟、USART_STAT0 + 共享 USART_DATA、APB 位域 @10/@13、AF7。
+    const QString repo = repoRoot();
+    // 1) 时钟：RCU_PLL 独立寄存器 + PMU 升压 + 走 PLLP + 无 FMC 等待
+    {
+        QFile f(repo + QStringLiteral("/src/domain/cm4_gd32f4_clock.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm4_gd32f4_clock.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("uint32_t SystemCoreClock = 16000000u;")),
+                 "v2.85：GD32F4 复位默认 IRC16M 16MHz");
+        QVERIFY2(code.contains(QStringLiteral("RCU_PLL = (25u | (400u << 6u)")),
+                 "v2.85：独立 RCU_PLL 寄存器（PSC25/N400，非 E23x 的 CFG0 PLLMF 查表）");
+        QVERIFY2(code.contains(QStringLiteral("PMU_CTL |= PMU_CTL_HDEN;")),
+                 "v2.85：PMU 升压三步 HDEN/HDRF（GD32F4 独有，E23x 无）");
+        QVERIFY2(code.contains(QStringLiteral("PMU_CTL |= PMU_CTL_HDS;")),
+                 "v2.85：PMU 升压三步 HDS/HDSRF");
+        QVERIFY2(code.contains(QStringLiteral("RCU_CKSYSSRC_PLLP")),
+                 "v2.85：SYSCLK 走 PLLP（非 E23x 的 RCU_CKSYSSRC_PLL）");
+        QVERIFY2(code.contains(QStringLiteral("const quint32 kTargetHz = 200000000u;")),
+                 "v2.85：200MHz 达标档（源码常量 kTargetHz）");
+        QVERIFY2(code.contains(QStringLiteral("RCU_APB1_CKAHB_DIV4")),
+                 "v2.85：APB1=DIV4（168M 档）");
+        QVERIFY2(!code.contains(QStringLiteral("FMC_WS =")),
+                 "v2.85：GD32F4 官方 system 不配 FMC 等待（E23x 有 FMC_WS= 赋值）");
+        QVERIFY2(!code.contains(QStringLiteral("FMC_WS_PFEN")),
+                 "v2.85：GD32F4 FMC 无 PFEN 预取位宏");
+        QVERIFY2(code.contains(QStringLiteral("SCB->VTOR = 0x08000000u;")),
+                 "v2.85：M4 有 VTOR");
+        QVERIFY2(code.contains(QStringLiteral("DBG_CTL1 |= DBG_CTL1_WWDGT_HOLD | DBG_CTL1_FWDGT_HOLD")),
+                 "v2.85：看门狗冻结在 DBG_CTL1（E23x 在 CTL0，冻结位分裂）");
+    }
+    // 2) profile：门槛 GD32F4 / 200MHz 上限 / M4F hard-fp / ABCDEFGHI 端口
+    {
+        QFile f(repo + QStringLiteral("/src/domain/cm4_gd32f4_profile.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm4_gd32f4_profile.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("QStringLiteral(\"cm4-gd32f4\")")),
+                 "v2.85：档案 id 须为 cm4-gd32f4");
+        QVERIFY2(code.contains(QStringLiteral("GD32F4"), Qt::CaseInsensitive),
+                 "v2.85：门槛须认 GD32F4 前缀");
+        QVERIFY2(code.contains(QStringLiteral("200000000u")),
+                 "v2.85：上限 200MHz");
+        QVERIFY2(code.contains(QStringLiteral("thumb/v7e-m+fp/hard")),
+                 "v2.85：M4F hard-float multilib");
+        QVERIFY2(code.contains(QStringLiteral("ABCDEFGHI")),
+                 "v2.85：GD32F407 端口 A~I（RCU_AHB1EN）");
+        QVERIFY2(code.contains(QStringLiteral("RCU_AHB1EN_P%1EN")),
+                 "v2.85：端口时钟 RCU_AHB1EN（非 E23x 的 RCU_AHBEN）");
+    }
+    // 3) uart：USART_STAT0 + 共享 USART_DATA + APB 位域 @13/@10
+    {
+        QFile f(repo + QStringLiteral("/src/domain/cm4_gd32f4_uart.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm4_gd32f4_uart.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("USART_STAT0(%1) & USART_STAT0_TBE")),
+                 "v2.85：状态寄存器 USART_STAT0（非 E23x 的 USART_STAT）");
+        QVERIFY2(code.contains(QStringLiteral("USART_DATA(%1) = (uint8_t)ptr[i];")),
+                 "v2.85：共享 USART_DATA（非 E23x 的 TDATA 分离）");
+        QVERIFY2(code.contains(QStringLiteral("plan.onApb1 ? 10 : 13")),
+                 "v2.85：APB1PSC@10 / APB2PSC@13（E23x 是 @8/@11）");
+        QVERIFY2(code.contains(QStringLiteral("0x7u"), Qt::CaseInsensitive),
+                 "v2.85：AF7 兜底（USART0/1 均 AF7）");
+    }
+    // 4) 注册链路：CMakeLists / template_catalog / build.ps1
+    {
+        QFile f(repo + QStringLiteral("/src/CMakeLists.txt"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 CMakeLists.txt");
+        QVERIFY2(QString::fromUtf8(f.readAll()).contains(QStringLiteral("domain/cm4_gd32f4_clock.cpp")),
+                 "v2.85：CMakeLists 须含 GD32F4 三件套");
+    }
+    {
+        QFile f(repo + QStringLiteral("/src/app/template_catalog.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 template_catalog.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("GD32F4"), Qt::CaseInsensitive),
+                 "v2.85：FamilyTraits 须认 GD32F4");
+        QVERIFY2(code.contains(QStringLiteral("GD32F407ZG")),
+                 "v2.85：三处 probe 反推须指向 GD32F407ZG");
+    }
+    {
+        QFile f(repo + QStringLiteral("/build.ps1"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 build.ps1");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("GigaDevice.GD32F4xx_DFP.3.5.0.pack")),
+                 "v2.85：真编译门须用 DFP 3.5.0");
+        QVERIFY2(code.contains(QStringLiteral("id = 'reg-gd32f4'")),
+                 "v2.85：真编译门须含 reg-gd32f4 组合");
+    }
+    {
+        QFile f(repo + QStringLiteral("/src/app/project_renderer.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 project_renderer.cpp");
+        QVERIFY2(QString::fromUtf8(f.readAll()).contains(QStringLiteral("gdMacroStyle = profile.id().contains(QStringLiteral(\"gd32\"))")),
+                 "v2.85：LED 宏式分支须按 id 含 gd32 判定（覆盖 cm4-gd32f4，非仅 cm23- 前缀）");
+    }
+    // 5) 生成器零改动：内核向量布局 M4 已由 F4 覆盖（GD32F4 不新增向量分支）
 }
 
 QTEST_GUILESS_MAIN(TestLayering)

@@ -45,6 +45,23 @@ FamilyTraits familyTraitsFor(const QString &deviceName)
                              QStringLiteral("Device/Firmware/Peripherals/inc/")};
         return f;
     }
+    if (deviceName.startsWith(QLatin1String("GD32F4"), Qt::CaseInsensitive)) {
+        // v2.85：GD32F4xx 归自己（REG-only，M4F）。pack（DFP 3.5.0）设备头是
+        // "壳 + 全家桶"：gd32f4xx.h include gd32f4xx_libopt.h → libopt include
+        // Firmware/Peripherals/inc 的 20+ 外设头。生成器默认只拷 compile@header 指向的
+        // gd32f4xx.h 一个头，不会拷同目录的 libopt.h/外设头 → extraHeaderDirs 补拷
+        // Device/F4XX/Include（libopt）+ Device/F4XX/Firmware/Peripherals/inc（外设），
+        // 与 E23x 头不齐处理同款（真编译门首跑 fatal error: gd32f4xx_libopt.h 实锤）。
+        // 寄存器 API 是 GD 宏式（非 ST 结构体），硬碰硬件的代码全在档案三件套里。器件
+        // 选择宏 GD32F407 由 pdsc compile@define 提供。LL/HAL 由 deviceSupportError 拒绝。
+        f.key = QStringLiteral("gd32f4");
+        f.deviceHeader = QStringLiteral("gd32f4xx.h");
+        f.systemHeader = QStringLiteral("system_gd32f4xx.h");
+        f.supportsSpl = false;
+        f.extraHeaderDirs = {QStringLiteral("Device/F4XX/Include/"),
+                             QStringLiteral("Device/F4XX/Firmware/Peripherals/inc/")};
+        return f;
+    }
     if (deviceName.startsWith(QLatin1String("STM32L5"), Qt::CaseInsensitive)) {
         // v2.80：L5 归自己（REG-only，M33 + FPU + TrustZone 关闭态）。pack（DFP 1.4.0）
         // 设备头是"壳 + 分发"（stm32l5xx.h 按 define include stm32l552xx.h），双拷/
@@ -312,6 +329,8 @@ QVector<PeripheralModule> TemplateCatalog::peripheralCatalog(const QString &fami
         probe = QStringLiteral("STM32L072CZTx");
     else if (familyKey == QLatin1String("gd32e23"))
         probe = QStringLiteral("GD32E230C8T6");
+    else if (familyKey == QLatin1String("gd32f4"))
+        probe = QStringLiteral("GD32F407ZG");
     else if (familyKey == QLatin1String("l5"))
         probe = QStringLiteral("STM32L552ZETxQ");
     else if (familyKey == QLatin1String("u5"))
@@ -663,6 +682,8 @@ QVector<TemplateSpec> TemplateCatalog::all(const QString &familyKey)
         probe = QStringLiteral("STM32L072CZTx");
     else if (familyKey == QLatin1String("gd32e23"))
         probe = QStringLiteral("GD32E230C8T6");
+    else if (familyKey == QLatin1String("gd32f4"))
+        probe = QStringLiteral("GD32F407ZG");
     else if (familyKey == QLatin1String("l5"))
         probe = QStringLiteral("STM32L552ZETxQ");
     else if (familyKey == QLatin1String("u5"))
@@ -724,6 +745,8 @@ CubeDirs TemplateCatalog::resolveCubeDirs(const QString &cubeDir, const QString 
         probe = QStringLiteral("STM32L072CZTx");
     else if (familyKey == QLatin1String("gd32e23"))
         probe = QStringLiteral("GD32E230C8T6");
+    else if (familyKey == QLatin1String("gd32f4"))
+        probe = QStringLiteral("GD32F407ZG");
     else if (familyKey == QLatin1String("l5"))
         probe = QStringLiteral("STM32L552ZETxQ");
     else if (familyKey == QLatin1String("u5"))

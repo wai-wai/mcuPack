@@ -602,7 +602,9 @@ QString mainSource(const Domain::ICoreProfile &profile, const QString &deviceHea
         // v2.79：LED 的寄存器访问式按档案家族出（与 coreVectorLayoutFor 的按内核出
         // 同构）。GD32E23x 起是 GD 宏式寄存器（REG32 函数宏）——无 GPIOx->ODR 结构体
         // 写法：输出电平走 GPIO_OCTL、翻转走 GPIO_TG（寄存器式翻转）。
-        const bool gdMacroStyle = profile.id().startsWith(QStringLiteral("cm23-"));
+        // v2.85：GD32F4xx（cm4-gd32f4）同为 GD 宏式，改用 id 含 gd32 判定（覆盖所有
+        // GD 宏式档案，不再绑定具体内核前缀）；ST 各家（cm3/cm4-f4/cm7…）不含 gd32。
+        const bool gdMacroStyle = profile.id().contains(QStringLiteral("gd32"));
         out << QStringLiteral("#define LED_PORT  %1").arg(portObj);
         out << QStringLiteral("#define LED_PIN   %1u").arg(pin);
         out << QStringLiteral("#define LED_ON    %1").arg(req.ledActiveLow ? QStringLiteral("0u") : QStringLiteral("1u"));
