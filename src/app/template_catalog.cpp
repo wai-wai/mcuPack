@@ -45,6 +45,20 @@ FamilyTraits familyTraitsFor(const QString &deviceName)
                              QStringLiteral("Device/Firmware/Peripherals/inc/")};
         return f;
     }
+    if (deviceName.startsWith(QLatin1String("STM32L5"), Qt::CaseInsensitive)) {
+        // v2.80：L5 归自己（REG-only，M33 + FPU + TrustZone 关闭态）。pack（DFP 1.4.0）
+        // 设备头是"壳 + 分发"（stm32l5xx.h 按 define include stm32l552xx.h），双拷/
+        // 向量抽取走 v2.76 泛化路径；LL/HAL 模板未扩（CubeL5 资产虽在 pack 内），
+        // 由 cubeDeviceDefine/资产缺失挡下，与 F7/H7/G0 同口径。
+        f.key = QStringLiteral("l5");
+        f.deviceHeader = QStringLiteral("stm32l5xx.h");
+        f.systemHeader = QStringLiteral("system_stm32l5xx.h");
+        f.halDriverRepo = QStringLiteral("stm32l5xx-hal-driver");
+        f.deviceRepo = QStringLiteral("cmsis-device-l5");
+        f.supportsSpl = false;      // L5 无 StdPeriph（v7/M33 家族都没有 SPL）
+        f.gpioHasAlternate = true;  // L5 与 F4 同代 AF 矩阵
+        return f;
+    }
     if (deviceName.startsWith(QLatin1String("STM32G0"), Qt::CaseInsensitive)) {
         // v2.78：G0 归自己（REG-only，M0+）。pack（DFP 1.4.0）的设备头是"壳 + 分发"
         // （stm32g0xx.h 按 define include stm32g071xx.h），双拷/向量抽取走 v2.76
@@ -235,6 +249,8 @@ QVector<PeripheralModule> TemplateCatalog::peripheralCatalog(const QString &fami
         probe = QStringLiteral("STM32G071RBTx");
     else if (familyKey == QLatin1String("gd32e23"))
         probe = QStringLiteral("GD32E230C8T6");
+    else if (familyKey == QLatin1String("l5"))
+        probe = QStringLiteral("STM32L552ZETxQ");
     const FamilyTraits f = familyTraitsFor(probe);
 
     // SPL 行（supportsSpl 才有路径；F4 整族置空，UI 自然隐藏勾选框）
@@ -576,6 +592,8 @@ QVector<TemplateSpec> TemplateCatalog::all(const QString &familyKey)
         probe = QStringLiteral("STM32G071RBTx");
     else if (familyKey == QLatin1String("gd32e23"))
         probe = QStringLiteral("GD32E230C8T6");
+    else if (familyKey == QLatin1String("l5"))
+        probe = QStringLiteral("STM32L552ZETxQ");
     const FamilyTraits f = familyTraitsFor(probe);
     return {makeReg(), makeSpl(f), makeLl(f), makeHal(f)};
 }
@@ -627,6 +645,8 @@ CubeDirs TemplateCatalog::resolveCubeDirs(const QString &cubeDir, const QString 
         probe = QStringLiteral("STM32G071RBTx");
     else if (familyKey == QLatin1String("gd32e23"))
         probe = QStringLiteral("GD32E230C8T6");
+    else if (familyKey == QLatin1String("l5"))
+        probe = QStringLiteral("STM32L552ZETxQ");
     const FamilyTraits f = familyTraitsFor(probe);
     CubeDirs d;
     if (cubeDir.isEmpty() || !QFileInfo::exists(cubeDir))

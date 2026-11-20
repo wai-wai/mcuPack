@@ -236,6 +236,33 @@ CoreVectorLayout coreVectorLayoutFor(const QString &cpu)
              QStringLiteral("    SysTick_Handler,")},
         };
     }
+    // v2.80：M33 核心异常 = v7-M 16 项 **+ SecureFault@槽7**（官方
+    // startup_stm32l552xx.S 实锤：UsageFault 后是 SecureFault_Handler，再 3 保留、
+    // SVC@11、DebugMon@12、保留、PendSV、SysTick）。硬套 v7-M 默认分支会让槽7
+    // 填 Default_Handler（TrustZone 关闭态虽不触发 SecureFault，但向量表须与内核一致）。
+    if (cpu == QStringLiteral("cortex-m33")) {
+        return {
+            {QStringLiteral("NMI_Handler"), QStringLiteral("HardFault_Handler"),
+             QStringLiteral("MemManage_Handler"),  QStringLiteral("BusFault_Handler"),
+             QStringLiteral("UsageFault_Handler"), QStringLiteral("SecureFault_Handler"),
+             QStringLiteral("SVC_Handler"),        QStringLiteral("DebugMon_Handler"),
+             QStringLiteral("PendSV_Handler"),     QStringLiteral("SysTick_Handler")},
+            {QStringLiteral("    NMI_Handler,"),
+             QStringLiteral("    HardFault_Handler,"),
+             QStringLiteral("    MemManage_Handler,"),
+             QStringLiteral("    BusFault_Handler,"),
+             QStringLiteral("    UsageFault_Handler,"),
+             QStringLiteral("    SecureFault_Handler,          /* M33 专有：槽7 */"),
+             QStringLiteral("    Default_Handler,              /* 保留 */"),
+             QStringLiteral("    Default_Handler,              /* 保留 */"),
+             QStringLiteral("    Default_Handler,              /* 保留 */"),
+             QStringLiteral("    SVC_Handler,"),
+             QStringLiteral("    DebugMon_Handler,"),
+             QStringLiteral("    Default_Handler,              /* 保留 */"),
+             QStringLiteral("    PendSV_Handler,"),
+             QStringLiteral("    SysTick_Handler,")},
+        };
+    }
     // v7-M 家族（M3/M4/M7 同布局）：16 项核心段——保留行带注释，与历史产物逐字节一致
     return {
         {QStringLiteral("NMI_Handler"),        QStringLiteral("HardFault_Handler"),
