@@ -5,6 +5,7 @@
 #include "wizard/debug_page.h"
 
 #include "settings_store.h"
+#include "error_codes.h"
 #include "probe_scan_task.h"
 #include "probe/probe_detector.h"
 #include "probe/probe_selector.h"
@@ -206,9 +207,11 @@ void DebugPage::refreshBackendHint()
     const QString path =
         Infra::resolveDebugServerExecutable(kind, dir, m_settings.env().toolsRoot());
     if (path.isEmpty()) {
-        m_hint->setText(tr("🔴 没找到 %1（设置目录、工具根 sdk、PATH 都没有）；"
-                           "生成不受影响，但 P0-3 之前点不了调试。")
-                            .arg(Infra::debugServerExecutableNames(kind).constFirst()));
+        // v2.89 M28：UI 一行式挂 MCU-E030（tr 字面量不动，i18n .ts 不受影响）
+        m_hint->setText(Domain::errorTag(QStringLiteral("MCU-E030"))
+                        + tr("🔴 没找到 %1（设置目录、工具根 sdk、PATH 都没有）；"
+                             "生成不受影响，但 P0-3 之前点不了调试。")
+                              .arg(Infra::debugServerExecutableNames(kind).constFirst()));
         m_hint->setStyleSheet(QStringLiteral("color:#c0392b;"));
         return;
     }
@@ -249,7 +252,9 @@ void DebugPage::startProbeScan()
         if (!found) {
             m_probeCombo->clear();
             m_probeCombo->addItem(tr("没有可选的探针"), QString());
-            m_scanStatus->setText(tr("🔴 %1").arg(reason));
+            // v2.89 M28：扫描失败一行式挂 MCU-E001（前缀 + 原选择器 reason 全保留）
+            m_scanStatus->setText(tr("🔴 %1")
+                                      .arg(Domain::errorTag(QStringLiteral("MCU-E001")) + reason));
             m_scanStatus->setStyleSheet(QStringLiteral("color:#c0392b;"));
             refreshState();
             return;

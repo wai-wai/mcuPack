@@ -255,6 +255,7 @@ private slots:
     void v286ErrorCodesGuardSourcePatterns();    // v2.86：M28 统一错误码（domain 唯一数据源/诊断包 error_codes.txt/依赖单向 ide→domain）
     void v287ErrorCodesWiredAtSites();           // v2.87：M28 第二步——5 条核心码挂进报错现场（E001 探针/E002 工具链/E003 pack/E004 资产/E005 超频 15 档案）
     void v288ErrorCodesExpandedSegments();       // v2.88：M28 二期扩段——码表 5→14 条（E010/E011 环境自检、E030-E033 调试服务器、E040-E042 串口挂码）
+    void v289ErrorCodesUiOneLiners();            // v2.89：M28 UI 一行式挂码——向导探针/pack 器件/调试页 + OTA 检测槽（errorTag 前缀，tr 字面量不动）
 
 private:
     QString repoRoot() const;
@@ -2252,6 +2253,47 @@ void TestLayering::v288ErrorCodesExpandedSegments()
                  "v2.88：串口设备消失三处（不存在/资源错误/已消失）须挂 MCU-E041");
         QVERIFY2(link.contains(QStringLiteral("Domain::errorTag(QStringLiteral(\"MCU-E042\"))")),
                  "v2.88：串口超时须挂 MCU-E042");
+    }
+}
+
+// v2.89：M28 UI 一行式挂码——向导三页 + OTA 对话框六个高频提示带 [MCU-E0xx]
+// 前缀。口径：errorTag 前缀拼接，Tr::tr 字面量零改动（i18n .ts 完备性门禁
+// 与既有翻译不受影响）；码表本体不扩（v2.88 的 14 条够用）。漏一处 = 该页
+// 报障仍无 ID 可引用。
+void TestLayering::v289ErrorCodesUiOneLiners()
+{
+    const QString repo = repoRoot();
+    const auto readSrc = [](const QString &relPath, QString *out) {
+        QFile f(relPath);
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
+                 qPrintable(QStringLiteral("读不到 %1").arg(relPath)));
+        *out = QString::fromUtf8(f.readAll());
+    };
+
+    // 1) 向导调试页：exe 未找到挂 E030、探针扫描失败挂 E001
+    {
+        QString code;
+        readSrc(repo + QStringLiteral("/src/ui/wizard/debug_page.cpp"), &code);
+        QVERIFY2(code.contains(QStringLiteral("Domain::errorTag(QStringLiteral(\"MCU-E030\"))")),
+                 "v2.89：向导调试页 exe 缺失须挂 MCU-E030");
+        QVERIFY2(code.contains(QStringLiteral("Domain::errorTag(QStringLiteral(\"MCU-E001\"))")),
+                 "v2.89：向导探针扫描失败须挂 MCU-E001");
+    }
+    // 2) 向导 pack/器件页：无 pack 根目录挂 E011、pack 全解析失败/目录空挂 E003（两处）
+    {
+        QString code;
+        readSrc(repo + QStringLiteral("/src/ui/wizard/pack_device_page.cpp"), &code);
+        QVERIFY2(code.contains(QStringLiteral("Domain::errorTag(QStringLiteral(\"MCU-E011\"))")),
+                 "v2.89：向导无 pack 根目录须挂 MCU-E011");
+        QVERIFY2(code.count(QStringLiteral("Domain::errorTag(QStringLiteral(\"MCU-E003\"))")) >= 2,
+                 "v2.89：向导 pack 解析失败与芯片目录空两处须挂 MCU-E003");
+    }
+    // 3) OTA 对话框：检测槽失败挂 E001（QMessageBox 富文本不挂，只挂 summary 一行式）
+    {
+        QString code;
+        readSrc(repo + QStringLiteral("/src/ui/ota_update_dialog.cpp"), &code);
+        QVERIFY2(code.contains(QStringLiteral("Domain::errorTag(QStringLiteral(\"MCU-E001\"))")),
+                 "v2.89：OTA 检测槽失败须挂 MCU-E001");
     }
 }
 

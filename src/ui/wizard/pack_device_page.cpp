@@ -6,6 +6,7 @@
 
 #include "chip_catalog_task.h"
 #include "core_profile.h"
+#include "error_codes.h"
 #include "pack_scan_task.h"
 #include "pack_store_dialog.h"
 #include "settings_store.h"
@@ -79,8 +80,10 @@ PackDevicePage::PackDevicePage(App::SettingsStore &settings, QWidget *parent)
     m_roots = settings.env().packRoots();
 
     if (m_roots.isEmpty()) {
-        m_status->setText(tr("没有 pack 根目录：先到「工具 → 选项 → MCU Pack → 环境与路径」设一个，"
-                             "或设环境变量 MCUPACK_TOOLS_ROOT。"));
+        // v2.89 M28：UI 一行式挂 MCU-E011（tr 字面量不动，i18n .ts 不受影响）
+        m_status->setText(Domain::errorTag(QStringLiteral("MCU-E011"))
+                          + tr("没有 pack 根目录：先到「工具 → 选项 → MCU Pack → 环境与路径」设一个，"
+                               "或设环境变量 MCUPACK_TOOLS_ROOT。"));
     } else {
         startScan();
     }
@@ -121,7 +124,9 @@ void PackDevicePage::startScan()
                 chipPackPaths << p.path;
         }
         if (chipPackPaths.isEmpty()) {
-            m_status->setText(tr("扫到 %1 个 .pack，但没有一个能解析出器件。").arg(m_packs.size()));
+            // v2.89 M28：pack 全解析失败挂 MCU-E003
+            m_status->setText(Domain::errorTag(QStringLiteral("MCU-E003"))
+                              + tr("扫到 %1 个 .pack，但没有一个能解析出器件。").arg(m_packs.size()));
             refreshState();
             return;
         }
@@ -168,7 +173,9 @@ void PackDevicePage::fillSeries()
     m_seriesCombo->setEnabled(!m_catalog.series.isEmpty());
 
     if (m_catalog.series.isEmpty()) {
-        m_status->setText(tr("没有可用的芯片包：见上方过滤/失败说明。"));
+        // v2.89 M28：目录空（pack 解析不出器件/被过滤）挂 MCU-E003
+        m_status->setText(Domain::errorTag(QStringLiteral("MCU-E003"))
+                          + tr("没有可用的芯片包：见上方过滤/失败说明。"));
         refreshState();
         return;
     }

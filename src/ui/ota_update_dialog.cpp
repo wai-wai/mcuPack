@@ -4,6 +4,7 @@
 #include "ota_update_dialog.h"
 
 #include "executable_locator.h"
+#include "error_codes.h"
 #include "rt_table.h"
 
 #include <algorithm>
@@ -250,7 +251,10 @@ void OtaUpdateDialog::onProcessFinished(int exitCode, QProcess::ExitStatus statu
     if (m_step == Step::Detect) {
         if (failed) {
             m_step = Step::Idle;
-            m_summary->setText(tr("检测槽失败——探针没连上？看下面的输出。"));
+            // v2.89 M28：槽检测失败主因是探针链路，一行式挂 MCU-E001
+            // （QMessageBox 的退出码细节原文保留，挂码只加前缀）
+            m_summary->setText(Domain::errorTag(QStringLiteral("MCU-E001"))
+                               + tr("检测槽失败——探针没连上？看下面的输出。"));
             QMessageBox::warning(this, tr("OTA：更新备用槽"),
                                  tr("读运行期表失败（退出码 %1）。确认探针已接、器件已上电，"
                                     "或先用「烧录调试」验证链路。").arg(exitCode));
