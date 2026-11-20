@@ -52,7 +52,7 @@ CoreSupport CM4Gd32f4Profile::evaluate(const DeviceDescriptor &dev) const
     if (!gdHeader && !gdDefine)
         return {false, QString()};
     if (dev.clockHz != 0 && dev.clockHz > maxClockHz()) {
-        return {true, QStringLiteral("器件时钟 %1 Hz 超过 REG 模板按 GD32F4xx 上限生成的 200 MHz 时钟树。")
+        return {true, QStringLiteral("[MCU-E005] 器件时钟 %1 Hz 超过 REG 模板按 GD32F4xx 上限生成的 200 MHz 时钟树。")
                           .arg(dev.clockHz)};
     }
     return {true, QString()};

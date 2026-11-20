@@ -15,6 +15,7 @@
 
 #include "device_resolver.h"
 #include "core_profile.h"
+#include "error_codes.h"
 #include "header_irqs.h"
 #include "ld_script_builder.h"
 #include "mcu_project_file.h"
@@ -210,8 +211,10 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
     const QStringList missing =
         TemplateCatalog::missingAssets(spec, *dev, pack.filePaths(), req.cubeDir);
     if (!missing.isEmpty()) {
-        res.message = QStringLiteral("%1 模板的必需资产缺失，拒绝生成：\n  - %2")
-                          .arg(spec.displayName, missing.join(QStringLiteral("\n  - ")));
+        res.message = QStringLiteral("%1%2 模板的必需资产缺失，拒绝生成：\n  - %3")
+                          .arg(Domain::errorTag(QStringLiteral("MCU-E004")),
+                               spec.displayName,
+                               missing.join(QStringLiteral("\n  - ")));
         return res;
     }
     // 边界校验（审核问题 10）：pack 与请求里的字符串会原样进 CMake / C 源码，
@@ -1042,8 +1045,9 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
                                            QStringLiteral("cmsis_version.h")};
     for (const QString &f : requiredCoreFiles) {
         if (!QFileInfo::exists(ProjectRenderer::toSlash(cmsisDir + QLatin1Char('/') + f))) {
-            res.message = QStringLiteral("CMSIS Core 必需头缺失：%1（目录 %2）")
-                              .arg(f, ProjectRenderer::toSlash(cmsisDir));
+            res.message = QStringLiteral("%1CMSIS Core 必需头缺失：%2（目录 %3）")
+                              .arg(Domain::errorTag(QStringLiteral("MCU-E004")),
+                                   f, ProjectRenderer::toSlash(cmsisDir));
             return res;
         }
     }
@@ -1086,7 +1090,8 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
         }
         files.append({QStringLiteral("cmake/arm-none-eabi.cmake"), QString::fromUtf8(data)});
     } else {
-        res.message = QStringLiteral("工具链文件缺失（%1）：没有它生成的工程无法交叉编译").arg(req.toolchainFile);
+        res.message = QStringLiteral("%1工具链文件缺失（%2）：没有它生成的工程无法交叉编译")
+                          .arg(Domain::errorTag(QStringLiteral("MCU-E002")), req.toolchainFile);
         return res;
     }
 

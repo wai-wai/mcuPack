@@ -3,6 +3,7 @@
 
 #include "environment_check.h"
 
+#include "error_codes.h"
 #include "generation_defaults.h"
 #include "settings_store.h"
 
@@ -177,10 +178,12 @@ EnvironmentReport EnvironmentCheck::run(const EnvironmentRequest &request)
 
     if (gccDir.isEmpty()) {
         report.items << make("gccDir", QStringLiteral("arm-none-eabi 工具链"), CheckLevel::Error,
-                             QStringLiteral("未探测到；请指定 gcc 根目录（其下有 bin/ 与 arm-none-eabi/）"));
+                             QStringLiteral("%1未探测到；请指定 gcc 根目录（其下有 bin/ 与 arm-none-eabi/）")
+                                 .arg(Domain::errorTag(QStringLiteral("MCU-E002"))));
     } else if (!gccPresent) {
         report.items << make("gccDir", QStringLiteral("arm-none-eabi 工具链"), CheckLevel::Error,
-                             QStringLiteral("缺少 bin/arm-none-eabi-gcc.exe：%1").arg(gccDir));
+                             QStringLiteral("%1缺少 bin/arm-none-eabi-gcc.exe：%2")
+                                 .arg(Domain::errorTag(QStringLiteral("MCU-E002")), gccDir));
     } else {
         const QString ver = tc.compilerVersion.isEmpty()
                                 ? QStringLiteral("版本未取到")

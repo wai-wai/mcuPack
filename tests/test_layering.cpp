@@ -253,6 +253,7 @@ private slots:
     void v284L0GuardSourcePatterns();            // v2.84：CM0+/L0 落地（MSI复位/HSI16÷2×4 PLL查表/双APB PPRE1-2/DBGMCU/APB1ENR-2ENR/裸TXE/USART AF4）
     void v285Gd32f4GuardSourcePatterns();        // v2.85：CM4F/GD32F4 落地（第二份GD宏式/独立RCU_PLL+PMU升压三步/走PLLP/无FMC等待/RCU_AHB1EN/STAT0+共享DATA/AF7）
     void v286ErrorCodesGuardSourcePatterns();    // v2.86：M28 统一错误码（domain 唯一数据源/诊断包 error_codes.txt/依赖单向 ide→domain）
+    void v287ErrorCodesWiredAtSites();           // v2.87：M28 第二步——5 条核心码挂进报错现场（E001 探针/E002 工具链/E003 pack/E004 资产/E005 超频 15 档案）
 
 private:
     QString repoRoot() const;
@@ -2126,6 +2127,71 @@ void TestLayering::v286ErrorCodesGuardSourcePatterns()
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 src/CMakeLists.txt");
         QVERIFY2(QString::fromUtf8(f.readAll()).contains(QStringLiteral("domain/error_codes.h")),
                  "v2.86：error_codes.h 须登记进 src/CMakeLists.txt");
+    }
+}
+
+// v2.87：M28 第二步——5 条核心码挂进报错现场（errorTag 前缀化，不改原人话文本）。
+// 钉住六类现场：E001 探针（debug supervisor）/ E002 工具链（env 自检 + 生成器）/
+// E003 pack（装包 + 扫描两路径）/ E004 资产（模板 + CMSIS 两处）/ E005 超频
+// （15 个档案的 evaluate 文案统一挂码）。漏一处 = 用户报障回到「无 ID 可引用」。
+void TestLayering::v287ErrorCodesWiredAtSites()
+{
+    const QString repo = repoRoot();
+    const auto readSrc = [](const QString &relPath, QString *out) {
+        QFile f(relPath);
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
+                 qPrintable(QStringLiteral("读不到 %1").arg(relPath)));
+        *out = QString::fromUtf8(f.readAll());
+    };
+
+    // 1) E005 超频：15 个档案的 evaluate 拒绝文案统一带 [MCU-E005] 前缀
+    {
+        int wired = 0;
+        QDir dom(repo + QStringLiteral("/src/domain"));
+        const QStringList profiles = dom.entryList(QStringList{QStringLiteral("cm*_profile.cpp")},
+                                                   QDir::Files);
+        QVERIFY2(profiles.size() >= 15, "内核档案 .cpp 数量异常");
+        for (const QString &name : profiles) {
+            QString code;
+            readSrc(dom.filePath(name), &code);
+            if (code.contains(QStringLiteral("[MCU-E005] 器件时钟")))
+                ++wired;
+        }
+        QCOMPARE(wired, profiles.size());
+    }
+    // 2) E004 资产：生成器两处必需资产拒绝（模板资产 + CMSIS 头）
+    {
+        QString code;
+        readSrc(repo + QStringLiteral("/src/app/project_generator.cpp"), &code);
+        QVERIFY2(code.contains(QStringLiteral("Domain::errorTag(QStringLiteral(\"MCU-E004\"))")),
+                 "v2.87：生成器资产缺失须挂 MCU-E004");
+    }
+    // 3) E002 工具链：生成器工具链文件缺失 + 环境自检 gcc 两分支
+    {
+        QString gen, env;
+        readSrc(repo + QStringLiteral("/src/app/project_generator.cpp"), &gen);
+        QVERIFY2(gen.contains(QStringLiteral("Domain::errorTag(QStringLiteral(\"MCU-E002\"))")),
+                 "v2.87：生成器工具链文件缺失须挂 MCU-E002");
+        readSrc(repo + QStringLiteral("/src/app/environment_check.cpp"), &env);
+        QVERIFY2(env.contains(QStringLiteral("Domain::errorTag(QStringLiteral(\"MCU-E002\"))")),
+                 "v2.87：环境自检 gcc 缺失须挂 MCU-E002");
+    }
+    // 4) E003 pack：装包（install_pack）与扫描（scan_devices）两路径的损坏/缺 pdsc
+    {
+        QString inst, scan;
+        readSrc(repo + QStringLiteral("/src/app/use_cases/install_pack.cpp"), &inst);
+        QVERIFY2(inst.contains(QStringLiteral("Domain::errorTag(QStringLiteral(\"MCU-E003\"))")),
+                 "v2.87：装包损坏/缺 pdsc 须挂 MCU-E003");
+        readSrc(repo + QStringLiteral("/src/app/use_cases/scan_devices.cpp"), &scan);
+        QVERIFY2(scan.contains(QStringLiteral("Domain::errorTag(QStringLiteral(\"MCU-E003\"))")),
+                 "v2.87：扫描路径 pack 损坏须挂 MCU-E003");
+    }
+    // 5) E001 探针：调试服务器前置校验（OpenOCD 探针类型不被认）
+    {
+        QString sup;
+        readSrc(repo + QStringLiteral("/src/infra/debugserver/debug_server_supervisor.cpp"), &sup);
+        QVERIFY2(sup.contains(QStringLiteral("Domain::errorTag(QStringLiteral(\"MCU-E001\"))")),
+                 "v2.87：探针类报错须挂 MCU-E001");
     }
 }
 

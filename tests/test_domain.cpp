@@ -1562,6 +1562,14 @@ void DomainTests::errorCodesTableFormatAndDocument()
     QVERIFY(formatError(QStringLiteral("MCU-E999")).isEmpty());
     QVERIFY(formatError(QString()).isEmpty());
 
+    // ②b errorTag（v2.87 报错现场前缀化用）：登记 ID 出「[ID] 」前缀，
+    //    未登记 ID 返空串——现场挂码绝不编造码表外的 ID
+    QCOMPARE(McuPack::Domain::errorTag(QStringLiteral("MCU-E005")),
+             QStringLiteral("[MCU-E005] "));
+    QVERIFY(McuPack::Domain::errorTag(QStringLiteral("MCU-E001")).startsWith(QStringLiteral("[MCU-E001]")));
+    QVERIFY(McuPack::Domain::errorTag(QStringLiteral("MCU-E999")).isEmpty());
+    QVERIFY(McuPack::Domain::errorTag(QString()).isEmpty());
+
     // ③ 文档导出同源：表头 + 每条一行，行内含 ID/场景/原因/修复四段
     const QString doc = errorCodesDocument();
     QVERIFY(doc.startsWith(QStringLiteral("mcuPlugin 统一错误码表")));

@@ -51,7 +51,7 @@ CoreSupport CM33U5Profile::evaluate(const DeviceDescriptor &dev) const
     if (!u5Header && !u5Define)
         return {false, QString()};
     if (dev.clockHz != 0 && dev.clockHz > maxClockHz()) {
-        return {true, QStringLiteral("器件时钟 %1 Hz 超过 REG 模板按 STM32U5 上限生成的 160 MHz 时钟树。")
+        return {true, QStringLiteral("[MCU-E005] 器件时钟 %1 Hz 超过 REG 模板按 STM32U5 上限生成的 160 MHz 时钟树。")
                           .arg(dev.clockHz)};
     }
     return {true, QString()};

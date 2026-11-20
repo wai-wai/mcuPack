@@ -36,8 +36,8 @@ inline QVector<ErrorEntry> allErrorEntries()
 {
     QVector<ErrorEntry> t;
     t.append({QStringLiteral("MCU-E001"),
-              QStringLiteral("调试探针未连接或被其它工具占用"),
-              QStringLiteral("检查 ST-Link/J-Link USB 连接与指示灯，关闭 OpenOCD/pyOCD 等占用进程后重试"),
+              QStringLiteral("调试探针不可用（未连接、被占用或类型不被支持）"),
+              QStringLiteral("检查 ST-Link/J-Link USB 连接与指示灯，关闭 OpenOCD/pyOCD 等占用进程，确认探针类型选择正确后重试"),
               QStringLiteral("调试探针")});
     t.append({QStringLiteral("MCU-E002"),
               QStringLiteral("arm-none-eabi-gcc 工具链未找到"),
@@ -82,6 +82,15 @@ inline QString formatError(const QString &id, const QString &detail = QString())
         text += QStringLiteral("（%1）").arg(detail.trimmed());
     text += QStringLiteral(" → ") + e->fix;
     return text;
+}
+
+// 报错现场前缀化用：给已有的人话报错文本挂码（v2.87 第二步）。rich 文本
+// （多行、带动态上下文）不适合被 formatError 整体替换，只需在头部挂上
+// 「[MCU-E00x] 」即可让报障可引用；未登记 ID 返空串（不编造前缀）。
+// 口径：formatError 适合一行式新提示，errorTag 适合给既有富文本挂码。
+inline QString errorTag(const QString &id)
+{
+    return errorById(id) ? QStringLiteral("[%1] ").arg(id) : QString();
 }
 
 // 码表全文（诊断包 diagnostics/error_codes.txt 与规划文档码表共用同一来源，

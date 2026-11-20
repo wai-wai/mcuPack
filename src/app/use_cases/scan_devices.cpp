@@ -3,6 +3,7 @@
 
 #include "scan_devices.h"
 
+#include "error_codes.h"
 #include "pack/pack_archive.h"
 #include "pdsc_reader.h"
 
@@ -47,14 +48,18 @@ DeviceIndexOutcome loadDeviceIndex(const QString &packPath)
 
     Infra::PackArchive archive(packPath);
     if (!archive.isOpen()) {
-        out.error = archive.errorString().isEmpty() ? QStringLiteral("无法打开 pack")
-                                                    : archive.errorString();
+        out.error = archive.errorString().isEmpty()
+                        ? QStringLiteral("%1无法打开 pack")
+                              .arg(Domain::errorTag(QStringLiteral("MCU-E003")))
+                        : archive.errorString();
         return out;
     }
 
     const QString pdsc = archive.findPdsc();
     if (pdsc.isEmpty()) {
-        out.error = QStringLiteral("包内找不到 .pdsc：%1").arg(QFileInfo(packPath).fileName());
+        out.error = QStringLiteral("%1包内找不到 .pdsc：%2")
+                        .arg(Domain::errorTag(QStringLiteral("MCU-E003")),
+                             QFileInfo(packPath).fileName());
         return out;
     }
 

@@ -3,6 +3,8 @@
 
 #include "debugserver/debug_server_supervisor.h"
 
+#include "error_codes.h"
+
 #include <QDir>
 #include <QFileInfo>
 #include <QHostAddress>
@@ -503,8 +505,10 @@ DebugServerPlan buildDebugServerPlan(const DebugServerRequest &request)
     case DebugBackend::OpenOcd: {
         const QString interfaceCfg = openocdInterfaceConfig(plan.probeKind);
         if (interfaceCfg.isEmpty()) {
-            plan.error = QStringLiteral("OpenOCD 认不出探针类型 \"%1\"（可用：cmsis-dap / stlink / jlink）")
-                             .arg(plan.probeKind);
+            // v2.87 M28：探针类报错挂 MCU-E001（errorTag 未登记返空串，此处必挂上）
+            plan.error = Domain::errorTag(QStringLiteral("MCU-E001"))
+                         + QStringLiteral("OpenOCD 认不出探针类型 \"%1\"（可用：cmsis-dap / stlink / jlink）")
+                               .arg(plan.probeKind);
             break;
         }
         const QString targetCfg = openocdTargetConfig(request.targetName);

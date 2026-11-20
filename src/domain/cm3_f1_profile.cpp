@@ -42,7 +42,7 @@ CoreSupport CM3F1Profile::evaluate(const DeviceDescriptor &dev) const
     if (!f1Header && !f1Define)
         return {false, QString()};
     if (dev.clockHz != 0 && dev.clockHz > maxClockHz()) {
-        return {true, QStringLiteral("器件时钟 %1 Hz 超过 REG 模板按 F1 上限生成的 72 MHz 时钟树。")
+        return {true, QStringLiteral("[MCU-E005] 器件时钟 %1 Hz 超过 REG 模板按 F1 上限生成的 72 MHz 时钟树。")
                           .arg(dev.clockHz)};
     }
     return {true, QString()};

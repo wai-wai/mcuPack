@@ -3,6 +3,7 @@
 
 #include "install_pack.h"
 
+#include "error_codes.h"
 #include "installed_packs.h"
 #include "pack/pack_archive.h"
 #include "pdsc_reader.h"
@@ -46,13 +47,14 @@ InstallPackOutcome installPackFromFile(const QString &packFile, const QString &p
         status(QStringLiteral("正在打开 pack…"));
     PackArchive archive(packFile);
     if (!archive.isOpen())
-        return fail(QStringLiteral("无法打开 pack（不是有效的 zip 包？）：%1")
-                        .arg(archive.errorString()));
+        return fail(QStringLiteral("%1无法打开 pack（不是有效的 zip 包？）：%2")
+                        .arg(Domain::errorTag(QStringLiteral("MCU-E003")), archive.errorString()));
 
     // ---- 校验链 ③：根目录找得到 .pdsc ----
     const QString pdscEntry = archive.findPdsc();
     if (pdscEntry.isEmpty())
-        return fail(QStringLiteral("pack 里没有找到 .pdsc 描述文件，无法入库"));
+        return fail(QStringLiteral("%1pack 里没有找到 .pdsc 描述文件，无法入库")
+                        .arg(Domain::errorTag(QStringLiteral("MCU-E003"))));
 
     // ---- 校验链 ④：pdsc 可解析（顺带拿到 vendor/pack/version 三个落库事实）----
     if (status)

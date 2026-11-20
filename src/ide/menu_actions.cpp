@@ -16,7 +16,7 @@
 #include "thread_stop.h"
 #include "mcupack_version.h"
 #include "diagnostic_bundle.h"
-#include "domain/error_codes.h"
+#include "error_codes.h"
 #include "setup_log.h"
 #include "tool_center_dialog.h"
 #include "pack_updates_dialog.h"

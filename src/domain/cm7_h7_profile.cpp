@@ -50,7 +50,7 @@ CoreSupport CM7H7Profile::evaluate(const DeviceDescriptor &dev) const
     if (!h7Header && !h7Define)
         return {false, QString()};
     if (dev.clockHz != 0 && dev.clockHz > maxClockHz()) {
-        return {true, QStringLiteral("器件时钟 %1 Hz 超过 REG 模板按 H7 上限生成的 480 MHz 时钟树"
+        return {true, QStringLiteral("[MCU-E005] 器件时钟 %1 Hz 超过 REG 模板按 H7 上限生成的 480 MHz 时钟树"
                                      "（且 480 MHz 仅 rev V 硅支持）。").arg(dev.clockHz)};
     }
     return {true, QString()};
