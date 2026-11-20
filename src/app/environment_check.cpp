@@ -128,7 +128,8 @@ EnvironmentReport EnvironmentCheck::run(const EnvironmentRequest &request)
                                             "MCUPACK_TOOLS_ROOT）；pack/gcc/cmsis 的默认值无从推导"));
     } else if (!QFileInfo(toolsRoot).isDir()) {
         report.items << make("toolsRoot", QStringLiteral("工具根目录"), CheckLevel::Error,
-                             QStringLiteral("目录不存在：%1").arg(toolsRoot));
+                             QStringLiteral("%1目录不存在：%2")
+                                 .arg(Domain::errorTag(QStringLiteral("MCU-E010")), toolsRoot));
     } else {
         report.items << make("toolsRoot", QStringLiteral("工具根目录"), CheckLevel::Ok, toolsRoot);
     }
@@ -137,7 +138,8 @@ EnvironmentReport EnvironmentCheck::run(const EnvironmentRequest &request)
     const QStringList roots = request.packRoots;
     if (roots.isEmpty()) {
         report.items << make("packRoots", QStringLiteral("Pack 根目录"), CheckLevel::Error,
-                             QStringLiteral("没有任何 pack 根目录；生成器拿不到器件事实"));
+                             QStringLiteral("%1没有任何 pack 根目录；生成器拿不到器件事实")
+                                 .arg(Domain::errorTag(QStringLiteral("MCU-E011"))));
     } else {
         QStringList missing;
         int packCount = 0;
@@ -152,7 +154,9 @@ EnvironmentReport EnvironmentCheck::run(const EnvironmentRequest &request)
         }
         if (!missing.isEmpty()) {
             report.items << make("packRoots", QStringLiteral("Pack 根目录"), CheckLevel::Error,
-                                 QStringLiteral("不存在：%1").arg(missing.join(QStringLiteral("；"))));
+                                 QStringLiteral("%1不存在：%2")
+                                     .arg(Domain::errorTag(QStringLiteral("MCU-E011")),
+                                          missing.join(QStringLiteral("；"))));
         } else if (packCount == 0) {
             report.items << make("packRoots", QStringLiteral("Pack 根目录"), CheckLevel::Warn,
                                  QStringLiteral("目录可访问，但没找到 *.pack：%1")

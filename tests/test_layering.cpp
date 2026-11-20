@@ -254,6 +254,7 @@ private slots:
     void v285Gd32f4GuardSourcePatterns();        // v2.85：CM4F/GD32F4 落地（第二份GD宏式/独立RCU_PLL+PMU升压三步/走PLLP/无FMC等待/RCU_AHB1EN/STAT0+共享DATA/AF7）
     void v286ErrorCodesGuardSourcePatterns();    // v2.86：M28 统一错误码（domain 唯一数据源/诊断包 error_codes.txt/依赖单向 ide→domain）
     void v287ErrorCodesWiredAtSites();           // v2.87：M28 第二步——5 条核心码挂进报错现场（E001 探针/E002 工具链/E003 pack/E004 资产/E005 超频 15 档案）
+    void v288ErrorCodesExpandedSegments();       // v2.88：M28 二期扩段——码表 5→14 条（E010/E011 环境自检、E030-E033 调试服务器、E040-E042 串口挂码）
 
 private:
     QString repoRoot() const;
@@ -2192,6 +2193,65 @@ void TestLayering::v287ErrorCodesWiredAtSites()
         readSrc(repo + QStringLiteral("/src/infra/debugserver/debug_server_supervisor.cpp"), &sup);
         QVERIFY2(sup.contains(QStringLiteral("Domain::errorTag(QStringLiteral(\"MCU-E001\"))")),
                  "v2.87：探针类报错须挂 MCU-E001");
+    }
+}
+
+// v2.88：M28 二期扩段——码表 5 → 14 条，新段挂码现场钉住：
+//   E010 工具根目录 / E011 pack 根目录（environment_check 三处 Error）
+//   E030 服务器 exe 缺失 / E031 配置映射缺失 / E032 端口占用 / E033 未能就绪
+//   （debug_server_supervisor 九处）
+//   E040 打开失败 / E041 设备消失 / E042 超时（serial_link 六处）
+// 口径同 v287：漏一处 = 该类报错回到「无 ID 可引用」。
+void TestLayering::v288ErrorCodesExpandedSegments()
+{
+    const QString repo = repoRoot();
+    const auto readSrc = [](const QString &relPath, QString *out) {
+        QFile f(relPath);
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
+                 qPrintable(QStringLiteral("读不到 %1").arg(relPath)));
+        *out = QString::fromUtf8(f.readAll());
+    };
+
+    // 1) 码表本体：9 条新 ID 全在 domain/error_codes.h 内（防只改测试漏改表）
+    {
+        QString code;
+        readSrc(repo + QStringLiteral("/src/domain/error_codes.h"), &code);
+        for (const char *id : {"MCU-E010", "MCU-E011", "MCU-E030", "MCU-E031", "MCU-E032",
+                               "MCU-E033", "MCU-E040", "MCU-E041", "MCU-E042"})
+            QVERIFY2(code.contains(QLatin1String(id)), qPrintable(QStringLiteral("缺 %1").arg(id)));
+    }
+    // 2) E010/E011：环境自检三处 Error（toolsRoot 目录不存在 + packRoots 两路径）
+    {
+        QString env;
+        readSrc(repo + QStringLiteral("/src/app/environment_check.cpp"), &env);
+        QVERIFY2(env.contains(QStringLiteral("Domain::errorTag(QStringLiteral(\"MCU-E010\"))")),
+                 "v2.88：环境自检工具根目录缺失须挂 MCU-E010");
+        QVERIFY2(env.contains(QStringLiteral("Domain::errorTag(QStringLiteral(\"MCU-E011\"))")),
+                 "v2.88：环境自检 pack 根目录不可用须挂 MCU-E011");
+    }
+    // 3) E030-E033：调试服务器九处（exe 缺失/映射缺失×3/端口占用/就绪失败×5）
+    {
+        QString sup;
+        readSrc(repo + QStringLiteral("/src/infra/debugserver/debug_server_supervisor.cpp"), &sup);
+        QVERIFY2(sup.contains(QStringLiteral("Domain::errorTag(QStringLiteral(\"MCU-E030\"))")),
+                 "v2.88：调试服务器 exe 缺失须挂 MCU-E030");
+        QVERIFY2(sup.count(QStringLiteral("Domain::errorTag(QStringLiteral(\"MCU-E031\"))")) >= 3,
+                 "v2.88：OpenOCD 映射缺失三处（flash 参数/plan 前置/器件家族）须挂 MCU-E031");
+        QVERIFY2(sup.contains(QStringLiteral("Domain::errorTag(QStringLiteral(\"MCU-E032\"))")),
+                 "v2.88：自定义命令行端口占用须挂 MCU-E032");
+        QVERIFY2(sup.count(QStringLiteral("Domain::errorTag(QStringLiteral(\"MCU-E033\"))")) >= 5,
+                 "v2.88：就绪失败五处（启动失败/异常退出/退出/没能启动/超时未 listening）须挂 MCU-E033");
+    }
+    // 4) E040-E042：串口六处（打开×2 + 拔出×3 + 超时）
+    {
+        QString link;
+        readSrc(repo + QStringLiteral("/src/infra/serial/serial_link.cpp"), &link);
+        QVERIFY2(link.count(QStringLiteral("Domain::errorTag(QStringLiteral(\"MCU-E040\"))")) >= 2,
+                 "v2.88：串口打开失败两处（权限被拒/已被打开）须挂 MCU-E040");
+        QVERIFY2(link.count(QStringLiteral("Domain::errorTag(QStringLiteral(\"MCU-E041\"))")) >= 3,
+                 "v2.88：串口设备消失三处（不存在/资源错误/已消失）须挂 MCU-E041");
+        QVERIFY2(link.contains(QStringLiteral("Domain::errorTag(QStringLiteral(\"MCU-E042\"))")),
+                 "v2.88：串口超时须挂 MCU-E042");
     }
 }
 

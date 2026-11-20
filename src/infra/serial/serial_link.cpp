@@ -5,6 +5,8 @@
 
 #include "serial_link.h"
 
+#include "error_codes.h"
+
 #include <QSerialPortInfo>
 #include <QTimer>
 
@@ -12,25 +14,31 @@ namespace McuPack::Infra {
 
 QString serialErrorText(QSerialPort::SerialPortError error, const QString &detail)
 {
+    // v2.88 M28：打开/拔出/超时三类高频串口错挂 MCU-E0xx（低频读写类不挂）
     switch (error) {
     case QSerialPort::NoError:
         return QString();
     case QSerialPort::DeviceNotFoundError:
-        return QStringLiteral("串口设备不存在（可能已拔出）");
+        return QStringLiteral("%1串口设备不存在（可能已拔出）")
+            .arg(Domain::errorTag(QStringLiteral("MCU-E041")));
     case QSerialPort::PermissionError:
-        return QStringLiteral("无法打开串口：权限被拒绝（被其他程序占用？）");
+        return QStringLiteral("%1无法打开串口：权限被拒绝（被其他程序占用？）")
+            .arg(Domain::errorTag(QStringLiteral("MCU-E040")));
     case QSerialPort::OpenError:
-        return QStringLiteral("串口已被打开");
+        return QStringLiteral("%1串口已被打开")
+            .arg(Domain::errorTag(QStringLiteral("MCU-E040")));
     case QSerialPort::WriteError:
         return QStringLiteral("串口写入错误");
     case QSerialPort::ReadError:
         return QStringLiteral("串口读取错误");
     case QSerialPort::ResourceError:
-        return QStringLiteral("串口资源错误（设备可能已拔出）");
+        return QStringLiteral("%1串口资源错误（设备可能已拔出）")
+            .arg(Domain::errorTag(QStringLiteral("MCU-E041")));
     case QSerialPort::UnsupportedOperationError:
         return QStringLiteral("串口不支持该操作");
     case QSerialPort::TimeoutError:
-        return QStringLiteral("串口操作超时");
+        return QStringLiteral("%1串口操作超时")
+            .arg(Domain::errorTag(QStringLiteral("MCU-E042")));
     case QSerialPort::NotOpenError:
         return QStringLiteral("串口未打开");
     case QSerialPort::UnknownError:
@@ -100,7 +108,8 @@ QSerialPortLink::QSerialPortLink(QObject *parent) : ISerialLink(parent)
             return;
         if (availablePortNames().contains(m_portName))
             return;
-        m_lastError = QStringLiteral("串口设备已消失（已拔出）");
+        m_lastError = QStringLiteral("%1串口设备已消失（已拔出）")
+                          .arg(Domain::errorTag(QStringLiteral("MCU-E041")));
         emit errorOccurred(m_lastError);
         close();
     });

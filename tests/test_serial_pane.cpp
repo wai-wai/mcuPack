@@ -395,14 +395,27 @@ void TestSerialPane::unplugKeepsErrorAndDisconnectInStatus()
 }
 
 // 错误逐码映射（§6.6.11 定盘 1）：infra 层自由函数，离线可断言；
-// QSerialPortLink 的重连路径要真串口，真机验收兜底
+// QSerialPortLink 的重连路径要真串口，真机验收兜底。
+// v2.88 M28：打开/拔出/超时三类高频错挂 MCU-E0xx 前缀（E040/E041/E042）
 void TestSerialPane::mapsErrorsToChinese()
 {
-    QCOMPARE(serialErrorText(QSerialPort::PermissionError, {}), QStringLiteral("无法打开串口：权限被拒绝（被其他程序占用？）"));
+    QCOMPARE(serialErrorText(QSerialPort::PermissionError, {}),
+             QStringLiteral("[MCU-E040] 无法打开串口：权限被拒绝（被其他程序占用？）"));
+    QVERIFY(serialErrorText(QSerialPort::OpenError, {})
+                .startsWith(QStringLiteral("[MCU-E040] ")));
+    QVERIFY(serialErrorText(QSerialPort::DeviceNotFoundError, {})
+                .startsWith(QStringLiteral("[MCU-E041] ")));
     QVERIFY(serialErrorText(QSerialPort::DeviceNotFoundError, {}).contains(QStringLiteral("不存在")));
+    QVERIFY(serialErrorText(QSerialPort::ResourceError, {})
+                .startsWith(QStringLiteral("[MCU-E041] ")));
     QVERIFY(serialErrorText(QSerialPort::ResourceError, {}).contains(QStringLiteral("拔出")));
+    QVERIFY(serialErrorText(QSerialPort::TimeoutError, {})
+                .startsWith(QStringLiteral("[MCU-E042] ")));
     QVERIFY(serialErrorText(QSerialPort::TimeoutError, {}).contains(QStringLiteral("超时")));
     QVERIFY(serialErrorText(QSerialPort::NoError, {}).isEmpty());
+    // 低频错不挂码（口径：只挂高频三类）
+    QCOMPARE(serialErrorText(QSerialPort::WriteError, {}), QStringLiteral("串口写入错误"));
+    QCOMPARE(serialErrorText(QSerialPort::NotOpenError, {}), QStringLiteral("串口未打开"));
     // 未知码带出原话兜底
     QCOMPARE(serialErrorText(QSerialPort::UnknownError, QStringLiteral("weird")), QStringLiteral("weird"));
 }

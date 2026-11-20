@@ -1,7 +1,9 @@
 // Copyright (C) 2026 mcuPlugin project
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// M28（2026-11-20）：统一错误码与诊断 ID（首期 5 条核心高频码）。
+// M28（2026-11-20）：统一错误码与诊断 ID。
+//   首期 v2.86/87：5 条核心高频码挂进报错现场；
+//   二期 v2.88：按段扩 9 条（环境自检/调试服务器/串口）。
 //
 // 背景：错误提示字符串散落在 ide/app/infra 多处（Tr::tr 字面量），用户截图
 // 报障时没有可引用的 ID，诊断包/文档/UI 三处口径各说各话。本模块把「ID →
@@ -31,7 +33,7 @@ struct ErrorEntry
     QString scene;      // 场景段（探针/工具链/生成器/…），文档分组用
 };
 
-// 码表：首期 5 条核心高频码。顺序即文档展示顺序；查表线性扫（表小无所谓）。
+// 码表：14 条（v2.88 二期）。顺序即文档展示顺序；查表线性扫（表小无所谓）。
 inline QVector<ErrorEntry> allErrorEntries()
 {
     QVector<ErrorEntry> t;
@@ -55,6 +57,45 @@ inline QVector<ErrorEntry> allErrorEntries()
               QStringLiteral("请求的主频超过该内核档案的可生成上限"),
               QStringLiteral("把 HSE/主频降到档案支持的档位（各档案上限见能力矩阵），或换更高性能家族"),
               QStringLiteral("生成器")});
+    // ---- v2.88 二期扩段：E010-E019 工具链/环境自检细节 ----
+    t.append({QStringLiteral("MCU-E010"),
+              QStringLiteral("工具根目录不存在"),
+              QStringLiteral("在设置里指定 McuPack/paths/toolsRoot 或设置 MCUPACK_TOOLS_ROOT 环境变量，指向含 pack/gcc/cmsis 的根目录"),
+              QStringLiteral("工具链")});
+    t.append({QStringLiteral("MCU-E011"),
+              QStringLiteral("pack 根目录不可用（未配置任何根目录，或目录不存在）"),
+              QStringLiteral("在设置里把 pack 存放目录加入 pack 根目录列表（可多个），确认目录真实存在后重新自检"),
+              QStringLiteral("设备支持包")});
+    // ---- v2.88 二期扩段：E030-E039 调试服务器 ----
+    t.append({QStringLiteral("MCU-E030"),
+              QStringLiteral("调试服务器可执行文件未找到（openocd / pyocd-gdbserver / JLinkGDBServerCL）"),
+              QStringLiteral("安装对应调试服务器并加入 PATH，或在调试设置里指定其完整路径"),
+              QStringLiteral("调试服务器")});
+    t.append({QStringLiteral("MCU-E031"),
+              QStringLiteral("探针类型或器件家族没有对应的调试服务器配置映射"),
+              QStringLiteral("确认探针类型选择（cmsis-dap / stlink / jlink）；OpenOCD 需器件家族在 target cfg 映射内，缺失时可自定义配置文件"),
+              QStringLiteral("调试服务器")});
+    t.append({QStringLiteral("MCU-E032"),
+              QStringLiteral("GDB 端口被占用且自定义命令行里无法自动顺延"),
+              QStringLiteral("换一个空闲端口（调试设置里的 GDB 端口）后重试，或清掉占用端口的进程"),
+              QStringLiteral("调试服务器")});
+    t.append({QStringLiteral("MCU-E033"),
+              QStringLiteral("调试服务器未能就绪（启动失败、异常退出或超时未报 listening）"),
+              QStringLiteral("看调试日志面板的最后几行定位原因：可执行文件路径错误、DLL 缺失或探针被占用都会导致此错"),
+              QStringLiteral("调试服务器")});
+    // ---- v2.88 二期扩段：E040-E049 串口 ----
+    t.append({QStringLiteral("MCU-E040"),
+              QStringLiteral("串口打开失败（权限被拒、被其他程序占用或已被本插件打开）"),
+              QStringLiteral("关闭占用该串口的串口监视器/上位机，确认本插件串口面板没有残留连接后重试"),
+              QStringLiteral("串口")});
+    t.append({QStringLiteral("MCU-E041"),
+              QStringLiteral("串口设备不存在或已拔出"),
+              QStringLiteral("确认 USB 转串口线仍插着、设备管理器里 COM 口还在，重新插拔后再连接"),
+              QStringLiteral("串口")});
+    t.append({QStringLiteral("MCU-E042"),
+              QStringLiteral("串口操作超时"),
+              QStringLiteral("检查波特率与流控设置是否与设备一致；线缆/驱动异常也会导致超时，必要时降低波特率重试"),
+              QStringLiteral("串口")});
     return t;
 }
 

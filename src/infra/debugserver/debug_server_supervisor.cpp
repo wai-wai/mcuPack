@@ -382,12 +382,12 @@ QStringList buildOpenocdFlashArguments(const QString &deviceName, const QString 
     };
     const QString iface = openocdInterfaceConfig(probeKind);
     if (iface.isEmpty())
-        return fail(QStringLiteral("认不出的探针类型（%1），无法选 OpenOCD interface 配置")
-                        .arg(probeKind));
+        return fail(QStringLiteral("%1认不出的探针类型（%2），无法选 OpenOCD interface 配置")
+                        .arg(Domain::errorTag(QStringLiteral("MCU-E031")), probeKind));
     const QString target = openocdTargetConfig(deviceName);
     if (target.isEmpty())
-        return fail(QStringLiteral("认不出的器件家族（%1），没有对应的 OpenOCD target 配置")
-                        .arg(deviceName));
+        return fail(QStringLiteral("%1认不出的器件家族（%2），没有对应的 OpenOCD target 配置")
+                        .arg(Domain::errorTag(QStringLiteral("MCU-E031")), deviceName));
     const QString addr = QStringLiteral("0x%1").arg(address, 8, 16, QLatin1Char('0'));
     QStringList args{QStringLiteral("-f"), iface};
     if (!probeUid.isEmpty())
@@ -457,8 +457,10 @@ DebugServerPlan buildDebugServerPlan(const DebugServerRequest &request)
     plan.freezeWatchdog = request.freezeWatchdog;
 
     if (request.executable.isEmpty()) {
-        plan.error = QStringLiteral("没找到调试服务器可执行文件（%1）")
-                         .arg(debugServerExecutableNames(request.backend).join(QStringLiteral(" / ")));
+        plan.error = QStringLiteral("%1没找到调试服务器可执行文件（%2）")
+                         .arg(Domain::errorTag(QStringLiteral("MCU-E030")),
+                              debugServerExecutableNames(request.backend)
+                                  .join(QStringLiteral(" / ")));
         return plan;
     }
     if (request.targetName.isEmpty() && request.backend != DebugBackend::OpenOcd) {
@@ -513,8 +515,8 @@ DebugServerPlan buildDebugServerPlan(const DebugServerRequest &request)
         }
         const QString targetCfg = openocdTargetConfig(request.targetName);
         if (targetCfg.isEmpty()) {
-            plan.error = QStringLiteral("OpenOCD 暂不支持器件 \"%1\"（家族→target cfg 映射没有这条）")
-                             .arg(request.targetName);
+            plan.error = QStringLiteral("%1OpenOCD 暂不支持器件 \"%2\"（家族→target cfg 映射没有这条）")
+                             .arg(Domain::errorTag(QStringLiteral("MCU-E031")), request.targetName);
             break;
         }
         plan.arguments << QStringLiteral("-f") << interfaceCfg;
@@ -776,7 +778,8 @@ bool DebugServerSupervisor::start(const DebugServerPlan &plan)
     DebugServerPlan effective = plan;
     if (actualPort != plan.gdbPort && plan.customCommandLine) {
         // 自定义命令行里端口是写死的，重拼会拼出一条完全不相干的命令
-        m_lastError = QStringLiteral("端口 %1 被占用，自定义命令行里无法替换端口；请换一个 --port 再试")
+        m_lastError = QStringLiteral("%1端口 %2 被占用，自定义命令行里无法替换端口；请换一个 --port 再试")
+                          .arg(Domain::errorTag(QStringLiteral("MCU-E032")))
                           .arg(plan.gdbPort);
         emit failed(m_lastError);
         return false;
@@ -816,7 +819,8 @@ bool DebugServerSupervisor::start(const DebugServerPlan &plan)
         if (m_stopping)
             return;
         if (error == QProcess::FailedToStart) {
-            finishFailure(QStringLiteral("调试服务器启动失败：%1")
+            finishFailure(QStringLiteral("%1调试服务器启动失败：%2")
+                              .arg(Domain::errorTag(QStringLiteral("MCU-E033")))
                               .arg(m_process ? m_process->errorString() : QString()));
         }
     });
@@ -825,15 +829,19 @@ bool DebugServerSupervisor::start(const DebugServerPlan &plan)
                 if (m_stopping)
                     return;
                 const QString why = status == QProcess::CrashExit
-                    ? QStringLiteral("调试服务器异常退出")
-                    : QStringLiteral("调试服务器退出（code %1）").arg(exitCode);
+                    ? QStringLiteral("%1调试服务器异常退出")
+                          .arg(Domain::errorTag(QStringLiteral("MCU-E033")))
+                    : QStringLiteral("%1调试服务器退出（code %2）")
+                          .arg(Domain::errorTag(QStringLiteral("MCU-E033")))
+                          .arg(exitCode);
                 finishFailure(why);
             });
 
     m_process->start();
     // 只等"进程起来了"，不等它 listen：listen 由输出驱动，超时由定时器兜
     if (!m_process->waitForStarted(3000)) {
-        finishFailure(QStringLiteral("调试服务器没能启动"));
+        finishFailure(QStringLiteral("%1调试服务器没能启动")
+                          .arg(Domain::errorTag(QStringLiteral("MCU-E033"))));
         return false;
     }
 
@@ -843,7 +851,8 @@ bool DebugServerSupervisor::start(const DebugServerPlan &plan)
         connect(m_readyTimer, &QTimer::timeout, this, [this] {
             if (!m_process || m_readyEmitted)
                 return;
-            finishFailure(QStringLiteral("调试服务器 %1 ms 内没有报 listening 端口")
+            finishFailure(QStringLiteral("%1调试服务器 %2 ms 内没有报 listening 端口")
+                              .arg(Domain::errorTag(QStringLiteral("MCU-E033")))
                               .arg(m_readyTimeoutMs));
         });
     }
