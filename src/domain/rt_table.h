@@ -32,6 +32,7 @@ quint32 rtCrc32(const quint8 *data, quint32 len);
 // 拼一条 48 字节记录：active 名按分区名惯例（大写、NUL 结尾、最多 23 字符），
 // 超长截断——与生成物侧的拷贝循环同语义。attempts：探针切表一律写 0
 //（切换即确认，新槽从零计数——与生成物侧 mcupack_rt_save 同语义）。
+// 含非 Latin1 字符的名字返回空 QByteArray（toLatin1 会静默变 '?'，落表即脏数据）。
 QByteArray assembleRtRecord(quint32 seq, const QString &activeName, quint32 attempts = 0);
 
 struct RtRecordView

@@ -98,8 +98,12 @@ OtaUpdateDialog::OtaUpdateDialog(const QString &initialProjectDir, QWidget *pare
 
 OtaUpdateDialog::~OtaUpdateDialog()
 {
-    if (m_proc.state() != QProcess::NotRunning)
+    if (m_proc.state() != QProcess::NotRunning) {
         m_proc.kill();
+        // 只 kill 不等：后台进程还握着 m_temp 里的 rt_table/rt_record 输出文件，
+        // 紧接着删临时目录是句柄/目录竞态。有限等待，超时交给 QProcess 析构兜底。
+        m_proc.waitForFinished(2000);
+    }
     delete m_temp;
 }
 
@@ -340,6 +344,15 @@ void OtaUpdateDialog::onProcessFinished(int exitCode, QProcess::ExitStatus statu
         }
         // ② 写运行期表：拼 40 字节记录，烧进最旧槽（domain/rt_table 防断电不变量）
         const QByteArray record = assembleRtRecord(m_plan->nextSeq, m_plan->backupName);
+        // 空记录只可能是非 Latin1 槽名被拒（encode 失败语义），烧 0 字节镜像会清空槽
+        if (record.isEmpty()) {
+            m_step = Step::Idle;
+            QMessageBox::warning(this, tr("OTA：更新备用槽"),
+                                 tr("备用槽名「%1」不是 Latin1 字符，写不进运行期表。"
+                                    "分区名只允许英文字母、数字、下划线。")
+                                     .arg(m_plan->backupName));
+            return;
+        }
         const QString recPath = QDir(m_temp->path()).filePath(QStringLiteral("rt_record.bin"));
         QFile recFile(recPath);
         if (!recFile.open(QIODevice::WriteOnly | QIODevice::Truncate)

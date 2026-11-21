@@ -1970,7 +1970,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/net/aria2_downloader.cpp" line="233" />
+            <location filename="../infra/net/aria2_downloader.cpp" line="242" />
             <source>aria2c 进程启动失败</source>
             <translation>Failed to start the aria2c process</translation>
         </message>
@@ -1978,7 +1978,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/net/aria2_downloader.cpp" line="235" />
+            <location filename="../infra/net/aria2_downloader.cpp" line="244" />
             <source>aria2c 进程退出</source>
             <translation>The aria2c process exited</translation>
         </message>
@@ -1986,7 +1986,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/net/aria2_downloader.cpp" line="239" />
+            <location filename="../infra/net/aria2_downloader.cpp" line="248" />
             <source>aria2c 进程提前退出</source>
             <translation>The aria2c process exited prematurely</translation>
         </message>
@@ -1994,7 +1994,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/net/aria2_downloader.cpp" line="291" />
+            <location filename="../infra/net/aria2_downloader.cpp" line="300" />
             <source>aria2 RPC 无响应</source>
             <translation>aria2 RPC not responding</translation>
         </message>
@@ -2002,7 +2002,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/net/aria2_downloader.cpp" line="295" />
+            <location filename="../infra/net/aria2_downloader.cpp" line="304" />
             <source>aria2 RPC 轮询失败</source>
             <translation>aria2 RPC polling failed</translation>
         </message>
@@ -2010,7 +2010,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/net/aria2_downloader.cpp" line="305" />
+            <location filename="../infra/net/aria2_downloader.cpp" line="314" />
             <source>aria2 RPC 错误</source>
             <translation>aria2 RPC error</translation>
         </message>
@@ -2018,7 +2018,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/net/aria2_downloader.cpp" line="307" />
+            <location filename="../infra/net/aria2_downloader.cpp" line="316" />
             <source>aria2 RPC 拒绝请求</source>
             <translation>aria2 RPC rejected the request</translation>
         </message>
@@ -2026,7 +2026,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/net/aria2_downloader.cpp" line="315" />
+            <location filename="../infra/net/aria2_downloader.cpp" line="324" />
             <source>aria2 未返回 gid</source>
             <translation>aria2 returned no gid</translation>
         </message>
@@ -2034,7 +2034,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/net/aria2_downloader.cpp" line="338" />
+            <location filename="../infra/net/aria2_downloader.cpp" line="347" />
             <source>下载超过大小上限（%1 MB）</source>
             <translation>Download exceeds the size limit (%1 MB)</translation>
         </message>
@@ -2042,7 +2042,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/net/aria2_downloader.cpp" line="345" />
+            <location filename="../infra/net/aria2_downloader.cpp" line="354" />
             <source>下载失败</source>
             <translation>Download failed</translation>
         </message>
@@ -2050,7 +2050,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/net/aria2_downloader.cpp" line="397" />
+            <location filename="../infra/net/aria2_downloader.cpp" line="402" />
             <source>找不到 aria2c.exe（设置 → 环境与路径 可指定，或放 tools/sdk/aria2/）</source>
             <translation>aria2c.exe not found (set it under Settings → Environment &amp; Paths, or place it in tools/sdk/aria2/)</translation>
         </message>
@@ -2058,7 +2058,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/net/aria2_downloader.cpp" line="441" />
+            <location filename="../infra/net/aria2_downloader.cpp" line="446" />
             <source>下载失败（aria2c 退出码 %1）</source>
             <translation>Download failed (aria2c exit code %1)</translation>
         </message>
@@ -2675,7 +2675,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/serial/serial_link.cpp" line="88" />
+            <location filename="../infra/serial/serial_link.cpp" line="93" />
             <source>串口读写出错，已自动重连 %1 @%2</source>
             <translation>Serial I/O error; reconnected automatically to %1 @%2</translation>
         </message>
@@ -2683,7 +2683,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/serial/serial_link.cpp" line="113" />
+            <location filename="../infra/serial/serial_link.cpp" line="118" />
             <source>%1串口设备已消失（已拔出）</source>
             <translation>%1Serial device has disappeared (unplugged)</translation>
         </message>
@@ -4709,7 +4709,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/use_cases/ota_slots.cpp" line="104" />
+            <location filename="../app/use_cases/ota_slots.cpp" line="111" />
             <source>分区表里只认出一个 App 分区，无法确定备用槽</source>
             <translation>Only one App partition recognized; the spare slot cannot be determined</translation>
         </message>
@@ -4955,6 +4955,14 @@ Review before sending (sensitive settings are redacted).</translation>
         </message>
     </context>
     <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/ota_slots.cpp" line="71" />
+            <source>分区表里出现没有名字的 App 分区——src/partitions.c 应由 McuPack 生成后使用</source>
+            <translation>An App partition in the table has no name — src/partitions.c should be generated by McuPack before use</translation>
+        </message>
+    </context>
+    <context>
         <name>McuPack::Ide::DebugFloatingToolbar</name>
         <message>
             <location filename="../ide/debug_toolbar.cpp" line="166" />
@@ -5141,7 +5149,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>McuPack::Ide::SerialPane</name>
         <message>
-            <location filename="../ide/serial_pane/serial_pane.cpp" line="318" />
+            <location filename="../ide/serial_pane/serial_pane.cpp" line="326" />
             <source>MCU 串口</source>
             <translation>MCU Serial</translation>
         </message>
@@ -5779,7 +5787,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::OtaUpdateDialog</name>
         <message>
-            <location filename="../ui/ota_update_dialog.cpp" line="108" />
+            <location filename="../ui/ota_update_dialog.cpp" line="112" />
             <source>选择工程目录</source>
             <translation>Select Project Directory</translation>
         </message>
@@ -5787,7 +5795,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::OtaUpdateDialog</name>
         <message>
-            <location filename="../ui/ota_update_dialog.cpp" line="116" />
+            <location filename="../ui/ota_update_dialog.cpp" line="120" />
             <source>选择固件镜像</source>
             <translation>Select Firmware Image</translation>
         </message>
@@ -5795,7 +5803,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::OtaUpdateDialog</name>
         <message>
-            <location filename="../ui/ota_update_dialog.cpp" line="118" />
+            <location filename="../ui/ota_update_dialog.cpp" line="122" />
             <source>二进制镜像 (*.bin);;所有文件 (*)</source>
             <translation>Binary image (*.bin);;All Files (*)</translation>
         </message>
@@ -5803,7 +5811,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::OtaUpdateDialog</name>
         <message>
-            <location filename="../ui/ota_update_dialog.cpp" line="138" />
+            <location filename="../ui/ota_update_dialog.cpp" line="142" />
             <source>先选工程目录（McuPack 生成的那个，里面有 mcupack/mcu_project.json）</source>
             <translation>Select the project directory first (the McuPack-generated one, containing mcupack/mcu_project.json)</translation>
         </message>
@@ -5811,7 +5819,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::OtaUpdateDialog</name>
         <message>
-            <location filename="../ui/ota_update_dialog.cpp" line="141" />
+            <location filename="../ui/ota_update_dialog.cpp" line="145" />
             <source>%1 不存在——这里要选 McuPack 生成的工程目录</source>
             <translation>%1 does not exist — select the McuPack-generated project directory here</translation>
         </message>
@@ -5819,7 +5827,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::OtaUpdateDialog</name>
         <message>
-            <location filename="../ui/ota_update_dialog.cpp" line="148" />
+            <location filename="../ui/ota_update_dialog.cpp" line="152" />
             <source>%1 不存在——该工程不是带分区的 McuPack 工程</source>
             <translation>%1 does not exist — this is not an McuPack project with partitions</translation>
         </message>
@@ -5827,7 +5835,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::OtaUpdateDialog</name>
         <message>
-            <location filename="../ui/ota_update_dialog.cpp" line="151" />
+            <location filename="../ui/ota_update_dialog.cpp" line="155" />
             <source>读不开 %1：%2</source>
             <translation>Cannot read %1: %2</translation>
         </message>
@@ -5835,7 +5843,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::OtaUpdateDialog</name>
         <message>
-            <location filename="../ui/ota_update_dialog.cpp" line="163" />
+            <location filename="../ui/ota_update_dialog.cpp" line="167" />
             <source>该工程没有参数分区（PARAM），无处保存运行期表——请在向导分区页加一个 PARAM 分区后重新生成</source>
             <translation>This project has no param partition (PARAM) to store the runtime table — add a PARAM partition on the wizard's partition page and regenerate</translation>
         </message>
@@ -5843,7 +5851,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::OtaUpdateDialog</name>
         <message>
-            <location filename="../ui/ota_update_dialog.cpp" line="170" />
+            <location filename="../ui/ota_update_dialog.cpp" line="174" />
             <source>该工程未启用双分区，无备用槽可更新（分区表里 App 分区不足两个）</source>
             <translation>This project does not have dual App partitions; no backup slot to update (fewer than two App partitions)</translation>
         </message>
@@ -5851,7 +5859,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::OtaUpdateDialog</name>
         <message>
-            <location filename="../ui/ota_update_dialog.cpp" line="173" />
+            <location filename="../ui/ota_update_dialog.cpp" line="177" />
             <source>先选固件镜像 .bin</source>
             <translation>Select a firmware .bin image first</translation>
         </message>
@@ -5859,7 +5867,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::OtaUpdateDialog</name>
         <message>
-            <location filename="../ui/ota_update_dialog.cpp" line="175" />
+            <location filename="../ui/ota_update_dialog.cpp" line="179" />
             <source>镜像不存在：%1</source>
             <translation>Image does not exist: %1</translation>
         </message>
@@ -5867,7 +5875,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::OtaUpdateDialog</name>
         <message>
-            <location filename="../ui/ota_update_dialog.cpp" line="179" />
+            <location filename="../ui/ota_update_dialog.cpp" line="183" />
             <source>没找到 mcupack_debug（装插件时它会挨着 IDE，或用环境变量 MCUPACK_DEBUG_TOOL 指定）</source>
             <translation>mcupack_debug not found (installed next to the IDE with the plugin, or set MCUPACK_DEBUG_TOOL)</translation>
         </message>
@@ -5875,7 +5883,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::OtaUpdateDialog</name>
         <message>
-            <location filename="../ui/ota_update_dialog.cpp" line="183" />
+            <location filename="../ui/ota_update_dialog.cpp" line="187" />
             <source>没找到 arm-none-eabi-gdb（%1）——在设置里选好 GCC 工具链目录</source>
             <translation>arm-none-eabi-gdb not found (%1) — select the GCC toolchain directory in Settings</translation>
         </message>
@@ -5883,7 +5891,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::OtaUpdateDialog</name>
         <message>
-            <location filename="../ui/ota_update_dialog.cpp" line="237" />
+            <location filename="../ui/ota_update_dialog.cpp" line="241" />
             <source>读参数区运行期表（%1 字节）…</source>
             <translation>Reading the runtime table from the param partition (%1 bytes)…</translation>
         </message>
@@ -5891,7 +5899,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::OtaUpdateDialog</name>
         <message>
-            <location filename="../ui/ota_update_dialog.cpp" line="257" />
+            <location filename="../ui/ota_update_dialog.cpp" line="261" />
             <source>检测槽失败——探针没连上？看下面的输出。</source>
             <translation>Slot detection failed — probe not connected? See the output below.</translation>
         </message>
@@ -5899,7 +5907,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::OtaUpdateDialog</name>
         <message>
-            <location filename="../ui/ota_update_dialog.cpp" line="259" />
+            <location filename="../ui/ota_update_dialog.cpp" line="263" />
             <source>读运行期表失败（退出码 %1）。确认探针已接、器件已上电，或先用「烧录调试」验证链路。</source>
             <translation>Failed to read the runtime table (exit code %1). Check the probe is connected and the board powered, or verify the link with "Debug &amp; Flash" first.</translation>
         </message>
@@ -5907,7 +5915,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::OtaUpdateDialog</name>
         <message>
-            <location filename="../ui/ota_update_dialog.cpp" line="275" />
+            <location filename="../ui/ota_update_dialog.cpp" line="279" />
             <source>读回的数据不完整，重试一次。</source>
             <translation>Read-back data incomplete; retrying once.</translation>
         </message>
@@ -5915,7 +5923,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::OtaUpdateDialog</name>
         <message>
-            <location filename="../ui/ota_update_dialog.cpp" line="321" />
+            <location filename="../ui/ota_update_dialog.cpp" line="325" />
             <source>运行期表有效（seq=%1）</source>
             <translation>Runtime table valid (seq=%1)</translation>
         </message>
@@ -5923,7 +5931,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::OtaUpdateDialog</name>
         <message>
-            <location filename="../ui/ota_update_dialog.cpp" line="322" />
+            <location filename="../ui/ota_update_dialog.cpp" line="326" />
             <source>无有效运行期表（首次更新，boot 回落第一个 App）</source>
             <translation>No valid runtime table (first update; boot falls back to the first App)</translation>
         </message>
@@ -5931,7 +5939,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::OtaUpdateDialog</name>
         <message>
-            <location filename="../ui/ota_update_dialog.cpp" line="323" />
+            <location filename="../ui/ota_update_dialog.cpp" line="327" />
             <source>活动：%1 @ 0x%2　→　备用：%3 @ 0x%4　（%5；表记录将写入 0x%6）</source>
             <translation>Active: %1 @ 0x%2  -&gt;  Backup: %3 @ 0x%4 (%5; table record will be written to 0x%6)</translation>
         </message>
@@ -5939,7 +5947,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::OtaUpdateDialog</name>
         <message>
-            <location filename="../ui/ota_update_dialog.cpp" line="337" />
+            <location filename="../ui/ota_update_dialog.cpp" line="341" />
             <source>烧备用槽失败（退出码 %1）——运行期表没有动，当前固件不受影响。</source>
             <translation>Failed to flash the backup slot (exit code %1) — the runtime table was not touched; current firmware is unaffected.</translation>
         </message>
@@ -5947,7 +5955,15 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::OtaUpdateDialog</name>
         <message>
-            <location filename="../ui/ota_update_dialog.cpp" line="349" />
+            <location filename="../ui/ota_update_dialog.cpp" line="351" />
+            <source>备用槽名「%1」不是 Latin1 字符，写不进运行期表。分区名只允许英文字母、数字、下划线。</source>
+            <translation>Backup slot name "%1" contains non-Latin1 characters and cannot be written into the runtime table. Partition names allow only letters, digits and underscores.</translation>
+        </message>
+    </context>
+    <context>
+        <name>McuPack::Internal::OtaUpdateDialog</name>
+        <message>
+            <location filename="../ui/ota_update_dialog.cpp" line="362" />
             <source>落临时记录文件失败：%1</source>
             <translation>Failed to write the temporary record file: %1</translation>
         </message>
@@ -5955,7 +5971,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::OtaUpdateDialog</name>
         <message>
-            <location filename="../ui/ota_update_dialog.cpp" line="358" />
+            <location filename="../ui/ota_update_dialog.cpp" line="371" />
             <source>写运行期表（seq=%1，active=%2，槽 0x%3）…</source>
             <translation>Writing the runtime table (seq=%1, active=%2, slot 0x%3)…</translation>
         </message>
@@ -5963,7 +5979,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::OtaUpdateDialog</name>
         <message>
-            <location filename="../ui/ota_update_dialog.cpp" line="370" />
+            <location filename="../ui/ota_update_dialog.cpp" line="383" />
             <source>镜像已烧进备用槽，但运行期表写入失败（退出码 %1）——复位后仍启动旧槽，可重试写表。</source>
             <translation>The image was flashed into the backup slot, but writing the runtime table failed (exit code %1) — the old slot boots after reset; retry writing the table.</translation>
         </message>
@@ -5971,7 +5987,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::OtaUpdateDialog</name>
         <message>
-            <location filename="../ui/ota_update_dialog.cpp" line="374" />
+            <location filename="../ui/ota_update_dialog.cpp" line="387" />
             <source>完成：%1 已就绪，复位后生效。旧槽（%2）仍在，异常可回切（回滚 = 槽互换再执行一次）。</source>
             <translation>Done: %1 is ready and takes effect after reset. The old slot (%2) remains; switch back if anything goes wrong (rollback = swap slots and run once more).</translation>
         </message>
@@ -5979,7 +5995,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::OtaUpdateDialog</name>
         <message>
-            <location filename="../ui/ota_update_dialog.cpp" line="378" />
+            <location filename="../ui/ota_update_dialog.cpp" line="391" />
             <source>更新完成：新镜像已在备用槽、运行期表已切换。复位（重新上电或按复位键）后生效，旧槽仍在，异常可回切。</source>
             <translation>Update complete: the new image is in the backup slot and the runtime table switched. Effective after reset (power cycle or reset button); the old slot remains and can be switched back.</translation>
         </message>
@@ -5987,7 +6003,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::OtaUpdateDialog</name>
         <message>
-            <location filename="../ui/ota_update_dialog.cpp" line="389" />
+            <location filename="../ui/ota_update_dialog.cpp" line="402" />
             <source>先点「检测槽」。</source>
             <translation>Click "Detect Slots" first.</translation>
         </message>
@@ -5995,7 +6011,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::OtaUpdateDialog</name>
         <message>
-            <location filename="../ui/ota_update_dialog.cpp" line="397" />
+            <location filename="../ui/ota_update_dialog.cpp" line="410" />
             <source>检测后工程目录已改动——槽基址可能已失效，请重新点「检测槽」。</source>
             <translation>Project directory changed after detection — the slot base address may be stale. Click "Detect Slots" again.</translation>
         </message>
@@ -6003,7 +6019,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::OtaUpdateDialog</name>
         <message>
-            <location filename="../ui/ota_update_dialog.cpp" line="399" />
+            <location filename="../ui/ota_update_dialog.cpp" line="412" />
             <source>[warn] %1</source>
             <translation>[warn] %1</translation>
         </message>
@@ -6011,7 +6027,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::OtaUpdateDialog</name>
         <message>
-            <location filename="../ui/ota_update_dialog.cpp" line="409" />
+            <location filename="../ui/ota_update_dialog.cpp" line="422" />
             <source>烧备用槽 %1 @ 0x%2 …</source>
             <translation>Flashing backup slot %1 @ 0x%2 …</translation>
         </message>
@@ -6019,7 +6035,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::OtaUpdateDialog</name>
         <message>
-            <location filename="../ui/ota_update_dialog.cpp" line="425" />
+            <location filename="../ui/ota_update_dialog.cpp" line="438" />
             <source>工具启动失败：%1 打不开（文件不存在或无执行权限）</source>
             <translation>Failed to start tool: %1 cannot be opened (missing or not executable)</translation>
         </message>
@@ -6027,7 +6043,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::OtaUpdateDialog</name>
         <message>
-            <location filename="../ui/ota_update_dialog.cpp" line="428" />
+            <location filename="../ui/ota_update_dialog.cpp" line="441" />
             <source>[error] %1</source>
             <translation>[error] %1</translation>
         </message>

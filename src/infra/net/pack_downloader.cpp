@@ -375,14 +375,14 @@ void PackDownloader::onPartFinished(int index)
         reply->deleteLater();
 
     if (m_cancelRequested) {
+        m_dual = false;   // 先摘旗：cleanup 里 abort 对端的 finished 同步进 onPartFinished，靠 !m_dual 早退，不再二次 settle
         cleanupDualParts();
-        m_dual = false;
         settle(Tr::tr("已取消"));
         return;
     }
     if (m_sizeCapHit) {
+        m_dual = false;   // 同上：先摘旗再拆，防同步 finished 重入
         cleanupDualParts();
-        m_dual = false;
         settle(Tr::tr("下载超过大小上限（%1 MB）").arg(m_options.maxBytes >> 20));
         return;
     }
@@ -445,7 +445,18 @@ void PackDownloader::abortDual(const QString &reason)
 
 void PackDownloader::cleanupDualParts()
 {
+    // 对端还活着的 reply 一并收掉：否则 settle 后残留 reply 的 readyRead 继续
+    // emit progress（假进度报给 UI），且残留 reply 活到下一次 download 时，
+    // startDual 的 m_parts[i] = {} 会把它所属的 Part 引用整个换掉。abort 触发
+    // 的 finished 若同步进 onPartFinished，靠调用方先摘 m_dual 旗早退。
+    // 其余调用点（startDual 开文件失败 / 收齐后核验失败）reply 本就为空，此处为空操作。
     for (Part &p : m_parts) {
+        if (p.reply) {
+            QNetworkReply *reply = p.reply;
+            p.reply = nullptr;
+            reply->abort();
+            reply->deleteLater();
+        }
         delete p.file;
         p.file = nullptr;
     }

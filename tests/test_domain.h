@@ -47,6 +47,7 @@ private slots:
     void rtCrc32MatchesKnownVector();
     void rtRecordLayoutIsLittleEndian();
     void rtRecordDecodeGatesThreeChecks();
+    void rtRecordRejectsNonLatin1Name();
     void rtSlotChoiceHandlesEmptyAndWrap();
     void rtSlotSizeFollowsDensityLetter();
     // A8：断点自动武装的纯决策真值表

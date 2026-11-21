@@ -148,12 +148,11 @@ void Aria2Downloader::download(const QVector<QUrl> &urls, const QString &destPat
     m_done = false;
     m_running = true;
     // D11：上一轮（或 cancel 后）残留的轮询定时器清掉，避免双轮询
-    if (m_pollTimer) {
-        m_pollTimer->stop();
-        m_pollTimer->deleteLater();
-        m_pollTimer = nullptr;
-    }
-    m_nam = new QNetworkAccessManager(this);
+    stopPollTimer();
+    // QNAM 复用：每次 download 都 new 一份要到析构才释放，下载次数一多
+    // 连接缓存随对象堆积（PackDownloader 同款：构造期一份用到底）
+    if (!m_nam)
+        m_nam = new QNetworkAccessManager(this);
     startRpc(urls, destPath);
 }
 
@@ -170,11 +169,21 @@ void Aria2Downloader::cancel()
 void Aria2Downloader::cancelNow()
 {
     stopProcess();
+    stopPollTimer();   // RPC 已就绪时轮询表在跑，取消同样要停
     if (m_running && !m_done) {
         m_done = true;
         m_running = false;
         emit finished(m_destPath, Tr::tr("已取消"));
     }
+}
+
+void Aria2Downloader::stopPollTimer()
+{
+    if (!m_pollTimer)
+        return;
+    m_pollTimer->stop();
+    m_pollTimer->deleteLater();
+    m_pollTimer = nullptr;
 }
 
 void Aria2Downloader::stopProcess()
@@ -382,11 +391,7 @@ void Aria2Downloader::startCli(const QVector<QUrl> &urls, const QString &destPat
     // D11：斩断 RPC 侧一切残留——500ms 轮询定时器与 gid 必须清掉，否则残留
     // 轮询对已死的 RPC 端点继续 tellStatus，~5s 后 m_pollTries>10 触发
     // rpcFailed → stopProcess() 杀死刚起步的健康 CLI 下载。
-    if (m_pollTimer) {
-        m_pollTimer->stop();
-        m_pollTimer->deleteLater();
-        m_pollTimer = nullptr;
-    }
+    stopPollTimer();
     m_gid.clear();
     m_pollTries = 0;
     m_rpcTries = 0;
@@ -445,6 +450,9 @@ void Aria2Downloader::startCli(const QVector<QUrl> &urls, const QString &destPat
 
 void Aria2Downloader::finish(const QString &error)
 {
+    // 下载结束必须停掉 tellStatus 轮询表：pollStatus 有 m_done 空转守卫，但
+    // 定时器本身挂到下一次 download（或析构）是纯泄漏
+    stopPollTimer();
     m_done = true;
     m_running = false;
     emit finished(m_destPath, error);

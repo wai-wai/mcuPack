@@ -130,6 +130,8 @@ class TestSerialPane : public QObject
 
 private slots:
     void rendersLinesAcrossChunks();
+    void utf8SequenceSplitAcrossChunks();
+    void longStreamTrimKeepsUtf8Boundary();
     void connectRoundTripWritesSettings();
     void longLineBufferStaysBounded();
     void ringBufferTruncates();
@@ -160,6 +162,50 @@ void TestSerialPane::rendersLinesAcrossChunks()
     QCOMPARE(body.count(QLatin1String("[mcupack] tick")), 2);
     QVERIFY(body.contains(QLatin1String("P5=0x")));
     QVERIFY(!body.contains(QLatin1Char('\r')));   // CR 必须剥干净
+}
+
+// 跨块拆开的多字节 UTF-8 序列：不完整尾巴留在 m_pending 等下一块补齐，
+// 补齐后才解码上屏——任何拆法都不允许出替换符（R-P2）
+void TestSerialPane::utf8SequenceSplitAcrossChunks()
+{
+    FakeLink link;
+    SerialPaneWidget pane(&link, nullptr);
+    auto *text = textView(pane);
+
+    const QByteArray zh("\xE4\xB8\xAD");   // 「中」的 3 字节 UTF-8 序列
+    link.push("A" + zh.left(1));           // 拆法一：头块只带到首字节
+    link.push(zh.mid(1) + "B\r\n");        // 次块补齐后两字节 + 行尾
+    link.push("C" + zh.left(2));           // 拆法二：头块带到前两字节
+    link.push(zh.mid(2) + "D\r\n");
+    QVERIFY(waitUntil([&] { return text->toPlainText().contains(QLatin1String("D")); }));
+
+    const QString body = text->toPlainText();
+    QVERIFY(body.contains(QStringLiteral("A中B")));
+    QVERIFY(body.contains(QStringLiteral("C中D")));
+    QVERIFY(!body.contains(QStringLiteral("\uFFFD")));   // 不允许替换符
+}
+
+// 无换行长流的 4 KB 保尾切点必须落在完整 UTF-8 序列边界：按字节硬切会把
+// 多字节字符拦腰切开，保尾后首行解码出替换符（R-P2）。8192 % 3 == 1，
+// 硬切点正好落在延续字节上——本例对旧实现是确定性红
+void TestSerialPane::longStreamTrimKeepsUtf8Boundary()
+{
+    FakeLink link;
+    SerialPaneWidget pane(&link, nullptr);
+    auto *text = textView(pane);
+
+    QByteArray stream;
+    stream.reserve(8192);
+    while (stream.size() < 8192)
+        stream += QByteArray("\xE4\xB8\xAD");   // 无换行的「中」重复流
+    stream.truncate(8192);                      // 尾部截出半个「中」，留待次块补齐
+    link.push(stream);
+    link.push("\xAD\r\nafter\r\n");
+    QVERIFY(waitUntil([&] { return text->toPlainText().endsWith(QLatin1String("after")); }));
+
+    const QString body = text->toPlainText();
+    QVERIFY(body.contains(QLatin1String("after")));
+    QVERIFY(!body.contains(QStringLiteral("\uFFFD")));
 }
 
 // 点「连接」→ open 收到下拉参数 + lastPort/lastBaud 落档；按钮变「断开」，再点 = 断开；

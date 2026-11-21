@@ -282,8 +282,16 @@ void SerialPaneWidget::flushText()
     if (start > 0) {
         m_pending.remove(0, start);
     } else if (m_pending.size() > kMaxPending) {
-        // 行太长（无换行的持续输出）：保 4 KB 尾部，防 m_pending 无界增长
-        m_pending = m_pending.right(kMaxPending);
+        // 行太长（无换行的持续输出）：保 4 KB 尾部，防 m_pending 无界增长。
+        // 保尾切点必须落在完整 UTF-8 序列起点：按字节硬切会把多字节字符（中文等）
+        // 拦腰切开，保尾后首行解码出替换符。0x80~0xBF 是延续字节，向前跳过即
+        // 回到序列起点（跨块的不完整尾巴本就留在 m_pending 等下一块补齐，
+        // 见上方按 '\n' 切行逻辑）。
+        int cut = m_pending.size() - kMaxPending;
+        while (cut < m_pending.size() && uchar(m_pending.at(cut)) >= 0x80
+               && uchar(m_pending.at(cut)) < 0xC0)
+            ++cut;
+        m_pending.remove(0, cut);
     }
     if (m_autoScroll->isChecked())
         m_text->moveCursor(QTextCursor::End);   // 追加后拉到末尾（QPlainTextEdit 光标在末尾时保持滚底）

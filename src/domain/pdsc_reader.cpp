@@ -13,7 +13,10 @@ namespace {
 quint32 toNumber(QStringView v)
 {
     bool ok = false;
-    const quint32 n = v.toUInt(&ok, 0);   // base 0：自动识别 0x 前缀
+    // pdsc 规范数值是十进制或 0x 十六进制；不能用 base 0，否则 "010" 会被当八进制解析成 8
+    const quint32 n = v.startsWith(QLatin1String("0x")) || v.startsWith(QLatin1String("0X"))
+                          ? v.toUInt(&ok, 16)
+                          : v.toUInt(&ok, 10);
     return ok ? n : 0u;
 }
 

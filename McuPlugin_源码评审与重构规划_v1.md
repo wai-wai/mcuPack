@@ -504,6 +504,15 @@ R-P2 清单中挑出 1 大项 + 4 小项关闭，其余 R-P2 条目仍开放：
 - **partitions activeImage 大小写统一**：五处匹配点全部 `compare(..., Qt::CaseInsensitive)`——domain/partitions.cpp 校验器、domain/ld_script_builder.cpp 活动区标记、app/project_renderer.cpp parts.h 生成、app/project_generator.cpp bootActive 判定（project_layout_record.cpp 一致性校验原本就是 CaseInsensitive），与分区名查重/保留名口径对齐。
 验证：Ninja 全量编译过 + ctest 全绿（24/24）+ 真编译门禁（reg-cpp/hal-cpp）+ host_sim 过（SIM samples=0101 bad=0 clockFailed=0，SystemCoreClock 72000000）；部署待 qtcreator 空闲后复制。
 
+### R-P2 第二批处置（v2.95 修复轮，2026-11-21）
+四单元并行修复，全部经主审复核 diff；settings_tabs pathRow 复核为假阳性跳过，其余九条真阳性全关：
+- **domain 纯函数三处**：①pdsc_reader toNumber 弃 base 0——0x/0X 前缀走 16 进制否则 10 进制，pdsc 属性 "010" 不再被当八进制解析成 8；②rt_table assembleRtRecord 入口加 Latin1 往返检测，含非 Latin1 字符的名字返回空 QByteArray（toLatin1 静默 '?' 落表即脏数据），头文件补失败语义注释，test_domain 新增 rtRecordRejectsNonLatin1Name（中文名必拒 + OTA_A 编码解码往返全字段比对）；③toolchain_profile fromJson 两处静默空值改为显式拒收——programs 值非字符串报错返回 {}，defaultC/Cxx/LinkFlags 值非字符串/数组时报错返回 {}（不再无声清掉 gccArm() 内置默认）。
+- **infra 三处**：①aria2_downloader 抽 stopPollTimer() 四处统一调用（download 复位/startCli 转 CLI/finish 新增/cancelNow 新增），轮询表不再空转挂到析构；QNAM 改成员复用（每次 download new 一份的泄漏关闭）。②pack_downloader cleanupDualParts 对活着的对端 reply 先摘指针再 abort+deleteLater（假进度直报 UI + 残留 reply 换 Part 引用的双竞态关闭），cancel/sizeCap 分支改先摘 m_dual 旗再 cleanup 防 abort 同步重入二次 settle。③serial_link errorOccurred 槽加 `if (m_reconnecting) return;`——重连挂起期回声错误一律静默，结果由 singleShot 回调统一收口。
+- **ui/plugin 三处**：①mcupackplugin translator 加载失败分支补 qWarning().noquote()（界面回退中文时留可 grep 线索）；②ota_update_dialog 析构 kill() 后补 waitForFinished(2000)（后台进程握着临时目录句柄的删除竞态关闭，沿用仓库既有口径）；③ota_slots resolveOtaSlots 对空名 App 分区前置 fail 拦截 + ota_update_dialog 对空 RT 记录（assembleRtRecord 拒收语义）拒绝下发 --flash-image（0 字节镜像会清空备用槽）。
+- **serial_pane UTF-8 长流截断**：复核确认行缓冲本身已是跨块状态化方案（'\n' 切行，不完整尾巴天然留 m_pending），真截断点是 4KB 保尾 trim 的字节硬切——切点前跳过 UTF-8 延续字节（0x80~0xBF）回到完整序列起点；test_serial_pane 新增 longStreamTrimKeepsUtf8Boundary（8192 字节流硬切点恰落延续字节，旧实现确定性红）+ utf8SequenceSplitAcrossChunks 回归护栏。
+评审勘误两条：settings_tabs pathRow 全文件 6 个调用点均有父、无 nullptr 父问题（假阳性）；serial_pane 按行解码不存在"每块独立 decode 跨块乱码"。
+验证：i18n 管线补译 2 条新串（1068 条 0 unfinished）+ Ninja 全量编译过 + ctest 24/24（35.9s）+ 真编译门禁/host_sim 过（clockFailed=0）；已部署 McuPack.dll + mcupack_debug.exe 到 IDE（11:45，qtcreator 未运行）。R-P2 仍开放：install_pack sha256 只算不比、thread_stop 子进程树、RPC maxBytes 复核、pack_locator 裸指针、ide 8 项、ui tool_center/诊断 task 两项、DeviceIndex::find 契约、tests/构建 CI 类。
+
 ### 本轮核过无问题的关键面
 domain 溢出安全/RT 真值表/分区校验、infra zip 三层防护闭合与 zip-slip 大小写无绕过、file_writer 回滚状态机、aria2 cancel 跨线程、诊断包 D75 白名单、winpid 回收链、ide 环境注入不污染进程级、Debugger 私有符号编译期依赖失败模式安全、rowsInserted 无递归、ui 对话框栈与 worker 析构纪律、24 add_test 一一对应、错误码表 22 条硬钉。
 

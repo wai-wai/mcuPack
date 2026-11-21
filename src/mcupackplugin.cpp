@@ -135,7 +135,11 @@ void McuPackPlugin::initialize()
         if (m_translator->load(QStringLiteral(":/i18n/mcupack_en.qm")))
             QCoreApplication::installTranslator(m_translator);
         else {
-            m_translator->deleteLater();   // 资源缺失时不静默吞掉：退回源语言
+            // 资源缺失时不静默吞掉：英文界面整段失效时留一条可 grep 的线索
+            qWarning().noquote() << QStringLiteral(
+                "[McuPack] mcupack_en.qm 加载失败，界面回退中文源语言（期望资源：%1）")
+                                     .arg(QStringLiteral(":/i18n/mcupack_en.qm"));
+            m_translator->deleteLater();   // 资源缺失时退回源语言
             m_translator = nullptr;   // C7：deleteLater 后立刻脱钩，不留悬空成员
         }
     }

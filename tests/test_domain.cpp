@@ -1286,6 +1286,18 @@ void DomainTests::rtRecordDecodeGatesThreeChecks()
     QVERIFY(!decodeRtRecord(badAttempts).has_value());
 }
 
+void DomainTests::rtRecordRejectsNonLatin1Name()
+{
+    // 非 Latin1 名：toLatin1 会把每个非 Latin1 字符静默变 '?'，落表即脏数据——编码必须拒收
+    QVERIFY(assembleRtRecord(1u, QStringLiteral("APP_\u4e2d\u6587")).isEmpty());
+    // Latin1 名：编码→解码往返一致（含 attempts 字段）
+    const auto view = decodeRtRecord(assembleRtRecord(9u, QStringLiteral("OTA_A"), 1u));
+    QVERIFY(view.has_value());
+    QCOMPARE(view->seq, 9u);
+    QCOMPARE(view->active, QStringLiteral("OTA_A"));
+    QCOMPARE(view->attempts, 1u);
+}
+
 void DomainTests::rtSlotChoiceHandlesEmptyAndWrap()
 {
     // 全无效：写槽 0、seq=1（首次更新，boot 回落第一个 App）

@@ -18,6 +18,9 @@ quint32 rtCrc32(const quint8 *data, quint32 len)
 
 QByteArray assembleRtRecord(quint32 seq, const QString &activeName, quint32 attempts)
 {
+    // toLatin1 会把非 Latin1 字符静默变 '?'：往返不等说明名字含非 Latin1 字符，拒收
+    if (QString::fromLatin1(activeName.toLatin1()) != activeName)
+        return {};
     QByteArray rec(RtRecordSize, 0);
     auto put32 = [&rec](int offset, quint32 value) {
         // ARM 小端：与生成物侧裸结构体内存布局一致

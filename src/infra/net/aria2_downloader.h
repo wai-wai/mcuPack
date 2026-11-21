@@ -82,6 +82,7 @@ private:
     void pollStatus();
     void rpcFailed(const QString &why);   // RPC 折戟 → 转 CLI
     void stopProcess();
+    void stopPollTimer();   // 停/删/清空 tellStatus 轮询表（转 CLI、finish、cancelNow 共用）
 
     // ---- CLI 模式 ----
     void startCli(const QVector<QUrl> &urls, const QString &destPath);

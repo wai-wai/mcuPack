@@ -64,6 +64,13 @@ std::optional<OtaSlotPlan> resolveOtaSlots(const QVector<OtaPartition> &partitio
     if (apps.size() < 2)
         return fail(Tr::tr("该工程未启用双分区，无备用槽可更新"
                            "（分区表里 App 分区不足两个）"));
+    // 空槽名会让上层拿槽名做下标/配对（如 ota_update_dialog 按 backupName 尾字母
+    // 猜镜像名 .at(0)），前置拦下不产出带空槽名的计划
+    for (const OtaPartition *app : apps) {
+        if (app->name.isEmpty())
+            return fail(Tr::tr("分区表里出现没有名字的 App 分区——"
+                               "src/partitions.c 应由 McuPack 生成后使用"));
+    }
 
     // 双槽记录解码 + 仲裁（防断电不变量在 domain/rt_table）
     const auto v0 = Domain::decodeRtRecord(slot0Bytes);

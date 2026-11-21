@@ -62,6 +62,11 @@ QSerialPortLink::QSerialPortLink(QObject *parent) : ISerialLink(parent)
         // NoError 是每次操作后的例行复位，不是错误
         if (err == QSerialPort::NoError)
             return;
+        // 挂起重连期间端口已收掉：同一底层故障的回声错误（重复的 ReadError/
+        // NotOpenError 等）不再经此重复上报——重连结果由 singleShot 回调统一
+        // 收口（成功发 noticeOccurred，失败经 open() 自发 errorOccurred 报一次）
+        if (m_reconnecting)
+            return;
         // 读/写 IO 错且端口还在：同参数自动重连一次（§6.6.11 定盘 1）
         if ((err == QSerialPort::ReadError || err == QSerialPort::WriteError) && m_port->isOpen()) {
             if (m_reconnectTried) {

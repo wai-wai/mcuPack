@@ -182,20 +182,38 @@ ToolchainProfile ToolchainProfile::fromJson(const QByteArray &json, QString *err
 
     if (root.value(QStringLiteral("programs")).isObject()) {
         const QJsonObject obj = root.value(QStringLiteral("programs")).toObject();
-        for (auto it = obj.begin(); it != obj.end(); ++it)
+        for (auto it = obj.begin(); it != obj.end(); ++it) {
+            // 值类型不对（数字/数组等）时 toString() 静默给空串，落库成空路径——直接拒
+            if (!it.value().isString()) {
+                if (error)
+                    *error = QStringLiteral("programs.%1 的值必须是字符串").arg(it.key());
+                return {};
+            }
             p.programs.insert(it.key(), it.value().toString());
+        }
     }
     if (root.value(QStringLiteral("capabilityFiles")).isObject()) {
         const QJsonObject obj = root.value(QStringLiteral("capabilityFiles")).toObject();
         for (auto it = obj.begin(); it != obj.end(); ++it)
             p.capabilityCandidates.insert(it.key(), toStringList(it.value()));
     }
-    if (root.contains(QStringLiteral("defaultCFlags")))
-        p.defaultCFlags = toStringList(root.value(QStringLiteral("defaultCFlags")));
-    if (root.contains(QStringLiteral("defaultCxxFlags")))
-        p.defaultCxxFlags = toStringList(root.value(QStringLiteral("defaultCxxFlags")));
-    if (root.contains(QStringLiteral("defaultLinkFlags")))
-        p.defaultLinkFlags = toStringList(root.value(QStringLiteral("defaultLinkFlags")));
+    // 三个 flag 列表：值不是字符串/数组时 toStringList 静默给空表、清掉内置默认——直接拒
+    const auto assignFlags = [root, error](const char *key, QStringList &target) -> bool {
+        const QJsonValue v = root.value(QString::fromLatin1(key));
+        if (v.isUndefined())
+            return true;
+        if (!v.isArray() && !v.isString()) {
+            if (error)
+                *error = QStringLiteral("%1 必须是字符串或字符串数组").arg(QString::fromLatin1(key));
+            return false;
+        }
+        target = toStringList(v);
+        return true;
+    };
+    if (!assignFlags("defaultCFlags", p.defaultCFlags)
+        || !assignFlags("defaultCxxFlags", p.defaultCxxFlags)
+        || !assignFlags("defaultLinkFlags", p.defaultLinkFlags))
+        return {};
 
     if (root.value(QStringLiteral("processor")).isObject()) {
         const QJsonObject obj = root.value(QStringLiteral("processor")).toObject();
