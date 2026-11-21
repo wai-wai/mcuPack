@@ -287,6 +287,23 @@ QJsonObject loadLayeringBaseline(const QString &repoRoot)
     return QJsonDocument::fromJson(f.readAll()).object();
 }
 
+int longestStringLiteral(const QString &line)
+{
+    int best = 0;
+    int i = line.indexOf(QLatin1Char('"'));
+    while (i >= 0) {
+        int j = i + 1;
+        while (j < line.size() && line.at(j) != QLatin1Char('"')) {
+            if (line.at(j) == QLatin1Char('\\'))
+                ++j;
+            ++j;
+        }
+        best = qMax(best, j - i - 1);
+        i = j + 1 < line.size() ? line.indexOf(QLatin1Char('"'), j + 1) : -1;
+    }
+    return best;
+}
+
 } // namespace
 
 class TestLayering : public QObject
@@ -303,6 +320,7 @@ private slots:
     void noGodClasses();
     void noGiantFunctions();           // §4.3 函数 ≤120 行
     void noGiantFiles();               // §4.3 文件 ≤800 行
+    void generatedTestsStaySemantic(); // §4.3 生成测试语义断言占比（告警级）
     void pluginEntryStaysAssemblyOnly();
     void generatorStartsNoProcess();   // A9
     void kitSetupAdoptionIsBounded();  // A15/A16
@@ -542,6 +560,52 @@ void TestLayering::noGiantFiles()
     QVERIFY2(novel.isEmpty() && stale.isEmpty(),
              qPrintable(QStringLiteral("文件长度护栏不同步：%1 个新增、%2 条过期")
                             .arg(novel.size()).arg(stale.size())));
+}
+
+void TestLayering::generatedTestsStaySemantic()
+{
+    // §4.3：生成文本测试的"语义断言"占比 ≥ 80%（分阶段提升）。
+    // 只告警不阻塞：先锁趋势。逐字节全等的 golden 断言会让任何模板重构大面积变红，
+    // 语义断言（contains/count/字段级取值）才是模板演进的安全网。
+    // 口径：断言行 = 含 QCOMPARE(/QVERIFY(/QVERIFY2( 的行；
+    // golden 候选 = 断言行里出现 ≥ 60 字符的连续字符串字面量（整文件 golden 的形状）。
+    constexpr int kMinRatio = 80;           // 百分比
+    constexpr int kGoldenLiteralLen = 60;
+    constexpr int kMinSample = 200;         // 样本量下限，防止文件改名后静默归零
+
+    int assertionLines = 0;
+    int goldenCandidates = 0;
+    const QStringList files{QStringLiteral("tests/test_generator.cpp"),
+                            QStringLiteral("tests/test_renderer.cpp")};
+    for (const QString &rel : files) {
+        QFile f(repoRoot() + QLatin1Char('/') + rel);
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), qPrintable(rel));
+        const QStringList lines = QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'));
+        for (const QString &line : lines) {
+            if (!line.contains(QStringLiteral("QCOMPARE("))
+                && !line.contains(QStringLiteral("QVERIFY2("))
+                && !line.contains(QStringLiteral("QVERIFY(")))
+                continue;
+            ++assertionLines;
+            if (longestStringLiteral(line) >= kGoldenLiteralLen)
+                ++goldenCandidates;
+        }
+    }
+
+    QVERIFY2(assertionLines >= kMinSample,
+             qPrintable(QStringLiteral("生成测试断言样本只有 %1 行（< %2），护栏失效")
+                            .arg(assertionLines).arg(kMinSample)));
+
+    const int semantic = assertionLines - goldenCandidates;
+    const int ratio = assertionLines > 0 ? semantic * 100 / assertionLines : 0;
+    qWarning().noquote() << QStringLiteral(
+        "生成测试语义断言占比：%1/%2 = %3%%（目标 ≥%4%%，golden 候选 %5 条）")
+        .arg(semantic).arg(assertionLines).arg(ratio).arg(kMinRatio).arg(goldenCandidates);
+    if (ratio < kMinRatio) {
+        qWarning().noquote() << QStringLiteral(
+            "语义断言占比低于 %1%%——新增断言请优先 contains/count/字段级取值，"
+            "别整文件逐字节比对（golden 改名 tests/test_generator.cpp 也要跟上）。").arg(kMinRatio);
+    }
 }
 
 void TestLayering::pluginEntryStaysAssemblyOnly()
