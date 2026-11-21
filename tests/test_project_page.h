@@ -18,7 +18,7 @@ private slots:
     void asciiPathIsQuietAndComplete();
     void nonAsciiPathBlocksAndSuggests();
     void trailingDotInPathBlocks();
-    void spaceInPathWarnsButCompletes();
+    void spaceInPathBlocks();
     void overlongPathBlocks();
     void moderatelyLongPathWarns();
 };

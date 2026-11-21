@@ -79,7 +79,7 @@ void TestProjectPage::trailingDotInPathBlocks()
     QVERIFY(stateLabel(page)->text().contains(QStringLiteral("空格或点结尾")));
 }
 
-void TestProjectPage::spaceInPathWarnsButCompletes()
+void TestProjectPage::spaceInPathBlocks()
 {
     QTemporaryDir tmp;
     QVERIFY(tmp.isValid());
@@ -90,10 +90,10 @@ void TestProjectPage::spaceInPathWarnsButCompletes()
     nameField(page)->setText(QStringLiteral("blink"));
     dirField(page)->setText(tmp.path() + QStringLiteral("/with space"));
 
-    // 空格不拦：Windows 用户名/文档目录带空格太常见，拦了等于堵死默认值
-    QVERIFY2(page.isComplete(), "空格只是提醒，不是拦截");
-    QVERIFY(stateLabel(page)->text().contains(QStringLiteral("⚠")));
+    // 用户定盘（2026-11-21）：禁止空格路径——工具链对空格路径支持不完整
+    QVERIFY2(!page.isComplete(), "空格路径必须拦下");
     QVERIFY(stateLabel(page)->text().contains(QStringLiteral("空格")));
+    QVERIFY(stateLabel(page)->styleSheet().contains(QStringLiteral("#c0392b")));
 }
 
 void TestProjectPage::overlongPathBlocks()

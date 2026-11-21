@@ -773,7 +773,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ui/wizard/partition_page.cpp" line="1014" />
+            <location filename="../ui/wizard/partition_page.cpp" line="1022" />
             <source>该分区</source>
             <translation>This partition</translation>
         </message>
@@ -781,7 +781,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ui/wizard/partition_page.cpp" line="1015" />
+            <location filename="../ui/wizard/partition_page.cpp" line="1023" />
             <source>尾部分区</source>
             <translation>Tail partition</translation>
         </message>
@@ -821,7 +821,6 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ui/wizard/project_page.cpp" line="71" />
             <source>路径里有空格：多数情况没事，个别工具会吃掉引号，编译报错时先怀疑它。</source>
             <translation>Path contains spaces: usually fine, but some tools eat quotes — suspect this first when compilation fails.</translation>
         </message>
@@ -955,7 +954,6 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="413" />
             <source>[kit] 新建 kit 失败：cc 存在=%1 cmake='%2'</source>
             <translation>[kit] failed to create kit: cc exists=%1 cmake='%2'</translation>
         </message>
@@ -963,7 +961,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="423" />
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="428" />
             <source>[kit] 工具链注册被拒（rejected list），新建 kit 失败</source>
             <translation>[kit] toolchain registration rejected (rejected list); kit creation failed</translation>
         </message>
@@ -971,7 +969,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="448" />
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="453" />
             <source>[kit] registerKit 异常：%1</source>
             <translation>[kit] registerKit exception: %1</translation>
         </message>
@@ -979,7 +977,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="452" />
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="457" />
             <source>[kit] registerKit 未知异常</source>
             <translation>[kit] registerKit unknown exception</translation>
         </message>
@@ -987,7 +985,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="456" />
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="461" />
             <source>[kit] 新建 kit 成功：%1</source>
             <translation>[kit] kit created: %1</translation>
         </message>
@@ -995,7 +993,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="476" />
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="481" />
             <source>[attach] 活动 RC 已钉到 McuPack.RunConfig</source>
             <translation>[attach] active run configuration pinned to McuPack.RunConfig</translation>
         </message>
@@ -1003,7 +1001,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="512" />
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="517" />
             <source>[attach] 工程解析中，延后接管</source>
             <translation>[attach] project still parsing, adoption deferred</translation>
         </message>
@@ -1011,7 +1009,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="528" />
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="533" />
             <source>[attach] 工程已打开，target=%1，开始接管构建配置</source>
             <translation>[attach] project open, target=%1, adopting build configurations</translation>
         </message>
@@ -1019,7 +1017,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="529" />
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="534" />
             <source>&lt;空&gt;</source>
             <translation>&lt;empty&gt;</translation>
         </message>
@@ -1027,7 +1025,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="533" />
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="538" />
             <source>[attach] 接管完成，耗时 %1 ms</source>
             <translation>[attach] adoption finished in %1 ms</translation>
         </message>
@@ -1035,7 +1033,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="595" />
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="600" />
             <source>[openFix] 活动 BC 无构建步骤，重新接管修复</source>
             <translation>[openFix] active build configuration has no build steps, re-adopting to repair</translation>
         </message>
@@ -4980,7 +4978,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="522" />
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="527" />
             <source>[attach] Kit 已被删除，放弃接管</source>
             <translation>[attach] kit was deleted, adoption abandoned</translation>
         </message>
@@ -5299,6 +5297,22 @@ Review before sending (sensitive settings are redacted).</translation>
             <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="451" />
             <source>探针序列号无法写进 OpenOCD 命令：%1</source>
             <translation>Probe serial cannot be written into the OpenOCD command: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../ui/wizard/project_page.cpp" line="74" />
+            <source>路径含空格：工具链对空格路径支持不完整，请换不含空格的目录，例如 C:\mcupack-projects。</source>
+            <translation>Path contains spaces: toolchain support for spaces is incomplete. Use a directory without spaces, e.g. C:\mcupack-projects.</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="416" />
+            <source>[kit] 新建 kit 失败：cc 存在=%1 cxx 存在=%2 cmake='%3'</source>
+            <translation>[kit] Kit creation failed: cc exists=%1 cxx exists=%2 cmake='%3'</translation>
         </message>
     </context>
     <context>
@@ -7581,7 +7595,7 @@ Next: rebuild the project (boot / app_a / app_b targets) and reflash all three; 
     <context>
         <name>McuPack::Ui::PartitionBar</name>
         <message>
-            <location filename="../ui/wizard/partition_bar.cpp" line="210" />
+            <location filename="../ui/wizard/partition_bar.cpp" line="216" />
             <source>选好器件后在这里拖动划分区（当前无代码区信息）</source>
             <translation>After selecting a device, drag here to lay out partitions (no code-region info yet)</translation>
         </message>
@@ -7589,7 +7603,7 @@ Next: rebuild the project (boot / app_a / app_b targets) and reflash all three; 
     <context>
         <name>McuPack::Ui::PartitionBar</name>
         <message>
-            <location filename="../ui/wizard/partition_bar.cpp" line="238" />
+            <location filename="../ui/wizard/partition_bar.cpp" line="244" />
             <source>%1
 %2 KB</source>
             <translation>%1
@@ -7599,7 +7613,7 @@ Next: rebuild the project (boot / app_a / app_b targets) and reflash all three; 
     <context>
         <name>McuPack::Ui::PartitionBar</name>
         <message>
-            <location filename="../ui/wizard/partition_bar.cpp" line="261" />
+            <location filename="../ui/wizard/partition_bar.cpp" line="267" />
             <source>%1 %2 KB</source>
             <translation>%1 %2 KB</translation>
         </message>
@@ -7607,7 +7621,7 @@ Next: rebuild the project (boot / app_a / app_b targets) and reflash all three; 
     <context>
         <name>McuPack::Ui::PartitionBar</name>
         <message>
-            <location filename="../ui/wizard/partition_bar.cpp" line="270" />
+            <location filename="../ui/wizard/partition_bar.cpp" line="276" />
             <source>｜%1 %2 KB</source>
             <translation>|%1 %2 KB</translation>
         </message>
@@ -7999,7 +8013,7 @@ Shrink a partition first, then click "Add Partition"; for a param partition you 
     <context>
         <name>McuPack::Ui::PartitionPage</name>
         <message>
-            <location filename="../ui/wizard/partition_page.cpp" line="1010" />
+            <location filename="../ui/wizard/partition_page.cpp" line="1018" />
             <source>🟡 为容纳 %1 的新容量，%2 已自动缩至 %3 KB（代码区 %4 KB，分区仍合法）。</source>
             <translation>🟡 To fit %1's new size, %2 was auto-shrunk to %3 KB (code region %4 KB; layout still valid).</translation>
         </message>
@@ -8007,7 +8021,7 @@ Shrink a partition first, then click "Add Partition"; for a param partition you 
     <context>
         <name>McuPack::Ui::PartitionPage</name>
         <message>
-            <location filename="../ui/wizard/partition_page.cpp" line="1049" />
+            <location filename="../ui/wizard/partition_page.cpp" line="1057" />
             <source>🟡 %1 最大可设 %2 KB：其余分区已占 %3 KB / 代码区 %4 KB，已按上限钳制。</source>
             <translation>🟡 %1 can be at most %2 KB: other partitions occupy %3 KB / code region %4 KB; clamped to the limit.</translation>
         </message>
@@ -8015,7 +8029,7 @@ Shrink a partition first, then click "Add Partition"; for a param partition you 
     <context>
         <name>McuPack::Ui::PartitionPage</name>
         <message>
-            <location filename="../ui/wizard/partition_page.cpp" line="1095" />
+            <location filename="../ui/wizard/partition_page.cpp" line="1103" />
             <source>🔴 RAM 覆写不是合法的 KB 数字（留空 = 默认取 pack）。</source>
             <translation>🔴 RAM override is not a valid KB number (empty = default from pack).</translation>
         </message>
@@ -8023,7 +8037,7 @@ Shrink a partition first, then click "Add Partition"; for a param partition you 
     <context>
         <name>McuPack::Ui::PartitionPage</name>
         <message>
-            <location filename="../ui/wizard/partition_page.cpp" line="1105" />
+            <location filename="../ui/wizard/partition_page.cpp" line="1113" />
             <source>🔴 %1</source>
             <translation>🔴 %1</translation>
         </message>
@@ -8031,7 +8045,7 @@ Shrink a partition first, then click "Add Partition"; for a param partition you 
     <context>
         <name>McuPack::Ui::PartitionPage</name>
         <message>
-            <location filename="../ui/wizard/partition_page.cpp" line="1113" />
+            <location filename="../ui/wizard/partition_page.cpp" line="1121" />
             <source>🟢 单镜像（不分区）：与既有行为一致</source>
             <translation>🟢 Single image (no partitions): same as the existing behavior</translation>
         </message>
@@ -8039,7 +8053,7 @@ Shrink a partition first, then click "Add Partition"; for a param partition you 
     <context>
         <name>McuPack::Ui::PartitionPage</name>
         <message>
-            <location filename="../ui/wizard/partition_page.cpp" line="1121" />
+            <location filename="../ui/wizard/partition_page.cpp" line="1129" />
             <source>🟡 已填分区但还没选器件：回上一页选 pack / 器件后才能按代码区校验。</source>
             <translation>🟡 Partitions filled but no device selected: go back and select a pack / device to validate against the code region.</translation>
         </message>
@@ -8047,7 +8061,7 @@ Shrink a partition first, then click "Add Partition"; for a param partition you 
     <context>
         <name>McuPack::Ui::PartitionPage</name>
         <message>
-            <location filename="../ui/wizard/partition_page.cpp" line="1167" />
+            <location filename="../ui/wizard/partition_page.cpp" line="1175" />
             <source>🟢 %1 个分区共 %2 KB / 代码区 %3 KB；多 target：%4 一次编出（每 BOOT/App 分区一个目标，用户代码放 src/boot/ 与 src/app/，启动镜像不用选）。</source>
             <translation>🟢 %1 partitions totaling %2 KB / code region %3 KB; multi-target: %4 built in one pass (one target per BOOT/App partition; user code goes to src/boot/ and src/app/; no boot-image selection needed).</translation>
         </message>
@@ -8055,7 +8069,7 @@ Shrink a partition first, then click "Add Partition"; for a param partition you 
     <context>
         <name>McuPack::Ui::PartitionPage</name>
         <message>
-            <location filename="../ui/wizard/partition_page.cpp" line="1175" />
+            <location filename="../ui/wizard/partition_page.cpp" line="1183" />
             <source>🟢 %1 个分区共 %2 KB / 代码区 %3 KB；启动镜像 %4。生成时链接脚本按分区改写，并额外产出 src/partitions.h。</source>
             <translation>🟢 %1 partitions totaling %2 KB / code region %3 KB; boot image %4. The linker script is rewritten per partition and src/partitions.h is generated.</translation>
         </message>
@@ -8063,7 +8077,7 @@ Shrink a partition first, then click "Add Partition"; for a param partition you 
     <context>
         <name>McuPack::Ui::PartitionPage</name>
         <message>
-            <location filename="../ui/wizard/partition_page.cpp" line="1185" />
+            <location filename="../ui/wizard/partition_page.cpp" line="1193" />
             <source>
 ⚠ 分区 %1 载入时大小不足整 KB，已按 KB 取整显示——保存将缩界。</source>
             <translation>
@@ -8073,7 +8087,7 @@ Shrink a partition first, then click "Add Partition"; for a param partition you 
     <context>
         <name>McuPack::Ui::ProjectPage</name>
         <message>
-            <location filename="../ui/wizard/project_page.cpp" line="84" />
+            <location filename="../ui/wizard/project_page.cpp" line="87" />
             <source>P1 · 工程</source>
             <translation>P1 · Project</translation>
         </message>
@@ -8081,7 +8095,7 @@ Shrink a partition first, then click "Add Partition"; for a param partition you 
     <context>
         <name>McuPack::Ui::ProjectPage</name>
         <message>
-            <location filename="../ui/wizard/project_page.cpp" line="85" />
+            <location filename="../ui/wizard/project_page.cpp" line="88" />
             <source>工程名与目录。留空则用器件名小写；目标目录已有文件时需要显式勾选覆盖。</source>
             <translation>Project name and directory. Empty name uses the lowercase device name; overwriting a non-empty target directory requires an explicit check.</translation>
         </message>
@@ -8089,7 +8103,7 @@ Shrink a partition first, then click "Add Partition"; for a param partition you 
     <context>
         <name>McuPack::Ui::ProjectPage</name>
         <message>
-            <location filename="../ui/wizard/project_page.cpp" line="90" />
+            <location filename="../ui/wizard/project_page.cpp" line="93" />
             <source>例如 stm32f103ze-blink</source>
             <translation>e.g. stm32f103ze-blink</translation>
         </message>
@@ -8097,7 +8111,7 @@ Shrink a partition first, then click "Add Partition"; for a param partition you 
     <context>
         <name>McuPack::Ui::ProjectPage</name>
         <message>
-            <location filename="../ui/wizard/project_page.cpp" line="95" />
+            <location filename="../ui/wizard/project_page.cpp" line="98" />
             <source>浏览…</source>
             <translation>Browse…</translation>
         </message>
@@ -8105,7 +8119,7 @@ Shrink a partition first, then click "Add Partition"; for a param partition you 
     <context>
         <name>McuPack::Ui::ProjectPage</name>
         <message>
-            <location filename="../ui/wizard/project_page.cpp" line="100" />
+            <location filename="../ui/wizard/project_page.cpp" line="103" />
             <source>目标目录已有文件时覆盖</source>
             <translation>Overwrite when the target directory has files</translation>
         </message>
@@ -8113,7 +8127,7 @@ Shrink a partition first, then click "Add Partition"; for a param partition you 
     <context>
         <name>McuPack::Ui::ProjectPage</name>
         <message>
-            <location filename="../ui/wizard/project_page.cpp" line="103" />
+            <location filename="../ui/wizard/project_page.cpp" line="106" />
             <source>全部用默认</source>
             <translation>Use all defaults</translation>
         </message>
@@ -8121,7 +8135,7 @@ Shrink a partition first, then click "Add Partition"; for a param partition you 
     <context>
         <name>McuPack::Ui::ProjectPage</name>
         <message>
-            <location filename="../ui/wizard/project_page.cpp" line="104" />
+            <location filename="../ui/wizard/project_page.cpp" line="107" />
             <source>工程名留空（用器件名）、目录用文档目录、参数取设置页默认值</source>
             <translation>Empty project name (device name), documents directory, and defaults from the settings page</translation>
         </message>
@@ -8129,7 +8143,7 @@ Shrink a partition first, then click "Add Partition"; for a param partition you 
     <context>
         <name>McuPack::Ui::ProjectPage</name>
         <message>
-            <location filename="../ui/wizard/project_page.cpp" line="111" />
+            <location filename="../ui/wizard/project_page.cpp" line="114" />
             <source>工程名：</source>
             <translation>Project name:</translation>
         </message>
@@ -8137,7 +8151,7 @@ Shrink a partition first, then click "Add Partition"; for a param partition you 
     <context>
         <name>McuPack::Ui::ProjectPage</name>
         <message>
-            <location filename="../ui/wizard/project_page.cpp" line="112" />
+            <location filename="../ui/wizard/project_page.cpp" line="115" />
             <source>目录：</source>
             <translation>Directory:</translation>
         </message>
@@ -8145,7 +8159,7 @@ Shrink a partition first, then click "Add Partition"; for a param partition you 
     <context>
         <name>McuPack::Ui::ProjectPage</name>
         <message>
-            <location filename="../ui/wizard/project_page.cpp" line="200" />
+            <location filename="../ui/wizard/project_page.cpp" line="203" />
             <source>选择工程目录</source>
             <translation>Select Project Directory</translation>
         </message>
@@ -8153,7 +8167,7 @@ Shrink a partition first, then click "Add Partition"; for a param partition you 
     <context>
         <name>McuPack::Ui::ProjectPage</name>
         <message>
-            <location filename="../ui/wizard/project_page.cpp" line="233" />
+            <location filename="../ui/wizard/project_page.cpp" line="236" />
             <source>工程名留空 → 生成时用器件名小写。</source>
             <translation>Empty project name -&gt; the lowercase device name is used at generation.</translation>
         </message>
@@ -8161,7 +8175,7 @@ Shrink a partition first, then click "Add Partition"; for a param partition you 
     <context>
         <name>McuPack::Ui::ProjectPage</name>
         <message>
-            <location filename="../ui/wizard/project_page.cpp" line="236" />
+            <location filename="../ui/wizard/project_page.cpp" line="239" />
             <source>目录不存在或不可写：%1</source>
             <translation>Directory does not exist or is not writable: %1</translation>
         </message>
@@ -8169,7 +8183,7 @@ Shrink a partition first, then click "Add Partition"; for a param partition you 
     <context>
         <name>McuPack::Ui::ProjectPage</name>
         <message>
-            <location filename="../ui/wizard/project_page.cpp" line="238" />
+            <location filename="../ui/wizard/project_page.cpp" line="241" />
             <source>目标目录已有文件：%1（勾选“覆盖”才能继续）</source>
             <translation>Target directory has files: %1 (check "Overwrite" to continue)</translation>
         </message>
@@ -8177,7 +8191,7 @@ Shrink a partition first, then click "Add Partition"; for a param partition you 
     <context>
         <name>McuPack::Ui::ProjectPage</name>
         <message>
-            <location filename="../ui/wizard/project_page.cpp" line="240" />
+            <location filename="../ui/wizard/project_page.cpp" line="243" />
             <source>将创建：%1</source>
             <translation>Will create: %1</translation>
         </message>

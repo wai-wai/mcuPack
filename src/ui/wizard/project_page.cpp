@@ -68,8 +68,11 @@ PathIssue checkOutputPath(const QString &out)
     }
 
     if (out.contains(QLatin1Char(' '))) {
-        issue.text = Tr::tr("路径里有空格：多数情况没事，个别工具会吃掉引号，"
-                            "编译报错时先怀疑它。");
+        // 用户定盘（2026-11-21）：禁止空格路径。烧录链路已做转义（v2.101 A6），
+        // 但 ninja/CMake/外部工具链对空格路径仍有零星兼容面，不赌。
+        issue.blocking = true;
+        issue.text = Tr::tr("路径含空格：工具链对空格路径支持不完整，请换不含空格的"
+                            "目录，例如 C:\\mcupack-projects。");
         return issue;
     }
 
