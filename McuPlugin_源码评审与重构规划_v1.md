@@ -545,7 +545,7 @@ R-P2 清单中挑出 1 大项 + 4 小项关闭，其余 R-P2 条目仍开放：
 - **测试 +6**：parseFiltersZeroUidArtifactRow / resolveUidExactAndPrefixPassThrough / resolveUidEmptyConfiguredSelectsUniqueOrFail / resolveUidDriftAutoSwitches / resolveUidDriftWithMultipleProbes / resolveUidShortConfiguredNeverPrefixPasses。i18n 补 7 条。
 - **修测试时揪出实现一处真 bug**：精确/前缀命中分支只设 passThrough 忘回填 r.uid → 调用方 `uid = res.uid` 会把配置好的 uid 清空（改为命中即回填 cfg）；另勘误"配置比探针 uid 长"（只增不减漂移）不能 passThrough——pyocd 前缀匹配要求探针 uid 以配置开头，配置更长时传下去必落空，唯一在线时改走自动切换。
 - **工程侧补丁**：受影响工程 json 的 debug.probeSerial 从 "0" 改为 Air32 DAP 稳定 30 位前缀 `070000011a5a5cc600000000000689`（尾字节重插漂移由 pyocd 前缀匹配天然容忍）。
-验证：Ninja 全量编译过 + ctest 24/24 + i18n 1078 条 0 unfinished；部署待 qtcreator 关闭后进行。ide 侧 resolver 行为（F5 自动切探针/拒绝起飞报清单）需 IDE 验证。
+验证：Ninja 全量编译过 + ctest 24/24 + i18n 1078 条 0 unfinished；已部署到 IDE（15:30，qtcreator 未运行）。ide 侧 resolver 行为（下拉无假条目 / F5 自动切探针 / 拒绝起飞报清单）需 IDE 验证。
 
 ### 本轮核过无问题的关键面
 domain 溢出安全/RT 真值表/分区校验、infra zip 三层防护闭合与 zip-slip 大小写无绕过、file_writer 回滚状态机、aria2 cancel 跨线程、诊断包 D75 白名单、winpid 回收链、ide 环境注入不污染进程级、Debugger 私有符号编译期依赖失败模式安全、rowsInserted 无递归、ui 对话框栈与 worker 析构纪律、24 add_test 一一对应、错误码表 22 条硬钉。
