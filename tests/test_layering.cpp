@@ -20,6 +20,8 @@
 #include <QDirIterator>
 #include <QFile>
 #include <QHash>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QRegularExpression>
 #include <QSet>
 #include <QStringList>
@@ -92,6 +94,16 @@ QString stripCommentsAndStrings(const QString &in)
                 ++j;
             }
             out += QStringLiteral("\"\"");
+            i = j + 1;
+        } else if (c == QLatin1Char('\'')) {
+            // 字符字面量里的 '{' / '}' 会让花括号配平跑飞（isSafeCMakeDir 曾因此虚增 2350 行）
+            int j = i + 1;
+            while (j < n && in.at(j) != QLatin1Char('\'')) {
+                if (in.at(j) == QLatin1Char('\\'))
+                    ++j;
+                ++j;
+            }
+            out += QStringLiteral("''");
             i = j + 1;
         } else {
             out += c;
@@ -203,6 +215,78 @@ QList<ClassBody> scanClassBodies(const QString &repoRoot)
     return out;
 }
 
+// ---------------------------------------------------------------- 长函数/长文件护栏（§4.3）
+
+struct LongFunction
+{
+    QString file;    // 仓库相对路径
+    QString name;
+    int lines = 0;
+};
+
+// 扫"函数定义体的长度"。识别法：`名字(` + 配平的参数括号 + 可选 const/noexcept + `{`，
+// 在去注释代码上做（否则注释里的 `{` 会把体配平算错）。构造初始化列表、lambda 这些
+// 边角会有误报名，但护栏只关心"长度不再变长"，基线里躺着的名字和扫描器口径一致即可。
+QList<LongFunction> scanLongFunctions(const QString &repoRoot)
+{
+    static const QRegularExpression fnRe(QStringLiteral(
+        R"((\w+)\s*\(([^;{}()]*(?:\([^()]*\)[^;{}]*)*)\)\s*(?:const\s*)?(?:noexcept\s*)?\{)"));
+    static const QSet<QString> keywords{
+        QStringLiteral("if"),     QStringLiteral("for"),    QStringLiteral("while"),
+        QStringLiteral("switch"), QStringLiteral("catch"),  QStringLiteral("sizeof"),
+        QStringLiteral("return")};
+
+    QList<LongFunction> out;
+    QDirIterator it(repoRoot + QStringLiteral("/src"),
+                    {QStringLiteral("*.h"), QStringLiteral("*.cpp")}, QDir::Files,
+                    QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        const QString path = it.next();
+        QFile f(path);
+        if (!f.open(QIODevice::ReadOnly | QIODevice::Text))
+            continue;
+        const QString code = stripCommentsAndStrings(QString::fromUtf8(f.readAll()));
+        const QString rel = QDir(repoRoot).relativeFilePath(path);
+
+        auto it2 = fnRe.globalMatch(code);
+        while (it2.hasNext()) {
+            const auto m = it2.next();
+            const QString name = m.captured(1);
+            if (keywords.contains(name))
+                continue;
+            if (m.capturedStart() > 0) {
+                const QChar pre = code.at(int(m.capturedStart()) - 1);
+                if (pre == QLatin1Char(']') || pre == QLatin1Char('=')
+                    || pre == QLatin1Char('~'))
+                    continue;                       // lambda 尾返回 / 默认参数 Type() / 析构
+            }
+            int depth = 1;
+            int i = int(m.capturedEnd());           // capturedEnd 已越过 `{`
+            while (i < code.size() && depth > 0) {
+                if (code.at(i) == QLatin1Char('{'))
+                    ++depth;
+                else if (code.at(i) == QLatin1Char('}'))
+                    --depth;
+                ++i;
+            }
+            const int sigLine = int(code.left(int(m.capturedStart())).count(QLatin1Char('\n'))) + 1;
+            const int endLine = int(code.left(i).count(QLatin1Char('\n'))) + 1;
+            const int lines = endLine - sigLine + 1;
+            if (lines > 120)
+                out.append({rel, name, lines});
+        }
+    }
+    return out;
+}
+
+QJsonObject loadLayeringBaseline(const QString &repoRoot)
+{
+    QFile f(repoRoot + QStringLiteral("/tests/layering_baseline.json"));
+    if (!f.open(QIODevice::ReadOnly | QIODevice::Text))
+        return {};
+    return QJsonDocument::fromJson(f.readAll()).object();
+}
+
 } // namespace
 
 class TestLayering : public QObject
@@ -217,6 +301,8 @@ private slots:
     void uiUsesNoRawSettingsApi();
     void sideLayersExist();
     void noGodClasses();
+    void noGiantFunctions();           // §4.3 函数 ≤120 行
+    void noGiantFiles();               // §4.3 文件 ≤800 行
     void pluginEntryStaysAssemblyOnly();
     void generatorStartsNoProcess();   // A9
     void kitSetupAdoptionIsBounded();  // A15/A16
@@ -365,6 +451,97 @@ void TestLayering::noGodClasses()
     QVERIFY2(offenders.isEmpty(),
              qPrintable(QStringLiteral("有 %1 个类的公有方法超过 %2 个")
                             .arg(offenders.size()).arg(kMaxPublicMethods)));
+}
+
+void TestLayering::noGiantFunctions()
+{
+    // §4.3：函数体 ≤ 120 行。白名单双向校验——违规集 ⊆ 基线（不许新增），
+    // 基线 ⊆ 违规集（拆好了必须把条目删掉）：只许减不许增。
+    constexpr int kMaxFunctionLines = 120;
+    const QString root = repoRoot();
+
+    QHash<QString, int> offenders;      // key = 文件::名字，重载取最大值
+    for (const LongFunction &fn : scanLongFunctions(root)) {
+        const QString key = fn.file + QStringLiteral("::") + fn.name;
+        offenders.insert(key, qMax(offenders.value(key), fn.lines));
+    }
+
+    const QJsonObject allowed = loadLayeringBaseline(root)
+                                    .value(QStringLiteral("functions")).toObject();
+    QSet<QString> allowedKeys;
+    for (auto it = allowed.begin(); it != allowed.end(); ++it)
+        allowedKeys.insert(it.key());
+
+    QStringList novel, stale;
+    for (auto it = offenders.cbegin(); it != offenders.cend(); ++it)
+        if (!allowedKeys.contains(it.key()))
+            novel << QStringLiteral("  %1（%2 行）").arg(it.key()).arg(it.value());
+    for (const QString &k : allowedKeys)
+        if (!offenders.contains(k))
+            stale << QStringLiteral("  %1").arg(k);
+
+    if (!novel.isEmpty()) {
+        qWarning().noquote() << QStringLiteral("以下函数超过 %1 行且不在基线（不许新增，先拆再合）：")
+                                    .arg(kMaxFunctionLines);
+        for (const QString &s : novel)
+            qWarning().noquote() << s;
+    }
+    if (!stale.isEmpty()) {
+        qWarning().noquote() << QStringLiteral("基线里这些条目已过期（函数已拆好，请从 layering_baseline.json 删除）：");
+        for (const QString &s : stale)
+            qWarning().noquote() << s;
+    }
+    QVERIFY2(novel.isEmpty() && stale.isEmpty(),
+             qPrintable(QStringLiteral("函数长度护栏不同步：%1 个新增、%2 条过期")
+                            .arg(novel.size()).arg(stale.size())));
+}
+
+void TestLayering::noGiantFiles()
+{
+    // §4.3：文件 ≤ 800 行。同一条双向纪律：基线只许减不许增。
+    constexpr int kMaxFileLines = 800;
+    const QString root = repoRoot();
+
+    QHash<QString, int> offenders;
+    QDirIterator it(root + QStringLiteral("/src"),
+                    {QStringLiteral("*.h"), QStringLiteral("*.cpp")}, QDir::Files,
+                    QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        QFile f(it.next());
+        if (!f.open(QIODevice::ReadOnly | QIODevice::Text))
+            continue;
+        const int lines = int(QString::fromUtf8(f.readAll()).count(QLatin1Char('\n'))) + 1;
+        offenders.insert(QDir(root).relativeFilePath(it.filePath()), lines);
+    }
+
+    const QJsonObject allowed = loadLayeringBaseline(root)
+                                    .value(QStringLiteral("files")).toObject();
+    QSet<QString> allowedKeys;
+    for (auto it = allowed.begin(); it != allowed.end(); ++it)
+        allowedKeys.insert(it.key());
+
+    QStringList novel, stale;
+    for (auto it = offenders.cbegin(); it != offenders.cend(); ++it)
+        if (it.value() > kMaxFileLines && !allowedKeys.contains(it.key()))
+            novel << QStringLiteral("  %1（%2 行）").arg(it.key()).arg(it.value());
+    for (const QString &k : allowedKeys)
+        if (!offenders.contains(k) || offenders.value(k) <= kMaxFileLines)
+            stale << QStringLiteral("  %1").arg(k);
+
+    if (!novel.isEmpty()) {
+        qWarning().noquote() << QStringLiteral("以下文件超过 %1 行且不在基线（不许新增，先拆再合）：")
+                                    .arg(kMaxFileLines);
+        for (const QString &s : novel)
+            qWarning().noquote() << s;
+    }
+    if (!stale.isEmpty()) {
+        qWarning().noquote() << QStringLiteral("基线里这些条目已过期（文件已拆好，请从 layering_baseline.json 删除）：");
+        for (const QString &s : stale)
+            qWarning().noquote() << s;
+    }
+    QVERIFY2(novel.isEmpty() && stale.isEmpty(),
+             qPrintable(QStringLiteral("文件长度护栏不同步：%1 个新增、%2 条过期")
+                            .arg(novel.size()).arg(stale.size())));
 }
 
 void TestLayering::pluginEntryStaysAssemblyOnly()
