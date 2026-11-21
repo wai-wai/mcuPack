@@ -1208,8 +1208,8 @@ void TestLayering::p3LastGuardSourcePatterns()
     }
     // D16：boot_deinit 寄存器必须按家族条件化（F4 无 AHBENR）
     {
-        QFile f(repoRoot() + QStringLiteral("/src/app/project_renderer.cpp"));
-        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 project_renderer.cpp");
+        QFile f(repoRoot() + QStringLiteral("/src/app/project_renderer_partitions.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 project_renderer_partitions.cpp");
         const QString code = QString::fromUtf8(f.readAll())
                                     .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("familyKey == QLatin1String(\"f4\")")),
@@ -1485,8 +1485,8 @@ void TestLayering::p4FourthBatchGuardSourcePatterns()
 {
     // D54：生成的 HAL_UART_Init 必须接返回值并停机，不得裸调用
     {
-        QFile f(repoRoot() + QStringLiteral("/src/app/project_renderer.cpp"));
-        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 project_renderer.cpp");
+        QFile f(repoRoot() + QStringLiteral("/src/app/project_renderer_mains.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 project_renderer_mains.cpp");
         const QString code = QString::fromUtf8(f.readAll())
                                     .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("HAL_UART_Init(&huart) != HAL_OK")),
@@ -1873,9 +1873,13 @@ void TestLayering::v279Gd32e23GuardSourcePatterns()
                                     .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("cpu == QStringLiteral(\"cortex-m23\")")),
                  "v2.79：coreVectorLayoutFor 须把 cortex-m23 并入 m0Like 16 项布局（M23 布局与 M0+ 相同）");
-        QVERIFY2(code.contains(QStringLiteral("GPIO_TG(LED_PORT) = (1u << LED_PIN);")),
+        QFile fm(repoRoot() + QStringLiteral("/src/app/project_renderer_mains.cpp"));
+        QVERIFY2(fm.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 project_renderer_mains.cpp");
+        const QString mainCode = QString::fromUtf8(fm.readAll())
+                                        .replace(QLatin1String("\r\n"), QLatin1String("\n"));
+        QVERIFY2(mainCode.contains(QStringLiteral("GPIO_TG(LED_PORT) = (1u << LED_PIN);")),
                  "v2.79：GD 宏式家族的 LED 翻转走 GPIO_TG（寄存器式翻转，非 ODR 异或）");
-        QVERIFY2(code.contains(QStringLiteral("GPIO_OCTL(LED_PORT) = (GPIO_OCTL(LED_PORT) & ~(1u << LED_PIN)) | (LED_OFF << LED_PIN);")),
+        QVERIFY2(mainCode.contains(QStringLiteral("GPIO_OCTL(LED_PORT) = (GPIO_OCTL(LED_PORT) & ~(1u << LED_PIN)) | (LED_OFF << LED_PIN);")),
                  "v2.79：GD 宏式家族的 LED 电平走 GPIO_OCTL（非 ST 的 ODR）");
     }
 }
@@ -2456,8 +2460,8 @@ void TestLayering::v285Gd32f4GuardSourcePatterns()
                  "v2.85：真编译门须含 reg-gd32f4 组合");
     }
     {
-        QFile f(repo + QStringLiteral("/src/app/project_renderer.cpp"));
-        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 project_renderer.cpp");
+        QFile f(repo + QStringLiteral("/src/app/project_renderer_mains.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 project_renderer_mains.cpp");
         QVERIFY2(QString::fromUtf8(f.readAll()).contains(QStringLiteral("gdMacroStyle = profile.id().contains(QStringLiteral(\"gd32\"))")),
                  "v2.85：LED 宏式分支须按 id 含 gd32 判定（覆盖 cm4-gd32f4，非仅 cm23- 前缀）");
     }
@@ -2886,8 +2890,8 @@ void TestLayering::c1AppStringsI18n()
 
     QVERIFY2(!entries.isEmpty(), "R-P2：src/app 下没扫到任何 .cpp（目录约定变了？）");
     for (const QFileInfo &fi : entries) {
-        if (fi.fileName() == QLatin1String("project_renderer.cpp"))
-            continue;   // 生成器输出本体：固件/工程文件内的中文注释是落盘内容
+        if (fi.fileName().startsWith(QLatin1String("project_renderer")))
+            continue;   // 生成器输出本体（v2.107 起按产物拆成 4 个文件）：固件/工程文件内的中文注释是落盘内容
         QFile f(fi.absoluteFilePath());
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
                  qPrintable(QStringLiteral("读不到 %1").arg(fi.fileName())));

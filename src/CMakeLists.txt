@@ -158,8 +158,12 @@ add_library(mcupack_app STATIC
   app/project_generator.h
   app/project_generator.cpp
   # v2.31：生成器拆分 —— 渲染（纯文本，可断言）与编排分开
+  # v2.107 M2：渲染再按产物拆文件（骨架/main 家族/分区/构建系统）
   app/project_renderer.h
   app/project_renderer.cpp
+  app/project_renderer_mains.cpp
+  app/project_renderer_partitions.cpp
+  app/project_renderer_cmake.cpp
   app/settings_scratch.h
   app/settings_scratch.cpp
   app/settings_store.h

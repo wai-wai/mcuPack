@@ -1,7 +1,6 @@
 {
     "_说明": "§4.3 长度护栏白名单。noGiantFunctions（函数体 > 120 行）与 noGiantFiles（文件 > 800 行）双向校验：违规集 ⊆ 基线 且 基线 ⊆ 违规集——拆好了必须删条目（只许减不许增），新增超限必须先拆再合。",
     "files": {
-        "src/app/project_renderer.cpp": "存量最大（约 2461 行）：各输出文件的渲染源，按文件拆散",
         "src/app/project_generator.cpp": "存量（约 1600 行）：M2 render 拆分后仍是生成主流程所在，待按分相函数拆文件",
         "src/ui/wizard/partition_page.cpp": "存量（约 1204 行）：A11 缝隙几何在此",
         "src/infra/debugserver/debug_server_supervisor.cpp": "存量（约 1045 行）",
@@ -41,6 +40,11 @@
         "src/domain/cm33_h5_clock.cpp::systemClockSource": "存量（129 行）：时钟树档案",
         "src/domain/cm33_u5_clock.cpp::systemClockSource": "存量（128 行）：时钟树档案",
         "src/domain/cm33_l5_clock.cpp::systemClockSource": "存量（128 行）：时钟树档案",
-        "src/domain/cm23_gd32e23_clock.cpp::systemClockSource": "存量（127 行）：时钟树档案"
+        "src/domain/cm23_gd32e23_clock.cpp::systemClockSource": "存量（127 行）：时钟树档案",
+        "src/app/project_renderer_partitions.cpp::bootMainSource": "存量（168 行）：boot 跳转样板，v2.107 拆文件搬迁暴露（函数体零改动）",
+        "src/app/project_renderer_partitions.cpp::partitionStoreSource": "存量（202 行）：运行期表 store，v2.107 拆文件搬迁暴露（函数体零改动）",
+        "src/app/project_renderer_partitions.cpp::partitionsHeader": "存量（133 行）：分区头渲染，v2.107 拆文件搬迁暴露（函数体零改动）",
+        "src/app/project_renderer_mains.cpp::llMainSource": "存量（128 行）：LL 模板 main，v2.107 拆文件搬迁暴露（函数体零改动）",
+        "src/app/project_renderer_mains.cpp::mainSource": "存量（137 行）：通用 main 框架，v2.107 拆文件搬迁暴露（函数体零改动）"
     }
 }
