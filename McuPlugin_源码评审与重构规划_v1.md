@@ -537,6 +537,16 @@ R-P2 清单中挑出 1 大项 + 4 小项关闭，其余 R-P2 条目仍开放：
 验证：Ninja 全量编译过（sameExe 调用一处 C2664 现场修正后复过）+ ctest 24/24（35.2s）+ 真编译门禁/host_sim 过（clockFailed=0）；i18n 补译 2 条新串（1071 条 0 unfinished）；已部署到 IDE（13:42，qtcreator 未运行）。
 **待 IDE 截图/操作验证清单（用户侧）**：①双工程首钉——打开工程 B 后 F5 默认应选主应用；②外设面板重调试跟走——F5→勾外设→停止→再 F5，值应自动重挂非 "—"（修复前第二次调试值永远停 "—"）；③工具中心查询期间四按钮全置灰；④F5 稳态不再出现 "[kit] Debugger aspect 修到" 日志；⑤诊断运行中关 IDE 不 qFatal。
 
+### 探针通用化热修（v2.98，2026-11-21）——uid 假条目/漂移/多探针（用户三条 IDE 异常连案）
+来源：用户报告两条异常——①设置页探针下拉出现 `pyocd Segger J-Link (unknown) (0) target=n/a` 假条目、Air32 DAP 双枚举与乱码 target；②新工程 F5 带 `--uid 0` 起飞挂死（假 uid 被存进 mcu_project.json）。根因链：pylink 1.7.0 与 SEGGER V8.12+ DLL 的 EMU_INFO 结构不兼容 → connected_emulators() 返回 SerialNumber=0 → pyocd 枚举出 uid='0' 的 J-Link 假条目 → 设置页可选中并被存进工程 json → 下次起飞带 --uid 0，pyocd 把它当探针序列号等连接 → 永远等。用户口径（原话）："调试器肯定id不一样 不可能锁定一个id的 需要写的是通用工具，同类型的需要识别唯一 方便后续区分的"。修法三层：
+- **parsePyOcd 过滤假条目**：board/id 空、id 含空格或 == "0" 的行丢弃（与 pylink 结构不兼容实测一致），下拉与诊断同步干净。
+- **新增 resolveProbeUidFromList 纯函数 + resolvePyOcdProbeUid IO 包装**（probe_detector.h `ProbeUidResolution{uid,passThrough,note}`），四级匹配：①未配置 + 唯一在线 → 自动选定；多探针 → 报清单拒绝猜；②精确命中或前缀≥8 → 原样放行（pyocd 原生前缀匹配兜底漂移）；③不匹配 + 唯一在线 → 自动切换（uid 漂移自适应）；④不匹配 + 多探针 → 反向前缀/公共前缀≥8 唯一化，仍歧义报清单。短于 8 位前缀绝不放行（"0" 单字符曾把长 uid 全匹配上，命中假条目即"永远等"）。
+- **两个起飞入口统一走 resolver**：mcupack_debug 的 gdbserver/flash-image 路径（OTA 顺带受益）与 ide mcurunconfigurationfactory 的 F5 路径（note 进 General Messages，失败 errorTask 不起飞）。
+- **测试 +6**：parseFiltersZeroUidArtifactRow / resolveUidExactAndPrefixPassThrough / resolveUidEmptyConfiguredSelectsUniqueOrFail / resolveUidDriftAutoSwitches / resolveUidDriftWithMultipleProbes / resolveUidShortConfiguredNeverPrefixPasses。i18n 补 7 条。
+- **修测试时揪出实现一处真 bug**：精确/前缀命中分支只设 passThrough 忘回填 r.uid → 调用方 `uid = res.uid` 会把配置好的 uid 清空（改为命中即回填 cfg）；另勘误"配置比探针 uid 长"（只增不减漂移）不能 passThrough——pyocd 前缀匹配要求探针 uid 以配置开头，配置更长时传下去必落空，唯一在线时改走自动切换。
+- **工程侧补丁**：受影响工程 json 的 debug.probeSerial 从 "0" 改为 Air32 DAP 稳定 30 位前缀 `070000011a5a5cc600000000000689`（尾字节重插漂移由 pyocd 前缀匹配天然容忍）。
+验证：Ninja 全量编译过 + ctest 24/24 + i18n 1078 条 0 unfinished；部署待 qtcreator 关闭后进行。ide 侧 resolver 行为（F5 自动切探针/拒绝起飞报清单）需 IDE 验证。
+
 ### 本轮核过无问题的关键面
 domain 溢出安全/RT 真值表/分区校验、infra zip 三层防护闭合与 zip-slip 大小写无绕过、file_writer 回滚状态机、aria2 cancel 跨线程、诊断包 D75 白名单、winpid 回收链、ide 环境注入不污染进程级、Debugger 私有符号编译期依赖失败模式安全、rowsInserted 无递归、ui 对话框栈与 worker 析构纪律、24 add_test 一一对应、错误码表 22 条硬钉。
 
