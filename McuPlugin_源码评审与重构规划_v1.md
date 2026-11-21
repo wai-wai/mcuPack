@@ -702,7 +702,7 @@ ui/ (Qt Widgets 页面) ──► app/ (用例 + 渲染器 + 工程文件 + 设�
 ### M0 · 护栏先行（约 3~4 人日）
 
 - [x] `test_layering` 加 §4.3 的新规则，生成 `baseline.json`（2026-11-21 v2.103 落地：`noGiantFunctions`（函数体 > 120 行）+ `noGiantFiles`（文件 > 800 行）+ `tests/layering_baseline.json` 双向白名单（违规集 ⊆ 基线 且 基线 ⊆ 违规集，只许减不许增）；扫描器口径 = 去注释/字符串/字符字面量后正则识别函数定义 + 花括号配平，实测存量 34 函数 + 6 文件入基线（评审期的"88 长函数"是字符字面量洞导致的幻影计数）；顺带修了 `stripCommentsAndStrings` 不认 `'…'` 的洞）
-- [ ] 加"生成测试语义断言比例"检查（只告警，不阻塞）
+- [x] 加"生成测试语义断言比例"检查（2026-11-21 v2.104 落地：`generatedTestsStaySemantic` 告警级护栏——断言行含 ≥60 字符字面量记 golden 候选，实测 866/874 = 99% 远超 80% 目标；样本量下限 200 防静默归零）
 - [ ] CI：`cmake --build` + `ctest` + `clang-tidy`（只对 diff 文件，`readability-function-size`/`bugprone-*`）
 - [ ] `ctest -R layering` 进 pre-commit（可选）
 
@@ -897,7 +897,7 @@ docs/adr/ docs/plan/ docs/guides # 文档拆分（M4）
 
 | 阶段 | 状态 | 说明 |
 |---|---|---|
-| M0 护栏先行 | 进行中 | 2026-11-21 v2.103：函数长度（≤120 行）/文件长度（≤800 行）护栏落地，`layering_baseline.json` 双向白名单只许减不许增；剩余：语义断言比例检查（告警级）、clang-tidy/CI（D79-81，待用户定盘） |
+| M0 护栏先行 | 基本完成（除 CI） | 2026-11-21 v2.103/v2.104：函数长度（≤120 行）/文件长度（≤800 行）护栏 + 语义断言占比检查（告警级）落地，`layering_baseline.json` 双向白名单只许减不许增；剩余：clang-tidy/CI（D79-81，待用户定盘）、`ctest -R layering` 进 pre-commit（可选） |
 | M1 P0/P1 真 Bug | 进行中 | A1 / A4 / A19 / A20 关闭；A2 / A3 / A5 / A7 / A18 部分处置（A5 的"冻结 GUI"前提经回查已不成立）；唯一堵点「三后端断连是否 resume」的真机验收手册已落主规划 §6.6.16.2；A8~A13 大部分仍在 |
 | M2 拆上帝 | 未启动 | `ProjectGenerator::render` / `project_renderer.cpp` / `debug_probe/main` / `PeripheralsPanel` 未拆 |
 | M3 能力对齐 | 未启动 | attach-without-flash、适配器速率、live watch 最小版均未做 |
