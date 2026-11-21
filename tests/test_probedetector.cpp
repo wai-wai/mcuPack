@@ -475,6 +475,40 @@ void TestProbeDetector::parseFiltersZeroUidArtifactRow()
              QStringLiteral("070000011a5a5cc60000000000068909a5a5a5a597969908"));
 }
 
+void TestProbeDetector::parseSkipsDualInterfaceContinuationRow()
+{
+    // 2026-11-21 真机输出：Air32 DAP 一个物理探针两个 USB 接口，pyocd 把
+    // HID 接口打成无行号续行（# 列空、无 target）——不是独立探针
+    const QString text = QStringLiteral(
+        "  #   Probe/Board               Unique ID                                          Target         \n"
+        "--------------------------------------------------------------------------------------------------\n"
+        "  0   Arm Air32 CMSIS-DAP       070000011a5a5cc60000000000068909a5a5a5a597969908   ✖︎ stm32f103rb  \n"
+        "      air                       smaller-F103CC                                                    \n"
+        "                                                                                                 \n");
+    const ProbeScanResult r = parseProbeListing(ProbeKind::PyOcd, text, 0);
+    QVERIFY2(r.ok, qPrintable(r.error));
+    QCOMPARE(r.probes.size(), 1);
+    QCOMPARE(r.probes.at(0).board, QStringLiteral("Arm Air32 CMSIS-DAP"));
+    QCOMPARE(r.probes.at(0).uniqueId,
+             QStringLiteral("070000011a5a5cc60000000000068909a5a5a5a597969908"));
+}
+
+void TestProbeDetector::parseJLinkIgnoresZeroSerialArtifact()
+{
+    // 枚举坏态（USB 异常）时 Commander 自己也报 Serial number: 0——
+    // PnP 层序列号正常但 DLL 读不出，uid 0 条目不可用，不进下拉
+    const QString text = QStringLiteral(
+        "SEGGER J-Link Commander V8.12g (Compiled Feb 19 2025 16:42:04)\n"
+        "DLL version V8.12g, compiled Feb 19 2025 16:41:15\n"
+        "J-Link>ShowEmuList\n"
+        "J-Link[0]: Connection: USB, Serial number: 0, ProductName: J-Link (unknown)\n"
+        "J-Link>Exit\n");
+    const ProbeScanResult r = parseProbeListing(ProbeKind::JLink, text, 0);
+    QVERIFY(r.ok);
+    QVERIFY(r.noProbesReported);
+    QCOMPARE(r.probes.size(), 0);
+}
+
 void TestProbeDetector::resolveUidExactAndPrefixPassThrough()
 {
     using McuPack::Infra::resolveProbeUidFromList;

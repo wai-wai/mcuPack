@@ -39,6 +39,8 @@ private slots:
 
     // 2026-11-21 通用探针匹配：uid 漂移自适应 / 多探针唯一化 / 假条目过滤
     void parseFiltersZeroUidArtifactRow();
+    void parseSkipsDualInterfaceContinuationRow();
+    void parseJLinkIgnoresZeroSerialArtifact();
     void resolveUidExactAndPrefixPassThrough();
     void resolveUidEmptyConfiguredSelectsUniqueOrFail();
     void resolveUidDriftAutoSwitches();

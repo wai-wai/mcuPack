@@ -10,6 +10,7 @@
 #include <QFileInfo>
 #include <QProcess>
 #include <QFile>
+#include <QRegularExpression>
 #include <QThread>
 #include <QUuid>
 
@@ -110,6 +111,16 @@ ProbeScanResult parsePyOcd(const QString &output, int exitCode)
             if (isSeparatorLine(line))
                 continue;
             if (line.size() <= colBoard)
+                continue;
+
+            // pyOCD 对"一个物理探针、多个 USB 接口"的探针（如 Air32 DAP 的
+            // bulk v2 + HID v1）把后续接口打成无行号的续行：# 列为空、共享主行
+            // 的 target 列（2026-11-21 真机实测：Arm Air32 CMSIS-DAP 长号 +
+            // "air smaller-F103CC" 续行）。续行不是独立探针，跳过，否则设置页
+            // 会把同一块板列成两条。判据：主行 # 列必有行号数字，续行没有。
+            const bool continuationRow =
+                !lines[i].left(qMax(colBoard, 0)).contains(QRegularExpression(QStringLiteral("\\d")));
+            if (continuationRow && !r.probes.isEmpty())
                 continue;
 
             ProbeInfo p;
@@ -232,11 +243,20 @@ ProbeScanResult parseJLink(const QString &output, int exitCode)
             continue;
 
         QString id = line.mid(sn + snLen).trimmed();
-        // 同一行后面可能还有别的字段，只取第一段
+        // 同一行后面可能还有别的字段（"Serial number: 0, ProductName: ..."），
+        // 只取第一段——空格或逗号之前
         const int sp = id.indexOf(QLatin1Char(' '));
         if (sp > 0)
             id = id.left(sp);
+        const int comma = id.indexOf(QLatin1Char(','));
+        if (comma > 0)
+            id = id.left(comma);
         if (id.isEmpty())
+            continue;
+        // 枚举坏态假条目：V8.12/V7.98 DLL（含 Commander 自身）在 USB 态异常时
+        // Serial number 恒报 0 而 PnP 层序列号仍正常（2026-11-21 真机实测），
+        // uid 0 的条目没法被任何后端使用，滤掉别进下拉
+        if (id == QLatin1String("0"))
             continue;
 
         ProbeInfo p;
