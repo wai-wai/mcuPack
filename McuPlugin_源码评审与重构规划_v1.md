@@ -547,6 +547,12 @@ R-P2 清单中挑出 1 大项 + 4 小项关闭，其余 R-P2 条目仍开放：
 - **工程侧补丁**：受影响工程 json 的 debug.probeSerial 从 "0" 改为 Air32 DAP 稳定 30 位前缀 `070000011a5a5cc600000000000689`（尾字节重插漂移由 pyocd 前缀匹配天然容忍）。
 验证：Ninja 全量编译过 + ctest 24/24 + i18n 1078 条 0 unfinished；已部署到 IDE（15:30，qtcreator 未运行）。ide 侧 resolver 行为（下拉无假条目 / F5 自动切探针 / 拒绝起飞报清单）需 IDE 验证。
 
+### v2.101 评审三条件离线闭环（A6/A11/A14，2026-11-21，commit de427e8，已部署）
+- **A6 已处置**：`tclBracedLiteral`/`jlinkQuotedLiteral` infra 纯函数；OpenOCD -c 的 bin 路径与 adapter serial、J-Link commander 的 loadfile/verifybin 全部走字面量包裹，含 { }/引号/换行/空路径报错拒拼（error 出参，mcupack_debug OTA 入口同步）。向导限制未动：空格仍是非阻断提示（现在真没问题了），非 ASCII 仍阻断（中文全链路 gcc/ninja/gdb 未真机验，B11 只关一半）。+2 用例（test_debugserver）。
+- **A11 已处置**：clampAddr 硬限一律取邻居边界；liveBlocks/applyEdgeMove 统一"邻接粘连双向跟进 + 缝隙内自由 + 吃进邻居缩到边界"；拖动中即钳住（重叠不再靠生成期兜底）。+2 用例（test_partition_page：UI 拖拽跨缝隙回归 + applyEdgeMove 确定性三子例）。relayout 的"被编辑行起逐行紧贴"（v2.66 定盘）未动。
+- **A14 已处置**：`!cxx.exists()` 进 kit 新建守卫，日志写 cc/cxx/cmake 三态。
+- 验证：Ninja 全量 + ctest 24/24 + i18n 1113 条 0 unfinished；已部署（qtcreator 未运行）。真机项：A6 的"真机烧录一次"（含空格路径工程）留待下次真机批次顺带验。
+
 ### 本轮核过无问题的关键面
 domain 溢出安全/RT 真值表/分区校验、infra zip 三层防护闭合与 zip-slip 大小写无绕过、file_writer 回滚状态机、aria2 cancel 跨线程、诊断包 D75 白名单、winpid 回收链、ide 环境注入不污染进程级、Debugger 私有符号编译期依赖失败模式安全、rowsInserted 无递归、ui 对话框栈与 worker 析构纪律、24 add_test 一一对应、错误码表 22 条硬钉。
 
@@ -869,15 +875,15 @@ docs/adr/ docs/plan/ docs/guides # 文档拆分（M4）
 | A3 | P1 | 部分处置（v2.68） | **已接线**：`timeoutSec` → infra 纯函数 `buildF5ConnectCommands` / `clampRemoteTimeout`，F5 不再硬编码 `set remotetimeout 30`，复位类型/擦除/校验同一份事实，回归基线逐字节对齐 v2.67（定盘见主规划 §6.6.14）；**诚实化未真接线**：`runAfterFlash` 在 F5 改为显式冲突指引 + Run 页 tooltip 标注适用范围（真接线需动 breakOnMain/resume，留真机三后端验收）；`freezeWatchdog` Settings 复选框置灰 + tooltip，写入 §6.6.14 不支持矩阵。评审要求的"改任一开关 → F5 行为随之变化"仅 `timeoutSec` 达成，故仍记部分处置 |
 | A4 | P1 | 已处置（v2.69） | `pumpOutput()` 改为字节层行缓冲 `splitCompleteByteLines` + 严格 UTF-8 往返校验 `decodeServerLine`（非法序列回退本地代码页并标注解码器）；`start()` 重置缓冲；+2 离线用例（跨块拼行 / GBK 回退 / ASCII / BOM / CRLF / 多行尾巴）。定盘见主规划 §6.6.15。**同类残留已由 v2.70 收口**：CLI 4 处 `fromLocal8Bit` → infra 纯函数 `decodeProcessOutput`（逐行 UTF-8 优先 / GBK 回退 / 末尾无换行不丢），含 `--run` 路径进 `evaluateFlashRun` 的那处；定盘见 §6.6.16 |
 | A5 | P1 | 部分处置（v2.69，重新定性） | 回查发现评审前提过时：`DebugServerSupervisor` 只在 CLI/测试实例化，IDE F5 由 QtC 自管 server，"冻结 GUI"不成立。**已改**：`killProcessTreeBounded(pid,500)` 替掉无超时的 `QProcess::execute`，三段窗口 6 s → ≤2.1 s，`stop()`/`finishFailure()` 共用。**未改**：`stop()` 仍同步回收（CLI 退出前必须确认无孤儿，既有 `supervisorReportsReadyThenReaps` 把 `!processExists(pid)` 写成硬断言）；真异步需新增 `waitForReaped()` + 析构兜底 + 改测试契约，留独立一版 |
-| A6 | P1 | 未复核 | 烧录命令路径转义本轮未逐条核 |
+| A6 | P1 | **已处置（2026-11-21，v2.101）** | OpenOCD -c 走 Tcl 花括号字面量、J-Link commander 双引号（tclBracedLiteral/jlinkQuotedLiteral 纯函数 + error 拒拼）；向导空格提示保留（现无实害），非 ASCII 拦截保留待中文全链路真机验；真机烧录一次留待顺带批次 |
 | A7 | P1 | 部分处置（v2.70） | **已改**：`mcurunconfigurationfactory.cpp` 不再内插路径 → infra 纯函数 `pythonPathLiteral` / `buildGdbPythonScriptCommand`（路径 UTF-8 → 纯十六进制，Python 自己 `bytes.fromhex(...).decode('utf-8')` 还原，单引号 / 反斜杠 / 换行 / 中文 / emoji 全免疫），补 `QFileInfo::exists()` 校验与 postMessage；`test_debugserver` +1 例。**未改**：脚本移资源文件 `:/mcupack/bp_watch.py` + Python 单测（评审的额外收益，属 M2 重构）；定盘见 §6.6.16 |
 | A8 | P1 | **已处置（2026-11-18，事件驱动重构）** | **旧版证据**：gdb-py3 + pyocd@Air32F103xE 真机复现——运行中改断点签名 → 63 ms 内 SIGINT 闪停 → 恰好 500 ms 后自动 `continue &`。**修复（三层分离）**：① `domain/breakpoint_arm.h` 纯决策真值表（`decideArm`：仅"会话在跑+目标全速+新增断点"才停，autoResume 默认关），test_domain +2 例；② `ide/breakpoint_armer.h/.cpp` 跟随 `EngineManager::currentEngineChanged`，听 `engine->breakHandler()` model 的 `rowsInserted`，命中则 `engine->handleExecInterrupt()`（QtC 公开入口）主动停一次；类型过滤因 `BreakHandler::breakpoints()` 未在 Debugger.lib 导出（LNK2019）而放宽为"顶层新增行+运行态"双条件；③ gdb 脚本 `kBreakpointArmScript` 瘦身为**纯 stop hook**（扫描 info breakpoints 的 tracepoint 地址 → `gdb.Breakpoint("*addr")` 写 FPB），删掉 `_TICK_MS` 轮询 / `gdb.execute("interrupt")` / `Timer(0.5, continue)`；自动续跑改 `McuPack/Debug/autoResumeAfterArm` 显式设置（默认 false），C++ 侧 `handleExecContinue()` 执行。**真机回归**（新脚本）：全速运行 → 手动 interrupt 模拟 armer 停点 → **停后 1.5 s 保持暂停**（thread_running=False），不再自动续跑。停点武装逻辑与原版逐字相同（原版真机已验），正向功能保留。**权衡**：放弃"非 C++ 断点类型过滤"（私有符号未导出），极少数非源码断点新增会多停一次；删了重建同地址不重武装的边角仍在（评审未要求）。门禁 23/23 |
 | A9 | P1 | **已处置（2026-11-18）** | `GenerationRequest` 增 `toolchainReport` / `toolchainProbed`；生成器删掉 `ToolchainProbe::probe` 与 gcc 存在性检查，只消费报告；向导把 P4 页 `ToolchainProbeTask` 的报告传入（删 `probeOk()` 保持公有方法 ≤12），CLI 显式同步探测；`test_layering::generatorStartsNoProcess()` 源码级断言 + `test_generator::toolchainReportIsConsumedFromRequest()` 用假报告证明确实不再自己探 |
 | A10 | P1 | **已处置（2026-11-18）** | 纯函数 `isSafeCMakeDefine` / `isSafeCMakeDir` / `cmakeQuotedString`（renderer，唯一可信边界）接入两套 CMakeLists 模板；UI 源头过滤 + tooltip、生成器过滤并记 warning、JSON 只落过滤后的值（防"重新生成复活"）；头目录统一加引号，升级产物解析器兼容新旧两种格式 |
-| A11 | P1 | 未复核 | v2.49 已落 1KB 对齐 + `PartitionLayoutValidator`；越界/重叠分支本轮未逐条核 |
+| A11 | P1 | **已处置（2026-11-21，v2.101）** | clampAddr/liveBlocks/applyEdgeMove 统一缝隙几何共识（邻接粘连双向跟进 + 缝隙吃进邻居缩到边界 + 拖动中即钳）；+2 回归用例；1KB 对齐沿用 kAlign（页大小驱动属 A12 已闭环面） |
 | A12 | P1 | **已处置**（2026-11-18） | `devicedescriptor.h/.cpp` 增 `flashPageSize()`（从 pdsc `compileDefines` 的 `STM32F10X` 密度宏识别 F1，数值委托 `rtSlotSize`，与驱动 `RT_PAGE_SIZE` 同源；非 F1/未知返回 0）；`partitions.cpp` validator 按 `max(512, 页大小)` 校验起止与长度，文案动态；生成的 F1 驱动增 `RT_FLASH_SR_PGERR/WRPRTERR` + `rt_wait_done()`，擦/写失败返回负值不再无脑 `return 0`。域层 1 例 + 渲染层 1 例回归，门禁 23/23 |
 | A13 | P1 | 未处置 | `ide/peripherals_panel.cpp:166` `s_currentPanel` 全局单例仍在（已用 QPointer，但仍是全局） |
-| A14 | P1 | 未复核 | — |
+| A14 | P1 | **已处置（2026-11-21，v2.101）** | kit 新建守卫补 `!cxx.exists()`（有 gcc 没 g++ 不再注册半残 kit），SetupLog 写 cc/cxx/cmake 三态 |
 | A15 | P1 | **已处置（2026-11-18）** | `adoptPresetBuildConfigurations` 不再无差别 `removeBuildConfiguration` 清空 target；只移除 id 带 `.{preset}` 后缀的插件生成物，用户自建 BC 保留；`test_layering::kitSetupAdoptionIsBounded()` 源码级护栏 |
 | A16 | P2 | **已处置（2026-11-18）** | `attemptAdopt` 的 200 ms 重试改为有界（累计 15 s 上限），超时写日志并退出回调链，不再无限重投；同一护栏断言 `waitedMs >= kMaxWaitMs` |
 | A17 | P2 | **已处置（2026-11-18）** | `attachWhenOpened` 的监听 `QObject` 挂到 `ProjectTree::instance()` 作父对象，工程永不打开也不泄漏 |
@@ -885,7 +891,7 @@ docs/adr/ docs/plan/ docs/guides # 文档拆分（M4）
 | A19 | P2 | 已处置（v2.70） | `toU32` 删除；新增纯函数 `readU32Field(U32FieldSpec)`（缺键走 default 兼容旧工程，显式值必须整数 / 非负 / 在字段区间，非法 → `valid=false` + `error` 含 `link.stackSize` 与允许区间），4 个数值字段统一走同一份事实；`test_generator` +1 例（合法回归 / 缺段兼容 / 0 合法语义 / 8 组非法值）。范围上界取保守物理值（64 MiB / 100 MHz），器件级校验留 M4 schema；定盘见 §6.6.16 |
 | A20 | P2 | 已处置 | M58 `core_profile`（v2.37）+ M66 `FamilyTraits`（v2.47），生成器家族硬编码已参数化 |
 
-**计数（2026-11-18 三次更新）**：20 条中已处置 **11**（A1/A4/A8/A9/A10/A12/A15/A16/A17/A19/A20）、部分处置 5（A2/A3/A5/A7/A18）、确认未处置 **1**（A13）、未复核 3（A6/A11/A14）。原文（2026-11-15）：20 条中已处置 4、部分处置 5、确认未处置 5、本轮未复核 6。两个 P0 里 A1 关闭、A2 的"必然失败"现象已关闭（**注**：J-Link@F407 `--run` 早在 v2.48 已真机验收，pyOCD 断连 resume 于 2026-11-15 用 DWT CYCCNT 复核通过；但 `--run` 判据仍有残留缺陷，见 §6.6.17 第 2 条）；v2.68 推进 A3、v2.69 关闭 A4 并部分处置 A5、v2.70 关闭 A19 并部分处置 A7（A4 的 CLI 同类残留一并收口）。**剩余确认未处置（2026-11-18）**：A13（外设面板全局单例，涉及多会话架构决策）。A12 已于 2026-11-18 闭环（页对齐校验 + 驱动 SR 错误位，纯离线可验）；A8 于 2026-11-18 事件驱动重构闭环（`BreakpointArmPolicy` 纯决策 + `McuBreakpointArmer` 事件适配 + gdb 脚本瘦身为 stop-hook，真机验停后保持暂停）。
+**计数（2026-11-18 三次更新；2026-11-21 v2.101 增补）**：20 条中已处置 **14**（A1/A4/A6/A8/A9/A10/A11/A12/A14/A15/A16/A17/A19/A20）、部分处置 5（A2/A3/A5/A7/A18）、确认未处置 **1**（A13）。原文（2026-11-15）：20 条中已处置 4、部分处置 5、确认未处置 5、本轮未复核 6。两个 P0 里 A1 关闭、A2 的"必然失败"现象已关闭（**注**：J-Link@F407 `--run` 早在 v2.48 已真机验收，pyOCD 断连 resume 于 2026-11-15 用 DWT CYCCNT 复核通过；但 `--run` 判据仍有残留缺陷，见 §6.6.17 第 2 条）；v2.68 推进 A3、v2.69 关闭 A4 并部分处置 A5、v2.70 关闭 A19 并部分处置 A7（A4 的 CLI 同类残留一并收口）；v2.101 关闭 A6/A11/A14。**剩余确认未处置（2026-11-21）**：A13（外设面板全局单例，涉及多会话架构决策）。A12 已于 2026-11-18 闭环（页对齐校验 + 驱动 SR 错误位，纯离线可验）；A8 于 2026-11-18 事件驱动重构闭环（`BreakpointArmPolicy` 纯决策 + `McuBreakpointArmer` 事件适配 + gdb 脚本瘦身为 stop-hook，真机验停后保持暂停）。
 
 ### E.2 路线图阶段状态
 
