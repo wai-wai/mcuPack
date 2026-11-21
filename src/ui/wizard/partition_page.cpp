@@ -855,20 +855,24 @@ void PartitionPage::applyEdgeMove(int row, bool startEdge, quint32 addr)
     if (end <= start)
         return;
 
-    // 邻接邻居（地址上紧贴本块）：拖共享边界时联动伸缩；有缝隙则边界在缝隙内自由
+    // A11：邻居按"地址上最近的一侧"取（不论是否邻接）——邻接粘连双向跟进；
+    // 有缝隙时边界在缝隙内自由（不动邻居），吃进邻居则邻居缩到边界。
+    // 旧版只认 e == start / s == end 的紧贴邻居，缝隙场景拖过邻居直接重叠。
     int leftNb = -1, rightNb = -1;
-    quint32 leftStart = 0, rightEnd = 0;
+    quint32 leftStart = 0, leftEnd = 0, rightStart = 0, rightEnd = 0;
     for (int r = 0; r < m_table->rowCount(); ++r) {
         if (r == row)
             continue;
         quint32 s = 0, e = 0;
         rowStartEnd(r, &s, &e);
-        if (e == start) {
+        if (e <= start && (leftNb < 0 || e > leftEnd)) {
             leftNb = r;
             leftStart = s;
+            leftEnd = e;
         }
-        if (s == end) {
+        if (s >= end && (rightNb < 0 || s < rightStart)) {
             rightNb = r;
+            rightStart = s;
             rightEnd = e;
         }
     }
@@ -892,7 +896,9 @@ void PartitionPage::applyEdgeMove(int row, bool startEdge, quint32 addr)
             const QSignalBlocker thisSizeBlocker(thisSize);
             thisAddrItem->setText(hexAddr(addr));
             thisSize->setValue(int((end - addr) / 1024));
-            if (leftNb >= 0) {
+            // 邻接：共享边界双向跟进；缝隙内自由（addr > leftEnd）不动邻居；
+            // 吃进邻居（addr < leftEnd）则邻居缩到边界
+            if (leftNb >= 0 && (leftEnd == start || addr < leftEnd)) {
                 if (auto *nb = qobject_cast<QSpinBox *>(m_table->cellWidget(leftNb, 3))) {
                     const QSignalBlocker nbBlocker(nb);
                     nb->setValue(int((addr - leftStart) / 1024));
@@ -909,7 +915,9 @@ void PartitionPage::applyEdgeMove(int row, bool startEdge, quint32 addr)
             const QSignalBlocker tableBlocker(m_table);
             const QSignalBlocker thisSizeBlocker(thisSize);
             thisSize->setValue(int((addr - start) / 1024));
-            if (rightNb >= 0) {
+            // 邻接：共享边界双向跟进；缝隙内自由（addr < rightStart）不动邻居；
+            // 吃进邻居（addr > rightStart）则邻居缩到边界
+            if (rightNb >= 0 && (rightStart == end || addr > rightStart)) {
                 m_table->item(rightNb, 2)->setText(hexAddr(addr));
                 if (auto *nb = qobject_cast<QSpinBox *>(m_table->cellWidget(rightNb, 3))) {
                     const QSignalBlocker nbBlocker(nb);

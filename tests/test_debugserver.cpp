@@ -619,15 +619,15 @@ void TestDebugServer::flashImageDialectsPerBackend()
         QStringLiteral("STM32F103ZE"), QStringLiteral("cmsis-dap"), QString(), bin, addr, &error);
     QVERIFY(ocd.contains(QStringLiteral("-f")));
     QVERIFY(ocd.contains(QStringLiteral("target/stm32f1x.cfg")));
-    QVERIFY(ocd.contains(QStringLiteral("flash write_image erase E:/proj/build/stm32f103ze_app.bin 0x08040000")));
-    QVERIFY(ocd.contains(QStringLiteral("verify_image E:/proj/build/stm32f103ze_app.bin 0x08040000")));
+    QVERIFY(ocd.contains(QStringLiteral("flash write_image erase {E:/proj/build/stm32f103ze_app.bin} 0x08040000")));
+    QVERIFY(ocd.contains(QStringLiteral("verify_image {E:/proj/build/stm32f103ze_app.bin} 0x08040000")));
     QVERIFY(ocd.last() == QStringLiteral("shutdown"));
     QVERIFY(error.isEmpty());
     // 带探针序列号 → adapter serial 进 -c；认不出的器件 → 空表 + 人话
     const QStringList ocdUid = buildOpenocdFlashArguments(
         QStringLiteral("STM32F103ZE"), QStringLiteral("cmsis-dap"),
         QStringLiteral("SN123"), bin, addr, &error);
-    QVERIFY(ocdUid.contains(QStringLiteral("adapter serial SN123")));
+    QVERIFY(ocdUid.contains(QStringLiteral("adapter serial {SN123}")));
     QString error2;
     QVERIFY(buildOpenocdFlashArguments(QStringLiteral("STM32XXX"), QStringLiteral("cmsis-dap"),
                                               QString(), bin, addr, &error2).isEmpty());
@@ -637,11 +637,32 @@ void TestDebugServer::flashImageDialectsPerBackend()
                                               QString(), bin, addr, &error3).isEmpty());
     QVERIFY(!error3.isEmpty());
 
+    // A6：含空格/中文的路径不切词（Tcl 花括号 / commander 双引号）；花括号/引号
+    // 无法安全落脚本 → 报错拒拼，不静默烧错地址
+    const QString spacedBin = QStringLiteral("E:/My Projects/stm32 app.bin");
+    QString error4;
+    const QStringList ocdSpaced = buildOpenocdFlashArguments(
+        QStringLiteral("STM32F103ZE"), QStringLiteral("cmsis-dap"), QString(),
+        spacedBin, addr, &error4);
+    QVERIFY(ocdSpaced.contains(
+        QStringLiteral("flash write_image erase {E:/My Projects/stm32 app.bin} 0x08040000")));
+    QVERIFY(error4.isEmpty());
+    QString error5;
+    QVERIFY(buildOpenocdFlashArguments(QStringLiteral("STM32F103ZE"), QStringLiteral("cmsis-dap"),
+                                              QString(), QStringLiteral("E:/a}b.bin"),
+                                              addr, &error5).isEmpty());
+    QVERIFY(error5.contains(QStringLiteral("{ }")));
+    const QStringList jlinkSpaced = buildJlinkFlashCommands(spacedBin, addr);
+    QCOMPARE(jlinkSpaced[0], QStringLiteral("loadfile \"E:/My Projects/stm32 app.bin\",0x08040000"));
+    QString jlinkError;
+    QVERIFY(buildJlinkFlashCommands(QStringLiteral("E:/a\"b.bin"), addr, &jlinkError).isEmpty());
+    QVERIFY(!jlinkError.isEmpty());
+
     // J-Link commander：脚本三行 + 命令行 -device/-if/-speed/-autoconnect/-CommandFile
     const QStringList cmds = buildJlinkFlashCommands(bin, addr);
     QCOMPARE(cmds.size(), 3);
-    QCOMPARE(cmds[0], QStringLiteral("loadfile E:/proj/build/stm32f103ze_app.bin,0x08040000"));
-    QCOMPARE(cmds[1], QStringLiteral("verifybin E:/proj/build/stm32f103ze_app.bin,0x08040000"));
+    QCOMPARE(cmds[0], QStringLiteral("loadfile \"E:/proj/build/stm32f103ze_app.bin\",0x08040000"));
+    QCOMPARE(cmds[1], QStringLiteral("verifybin \"E:/proj/build/stm32f103ze_app.bin\",0x08040000"));
     QCOMPARE(cmds[2], QStringLiteral("exit"));
     const QStringList jargs = buildJlinkCommanderArguments(QStringLiteral("STM32F103ZE"),
                                                                   QStringLiteral("C:/temp/x.jlink"));

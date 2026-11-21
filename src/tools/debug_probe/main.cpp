@@ -197,9 +197,14 @@ int runFlashImageMode(DebugBackend backend, const QString &targetName, const QSt
         }
         // QTemporaryFile 在本分支作用域内存活，进程结束（脚本已被读完）才析构删除
         const QString cmdPath = QFileInfo(cmdFile).absoluteFilePath();
-        cmdFile.write(buildJlinkFlashCommands(QDir::toNativeSeparators(binPath), address)
-                          .join(QLatin1Char('\n'))
-                          .toLatin1());
+        QString cmdError;
+        const QStringList jlinkCmds = buildJlinkFlashCommands(
+            QDir::toNativeSeparators(binPath), address, &cmdError);
+        if (jlinkCmds.isEmpty()) {
+            out() << "路径无法安全写进 commander 脚本：" << cmdError << Qt::endl;
+            return 5;
+        }
+        cmdFile.write(jlinkCmds.join(QLatin1Char('\n')).toLatin1());
         cmdFile.close();
         probeArgs = buildJlinkCommanderArguments(targetName, cmdPath);
         out() << "[ota] " << exe << ' ' << probeArgs.join(QLatin1Char(' ')) << Qt::endl;

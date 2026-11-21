@@ -133,22 +133,22 @@ quint32 PartitionBar::clampAddr(quint32 addr) const
         return addr;
 
     const Block &b = m_blocks.at(idx);
-    // 左/右极限：邻接块粘住（对方至少保留 kMinSize），有缝隙则到缝隙为止
+    // A11：左右极限一律取邻居边界（不论是否邻接）——旧版只在"粘住"时才用
+    // 邻居边界，有缝隙时退回全域，能把起点拖过前一个分区（重叠松手后才被
+    // 生成期校验拦下，UI 全程看起来合法）。拖动中直接钳住，不产生非法中间态。
     quint32 lo = m_base;
     quint32 hi = m_base + m_total;
     if (m_dragStartEdge) {
         if (idx > 0) {
             const Block &prev = m_blocks.at(idx - 1);
-            if (prev.start + prev.size == b.start)
-                lo = prev.start + kMinSize;
+            lo = prev.start + kMinSize;
         }
         hi = b.start + b.size - kMinSize;
     } else {
         lo = b.start + kMinSize;
         if (idx + 1 < m_blocks.size()) {
             const Block &next = m_blocks.at(idx + 1);
-            if (next.start == b.start + b.size)
-                hi = next.start + next.size - kMinSize;
+            hi = next.start + next.size - kMinSize;
         }
     }
     addr &= ~(kAlign - 1);   // 1KB 向下对齐（表格大小列的 KB 粒度）
@@ -175,9 +175,14 @@ QVector<PartitionBar::Block> PartitionBar::liveBlocks() const
         const quint32 end = b.start + b.size;
         if (m_dragAddr >= end)
             return blocks;
-        // 左邻接块跟着伸长（与 applyEdgeMove 的粘连联动同一几何共识）
-        if (idx > 0 && blocks.at(idx - 1).start + blocks.at(idx - 1).size == b.start)
-            blocks[idx - 1].size = m_dragAddr - blocks.at(idx - 1).start;
+        if (idx > 0) {
+            Block &prev = blocks[idx - 1];
+            const quint32 prevEnd = prev.start + prev.size;
+            // A11：邻接粘连双向跟进；跨缝隙吃进邻居时邻居缩到边界（缝隙内
+            // 自由拖动不动邻居）——与 applyEdgeMove 同一条几何共识
+            if (prevEnd == b.start || m_dragAddr < prevEnd)
+                prev.size = m_dragAddr - prev.start;
+        }
         b.size = end - m_dragAddr;
         b.start = m_dragAddr;
     } else {
@@ -185,11 +190,12 @@ QVector<PartitionBar::Block> PartitionBar::liveBlocks() const
         if (m_dragAddr <= b.start)
             return blocks;
         b.size = m_dragAddr - b.start;
-        // 右邻接块跟着缩短、起点粘到边界
-        if (idx + 1 < blocks.size() && blocks.at(idx + 1).start == end) {
-            blocks[idx + 1].size =
-                blocks.at(idx + 1).start + blocks.at(idx + 1).size - m_dragAddr;
-            blocks[idx + 1].start = m_dragAddr;
+        if (idx + 1 < blocks.size()) {
+            Block &next = blocks[idx + 1];
+            if (next.start == end || m_dragAddr > next.start) {
+                next.size = next.start + next.size - m_dragAddr;
+                next.start = m_dragAddr;
+            }
         }
     }
     return blocks;

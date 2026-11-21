@@ -409,9 +409,14 @@ Kit *McuKitSetup::ensureArmKit(const QString &gccRoot, const QString &gdbExe, co
     const Utils::FilePath cxx = Utils::FilePath::fromString(compilerIn(gccRoot, QStringLiteral("arm-none-eabi-g++.exe")));
     const Utils::FilePath gdb = Utils::FilePath::fromString(gdbExe);
     const Utils::FilePath cmake = resolveCMakeExecutable();
-    if (!cc.exists() || cmake.isEmpty()) {
-        SetupLog::write(Tr::tr("[kit] 新建 kit 失败：cc 存在=%1 cmake='%2'")
-                            .arg(cc.exists()).arg(cmake.toString()));
+    // A14：只查 cc 会漏"有 gcc 没 g++"的工具链目录——kit 注册出一个指向
+    // 不存在 g++ 的 C++ 工具链，QtC 判 kit 无效，用户只看到莫名其妙的
+    // "编译器不支持"。缺哪个都明确写日志，不建半残 kit。
+    if (!cc.exists() || !cxx.exists() || cmake.isEmpty()) {
+        SetupLog::write(Tr::tr("[kit] 新建 kit 失败：cc 存在=%1 cxx 存在=%2 cmake='%3'")
+                            .arg(cc.exists())
+                            .arg(cxx.exists())
+                            .arg(cmake.toString()));
         return nullptr;
     }
 

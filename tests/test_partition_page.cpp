@@ -79,6 +79,8 @@ private slots:
     void focusOnCellWidgetSelectsRow();
     void removeSelectedRowsGuardsAndRelayouts();
     void liveSizesVisibleDuringDrag();
+    void dragAcrossGapClampsToNeighborBoundary();
+    void edgeMoveAcrossGapGeometricConsensus();
     void loadLayoutRoundTripsAndLocksStructure();
 };
 
@@ -883,6 +885,152 @@ void TestPartitionPage::loadLayoutRoundTripsAndLocksStructure()
     QCOMPARE(moved.partitions.at(1).size, 0x3C000u);
     QCOMPARE(moved.activeImage, QStringLiteral("OTA_A"));
     QVERIFY(page.isComplete());
+}
+
+// A11：分区之间有缝隙时，边界也不能拖过邻居（旧版只在"粘住"时取邻居边界，
+// 缝隙场景退回全域 → 松手前 UI 上就出现重叠区）。修复后拖动中直接钳住，
+// liveBlocks 恒满足"互不重叠 + 在代码区内"。
+void TestPartitionPage::dragAcrossGapClampsToNeighborBoundary()
+{
+    PartitionPage page;
+    const DeviceDescriptor dev = f103ze();
+    page.setDevice(&dev);
+
+    PartitionLayout layout;
+    layout.activeImage = QStringLiteral("OTA_A");
+    const auto mk = [](const char *name, PartitionKind kind, quint32 start, quint32 size) {
+        McuPack::Domain::MemoryPartition p;
+        p.name = QLatin1String(name);
+        p.kind = kind;
+        p.start = start;
+        p.size = size;
+        return p;
+    };
+    // BOOT 与 OTA_A 之间留 0x8000 缝隙
+    layout.partitions << mk("BOOT", PartitionKind::Boot, 0x08000000u, 0x8000u)
+                      << mk("OTA_A", PartitionKind::App, 0x08010000u, 0x30000u)
+                      << mk("PARAM", PartitionKind::Param, 0x0807C000u, 0x4000u);
+    page.loadLayout(layout, 64 * 1024, true);
+
+    page.resize(800, 400);
+    page.show();
+    QTest::qWait(100);
+
+    auto *bar = page.findChild<PartitionBar *>(QStringLiteral("partitionBar"));
+    QVERIFY(bar);
+    const int w = bar->width() - 16;
+    const quint32 base = 0x08000000u;
+    const quint32 total = 0x80000u;
+    auto xForAddr = [w, base, total](quint32 addr) {
+        return 8 + int(quint64(addr - base) * quint64(w) / total);
+    };
+
+    // 把 OTA_A 起点拖进 BOOT 内部（跨过整条缝隙）：钳到 BOOT.start + kMinSize
+    QTest::mousePress(bar, Qt::LeftButton, Qt::NoModifier,
+                      QPoint(xForAddr(0x08010000u), bar->height() / 2));
+    QTest::mouseMove(bar, QPoint(xForAddr(0x08001000u), bar->height() / 2));
+    const auto live = bar->liveBlocks();
+    QVERIFY(live.size() == 3);
+    for (int i = 1; i < live.size(); ++i)
+        QVERIFY(live.at(i - 1).start + live.at(i - 1).size <= live.at(i).start);
+    QVERIFY(live.at(1).start >= base + 1024u);       // 至少给 BOOT 留 kMinSize
+    QVERIFY(live.at(1).start < 0x08010000u);         // 越过缝隙后钳在邻居边界
+    QCOMPARE(live.at(1).start & ~1023u, live.at(1).start);   // 1KB 对齐保持
+    QTest::mouseRelease(bar, Qt::LeftButton, Qt::NoModifier,
+                        QPoint(xForAddr(0x08001000u), bar->height() / 2));
+
+    // 松手回写表格：同样的几何共识——BOOT 缩到边界，无重叠
+    // （不钉精确值：QTest 坐标往返有 ±1px 粒度，钳制语义用一致性断言验）
+    const auto after = page.partitionLayout();
+    QCOMPARE(after.partitions.size(), 3);
+    QVERIFY(after.partitions.at(0).start + after.partitions.at(0).size
+            <= after.partitions.at(1).start);
+    QVERIFY(after.partitions.at(1).start + after.partitions.at(1).size
+            <= after.partitions.at(2).start);
+    QVERIFY(after.partitions.at(1).start >= base + PartitionBar::kMinSize);
+    QVERIFY(after.partitions.at(1).start < 0x08010000u);   // 跨过缝隙被钳住
+    QCOMPARE(after.partitions.at(1).start % 1024u, 0u);    // 1KB 对齐保持
+    QCOMPARE(after.partitions.at(0).start, base);
+    QCOMPARE(after.partitions.at(0).size, after.partitions.at(1).start - base);  // BOOT 缩到边界
+}
+
+// A11（确定性版，免 QTest 坐标往返）：直接调 applyEdgeMove 验缝隙几何共识——
+// 吃进邻居 → 邻居缩到边界；缝隙内自由拖动 → 邻居不动
+void TestPartitionPage::edgeMoveAcrossGapGeometricConsensus()
+{
+    const auto mk = [](const char *name, PartitionKind kind, quint32 start, quint32 size) {
+        McuPack::Domain::MemoryPartition p;
+        p.name = QLatin1String(name);
+        p.kind = kind;
+        p.start = start;
+        p.size = size;
+        return p;
+    };
+    const auto fill = [&mk](PartitionLayout &layout) {
+        layout.activeImage = QStringLiteral("OTA_A");
+        layout.partitions << mk("BOOT", PartitionKind::Boot, 0x08000000u, 0x8000u)
+                          << mk("OTA_A", PartitionKind::App, 0x08010000u, 0x30000u)
+                          << mk("PARAM", PartitionKind::Param, 0x0807C000u, 0x4000u);
+    };
+
+    // 起点边界吃进 BOOT（跨过 0x8000 缝隙）：OTA_A 钳到指定地址，BOOT 缩到边界
+    {
+        PartitionPage page;
+        const DeviceDescriptor dev = f103ze();
+        page.setDevice(&dev);
+        PartitionLayout layout;
+        fill(layout);
+        page.loadLayout(layout, 64 * 1024, true);
+        page.applyEdgeMove(1, true, 0x08001000u);
+        const auto moved = page.partitionLayout();
+        QCOMPARE(moved.partitions.at(1).start, 0x08001000u);
+        QCOMPARE(moved.partitions.at(0).start, 0x08000000u);
+        QCOMPARE(moved.partitions.at(0).size, 0x1000u);
+        // PARAM 紧贴 OTA_A 新终点（relayoutFrom 的 v2.66 定盘：被编辑行起
+        // 向后逐行紧贴重排），不再停在旧缝隙处
+        QCOMPARE(moved.partitions.at(2).start, 0x08040000u);
+    }
+
+    // 起点边界只在缝隙内移动（addr > BOOT end）：BOOT 不缩（邻居未被吃进）；
+    // relayoutFrom 的 v2.66 定盘随后把 OTA_A 紧贴 BOOT 终点（缝隙闭合，
+    // 与"被编辑行起逐行紧贴重排"同一口径）
+    {
+        PartitionPage page;
+        const DeviceDescriptor dev = f103ze();
+        page.setDevice(&dev);
+        PartitionLayout layout;
+        fill(layout);
+        page.loadLayout(layout, 64 * 1024, true);
+        page.applyEdgeMove(1, true, 0x08009000u);
+        const auto moved = page.partitionLayout();
+        QCOMPARE(moved.partitions.at(1).start, 0x08008000u);
+        QCOMPARE(moved.partitions.at(0).start, 0x08000000u);
+        QCOMPARE(moved.partitions.at(0).size, 0x8000u);        // BOOT 不动
+        // OTA_A 容量 = 旧终点 − 拖到的缝隙内地址（0x37000 = 220KB），
+        // 紧贴 BOOT 终点后 PARAM 落 0x0803F000
+        QCOMPARE(moved.partitions.at(1).size, 0x37000u);
+        QCOMPARE(moved.partitions.at(2).start, 0x0803F000u);   // PARAM 紧贴
+    }
+
+    // 终点边界吃进 PARAM：hi 钳在 PARAM.end - kMinSize，PARAM 至少剩 1KB。
+    // relayout 随后把 OTA_A 起点贴回 BOOT 终点（前移 0x8000），终点整体落
+    // 0x0807C000，PARAM 紧贴其后剩 1KB——钳制语义（邻居保底）保持
+    {
+        PartitionPage page;
+        const DeviceDescriptor dev = f103ze();
+        page.setDevice(&dev);
+        PartitionLayout layout;
+        fill(layout);
+        page.loadLayout(layout, 64 * 1024, true);
+        page.applyEdgeMove(1, false, 0x08080000u);
+        const auto moved = page.partitionLayout();
+        // 推演链：hi 钳 0x0807FC00 → OTA_A 容量 447KB（0x6FC00）→ relayout
+        // 把起点贴回 BOOT 终点 0x08008000 → 终点 0x08077C00 → PARAM 紧贴剩 1KB
+        QCOMPARE(moved.partitions.at(1).start, 0x08008000u);
+        QCOMPARE(moved.partitions.at(1).size, 0x6FC00u);
+        QCOMPARE(moved.partitions.at(2).start, 0x08077C00u);
+        QCOMPARE(moved.partitions.at(2).size, PartitionBar::kMinSize);
+    }
 }
 
 int main(int argc, char *argv[])

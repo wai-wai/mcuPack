@@ -72,13 +72,22 @@ QStringList buildPyocdFlashArguments(const QString &targetName, const QString &p
                                      const QString &probeUid, const QString &binPath,
                                      quint32 address);
 
+// ── A6：烧录命令里的路径字面量（评审 A6：含空格即失败）─────────────────────────
+// OpenOCD 的 -c 参数是一条 Tcl 命令，路径必须包成花括号字面量（空格不切词、
+// $/[ 不展开）；Tcl 花括号字面量表达不了裸 { }，出现即报错不静默烧错。
+// J-Link Commander 脚本的 loadfile/verifybin 用双引号包路径；内嵌引号报错。
+QString tclBracedLiteral(const QString &value, QString *error);
+QString jlinkQuotedLiteral(const QString &value, QString *error);
+
 // error 非空时返回空列表（器件家族/探针类型认不出，不拼一条必失败的命令行）
 QStringList buildOpenocdFlashArguments(const QString &deviceName, const QString &probeKind,
                                        const QString &probeUid, const QString &binPath,
                                        quint32 address, QString *error = nullptr);
 
 // J-Link commander 脚本行（调用方落成临时命令文件再交给 buildJlinkCommanderArguments）
-QStringList buildJlinkFlashCommands(const QString &binPath, quint32 address);
+// error 非空时返回空列表（路径含引号/花括号等无法安全落进脚本）
+QStringList buildJlinkFlashCommands(const QString &binPath, quint32 address,
+                                    QString *error = nullptr);
 QStringList buildJlinkCommanderArguments(const QString &deviceName, const QString &commandFile);
 
 // J-Link commander 可执行文件名（JLinkGDBServerCL 的兄弟：JLink.exe / JLinkExe）

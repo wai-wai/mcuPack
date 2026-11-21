@@ -383,6 +383,44 @@ QStringList buildPyocdFlashArguments(const QString &targetName, const QString &p
     return args;
 }
 
+// A6：Tcl 花括号字面量——{内容} 里空格不切词、$ 与 [ 不展开；裸 } 在花括号内
+// 无法表示（平衡花括号只算嵌套），{ 同理会被当嵌套起点。含这两个字符或换行
+// 一律报错：烧录地址错了是真写到 flash，宁可失败不能静默。
+QString tclBracedLiteral(const QString &value, QString *error)
+{
+    if (value.isEmpty()) {
+        if (error)
+            *error = Tr::tr("路径为空，无法拼进 OpenOCD 命令");
+        return {};
+    }
+    if (value.contains(QLatin1Char('{')) || value.contains(QLatin1Char('}'))
+        || value.contains(QLatin1Char('\n'))) {
+        if (error)
+            *error = Tr::tr("路径含 { } 或换行，无法安全写进 OpenOCD 命令（Tcl 花括号字面量限制）：%1")
+                         .arg(value);
+        return {};
+    }
+    return QStringLiteral("{%1}").arg(value);
+}
+
+// A6：J-Link Commander 脚本 loadfile/verifybin 的路径双引号字面量；内嵌双引号
+// 会提前闭合字面量（引号后尾巴会被当命令解析），出现即报错。
+QString jlinkQuotedLiteral(const QString &value, QString *error)
+{
+    if (value.isEmpty()) {
+        if (error)
+            *error = Tr::tr("路径为空，无法拼进 J-Link commander 脚本");
+        return {};
+    }
+    if (value.contains(QLatin1Char('"')) || value.contains(QLatin1Char('\n'))) {
+        if (error)
+            *error = Tr::tr("路径含双引号或换行，无法安全写进 J-Link commander 脚本：%1")
+                         .arg(value);
+        return {};
+    }
+    return QStringLiteral("\"%1\"").arg(value);
+}
+
 QStringList buildOpenocdFlashArguments(const QString &deviceName, const QString &probeKind,
                                        const QString &probeUid, const QString &binPath,
                                        quint32 address, QString *error)
@@ -400,24 +438,36 @@ QStringList buildOpenocdFlashArguments(const QString &deviceName, const QString 
     if (target.isEmpty())
         return fail(Tr::tr("%1认不出的器件家族（%2），没有对应的 OpenOCD target 配置")
                         .arg(Domain::errorTag(QStringLiteral("MCU-E031")), deviceName));
+    // A6：-c 的内容是整条 Tcl 命令，路径/序列号裸拼会被空格切词、被 $/[ 展开
+    const QString bin = tclBracedLiteral(binPath, error);
+    if (bin.isEmpty())
+        return fail(*error);
     const QString addr = QStringLiteral("0x%1").arg(address, 8, 16, QLatin1Char('0'));
     QStringList args{QStringLiteral("-f"), iface};
-    if (!probeUid.isEmpty())
-        args << QStringLiteral("-c") << QStringLiteral("adapter serial %1").arg(probeUid);
+    if (!probeUid.isEmpty()) {
+        QString uidError;
+        const QString uid = tclBracedLiteral(probeUid, &uidError);
+        if (uid.isEmpty())
+            return fail(Tr::tr("探针序列号无法写进 OpenOCD 命令：%1").arg(uidError));
+        args << QStringLiteral("-c") << QStringLiteral("adapter serial %1").arg(uid);
+    }
     args << QStringLiteral("-f") << target
          << QStringLiteral("-c") << QStringLiteral("init")
          << QStringLiteral("-c") << QStringLiteral("reset halt")
-         << QStringLiteral("-c") << QStringLiteral("flash write_image erase %1 %2").arg(binPath, addr)
-         << QStringLiteral("-c") << QStringLiteral("verify_image %1 %2").arg(binPath, addr)
+         << QStringLiteral("-c") << QStringLiteral("flash write_image erase %1 %2").arg(bin, addr)
+         << QStringLiteral("-c") << QStringLiteral("verify_image %1 %2").arg(bin, addr)
          << QStringLiteral("-c") << QStringLiteral("shutdown");
     return args;
 }
 
-QStringList buildJlinkFlashCommands(const QString &binPath, quint32 address)
+QStringList buildJlinkFlashCommands(const QString &binPath, quint32 address, QString *error)
 {
+    const QString bin = jlinkQuotedLiteral(binPath, error);
+    if (bin.isEmpty())
+        return {};
     const QString addr = QStringLiteral("0x%1").arg(address, 8, 16, QLatin1Char('0'));
-    return {QStringLiteral("loadfile %1,%2").arg(binPath, addr),
-            QStringLiteral("verifybin %1,%2").arg(binPath, addr),
+    return {QStringLiteral("loadfile %1,%2").arg(bin, addr),
+            QStringLiteral("verifybin %1,%2").arg(bin, addr),
             QStringLiteral("exit")};
 }
 

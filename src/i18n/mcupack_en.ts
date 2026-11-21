@@ -844,7 +844,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/debug_toolbar.cpp" line="304" />
+            <location filename="../ide/debug_toolbar.cpp" line="341" />
             <source>工具条还原：geo=%1 结果=%2 pos=%3,%4</source>
             <translation>Toolbar restore: geo=%1 result=%2 pos=%3,%4</translation>
         </message>
@@ -852,7 +852,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/debug_toolbar.cpp" line="311" />
+            <location filename="../ide/debug_toolbar.cpp" line="348" />
             <source>McuPack：调试工具条已还原上次位置</source>
             <translation>McuPack: debug toolbar restored to last position</translation>
         </message>
@@ -860,7 +860,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/debug_toolbar.cpp" line="316" />
+            <location filename="../ide/debug_toolbar.cpp" line="353" />
             <source>McuPack：调试工具条上次位置还原失败，已用默认位置</source>
             <translation>McuPack: failed to restore the debug toolbar last position; default used</translation>
         </message>
@@ -1449,7 +1449,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="397" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="435" />
             <source>%1认不出的探针类型（%2），无法选 OpenOCD interface 配置</source>
             <translation>%1Unrecognized probe type (%2); cannot pick an OpenOCD interface config</translation>
         </message>
@@ -1457,7 +1457,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="401" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="439" />
             <source>%1认不出的器件家族（%2），没有对应的 OpenOCD target 配置</source>
             <translation>%1Unrecognized device family (%2); no matching OpenOCD target config</translation>
         </message>
@@ -1465,7 +1465,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="472" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="522" />
             <source>%1没找到调试服务器可执行文件（%2）</source>
             <translation>%1Debug server executable not found (%2)</translation>
         </message>
@@ -1473,7 +1473,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="479" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="529" />
             <source>器件名为空，无法推导调试目标（mcu_project.json 的 device.name）</source>
             <translation>Device name is empty; cannot derive the debug target (device.name in mcu_project.json)</translation>
         </message>
@@ -1481,7 +1481,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="502" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="552" />
             <source>看门狗冻结：pyOCD 侧要靠 target 的 SVD/device 描述，本版未接线</source>
             <translation>Watchdog freeze: on the pyOCD side this needs the target SVD/device description; not wired up in this version</translation>
         </message>
@@ -1489,7 +1489,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="513" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="563" />
             <source>J-Link 不认 .pack：flash 算法走 SEGGER 自家库</source>
             <translation>J-Link does not read .pack files: flash algorithms come from the SEGGER library</translation>
         </message>
@@ -1497,7 +1497,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="515" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="565" />
             <source>J-Link GDB Server 没有 --connect 等价参数，连接模式 %1 仅对 pyOCD 生效</source>
             <translation>J-Link GDB Server has no --connect equivalent; connect mode %1 only applies to pyOCD</translation>
         </message>
@@ -1505,7 +1505,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="524" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="574" />
             <source>OpenOCD 认不出探针类型 "%1"（可用：cmsis-dap / stlink / jlink）</source>
             <translation>OpenOCD does not recognize probe type "%1" (available: cmsis-dap / stlink / jlink)</translation>
         </message>
@@ -1513,7 +1513,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="530" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="580" />
             <source>%1OpenOCD 暂不支持器件 "%2"（家族→target cfg 映射没有这条）</source>
             <translation>%1OpenOCD does not support device "%2" yet (no family→target cfg mapping for it)</translation>
         </message>
@@ -1521,7 +1521,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="544" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="594" />
             <source>OpenOCD 不吃 .pack：target cfg 按器件家族映射（%1）</source>
             <translation>OpenOCD does not consume .pack files: target cfg mapped from the device family (%1)</translation>
         </message>
@@ -1529,7 +1529,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="547" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="597" />
             <source>OpenOCD 没有 pyOCD --connect 等价参数，连接模式 %1 仅对 pyOCD 生效</source>
             <translation>OpenOCD has no pyOCD --connect equivalent; connect mode %1 only applies to pyOCD</translation>
         </message>
@@ -1537,7 +1537,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="775" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="825" />
             <source>调试服务器参数不完整</source>
             <translation>Debug server parameters incomplete</translation>
         </message>
@@ -1545,7 +1545,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="793" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="843" />
             <source>%1端口 %2 被占用，自定义命令行里无法替换端口；请换一个 --port 再试</source>
             <translation>%1Port %2 is occupied and cannot be replaced inside a custom command line; pick another --port and retry</translation>
         </message>
@@ -1553,7 +1553,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="811" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="861" />
             <source>GDB 端口 %1 被占用，顺延到 %2</source>
             <translation>GDB port %1 occupied, falling back to %2</translation>
         </message>
@@ -1561,7 +1561,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="834" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="884" />
             <source>%1调试服务器启动失败：%2</source>
             <translation>%1Failed to start the debug server: %2</translation>
         </message>
@@ -1569,7 +1569,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="844" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="894" />
             <source>%1调试服务器异常退出</source>
             <translation>%1Debug server exited abnormally</translation>
         </message>
@@ -1577,7 +1577,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="846" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="896" />
             <source>%1调试服务器退出（code %2）</source>
             <translation>%1Debug server exited (code %2)</translation>
         </message>
@@ -1585,7 +1585,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="858" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="908" />
             <source>%1调试服务器没能启动</source>
             <translation>%1Debug server did not start</translation>
         </message>
@@ -1593,7 +1593,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="869" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="919" />
             <source>%1调试服务器 %2 ms 内没有报 listening 端口</source>
             <translation>%1Debug server reported no listening port within %2 ms</translation>
         </message>
@@ -2770,7 +2770,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="943" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="993" />
             <source>[log] 调试服务器输出不是 UTF-8，本会话按本地代码页解码</source>
             <translation>[log] Debug server output is not UTF-8; decoding with the local code page for this session</translation>
         </message>
@@ -5224,7 +5224,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/debug_toolbar.cpp" line="237" />
+            <location filename="../ide/debug_toolbar.cpp" line="259" />
             <source>%1窗口（显示/隐藏；关掉后点这里找回）</source>
             <translation>%1 window (show/hide; click here to reopen after closing)</translation>
         </message>
@@ -5232,7 +5232,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/debug_toolbar.cpp" line="253" />
+            <location filename="../ide/debug_toolbar.cpp" line="275" />
             <source>十六进制/十进制显示切换（作用于局部变量与观察窗口的值）</source>
             <translation>Hex/decimal value toggle (applies to Locals and Watch windows)</translation>
         </message>
@@ -5240,7 +5240,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/debug_toolbar.cpp" line="263" />
+            <location filename="../ide/debug_toolbar.cpp" line="285" />
             <source>外设寄存器面板（显示/隐藏；勾选外设即挂进观察）</source>
             <translation>Peripheral register panel (show/hide; checking a peripheral attaches it to Watch)</translation>
         </message>
@@ -5262,9 +5262,49 @@ Review before sending (sensitive settings are redacted).</translation>
         </message>
     </context>
     <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="393" />
+            <source>路径为空，无法拼进 OpenOCD 命令</source>
+            <translation>Path is empty; cannot build the OpenOCD command.</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="399" />
+            <source>路径含 { } 或换行，无法安全写进 OpenOCD 命令（Tcl 花括号字面量限制）：%1</source>
+            <translation>Path contains { }, or a newline, and cannot be safely written into the OpenOCD command (Tcl braced-literal limit): %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="412" />
+            <source>路径为空，无法拼进 J-Link commander 脚本</source>
+            <translation>Path is empty; cannot build the J-Link commander script.</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="417" />
+            <source>路径含双引号或换行，无法安全写进 J-Link commander 脚本：%1</source>
+            <translation>Path contains a double quote or newline and cannot be safely written into the J-Link commander script: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="451" />
+            <source>探针序列号无法写进 OpenOCD 命令：%1</source>
+            <translation>Probe serial cannot be written into the OpenOCD command: %1</translation>
+        </message>
+    </context>
+    <context>
         <name>McuPack::Ide::DebugFloatingToolbar</name>
         <message>
-            <location filename="../ide/debug_toolbar.cpp" line="198" />
+            <location filename="../ide/debug_toolbar.cpp" line="199" />
             <source>MCU 调试工具条</source>
             <translation>MCU Debug Toolbar</translation>
         </message>
