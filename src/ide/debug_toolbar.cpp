@@ -23,6 +23,7 @@
 #include <QHBoxLayout>
 #include <QMouseEvent>
 #include <QMoveEvent>
+#include <QPaintEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPolygonF>
@@ -84,11 +85,11 @@ const ViewEntry kViews[] = {
     {"registers", "寄存器",   Glyph::Registers},
 };
 
-// 单色线条图标（逻辑 24x24，2x 抗锯齿）：颜色跟当前主题文字色走，
+// 单色线条图标（逻辑 24x24 矢量重绘，px 为位图边长）：颜色跟当前主题文字色走，
 // 悬停 tooltip 已有中文，按钮本身只出图标
-QIcon makeGlyphIcon(Glyph glyph)
+QIcon makeGlyphIcon(Glyph glyph, int px = 56)
 {
-    QPixmap pm(48, 48);
+    QPixmap pm(px, px);
     pm.fill(Qt::transparent);
     QPainter p(&pm);
     p.setRenderHint(QPainter::Antialiasing);
@@ -97,7 +98,7 @@ QIcon makeGlyphIcon(Glyph glyph)
     pen.setCapStyle(Qt::RoundCap);
     pen.setJoinStyle(Qt::RoundJoin);
     p.setPen(pen);
-    p.scale(2, 2);   // 之后按 24x24 逻辑坐标画
+    p.scale(px / 24.0, px / 24.0);   // 之后按 24x24 逻辑坐标画
 
     const auto chipFrame = [&] {
         p.drawRect(QRectF(7, 7, 10, 10));
@@ -202,18 +203,32 @@ public:
         // 工具条永远不激活（ShowWithoutActivating），不开这个属性悬停事件
         // 根本到不了 TipToolButton（v2.99 实测：提示全不显示）
         setAttribute(Qt::WA_AlwaysShowToolTips, true);
+        // v2.100 美化：半透明圆角面板（paintEvent 自绘），按钮加大、悬停/勾选高亮
+        setAttribute(Qt::WA_TranslucentBackground, true);
         // 无边框：没有标题条（也就没有 qtcreator 字样），空白处按住即可拖动
         setCursor(Qt::SizeAllCursor);
 
+        const QColor ink = QGuiApplication::palette().color(QPalette::WindowText);
+        const auto rgba = [](const QColor &c, int alpha) {
+            return QStringLiteral("rgba(%1,%2,%3,%4)")
+                .arg(c.red()).arg(c.green()).arg(c.blue()).arg(alpha);
+        };
+        setStyleSheet(QStringLiteral(
+                          "QToolButton { background: transparent; border: none;"
+                          "             border-radius: 8px; padding: 0px; }"
+                          "QToolButton:hover { background: %1; }"
+                          "QToolButton:pressed, QToolButton:checked { background: %2; }")
+                          .arg(rgba(ink, 28), rgba(ink, 55)));
+
         // 两行排布：动作一行、视图一行，宽度减半少遮挡编辑器；
-        // 四周留 4px 边距 + 行间空隙当拖拽区
+        // 四周留边距 + 行间空隙当拖拽区
         auto *rows = new QVBoxLayout(this);
-        rows->setContentsMargins(4, 4, 4, 4);
-        rows->setSpacing(4);
+        rows->setContentsMargins(8, 8, 8, 8);
+        rows->setSpacing(5);
         auto *actionRow = new QHBoxLayout;
-        actionRow->setSpacing(2);
+        actionRow->setSpacing(3);
         auto *viewRow = new QHBoxLayout;
-        viewRow->setSpacing(2);
+        viewRow->setSpacing(3);
         rows->addLayout(actionRow);
         rows->addLayout(viewRow);
 
@@ -227,10 +242,13 @@ public:
                 auto *button = new TipToolButton(QString::fromUtf8(entry.tip), this);
                 button->setDefaultAction(cmd->action());
                 button->setCursor(Qt::ArrowCursor);
-                button->setIconSize(QSize(20, 20));
+                button->setIconSize(QSize(28, 28));
+                button->setFixedSize(QSize(40, 40));
                 if (cmd->action()->icon().isNull()) {
                     button->setToolButtonStyle(Qt::ToolButtonTextOnly);
                     button->setText(QString::fromUtf8(entry.tip));
+                    button->setFixedHeight(40);
+                    button->setMinimumWidth(40);
                 }
                 actionRow->addWidget(button);
             }
@@ -245,7 +263,7 @@ public:
                 continue;
             button->setDefaultAction(action);
             action->setIcon(makeGlyphIcon(view.glyph));
-            button->setIconSize(QSize(20, 20));
+            button->setIconSize(QSize(28, 28));
             button->setToolButtonStyle(Qt::ToolButtonIconOnly);
             button->setCursor(Qt::ArrowCursor);
             viewRow->addWidget(button);
@@ -257,7 +275,7 @@ public:
             Tr::tr("十六进制/十进制显示切换（作用于局部变量与观察窗口的值）"), this);
         hexButton->setDefaultAction(Ide::hexDecValueAction());
         Ide::hexDecValueAction()->setIcon(makeGlyphIcon(Glyph::Hex));
-        hexButton->setIconSize(QSize(20, 20));
+        hexButton->setIconSize(QSize(28, 28));
         hexButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
         hexButton->setCursor(Qt::ArrowCursor);
         viewRow->addWidget(hexButton);
@@ -269,7 +287,7 @@ public:
         if (periphAction) {
             panelButton->setDefaultAction(periphAction);
             periphAction->setIcon(makeGlyphIcon(Glyph::Peripheral));
-            panelButton->setIconSize(QSize(20, 20));
+            panelButton->setIconSize(QSize(28, 28));
             panelButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
             panelButton->setCursor(Qt::ArrowCursor);
             viewRow->addWidget(panelButton);
@@ -278,6 +296,21 @@ public:
     }
 
 protected:
+    // v2.100 美化：半透明圆角面板（配 WA_TranslucentBackground），底色随主题
+    void paintEvent(QPaintEvent *event) override
+    {
+        QWidget::paintEvent(event);
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        QColor bg = palette().color(QPalette::Window);
+        bg.setAlpha(242);
+        QColor border = palette().color(QPalette::WindowText);
+        border.setAlpha(70);
+        p.setPen(QPen(border, 1));
+        p.setBrush(bg);
+        p.drawRoundedRect(rect().adjusted(0, 0, -1, -1), 12, 12);
+    }
+
     // 无边框拖动：按住空白处（边距/行隙/分隔线）即可移动整条工具条
     void mousePressEvent(QMouseEvent *event) override
     {
@@ -349,9 +382,12 @@ private:
 
     static QFrame *makeSeparator()
     {
+        // v2.100：扁平细分隔线（原来 Sunken 立体线在小面板里显脏）
         auto *line = new QFrame;
-        line->setFrameShape(QFrame::VLine);
-        line->setFrameShadow(QFrame::Sunken);
+        line->setFrameShape(QFrame::NoFrame);
+        line->setFixedSize(1, 34);
+        line->setStyleSheet(QStringLiteral(
+            "background: rgba(128,128,128,110); border: none;"));
         return line;
     }
 
