@@ -41,6 +41,7 @@
 #include <QJsonObject>
 #include <QRegularExpression>
 #include <QStringList>
+#include <memory>
 
 namespace McuPack::App {
 
@@ -117,101 +118,170 @@ QString noinitExamplesComment(const QString &extraLinkFlagsStr)
     return out.join(QStringLiteral("\r\n")) + QStringLiteral("\r\n");
 }
 
-} // namespace
+// ---------------------------------------------------------------- M2 render 分相（v2.105）
+//
+// render 原来一个函数 1081 行。按原 `// ---- N.` 的自然分相拆成下面这些自由函数，
+// 跨相共享状态走 RenderCtx；render() 只剩编排。约定：返回 bool 的分相 false =
+// 已写 res.message，编排立即返回；void 分相只产出不失败。分相正文逐字保持原实现。
 
-// render：只算不写。整个编排（校验 → 器件事实 → 渲染 → 元数据）产出
-// （相对路径 + 内容）清单，一个字节都不落盘 —— 覆盖与否是调用方的决定：
-// CLI 在 generate 里拦非空目录，IDE 向导把清单交给 Qt Creator 的覆盖对话框逐文件问。
-ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationRequest &req)
+struct RenderCtx
 {
-    RenderedProject res;
+    explicit RenderCtx(const GenerationRequest &r, ProjectGenerator::RenderedProject &rr)
+        : req(r), res(rr) {}
+
+    const GenerationRequest &req;
+    ProjectGenerator::RenderedProject &res;
+    std::unique_ptr<Infra::PackArchive> pack;
+    Domain::DeviceIndex deviceIndex;
+    QString packPath;
+    TemplateSpec spec;
+    const Domain::DeviceDescriptor *dev = nullptr;
+    FamilyTraits family;
+    QString headerName;
+    QString regDeviceHeader;
+    const Domain::ICoreProfile *coreProfile = nullptr;
+    QString coreCpu;
+    QString projectName;
+    QVector<QString> vectors;
+    int peripheralCount = 0;
+    bool vectorsFromHeader = false;
+    quint32 ramSizeOverride = 0;
+    bool useRam2 = false;
+    QString ld;
+    QString ldName;
+    Domain::ToolchainProfile tcProfile;
+    const Infra::ToolchainReport *tcReport = nullptr;
+    bool useNano = true;
+    bool useNosys = true;
+    QStringList defines;
+    QStringList safeUserDefines;
+    QStringList safeUserIncludeDirs;
+    QString warnLevel;
+    bool useCubeHeader = false;
+    QString runtimeHeader;
+    QStringList extraSources;
+    QStringList extraIncludeDirs;
+    QVector<Infra::TextFile> vendorFiles;
+    bool bootActive = false;
+    bool multiTarget = false;
+    QStringList bootExtraSources;
+    QVector<Infra::TextFile> files;
+};
+
+// ---------------------------------------------------------------- 分相 0/1：请求预检 + 读 pack + 器件事实（M2 render 拆分）
+static bool openPackResolveDevice(RenderCtx &c)
+{
+    const GenerationRequest &req = c.req;
+    auto &res = c.res;
 
     if (req.packPath.isEmpty() || !QFileInfo::exists(req.packPath)) {
         res.message = Tr::tr("pack 不存在：%1").arg(req.packPath);
-        return res;
+        return false;
     }
     // 落盘的 packPath 必须是绝对路径：mcu_project.json 的 --pack 消费端（pyOCD CLI/
     // IDE Run 配置）按各自 cwd 解析相对路径，相对路径已在 CLI 冒烟里真实踩坑。
-    const QString packPath = QFileInfo(req.packPath).absoluteFilePath();
+    c.packPath = QFileInfo(req.packPath).absoluteFilePath();
+    const QString &packPath = c.packPath;
     if (req.outputDir.isEmpty()) {
         res.message = Tr::tr("未指定输出目录");
-        return res;
+        return false;
     }
-    TemplateSpec spec;
+    TemplateSpec &spec = c.spec;
     if (!TemplateCatalog::find(req.kind, &spec)) {
         res.message = Tr::tr("未知模板");
-        return res;
+        return false;
     }
     if (!spec.implemented) {
         res.message = Tr::tr("%1 模板本期未实现：%2").arg(spec.displayName, spec.implementedNote);
-        return res;
+        return false;
     }
 
     // ---- 1. 读 pack → 器件事实 ----
-    Infra::PackArchive pack(packPath);
+    c.pack = std::make_unique<Infra::PackArchive>(packPath);
+    Infra::PackArchive &pack = *c.pack;
     if (!pack.isOpen()) {
         res.message = Tr::tr("打不开 pack：%1").arg(pack.errorString());
-        return res;
+        return false;
     }
     const QString pdscEntry = pack.findPdsc();
     if (pdscEntry.isEmpty()) {
         res.message = Tr::tr("pack 里没有 .pdsc：%1").arg(packPath);
-        return res;
+        return false;
     }
     QString parseError;
-    const Domain::DeviceIndex idx = Domain::PdscReader::parse(pack.read(pdscEntry), &parseError);
+    c.deviceIndex = Domain::PdscReader::parse(pack.read(pdscEntry), &parseError);
+    const Domain::DeviceIndex &idx = c.deviceIndex;
     if (idx.count() == 0) {
         res.message = parseError.isEmpty()
             ? Tr::tr("该 pack 不含器件描述（驱动/中间件包），无法生成工程")   // v2.53 人话
             : Tr::tr("pdsc 解析失败：%1").arg(parseError);
-        return res;
+        return false;
     }
     const ResolvedDevice resolved = DeviceResolver::resolve(idx, req.deviceName);
     if (!resolved.device) {
         res.message = Tr::tr("pack 里没有器件 %1（已按器件名/订购型号/前缀三级匹配）")
                           .arg(req.deviceName);
-        return res;
+        return false;
     }
     const Domain::DeviceDescriptor *dev = resolved.device;
+    c.dev = dev;
     res.device = dev->name;
     if (resolved.strategy.startsWith(QLatin1String("order-code")))
         res.warnings << Tr::tr("订购型号 %1 按前缀匹配到器件 %2")
                             .arg(req.deviceName, dev->name);
 
     // ---- 1.5 适配与资产门槛（审核问题 6/8）：能解析 ≠ 能生成、更 ≠ 编得过 ----
-    const QString headerName = QFileInfo(dev->compileHeader).fileName();
+    c.headerName = QFileInfo(dev->compileHeader).fileName();
+    const QString &headerName = c.headerName;
     // M66：器件定了才推得出家族（SPL 对 F4 的拒绝、资产路径、conf 头名都按它走）
-    const FamilyTraits family = familyTraitsFor(dev->name);
+    c.family = familyTraitsFor(dev->name);
+    const FamilyTraits &family = c.family;
     // v2.74：REG 设备头重定向（FamilyTraits.regDeviceHeader）——pdsc 的头是分发头
     // 却 include 了 pack 里不存在的部件（Air001：air001xx.h → air001xx_hal.h 不随
     // DFP 发布）时，REG/SPL 的 main include、向量抽取、拷贝匹配统一换到真正的
     // CMSIS 设备头（air001_dev.h）。空 = 不重定向，用 pdsc 原名。
-    const QString regDeviceHeader = family.regDeviceHeader.isEmpty()
+    c.regDeviceHeader = family.regDeviceHeader.isEmpty()
         ? headerName
         : family.regDeviceHeader;
+    const QString &regDeviceHeader = c.regDeviceHeader;
+    return true;
+}
+
+// ---------------------------------------------------------------- 分相 1.5：适配与资产门槛（审核问题 6/8）
+static bool checkAdaptationGates(RenderCtx &c)
+{
+    const GenerationRequest &req = c.req;
+    auto &res = c.res;
+    const Domain::DeviceDescriptor *dev = c.dev;
+    TemplateSpec &spec = c.spec;
+    const FamilyTraits &family = c.family;
+    const QString &headerName = c.headerName;
+    Infra::PackArchive &pack = *c.pack;
     if (!TemplateCatalog::find(req.kind, &spec, family.key)) {
         res.message = Tr::tr("未知模板");
-        return res;
+        return false;
     }
     if (!spec.implemented) {
         res.message = Tr::tr("%1 模板不支持该器件：%2").arg(spec.displayName, spec.implementedNote);
-        return res;
+        return false;
     }
     const QString supportError = TemplateCatalog::deviceSupportError(spec, *dev);
     if (!supportError.isEmpty()) {
         res.message = supportError;
-        return res;
+        return false;
     }
     // M58：系列特定知识（时钟树/GPIO/串口/内核头）都问档案要，生成器自己不做型号判断。
     // 门槛已过 ⇒ 必有匹配档案；这里再取一次供渲染用（注册表是无状态策略对象，开销可忽略）。
-    const Domain::ICoreProfile *coreProfile = Domain::CoreProfileCatalog::forDevice(*dev);
+    c.coreProfile = Domain::CoreProfileCatalog::forDevice(*dev);
+    const Domain::ICoreProfile *coreProfile = c.coreProfile;
     if (!coreProfile) {
         res.message = Tr::tr("器件 %1 没有匹配的内核档案，无法生成").arg(dev->name);
-        return res;
+        return false;
     }
     // 内核开关以档案为准（M58）：req.cpu/device 的 Pname 只是提示，F4 pack 不写
     // Pname，沿用请求默认值会把 cortex-m4 生成成 cortex-m3 的 preset。
-    const QString coreCpu = coreProfile->processor().cpu;
+    c.coreCpu = coreProfile->processor().cpu;
+    const QString &coreCpu = c.coreCpu;
     const QStringList missing =
         TemplateCatalog::missingAssets(spec, *dev, pack.filePaths(), req.cubeDir);
     if (!missing.isEmpty()) {
@@ -219,7 +289,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
                           .arg(Domain::errorTag(QStringLiteral("MCU-E004")),
                                spec.displayName,
                                missing.join(QStringLiteral("\n  - ")));
-        return res;
+        return false;
     }
     // 边界校验（审核问题 10）：pack 与请求里的字符串会原样进 CMake / C 源码，
     // 引号、分号这类字符会把生成代码变成另一段语义——宁可不生成。
@@ -228,36 +298,49 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
             QStringLiteral("^[A-Za-z0-9_][A-Za-z0-9_.+=-]*$"));
         if (!defineAllowed.match(define).hasMatch()) {
             res.message = Tr::tr("pdsc 的 compile define 含非法字符，拒绝生成：%1").arg(define);
-            return res;
+            return false;
         }
     }
     if (!headerName.isEmpty()
         && !QRegularExpression(QStringLiteral("^[A-Za-z0-9_.+-]+$")).match(headerName).hasMatch()) {
         res.message = Tr::tr("设备头文件名含非法字符，拒绝生成：%1").arg(headerName);
-        return res;
+        return false;
     }
     const QString gpioPorts = coreProfile->gpioPortRange();
     if (!req.ledPort.isEmpty() && req.ledPort != QLatin1String("-")
         && (req.ledPort.size() != 1 || !gpioPorts.contains(req.ledPort.toUpper()))) {
         res.message = Tr::tr("ledPort 只支持 %1（当前内核档案的 GPIO），留空或“-”表示不点灯；当前：%2")
                           .arg(gpioPorts, req.ledPort);
-        return res;
+        return false;
     }
     if (req.ledPin < 0 || req.ledPin > 15) {
         res.message = Tr::tr("ledPin 必须在 0~15（当前：%1）").arg(req.ledPin);
-        return res;
+        return false;
     }
 
-    const QString projectName =
+    c.projectName =
         req.projectName.isEmpty() ? dev->name.toLower() : req.projectName;
+    const QString &projectName = c.projectName;
     res.projectName = projectName;
     if (!validProjectName(projectName)) {
         res.message = Tr::tr("非法工程名：%1。只允许英文字母、数字、下划线、连字符和点，"
                                      "不能以点开头或结尾，也不能使用系统保留名。")
                           .arg(projectName);
-        return res;
+        return false;
     }
+    return true;
+}
 
+// ---------------------------------------------------------------- 分相 2/3：内核头 + 中断向量（设备头 IRQn_Type 优先，SVD 兜底，审核问题 11）
+static void buildVectors(RenderCtx &c)
+{
+    const GenerationRequest &req = c.req;
+    auto &res = c.res;
+    Infra::PackArchive &pack = *c.pack;
+    const Domain::DeviceDescriptor *dev = c.dev;
+    const QString &headerName = c.headerName;
+    const QString &regDeviceHeader = c.regDeviceHeader;
+    const Domain::ICoreProfile *coreProfile = c.coreProfile;
     // ---- 2. 内核/头文件 ----
     res.coreHeader = coreProfile->coreHeader();
 
@@ -265,9 +348,9 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
     // SVD 的 <interrupt> 名只是相近不保证同名（F1 高密度 TIM1_UP_IRQn 的 SVD
     // 名是 TIM1_UP_TIM10），弱符号对不上用户手写的 ISR。设备头的枚举才是
     // 编译器实际看到的符号来源，所以先读设备头；读不到再退回 SVD 并告警。
-    QVector<QString> vectors;
-    int peripheralCount = 0;
-    bool vectorsFromHeader = false;
+    QVector<QString> &vectors = c.vectors;
+    int &peripheralCount = c.peripheralCount;
+    bool &vectorsFromHeader = c.vectorsFromHeader;
     if (!dev->compileHeader.isEmpty()) {
         QString headerEntry;
         const QStringList packEntries = pack.filePaths();
@@ -339,12 +422,22 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
         }
     }
     res.interruptCount = peripheralCount;
+}
 
+// ---------------------------------------------------------------- 分相 4：链接脚本（分区布局非空时按分区生成，先过域层校验）
+static bool buildLinkPlan(RenderCtx &c)
+{
+    const GenerationRequest &req = c.req;
+    auto &res = c.res;
+    const Domain::DeviceDescriptor *dev = c.dev;
+    const QString &projectName = c.projectName;
     // ---- 4. 链接脚本（分区布局非空时按分区生成，先过域层校验）----
     // v2.48 M64-④⑤：RAM 覆写（只允许缩，放大忽略并记 warning）与 IRAM2 勾选
     //（器件没有第二块 RAM 时忽略并记 warning）。
-    quint32 ramSizeOverride = req.ramSizeOverride;
-    bool useRam2 = req.useRam2;
+    c.ramSizeOverride = req.ramSizeOverride;
+    quint32 &ramSizeOverride = c.ramSizeOverride;
+    c.useRam2 = req.useRam2;
+    bool &useRam2 = c.useRam2;
     const Domain::MemoryRegion *devData = dev->dataMemory();
     if (devData) {
         if (ramSizeOverride > 0 && ramSizeOverride >= devData->size) {
@@ -372,13 +465,13 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
         }
     }
     QString ldError;
-    QString ld;
+    QString &ld = c.ld;
     if (req.partitions.isEmpty()) {
         ld = Domain::LdScriptBuilder::buildFor(*dev, &ldError, req.stackSize, req.heapSize,
                                                ramSizeOverride, useRam2);
     } else if (!Domain::PartitionLayoutValidator::validate(req.partitions, *dev, &ldError)) {
         res.message = Tr::tr("分区布局不合法：%1").arg(ldError);
-        return res;
+        return false;
     } else {
         ld = Domain::LdScriptBuilder::buildForLayout(*dev, req.partitions, &ldError,
                                                      req.stackSize, req.heapSize,
@@ -386,20 +479,32 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
     }
     if (ld.isEmpty()) {
         res.message = Tr::tr("生成链接脚本失败：%1").arg(ldError);
-        return res;
+        return false;
     }
+    return true;
+}
 
+// ---------------------------------------------------------------- 分相 4.5：工具链能力（M60 / A9，不起进程）
+static void probeToolchainCaps(RenderCtx &c)
+{
+    const GenerationRequest &req = c.req;
+    auto &res = c.res;
+    const QString &projectName = c.projectName;
+    bool &useNano = c.useNano;
+    bool &useNosys = c.useNosys;
     // ---- 4.5 工具链能力（M60 / A9）----
     // A9（2026-11-18）：这里**不再起进程**。探测报告由调用方传入——向导用
     // ToolchainProbeTask 在后台线程探完再生成，CLI 显式同步探测；未探测时保持
     // 历史默认（nano/nosys 都开），与没有 gccDir 的旧行为一致。
-    const Domain::ToolchainProfile tcProfile = Domain::ToolchainProfile::gccArm();  // JSON 留档用，不探测
-    const Infra::ToolchainReport &tcReport = req.toolchainReport;
+    c.tcProfile = Domain::ToolchainProfile::gccArm();  // JSON 留档用，不探测
+    const Domain::ToolchainProfile &tcProfile = c.tcProfile;
+    c.tcReport = &req.toolchainReport;
+    const Infra::ToolchainReport &tcReport = *c.tcReport;
     const bool tcProbed = req.toolchainProbed;
-    const bool useNano = tcProbed
+    c.useNano = tcProbed
                              ? tcReport.capabilities.contains(QStringLiteral("nanoSpecs"))
                              : true;
-    const bool useNosys = tcProbed
+    c.useNosys = tcProbed
                               ? tcReport.capabilities.contains(QStringLiteral("nosysSpecs"))
                               : true;
     if (tcProbed) {
@@ -412,18 +517,31 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
                                 .arg(tcReport.missingPrograms.join(QStringLiteral(", ")));
     }
 
-    const QString ldName = projectName + QStringLiteral(".ld");
+    c.ldName = projectName + QStringLiteral(".ld");
+    const QString &ldName = c.ldName;
+}
 
+// ---------------------------------------------------------------- 分相 4.6：设备头路线 + 编译宏合并 + 用户宏/警告等级归一（M64/A10）
+static void mergeDefinesAndWarnLevel(RenderCtx &c)
+{
+    const GenerationRequest &req = c.req;
+    auto &res = c.res;
+    const Domain::DeviceDescriptor *dev = c.dev;
+    const FamilyTraits &family = c.family;
+    const QString &regDeviceHeader = c.regDeviceHeader;
     // LL/HAL 的设备头走 Cube（家族分发头按 define 分派），REG/SPL 仍用 pack 设备头。
     // system_clock.c / syscalls.c 的寄存器位名两套头同源（都是 CMSIS 同系列位名），
     // 所以只换 include 的文件名。
-    const bool useCubeHeader = req.kind == TemplateKind::Ll || req.kind == TemplateKind::Hal;
-    const QString runtimeHeader = useCubeHeader ? family.deviceHeader : regDeviceHeader;
+    c.useCubeHeader = req.kind == TemplateKind::Ll || req.kind == TemplateKind::Hal;
+    const bool useCubeHeader = c.useCubeHeader;
+    c.runtimeHeader = useCubeHeader ? family.deviceHeader : regDeviceHeader;
+    const QString &runtimeHeader = c.runtimeHeader;
 
     // LL/HAL 追加 Cube 器件 define（define 推不出已在门槛挡过）。USE_HAL_DRIVER
     // 只给 HAL：器件头 stm32f1xx.h 见到它会拉 stm32f1xx_hal.h → 需要 conf，
     // LL 不用 HAL 就不该背上这条依赖链。
-    QStringList defines = dev->compileDefines;
+    QStringList &defines = c.defines;
+    defines = dev->compileDefines;
     if (useCubeHeader) {
         const QString cubeDefine = TemplateCatalog::cubeDeviceDefine(*dev);
         if (!defines.contains(cubeDefine))
@@ -439,8 +557,8 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
     }
 
     // A10：过滤后的用户配置留档——JSON 也写这份，恶意项不能靠"重新生成"复活。
-    QStringList safeUserDefines;
-    QStringList safeUserIncludeDirs;
+    QStringList &safeUserDefines = c.safeUserDefines;
+    QStringList &safeUserIncludeDirs = c.safeUserIncludeDirs;
 
     // ---- v2.48 M64-①：用户全局宏（Keil C/C++ → Define 对标）----
     // 与 pdsc 的 compile@define 合并；空项丢弃、去重（重复的 warning 一句收口）。
@@ -470,7 +588,8 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
     }
 
     // ---- M64-③：警告等级归一化（认不出的回落 all = 历史行为）----
-    QString warnLevel = req.warnLevel.trimmed().toLower();
+    QString &warnLevel = c.warnLevel;
+    warnLevel = req.warnLevel.trimmed().toLower();
     if (warnLevel.isEmpty())
         warnLevel = QStringLiteral("all");
     if (warnLevel != QLatin1String("none") && warnLevel != QLatin1String("normal")
@@ -479,12 +598,268 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
                             .arg(req.warnLevel);
         warnLevel = QStringLiteral("all");
     }
+}
 
+// ---------------------------------------------------------------- 分相 5.5b：SPL 裁剪集（§6.4.2）
+static bool collectSplAssets(RenderCtx &c)
+{
+    const GenerationRequest &req = c.req;
+    auto &res = c.res;
+    Infra::PackArchive &pack = *c.pack;
+    const FamilyTraits &family = c.family;
+    QStringList &defines = c.defines;
+    QStringList &extraSources = c.extraSources;
+    QVector<Infra::TextFile> &vendorFiles = c.vendorFiles;
+    // pack 的分发头只在定义 USE_STDPERIPH_DRIVER 时才 include conf 头
+    // （自动定义那步靠 RTE_Components.h，Keil 环境才有），显式补上
+    if (!defines.contains(QLatin1String("USE_STDPERIPH_DRIVER")))
+        defines << QStringLiteral("USE_STDPERIPH_DRIVER");
+    // v2.46-B：基础集 + 勾选外设（来源：外设目录；不认识的 key 跳过并记 warning）
+    QStringList splSources = {family.splPrefix + QStringLiteral("rcc.c"),
+                              family.splPrefix + QStringLiteral("gpio.c"),
+                              family.splPrefix + QStringLiteral("usart.c")};
+    QStringList confHeaders;
+    for (const QString &key : req.selectedPeripherals) {
+        const App::PeripheralModule *m =
+            App::TemplateCatalog::peripheralFor(key, family.key);
+        if (!m) {
+            res.warnings << Tr::tr("勾选的外设 %1 不在外设目录里，已跳过").arg(key);
+            continue;
+        }
+        if (m->splSource.isEmpty()) {
+            res.warnings << Tr::tr("SPL 模板没有 %1（%2），已跳过").arg(m->displayName, key);
+            continue;
+        }
+        splSources << QFileInfo(m->splSource).fileName();
+        confHeaders << QFileInfo(m->splHeader).fileName();
+        for (const QString &extra : m->splExtraSources)
+            splSources << QFileInfo(extra).fileName();
+    }
+    splSources.removeDuplicates();
+    confHeaders.removeDuplicates();
+    for (const QString &entry : pack.filePaths()) {
+        const QString name = QFileInfo(entry).fileName();
+        // D3：pack 条目名不可信——文件名会拼进 add_executable/落盘路径，
+        // 非法名（路径穿越 / CMake 元字符）直接跳过并记 warning，不进生成物。
+        if (!ProjectRenderer::isSafeVendorFileName(name)) {
+            res.warnings << Tr::tr("pack 条目 %1 文件名不合法，已忽略")
+                                .arg(entry.left(120));
+            continue;
+        }
+        if (entry.startsWith(QLatin1String("Device/StdPeriph_Driver/src/"), Qt::CaseInsensitive)
+            && splSources.contains(name, Qt::CaseInsensitive)) {
+            const QByteArray data = pack.read(entry);
+            if (data.isEmpty()) {
+                res.message = Tr::tr("SPL 源读取失败：%1（%2）").arg(entry, pack.lastError());
+                return false;
+            }
+            vendorFiles.append({QStringLiteral("src/spl/") + name, Domain::decodeVendorText(data)});
+            extraSources << (QStringLiteral("src/spl/") + name);
+        } else if (entry.startsWith(QLatin1String("Device/StdPeriph_Driver/inc/"), Qt::CaseInsensitive)
+                   && entry.endsWith(QLatin1String(".h"), Qt::CaseInsensitive)) {
+            // inc 全 24 头都拷（每个几 KB）：用户往 conf 里加外设头不用再翻 pack
+            vendorFiles.append({QStringLiteral("include/") + name,
+                                Domain::decodeVendorText(pack.read(entry))});
+        }
+    }
+    // Keil pack 的 conf 模板 include 全外设头还带 RTE_Components.h（pack 专用），
+    // 按裁剪集重新生成（基础集 + 勾选外设的头）
+    vendorFiles.append({QStringLiteral("include/") + family.splConfHeader,
+                        ProjectRenderer::splConfSource(confHeaders)});
+    return true;
+}
+
+// ---------------------------------------------------------------- 分相 5.5c：Cube 头资产（Inc 全量 + Legacy 保留子目录 + 器件头三件套）
+static bool collectCubeIncludeAssets(RenderCtx &c, const CubeDirs &cube, const QString &cubeDefine)
+{
+    const GenerationRequest &req = c.req;
+    auto &res = c.res;
+    const Domain::DeviceDescriptor *dev = c.dev;
+    const FamilyTraits &family = c.family;
+    QStringList &extraIncludeDirs = c.extraIncludeDirs;
+    QVector<Infra::TextFile> &vendorFiles = c.vendorFiles;
+    // 驱动 Inc 全部头 → include/vendor/（头之间互相 include，不猜依赖）；
+    // Inc/Legacy/（stm32_hal_legacy.h 等）保留子目录结构，hal_def.h 按相对路径引它
+    const QDir incDir(cube.halRoot + QStringLiteral("/Inc"));
+    for (const QFileInfo &fi : incDir.entryInfoList({QStringLiteral("*.h")}, QDir::Files)) {
+        QFile in(fi.absoluteFilePath());
+        if (!in.open(QIODevice::ReadOnly)) {
+            res.message = Tr::tr("读 Cube 头失败：%1").arg(fi.absoluteFilePath());
+            return false;
+        }
+        vendorFiles.append({QStringLiteral("include/vendor/") + fi.fileName(),
+                            Domain::decodeVendorText(in.readAll())});
+    }
+    const QDir legacyDir(cube.halRoot + QStringLiteral("/Inc/Legacy"));
+    for (const QFileInfo &fi : legacyDir.entryInfoList({QStringLiteral("*.h")}, QDir::Files)) {
+        QFile in(fi.absoluteFilePath());
+        if (!in.open(QIODevice::ReadOnly)) {
+            res.message = Tr::tr("读 Cube Legacy 头失败：%1").arg(fi.absoluteFilePath());
+            return false;
+        }
+        vendorFiles.append({QStringLiteral("include/vendor/Legacy/") + fi.fileName(),
+                            Domain::decodeVendorText(in.readAll())});
+    }
+    // 器件头三件套：分发头 + 按 define 推的器件头（STM32F103xE → stm32f103xe.h、
+    // STM32F407xx → stm32f407xx.h）+ system 声明头（只含 extern，与我们的
+    // system_clock.c 实现正好配套）
+    const QStringList deviceHeaders = {family.deviceHeader,
+                                       cubeDefine.toLower() + QStringLiteral(".h"),
+                                       family.systemHeader};
+    for (const QString &h : deviceHeaders) {
+        QFile in(QDir(cube.deviceRoot).filePath(QStringLiteral("Include/") + h));
+        if (!in.open(QIODevice::ReadOnly)) {
+            res.message = Tr::tr("读 Cube 器件头失败：%1").arg(in.fileName());
+            return false;
+        }
+        vendorFiles.append({QStringLiteral("include/vendor/") + h, Domain::decodeVendorText(in.readAll())});
+    }
+    extraIncludeDirs << QStringLiteral("include/vendor");
+    return true;
+}
+
+// 分相 5.5d：单个 Cube 源拷贝（原 render 内 copyCubeSource lambda 提升为自由函数）
+static bool copyCubeSource(RenderCtx &c, const CubeDirs &cube, const QString &dir,
+                           const QString &name, const QString &relPrefix)
+{
+    QFile in(QDir(cube.halRoot).filePath(dir + QLatin1Char('/') + name));
+    if (!in.open(QIODevice::ReadOnly)) {
+        c.res.message = Tr::tr("读 Cube 源失败：%1").arg(in.fileName());
+        return false;
+    }
+    c.vendorFiles.append({relPrefix + QLatin1Char('/') + name, Domain::decodeVendorText(in.readAll())});
+    c.extraSources << (relPrefix + QLatin1Char('/') + name);
+    return true;
+}
+
+// ---------------------------------------------------------------- 分相 5.5e：LL 库源（full 集 + 勾选外设 + 分频表）
+static bool collectLlSources(RenderCtx &c, const CubeDirs &cube)
+{
+    const GenerationRequest &req = c.req;
+    auto &res = c.res;
+    const FamilyTraits &family = c.family;
+    QStringList &extraSources = c.extraSources;
+    QVector<Infra::TextFile> &vendorFiles = c.vendorFiles;
+    for (const QString &name : {family.halPrefix + QStringLiteral("ll_rcc.c"),
+                                family.halPrefix + QStringLiteral("ll_gpio.c"),
+                                family.halPrefix + QStringLiteral("ll_usart.c"),
+                                family.halPrefix + QStringLiteral("ll_utils.c")}) {
+        if (!copyCubeSource(c, cube, QStringLiteral("Src"), name, QStringLiteral("src/ll")))
+            return false;
+    }
+    // v2.46-B：勾选外设的 ll_*.c（目录里 LL 无的模块跳过并记 warning）
+    for (const QString &key : req.selectedPeripherals) {
+        const App::PeripheralModule *m =
+            App::TemplateCatalog::peripheralFor(key, family.key);
+        if (!m) {
+            res.warnings << Tr::tr("勾选的外设 %1 不在外设目录里，已跳过").arg(key);
+            continue;
+        }
+        if (m->llSource.isEmpty()) {
+            res.warnings << Tr::tr("LL 模板没有 %1（%2），已跳过")
+                            .arg(m->displayName, key);
+            continue;
+        }
+        if (!copyCubeSource(c, cube, QStringLiteral("Src"), QFileInfo(m->llSource).fileName(),
+                            QStringLiteral("src/ll")))
+            return false;
+    }
+    // ll_rcc.c 的 GetSystemClocksFreq 也要那两张分频表（同 HAL）
+    vendorFiles.append({QStringLiteral("src/ll/mcu_presc_tables.c"),
+                        ProjectRenderer::halPrescTablesSource(family.deviceHeader)});
+    extraSources << QStringLiteral("src/ll/mcu_presc_tables.c");
+    return true;
+}
+
+// ---------------------------------------------------------------- 分相 5.5f：HAL 库源（基础集 + 勾选外设硬依赖随行 + conf 裁剪）
+static bool collectHalSources(RenderCtx &c, const CubeDirs &cube)
+{
+    const GenerationRequest &req = c.req;
+    auto &res = c.res;
+    const FamilyTraits &family = c.family;
+    QStringList &extraSources = c.extraSources;
+    QVector<Infra::TextFile> &vendorFiles = c.vendorFiles;
+    for (const QString &name : {family.halPrefix + QStringLiteral("hal.c"),
+                                family.halPrefix + QStringLiteral("hal_rcc.c"),
+                                family.halPrefix + QStringLiteral("hal_gpio.c"),
+                                family.halPrefix + QStringLiteral("hal_uart.c"),
+                                family.halPrefix + QStringLiteral("hal_dma.c"),
+                                family.halPrefix + QStringLiteral("hal_cortex.c"),
+                                family.halPrefix + QStringLiteral("hal_flash.c")}) {
+        if (!copyCubeSource(c, cube, QStringLiteral("Src"), name, QStringLiteral("src/hal")))
+            return false;
+    }
+    // v2.46-B：勾选外设的 hal_*.c + 硬依赖随行（rtc→pwr(+pwr_ex@F4)、_ex 配套）
+    QStringList confMacros;
+    for (const QString &key : req.selectedPeripherals) {
+        const App::PeripheralModule *m =
+            App::TemplateCatalog::peripheralFor(key, family.key);
+        if (!m) {
+            res.warnings << Tr::tr("勾选的外设 %1 不在外设目录里，已跳过").arg(key);
+            continue;
+        }
+        if (m->halSource.isEmpty()) {
+            res.warnings << Tr::tr("HAL 模板没有 %1（%2），已跳过")
+                            .arg(m->displayName, key);
+            continue;
+        }
+        if (!copyCubeSource(c, cube, QStringLiteral("Src"), QFileInfo(m->halSource).fileName(),
+                            QStringLiteral("src/hal")))
+            return false;
+        for (const QString &extra : m->halExtraSources) {
+            if (!copyCubeSource(c, cube, QStringLiteral("Src"), QFileInfo(extra).fileName(),
+                                QStringLiteral("src/hal")))
+                return false;
+        }
+        if (!m->halConfMacro.isEmpty())
+            confMacros << m->halConfMacro;
+    }
+    confMacros.removeDuplicates();
+    // conf：拿 Cube 的模板裁模块开关（基础集 + 勾选外设的模块宏）
+    const QString confTemplate = family.halPrefix + QStringLiteral("hal_conf_template.h");
+    QFile confIn(QDir(cube.halRoot).filePath(QStringLiteral("Inc/") + confTemplate));
+    if (!confIn.open(QIODevice::ReadOnly)) {
+        res.message = Tr::tr("读 Cube conf 模板失败：%1").arg(confIn.fileName());
+        return false;
+    }
+    vendorFiles.append({QStringLiteral("include/vendor/")
+                            + family.halPrefix + QStringLiteral("hal_conf.h"),
+                        ProjectRenderer::halConfSource(QString::fromUtf8(confIn.readAll()),
+                                                       confMacros)});
+    vendorFiles.append({QStringLiteral("src/hal/")
+                            + family.halPrefix + QStringLiteral("hal_msp.c"),
+                        ProjectRenderer::halMspSource(family.halPrefix + QStringLiteral("hal.h"))});
+    vendorFiles.append({QStringLiteral("src/hal/mcu_presc_tables.c"),
+                        ProjectRenderer::halPrescTablesSource(family.deviceHeader)});
+    extraSources << QStringLiteral("src/hal/") + family.halPrefix + QStringLiteral("hal_msp.c")
+                 << QStringLiteral("src/hal/mcu_presc_tables.c");
+    return true;
+}
+
+// ---------------------------------------------------------------- 分相 5.5g：Cube 资产编排
+static bool collectCubeAssets(RenderCtx &c)
+{
+    const GenerationRequest &req = c.req;
+    const CubeDirs cube = TemplateCatalog::resolveCubeDirs(c.req.cubeDir, c.family.key);
+    const QString cubeDefine = TemplateCatalog::cubeDeviceDefine(*c.dev);
+    if (!collectCubeIncludeAssets(c, cube, cubeDefine))
+        return false;
+    if (c.req.kind == TemplateKind::Ll)
+        return collectLlSources(c, cube);
+    return collectHalSources(c, cube);
+}
+
+// ---------------------------------------------------------------- 分相 5.5a：模板库资产编排（SPL 从 pack 裁剪，LL/HAL 从 cubeDir 拷）
+static bool collectVendorAssets(RenderCtx &c)
+{
+    const GenerationRequest &req = c.req;
+    auto &res = c.res;
+    QStringList &safeUserIncludeDirs = c.safeUserIncludeDirs;
     // ---- 5.5 模板各自的库资产 ----
     // SPL 从 pack 拷裁剪集（§6.4.2），LL/HAL 从 cubeDir 拷。统一先算成
     // vendorFiles（相对路径 + 内容），下面与常规文件一起进清单。
-    QStringList extraSources;
-    QStringList extraIncludeDirs;
+    QStringList &extraSources = c.extraSources;
+    QStringList &extraIncludeDirs = c.extraIncludeDirs;
     // v2.48 M64-②：用户头目录（Keil Include Paths 对标）。相对工程根，反斜杠归一；
     // 绝对路径原样透传（用户指向工程外的库目录是合法场景，CMakeLists 里不做前缀拼接
     // 会由 renderer 判断）。这里先做去重与反斜杠归一。
@@ -504,207 +879,21 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
         if (!safeUserIncludeDirs.contains(dir))
             safeUserIncludeDirs << dir;
     }
-    QVector<Infra::TextFile> vendorFiles;
+    QVector<Infra::TextFile> &vendorFiles = c.vendorFiles;
 
-    if (req.kind == TemplateKind::Spl) {
-        // pack 的分发头只在定义 USE_STDPERIPH_DRIVER 时才 include conf 头
-        // （自动定义那步靠 RTE_Components.h，Keil 环境才有），显式补上
-        if (!defines.contains(QLatin1String("USE_STDPERIPH_DRIVER")))
-            defines << QStringLiteral("USE_STDPERIPH_DRIVER");
-        // v2.46-B：基础集 + 勾选外设（来源：外设目录；不认识的 key 跳过并记 warning）
-        QStringList splSources = {family.splPrefix + QStringLiteral("rcc.c"),
-                                  family.splPrefix + QStringLiteral("gpio.c"),
-                                  family.splPrefix + QStringLiteral("usart.c")};
-        QStringList confHeaders;
-        for (const QString &key : req.selectedPeripherals) {
-            const App::PeripheralModule *m =
-                App::TemplateCatalog::peripheralFor(key, family.key);
-            if (!m) {
-                res.warnings << Tr::tr("勾选的外设 %1 不在外设目录里，已跳过").arg(key);
-                continue;
-            }
-            if (m->splSource.isEmpty()) {
-                res.warnings << Tr::tr("SPL 模板没有 %1（%2），已跳过").arg(m->displayName, key);
-                continue;
-            }
-            splSources << QFileInfo(m->splSource).fileName();
-            confHeaders << QFileInfo(m->splHeader).fileName();
-            for (const QString &extra : m->splExtraSources)
-                splSources << QFileInfo(extra).fileName();
-        }
-        splSources.removeDuplicates();
-        confHeaders.removeDuplicates();
-        for (const QString &entry : pack.filePaths()) {
-            const QString name = QFileInfo(entry).fileName();
-            // D3：pack 条目名不可信——文件名会拼进 add_executable/落盘路径，
-            // 非法名（路径穿越 / CMake 元字符）直接跳过并记 warning，不进生成物。
-            if (!ProjectRenderer::isSafeVendorFileName(name)) {
-                res.warnings << Tr::tr("pack 条目 %1 文件名不合法，已忽略")
-                                    .arg(entry.left(120));
-                continue;
-            }
-            if (entry.startsWith(QLatin1String("Device/StdPeriph_Driver/src/"), Qt::CaseInsensitive)
-                && splSources.contains(name, Qt::CaseInsensitive)) {
-                const QByteArray data = pack.read(entry);
-                if (data.isEmpty()) {
-                    res.message = Tr::tr("SPL 源读取失败：%1（%2）").arg(entry, pack.lastError());
-                    return res;
-                }
-                vendorFiles.append({QStringLiteral("src/spl/") + name, Domain::decodeVendorText(data)});
-                extraSources << (QStringLiteral("src/spl/") + name);
-            } else if (entry.startsWith(QLatin1String("Device/StdPeriph_Driver/inc/"), Qt::CaseInsensitive)
-                       && entry.endsWith(QLatin1String(".h"), Qt::CaseInsensitive)) {
-                // inc 全 24 头都拷（每个几 KB）：用户往 conf 里加外设头不用再翻 pack
-                vendorFiles.append({QStringLiteral("include/") + name,
-                                    Domain::decodeVendorText(pack.read(entry))});
-            }
-        }
-        // Keil pack 的 conf 模板 include 全外设头还带 RTE_Components.h（pack 专用），
-        // 按裁剪集重新生成（基础集 + 勾选外设的头）
-        vendorFiles.append({QStringLiteral("include/") + family.splConfHeader,
-                            ProjectRenderer::splConfSource(confHeaders)});
-    } else if (useCubeHeader) {
-        // LL/HAL：Cube 资产（拆分仓库 / 整包布局都能解析，存在性门槛已过）
-        const CubeDirs cube = TemplateCatalog::resolveCubeDirs(req.cubeDir, family.key);
-        const QString cubeDefine = TemplateCatalog::cubeDeviceDefine(*dev);
-        // 驱动 Inc 全部头 → include/vendor/（头之间互相 include，不猜依赖）；
-        // Inc/Legacy/（stm32_hal_legacy.h 等）保留子目录结构，hal_def.h 按相对路径引它
-        const QDir incDir(cube.halRoot + QStringLiteral("/Inc"));
-        for (const QFileInfo &fi : incDir.entryInfoList({QStringLiteral("*.h")}, QDir::Files)) {
-            QFile in(fi.absoluteFilePath());
-            if (!in.open(QIODevice::ReadOnly)) {
-                res.message = Tr::tr("读 Cube 头失败：%1").arg(fi.absoluteFilePath());
-                return res;
-            }
-            vendorFiles.append({QStringLiteral("include/vendor/") + fi.fileName(),
-                                Domain::decodeVendorText(in.readAll())});
-        }
-        const QDir legacyDir(cube.halRoot + QStringLiteral("/Inc/Legacy"));
-        for (const QFileInfo &fi : legacyDir.entryInfoList({QStringLiteral("*.h")}, QDir::Files)) {
-            QFile in(fi.absoluteFilePath());
-            if (!in.open(QIODevice::ReadOnly)) {
-                res.message = Tr::tr("读 Cube Legacy 头失败：%1").arg(fi.absoluteFilePath());
-                return res;
-            }
-            vendorFiles.append({QStringLiteral("include/vendor/Legacy/") + fi.fileName(),
-                                Domain::decodeVendorText(in.readAll())});
-        }
-        // 器件头三件套：分发头 + 按 define 推的器件头（STM32F103xE → stm32f103xe.h、
-        // STM32F407xx → stm32f407xx.h）+ system 声明头（只含 extern，与我们的
-        // system_clock.c 实现正好配套）
-        const QStringList deviceHeaders = {family.deviceHeader,
-                                           cubeDefine.toLower() + QStringLiteral(".h"),
-                                           family.systemHeader};
-        for (const QString &h : deviceHeaders) {
-            QFile in(QDir(cube.deviceRoot).filePath(QStringLiteral("Include/") + h));
-            if (!in.open(QIODevice::ReadOnly)) {
-                res.message = Tr::tr("读 Cube 器件头失败：%1").arg(in.fileName());
-                return res;
-            }
-            vendorFiles.append({QStringLiteral("include/vendor/") + h, Domain::decodeVendorText(in.readAll())});
-        }
-        extraIncludeDirs << QStringLiteral("include/vendor");
+    if (req.kind == TemplateKind::Spl)
+        return collectSplAssets(c);
+    if (c.useCubeHeader)
+        return collectCubeAssets(c);
+    return true;
+}
 
-        const auto copyCubeSource = [&](const QString &dir, const QString &name,
-                                        const QString &relPrefix) -> bool {
-            QFile in(QDir(cube.halRoot).filePath(dir + QLatin1Char('/') + name));
-            if (!in.open(QIODevice::ReadOnly)) {
-                res.message = Tr::tr("读 Cube 源失败：%1").arg(in.fileName());
-                return false;
-            }
-            vendorFiles.append({relPrefix + QLatin1Char('/') + name, Domain::decodeVendorText(in.readAll())});
-            extraSources << (relPrefix + QLatin1Char('/') + name);
-            return true;
-        };
-        if (req.kind == TemplateKind::Ll) {
-            for (const QString &name : {family.halPrefix + QStringLiteral("ll_rcc.c"),
-                                        family.halPrefix + QStringLiteral("ll_gpio.c"),
-                                        family.halPrefix + QStringLiteral("ll_usart.c"),
-                                        family.halPrefix + QStringLiteral("ll_utils.c")}) {
-                if (!copyCubeSource(QStringLiteral("Src"), name, QStringLiteral("src/ll")))
-                    return res;
-            }
-            // v2.46-B：勾选外设的 ll_*.c（目录里 LL 无的模块跳过并记 warning）
-            for (const QString &key : req.selectedPeripherals) {
-                const App::PeripheralModule *m =
-                    App::TemplateCatalog::peripheralFor(key, family.key);
-                if (!m) {
-                    res.warnings << Tr::tr("勾选的外设 %1 不在外设目录里，已跳过").arg(key);
-                    continue;
-                }
-                if (m->llSource.isEmpty()) {
-                    res.warnings << Tr::tr("LL 模板没有 %1（%2），已跳过")
-                                    .arg(m->displayName, key);
-                    continue;
-                }
-                if (!copyCubeSource(QStringLiteral("Src"), QFileInfo(m->llSource).fileName(),
-                                    QStringLiteral("src/ll")))
-                    return res;
-            }
-            // ll_rcc.c 的 GetSystemClocksFreq 也要那两张分频表（同 HAL）
-            vendorFiles.append({QStringLiteral("src/ll/mcu_presc_tables.c"),
-                                ProjectRenderer::halPrescTablesSource(family.deviceHeader)});
-            extraSources << QStringLiteral("src/ll/mcu_presc_tables.c");
-        } else {
-            for (const QString &name : {family.halPrefix + QStringLiteral("hal.c"),
-                                        family.halPrefix + QStringLiteral("hal_rcc.c"),
-                                        family.halPrefix + QStringLiteral("hal_gpio.c"),
-                                        family.halPrefix + QStringLiteral("hal_uart.c"),
-                                        family.halPrefix + QStringLiteral("hal_dma.c"),
-                                        family.halPrefix + QStringLiteral("hal_cortex.c"),
-                                        family.halPrefix + QStringLiteral("hal_flash.c")}) {
-                if (!copyCubeSource(QStringLiteral("Src"), name, QStringLiteral("src/hal")))
-                    return res;
-            }
-            // v2.46-B：勾选外设的 hal_*.c + 硬依赖随行（rtc→pwr(+pwr_ex@F4)、_ex 配套）
-            QStringList confMacros;
-            for (const QString &key : req.selectedPeripherals) {
-                const App::PeripheralModule *m =
-                    App::TemplateCatalog::peripheralFor(key, family.key);
-                if (!m) {
-                    res.warnings << Tr::tr("勾选的外设 %1 不在外设目录里，已跳过").arg(key);
-                    continue;
-                }
-                if (m->halSource.isEmpty()) {
-                    res.warnings << Tr::tr("HAL 模板没有 %1（%2），已跳过")
-                                    .arg(m->displayName, key);
-                    continue;
-                }
-                if (!copyCubeSource(QStringLiteral("Src"), QFileInfo(m->halSource).fileName(),
-                                    QStringLiteral("src/hal")))
-                    return res;
-                for (const QString &extra : m->halExtraSources) {
-                    if (!copyCubeSource(QStringLiteral("Src"), QFileInfo(extra).fileName(),
-                                        QStringLiteral("src/hal")))
-                        return res;
-                }
-                if (!m->halConfMacro.isEmpty())
-                    confMacros << m->halConfMacro;
-            }
-            confMacros.removeDuplicates();
-            // conf：拿 Cube 的模板裁模块开关（基础集 + 勾选外设的模块宏）
-            const QString confTemplate = family.halPrefix + QStringLiteral("hal_conf_template.h");
-            QFile confIn(QDir(cube.halRoot).filePath(QStringLiteral("Inc/") + confTemplate));
-            if (!confIn.open(QIODevice::ReadOnly)) {
-                res.message = Tr::tr("读 Cube conf 模板失败：%1").arg(confIn.fileName());
-                return res;
-            }
-            vendorFiles.append({QStringLiteral("include/vendor/")
-                                    + family.halPrefix + QStringLiteral("hal_conf.h"),
-                                ProjectRenderer::halConfSource(QString::fromUtf8(confIn.readAll()),
-                                                               confMacros)});
-            vendorFiles.append({QStringLiteral("src/hal/")
-                                    + family.halPrefix + QStringLiteral("hal_msp.c"),
-                                ProjectRenderer::halMspSource(family.halPrefix + QStringLiteral("hal.h"))});
-            vendorFiles.append({QStringLiteral("src/hal/mcu_presc_tables.c"),
-                                ProjectRenderer::halPrescTablesSource(family.deviceHeader)});
-            extraSources << QStringLiteral("src/hal/") + family.halPrefix + QStringLiteral("hal_msp.c")
-                         << QStringLiteral("src/hal/mcu_presc_tables.c");
-        }
-    }
-
+// ---------------------------------------------------------------- 分相 5.6：启动镜像与多 target 判定（M68-② / M70-④ / v2.66 定盘）
+static void classifyTargets(RenderCtx &c)
+{
+    const GenerationRequest &req = c.req;
     // M68-②：启动镜像 = Boot 分区时，main.c 换成 boot 跳转样板（其余文件不变）
-    bool bootActive = false;
+    bool &bootActive = c.bootActive;
     if (!req.partitions.isEmpty()) {
         for (const auto &p : req.partitions.partitions) {
             // 与校验器同口径：activeImage 匹配不区分大小写
@@ -719,7 +908,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
     // M70-④ / v2.66 泛化定盘：多 target = 出现第二个 BOOT 或第二个 App
     //（双 bank 引导 / 双 App OTA）；恰好 1 BOOT + 1 App 保持「分区单镜像」
     //（PartitionedSingle：单 target、启动镜像下拉有语义、src/user 不迁移）。
-    bool multiTarget = false;
+    bool &multiTarget = c.multiTarget;
     if (!req.partitions.isEmpty()) {
         int bootCount = 0;
         int appCount = 0;
@@ -731,7 +920,19 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
         }
         multiTarget = bootCount >= 1 && appCount >= 1 && (bootCount > 1 || appCount > 1);
     }
+}
 
+// ---------------------------------------------------------------- 分相 5.7：main.c 渲染（boot 样板或按模板分支 + 导航尾注）
+static QString buildMainSource(RenderCtx &c)
+{
+    const GenerationRequest &req = c.req;
+    const Domain::DeviceDescriptor *dev = c.dev;
+    const FamilyTraits &family = c.family;
+    const Domain::ICoreProfile *coreProfile = c.coreProfile;
+    const QString &runtimeHeader = c.runtimeHeader;
+    const QString &regDeviceHeader = c.regDeviceHeader;
+    const bool bootActive = c.bootActive;
+    const bool multiTarget = c.multiTarget;
     // D1：boot main / partition_flash_f1 同样只把头名用于 #include（寄存器名
     // 在 pack 头与 Cube 器件头同源），一律用 runtimeHeader——LL/HAL 工程里
     // pack 设备头不落盘（见第 6 步 if(!useCubeHeader)），用 headerName 会
@@ -761,11 +962,21 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
     // v2.48 M64-⑥：填了附加链接参数才给 .noinit 用法示例（ld 恒出该段，但默认用不到）
     if (!req.extraLinkFlags.isEmpty())
         mainSrc += noinitExamplesComment(req.extraLinkFlags.join(QLatin1Char(' ')));
+    return mainSrc;
+}
 
+// ---------------------------------------------------------------- 分相 5.8：分区工程的额外源/头目录（partitions.c / rt 实现，M68/M70）
+static void planPartitionExtras(RenderCtx &c)
+{
+    const GenerationRequest &req = c.req;
+    const FamilyTraits &family = c.family;
+    QStringList &extraSources = c.extraSources;
+    QStringList &extraIncludeDirs = c.extraIncludeDirs;
+    const bool multiTarget = c.multiTarget;
     // M68-②：分区工程额外带 src/partitions.c（.partition_table 常量定义）——
     // 必须在 CMakeLists 渲染前进 extraSources，显式列表才收得到；
     // 同时把 src/ 加进头目录（partitions.h 被 boot 跳转样板/用户代码直接 include）
-    QStringList bootExtraSources;
+    QStringList &bootExtraSources = c.bootExtraSources;
     if (!req.partitions.isEmpty()) {
         if (!extraIncludeDirs.contains(QStringLiteral("src")))
             extraIncludeDirs << QStringLiteral("src");
@@ -801,7 +1012,65 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
             extraSources << rtSources;
         }
     }
+}
 
+// 分相 5.9a：分区工程的运行期文件（partitions 表 + 参数区读写 + F1 Flash 驱动）
+static void appendPartitionRuntimeFiles(RenderCtx &c, QVector<Infra::TextFile> &files)
+{
+    const GenerationRequest &req = c.req;
+    const FamilyTraits &family = c.family;
+    const QString &runtimeHeader = c.runtimeHeader;
+    if (!req.partitions.isEmpty()) {
+        files.append({QStringLiteral("src/partitions.h"),
+                      ProjectRenderer::partitionsHeader(req.partitions)});
+        files.append({QStringLiteral("src/partitions.c"),
+                      ProjectRenderer::partitionsTableSource(req.partitions)});
+        // M68-③：参数区在 → 运行期表读写；F1 再带 Flash 驱动（与 extraSources 一致）
+        bool hasParam = false;
+        for (const auto &p : req.partitions.partitions) {
+            if (p.kind == Domain::PartitionKind::Param) {
+                hasParam = true;
+                break;
+            }
+        }
+        if (hasParam) {
+            files.append({QStringLiteral("src/partition_store.c"),
+                          ProjectRenderer::partitionStoreSource()});
+            if (family.key == QStringLiteral("f1")) {
+                files.append({QStringLiteral("src/partition_flash_f1.c"),
+                              ProjectRenderer::partitionFlashF1Source(runtimeHeader)});
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- 分相 5.9：工程文件清单组装（ld/startup/system_clock/main/CMakeLists/presets/README/分区文件）
+static bool emitProjectFiles(RenderCtx &c, const QString &mainSrc)
+{
+    const GenerationRequest &req = c.req;
+    auto &res = c.res;
+    const Domain::DeviceDescriptor *dev = c.dev;
+    const FamilyTraits &family = c.family;
+    const Domain::ICoreProfile *coreProfile = c.coreProfile;
+    TemplateSpec &spec = c.spec;
+    const QString &projectName = c.projectName;
+    QVector<QString> &vectors = c.vectors;
+    QStringList &defines = c.defines;
+    QStringList &extraSources = c.extraSources;
+    QStringList &extraIncludeDirs = c.extraIncludeDirs;
+    QStringList &bootExtraSources = c.bootExtraSources;
+    QVector<Infra::TextFile> &vendorFiles = c.vendorFiles;
+    const bool multiTarget = c.multiTarget;
+    const QString &ld = c.ld;
+    const QString &ldName = c.ldName;
+    const QString &runtimeHeader = c.runtimeHeader;
+    const QString &warnLevel = c.warnLevel;
+    const int peripheralCount = c.peripheralCount;
+    const quint32 ramSizeOverride = c.ramSizeOverride;
+    const bool useRam2 = c.useRam2;
+    const bool useNano = c.useNano;
+    const bool useNosys = c.useNosys;
+    const QString &coreCpu = c.coreCpu;
     // M64-③：preset 用归一化后的警告等级（req 本体保持用户原样，落档用归一值）
     GenerationRequest presetReq = req;
     presetReq.warnLevel = warnLevel;
@@ -829,7 +1098,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
                 ramSizeOverride, useRam2);
             if (ld.isEmpty()) {
                 res.message = Tr::tr("生成链接脚本失败：%1").arg(ldError);
-                return res;
+                return false;
             }
             files.append({QStringLiteral("ld/") + spec.target + QStringLiteral(".ld"), ld});
         }
@@ -873,34 +1142,18 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
                                                 spec.displayName, peripheralCount,
                                                 spec.kind == TemplateKind::Reg, req.cpp)});
     files += vendorFiles;
-    if (!req.partitions.isEmpty()) {
-        files.append({QStringLiteral("src/partitions.h"),
-                      ProjectRenderer::partitionsHeader(req.partitions)});
-        files.append({QStringLiteral("src/partitions.c"),
-                      ProjectRenderer::partitionsTableSource(req.partitions)});
-        // M68-③：参数区在 → 运行期表读写；F1 再带 Flash 驱动（与 extraSources 一致）
-        bool hasParam = false;
-        for (const auto &p : req.partitions.partitions) {
-            if (p.kind == Domain::PartitionKind::Param) {
-                hasParam = true;
-                break;
-            }
-        }
-        if (hasParam) {
-            files.append({QStringLiteral("src/partition_store.c"),
-                          ProjectRenderer::partitionStoreSource()});
-            if (family.key == QStringLiteral("f1")) {
-                files.append({QStringLiteral("src/partition_flash_f1.c"),
-                              ProjectRenderer::partitionFlashF1Source(runtimeHeader)});
-            }
-        }
-    }
+    appendPartitionRuntimeFiles(c, files);
+    c.files = files;
+    return true;
+}
 
-    // ---- 6. 拷资产：设备头 + CMSIS Core ----
-    // LL/HAL 的设备头来自 Cube（已在 5.5 拷进 include/vendor），pack 设备头只
-    // 服务 REG/SPL——但中断向量仍从 pack 设备头抽（第 3 步，纯内存不走盘）。
+// ---------------------------------------------------------------- 分相 6a：pack 设备头条目收集（旧布局/新式布局 + v2.76 同名正身去重）
+static QStringList collectPackHeaderEntries(RenderCtx &c)
+{
+    Infra::PackArchive &pack = *c.pack;
+    const Domain::DeviceDescriptor *dev = c.dev;
+    const QString &headerName = c.headerName;
     QStringList headerEntries;
-    if (!useCubeHeader) {
     for (const QString &entry : pack.filePaths()) {
         if (entry.startsWith(QLatin1String("Device/Include/"), Qt::CaseInsensitive)
             && entry.endsWith(QLatin1String(".h"), Qt::CaseInsensitive)
@@ -952,10 +1205,30 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
             headerEntries = unique;
         }
     }
+    return headerEntries;
+}
+
+// ---------------------------------------------------------------- 分相 6b：pack 设备头拷贝 + 重定向兜底 + 系统头合成 + 额外头目录（v2.74/v2.79）
+static bool copyPackDeviceHeaders(RenderCtx &c)
+{
+    auto &res = c.res;
+    // LL/HAL 的设备头来自 Cube（已在 5.5 拷进 include/vendor），pack 设备头只
+    // 服务 REG/SPL——但中断向量仍从 pack 设备头抽（第 3 步，纯内存不走盘）。
+    if (c.useCubeHeader)
+        return true;
+
+    Infra::PackArchive &pack = *c.pack;
+    const Domain::DeviceDescriptor *dev = c.dev;
+    const QString &headerName = c.headerName;
+    const QString &regDeviceHeader = c.regDeviceHeader;
+    const Domain::ICoreProfile *coreProfile = c.coreProfile;
+    const FamilyTraits &family = c.family;
+    QVector<Infra::TextFile> &files = c.files;
+    const QStringList headerEntries = collectPackHeaderEntries(c);
     // 审核问题 8：设备头是必需资产——没有它工程当场编不过，缺失必须拒绝而不是带病生成
     if (headerEntries.isEmpty()) {
         res.message = Tr::tr("pack 的 Device/Include 下没有头文件，REG 模板没有可编译的设备头");
-        return res;
+        return false;
     }
     bool copiedDeviceHeader = false;
     bool hasSystemHeader = false;
@@ -964,7 +1237,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
         const QByteArray data = pack.read(entry);
         if (data.isEmpty()) {
             res.message = Tr::tr("设备头为空或读取失败：%1（%2）").arg(entry, pack.lastError());
-            return res;
+            return false;
         }
         files.append({QStringLiteral("include/") + name, QString::fromUtf8(data)});
         // v2.74：拷贝匹配按重定向后的头名比——REG main include 的是
@@ -997,7 +1270,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
         const QByteArray data = pack.read(dev->compileHeader);
         if (data.isEmpty()) {
             res.message = Tr::tr("设备头读取失败：%1（%2）").arg(dev->compileHeader, pack.lastError());
-            return res;
+            return false;
         }
         files.append({QStringLiteral("include/") + headerName, QString::fromUtf8(data)});
     }
@@ -1037,8 +1310,15 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
             }
         }
     }
-    } // !useCubeHeader
+    return true;
+}
 
+// ---------------------------------------------------------------- 分相 6c：CMSIS Core 头拷贝（必需 4 头缺失即拒，按需 3 头降级警告）
+static bool copyCmsisCore(RenderCtx &c)
+{
+    const GenerationRequest &req = c.req;
+    auto &res = c.res;
+    QVector<Infra::TextFile> &files = c.files;
     const QString cmsisDir = req.cmsisIncludeDir;
     // 审核问题 8：前四个头缺任何一个工程都当场编不过——必需资产缺失即失败；
     // mpu_armv7.h 只被带 MPU 的内核引用，cachel1_armv7.h 只被 M7 的
@@ -1053,7 +1333,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
             res.message = Tr::tr("%1CMSIS Core 必需头缺失：%2（目录 %3）")
                               .arg(Domain::errorTag(QStringLiteral("MCU-E004")),
                                    f, ProjectRenderer::toSlash(cmsisDir));
-            return res;
+            return false;
         }
     }
     const QStringList coreFiles = requiredCoreFiles
@@ -1069,16 +1349,24 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
         QFile in(src);
         if (!in.open(QIODevice::ReadOnly)) {
             res.message = Tr::tr("读 CMSIS 头失败：%1").arg(src);
-            return res;
+            return false;
         }
         const QByteArray data = in.readAll();
         if (in.error() != QFileDevice::NoError) {
             res.message = Tr::tr("读 CMSIS 头失败：%1（%2）").arg(src, in.errorString());
-            return res;
+            return false;
         }
         files.append({QStringLiteral("include/") + f, QString::fromUtf8(data)});
     }
+    return true;
+}
 
+// ---------------------------------------------------------------- 分相 7：工具链文件拷贝（缺它 preset 当场失败，宁可拒绝生成）
+static bool copyToolchainFile(RenderCtx &c)
+{
+    const GenerationRequest &req = c.req;
+    auto &res = c.res;
+    QVector<Infra::TextFile> &files = c.files;
     // ---- 7. 拷贝工具链文件 ----
     // 审核问题 8：工具链文件同样是必需资产——没有它 preset 指向的文件不存在，
     // cmake --preset 当场失败，宁可拒绝生成。
@@ -1086,20 +1374,64 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
         QFile in(req.toolchainFile);
         if (!in.open(QIODevice::ReadOnly)) {
             res.message = Tr::tr("读工具链文件失败：%1（%2）").arg(req.toolchainFile, in.errorString());
-            return res;
+            return false;
         }
         const QByteArray data = in.readAll();
         if (in.error() != QFileDevice::NoError) {
             res.message = Tr::tr("读工具链文件失败：%1（%2）").arg(req.toolchainFile, in.errorString());
-            return res;
+            return false;
         }
         files.append({QStringLiteral("cmake/arm-none-eabi.cmake"), QString::fromUtf8(data)});
     } else {
         res.message = Tr::tr("%1工具链文件缺失（%2）：没有它生成的工程无法交叉编译")
                           .arg(Domain::errorTag(QStringLiteral("MCU-E002")), req.toolchainFile);
-        return res;
+        return false;
     }
+    return true;
+}
 
+// 分相 8a：Run 页写回共用的 debug 字段映射，P5 六字段 + M63 两字段在此归一
+static McuProjectDebug metadataDebugFromRequest(const GenerationRequest &req)
+{
+    McuProjectDebug dbgData;
+    dbgData.backend = req.debugBackend;
+    dbgData.probeSerial = req.probeSerial;
+    dbgData.connectMode = req.connectMode;
+    dbgData.portBase = req.portBase;
+    dbgData.freezeWatchdog = req.freezeWatchdog;
+    dbgData.flashVerify = req.flashVerify;
+    dbgData.eraseMode = req.eraseMode;
+    dbgData.timeoutSec = req.debugTimeoutSec;
+    dbgData.runAfterFlash = req.runAfterFlash;   // v2.48 M63-①
+    dbgData.resetType = req.resetType;           // v2.48 M63-②
+    return dbgData;
+}
+
+// ---------------------------------------------------------------- 分相 8：工程元数据 mcu_project.json（重新生成/Run 配置的事实来源）
+static void buildMetadata(RenderCtx &c)
+{
+    const GenerationRequest &req = c.req;
+    auto &res = c.res;
+    const Domain::DeviceDescriptor *dev = c.dev;
+    const Domain::ICoreProfile *coreProfile = c.coreProfile;
+    TemplateSpec &spec = c.spec;
+    const QString &projectName = c.projectName;
+    const QString &packPath = c.packPath;
+    const QString &coreCpu = c.coreCpu;
+    const Domain::ToolchainProfile &tcProfile = c.tcProfile;
+    const Infra::ToolchainReport &tcReport = *c.tcReport;
+    const QString &warnLevel = c.warnLevel;
+    const bool useNano = c.useNano;
+    const bool useNosys = c.useNosys;
+    const bool multiTarget = c.multiTarget;
+    const QString &ldName = c.ldName;
+    const quint32 ramSizeOverride = c.ramSizeOverride;
+    const bool useRam2 = c.useRam2;
+    const bool vectorsFromHeader = c.vectorsFromHeader;
+    const int peripheralCount = c.peripheralCount;
+    const QStringList &safeUserDefines = c.safeUserDefines;
+    const QStringList &safeUserIncludeDirs = c.safeUserIncludeDirs;
+    QVector<Infra::TextFile> &files = c.files;
     // ---- 8. 工程元数据 ----
     QJsonObject root;
     root[QStringLiteral("schema")] = QStringLiteral("mcupack/1");
@@ -1177,18 +1509,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
     // §6.13.3 P5 的 6 个字段在这里落地。P0-3 的 RunConfiguration 读这一段，
     // 不再从 QSettings 里猜（工程跟着人走，设置跟着机器走，别混）。
     // v2.46-C：字段映射收进 debugSectionToJson（Run 页写回共用，改名只改一处）
-    McuProjectDebug dbgData;
-    dbgData.backend = req.debugBackend;
-    dbgData.probeSerial = req.probeSerial;
-    dbgData.connectMode = req.connectMode;
-    dbgData.portBase = req.portBase;
-    dbgData.freezeWatchdog = req.freezeWatchdog;
-    dbgData.flashVerify = req.flashVerify;
-    dbgData.eraseMode = req.eraseMode;
-    dbgData.timeoutSec = req.debugTimeoutSec;
-    dbgData.runAfterFlash = req.runAfterFlash;   // v2.48 M63-①
-    dbgData.resetType = req.resetType;           // v2.48 M63-②
-    root[QStringLiteral("debug")] = debugSectionToJson(dbgData);
+    root[QStringLiteral("debug")] = debugSectionToJson(metadataDebugFromRequest(req));
     // v2.46-B：勾选的外设 key 留档（重新生成时可以回显，后续版本回读）
     root[QStringLiteral("peripherals")] = QJsonArray::fromStringList(req.selectedPeripherals);
     // v2.48 M64：目标配置留档（重新生成回显用）
@@ -1199,7 +1520,42 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
     const QString json = QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Indented))
                              .replace(QLatin1String("\n"), ProjectRenderer::crlf());
     files.append({QStringLiteral("mcupack/mcu_project.json"), json});
-    res.files = files;
+}
+} // namespace
+
+// render：只算不写。整个编排（校验 → 器件事实 → 渲染 → 元数据）产出
+// （相对路径 + 内容）清单，一个字节都不落盘 —— 覆盖与否是调用方的决定：
+// CLI 在 generate 里拦非空目录，IDE 向导把清单交给 Qt Creator 的覆盖对话框逐文件问。
+ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationRequest &req)
+{
+    RenderedProject res;
+    RenderCtx c(req, res);
+
+    if (!openPackResolveDevice(c))
+        return res;
+    if (!checkAdaptationGates(c))
+        return res;
+    buildVectors(c);
+    if (!buildLinkPlan(c))
+        return res;
+    probeToolchainCaps(c);
+    mergeDefinesAndWarnLevel(c);
+    if (!collectVendorAssets(c))
+        return res;
+    classifyTargets(c);
+    const QString mainSrc = buildMainSource(c);
+    planPartitionExtras(c);
+    if (!emitProjectFiles(c, mainSrc))
+        return res;
+    if (!copyPackDeviceHeaders(c))
+        return res;
+    if (!copyCmsisCore(c))
+        return res;
+    if (!copyToolchainFile(c))
+        return res;
+    buildMetadata(c);
+
+    res.files = c.files;
     res.ok = true;
     return res;
 }
