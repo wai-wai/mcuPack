@@ -16,6 +16,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QStandardPaths>
+#include <QThread>
 
 namespace McuPack::App {
 
@@ -314,6 +315,11 @@ EnvironmentReport EnvironmentCheck::run(const EnvironmentRequest &request)
                                             : !QStandardPaths::findExecutable(b.exe).isEmpty();
             if (!present)
                 continue;
+            // 诊断被停（析构走 stopThread：requestInterruption + wait）：不再逐个
+            // 起 pyocd/J-Link 枚举，按已收集项返回报告——否则请求打断是空话，
+            // 析构仍要堵满 20s 等待后落到 terminate 强杀。
+            if (QThread::currentThread()->isInterruptionRequested())
+                break;
             results << detector.scan(b);
         }
 

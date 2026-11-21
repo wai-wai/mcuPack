@@ -179,6 +179,7 @@ const Domain::DeviceIndex *PackLocator::deviceIndex(const QString &packPath)
     ci.index = index;
     ci.valid = true;
     m_cache.insert(path, ci);
+    // 刚 insert 完，地址本调用内有效；跨调用的 rehash 失效约束见头文件 deviceIndex 注释
     return &m_cache[path].index;
 }
 

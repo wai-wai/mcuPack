@@ -8,11 +8,42 @@
 #include "toolchain_profile.h"
 
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFileInfo>
 #include <QProcess>
 #include <QProcessEnvironment>
+#include <QThread>
 
 namespace McuPack::Infra {
+
+namespace {
+
+// R-P2：stopThread（app 层收尾）强停前先 requestInterruption；被停线程里的
+// QProcess 阻塞等待必须能感知打断，否则只能等 stopThread 20s 超时后 terminate——
+// 线程栈直接死掉、QProcess 析构不跑，gcc/pyocd 子进程变孤儿继续占探针/串口。
+bool threadStopRequested()
+{
+    QThread *t = QThread::currentThread();
+    return t && t->isInterruptionRequested();
+}
+
+// 等价 waitForFinished(timeoutMs)：200ms 分片轮询，打断或到点都 kill + 收尸
+// 后早退（与原超时口径一致）。正常退出返回 true。
+bool waitFinishedInterruptible(QProcess &p, int timeoutMs)
+{
+    QElapsedTimer clock;
+    clock.start();
+    while (!p.waitForFinished(200)) {
+        if (threadStopRequested() || clock.elapsed() >= timeoutMs) {
+            p.kill();
+            p.waitForFinished(2000);
+            return false;
+        }
+    }
+    return true;
+}
+
+} // namespace
 
 QString ToolchainReport::summary() const
 {
@@ -43,6 +74,8 @@ QString ToolchainProbe::runCapture(const QString &exe, const QStringList &args, 
         *ok = false;
     if (!QFileInfo::exists(exe))
         return {};
+    if (threadStopRequested())   // 已打断：不再起新子进程
+        return {};
 
     QProcess p;
     p.setProgram(exe);
@@ -51,11 +84,8 @@ QString ToolchainProbe::runCapture(const QString &exe, const QStringList &args, 
     p.start();
     if (!p.waitForStarted(timeoutMs))
         return {};
-    if (!p.waitForFinished(timeoutMs)) {
-        p.kill();
-        p.waitForFinished(2000);
+    if (!waitFinishedInterruptible(p, timeoutMs))
         return {};
-    }
     if (p.exitStatus() != QProcess::NormalExit)
         return {};
 

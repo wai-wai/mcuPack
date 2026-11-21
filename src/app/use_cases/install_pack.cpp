@@ -24,7 +24,8 @@ using McuPack::Infra::PackArchive;
 
 InstallPackOutcome installPackFromFile(const QString &packFile, const QString &packsRoot,
                                        qint64 expectedSize,
-                                       const std::function<void(const QString &)> &status)
+                                       const std::function<void(const QString &)> &status,
+                                       const QString &expectedSha256)
 {
     InstallPackOutcome out;
     const auto fail = [&out](const QString &msg) {
@@ -116,7 +117,12 @@ InstallPackOutcome installPackFromFile(const QString &packFile, const QString &p
         }
     }
 
-    // ---- 校验链 ⑤：sha256（装完才算，记进已装索引）----
+    // ---- 校验链 ⑤：sha256（算完记进已装索引；有期望摘要来源才比对）----
+    // R-P2 追踪结论：期望摘要当前无任何来源——商店索引（Keil index.pidx）的
+    // <pdsc> 属性只有 vendor/name/version/url/date/size，不带每包 sha256；
+    // PackDownloader / Aria2Downloader 下载层也不校验摘要。所以商店与本地两条
+    // 安装路径都传空 expectedSha256 = 只算只记（摘要落 installed.json 供迁移/
+    // 排查）。比对分支为未来带摘要的索引源预留：非空即启用。
     if (status)
         status(Tr::tr("正在计算 sha256…"));
     QFile packIo(packFile);
@@ -127,6 +133,16 @@ InstallPackOutcome installPackFromFile(const QString &packFile, const QString &p
     while (!packIo.atEnd())
         hash.addData(packIo.read(kChunk));
     out.sha256 = QString::fromLatin1(hash.result().toHex());
+    if (!expectedSha256.trimmed().isEmpty()) {
+        const QString expected = expectedSha256.trimmed().toLower();
+        if (out.sha256 != expected) {
+            // 摘要不符 = 包被篡改/半截：残目录必须清掉（同 D4——判重在解压前，
+            // 残目录留着会让重装正确版本永久命中「已安装」，坏状态无法自愈）
+            QDir(installDir).removeRecursively();
+            return fail(Tr::tr("sha256 校验不符：实际 %1…，期望 %2…（安装已回滚）")
+                            .arg(out.sha256.left(16), expected.left(16)));
+        }
+    }
     out.installDir = QDir(installDir).absolutePath();
 
     // ---- 登记已装索引 ----

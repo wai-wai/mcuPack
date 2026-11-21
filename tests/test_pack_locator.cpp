@@ -43,6 +43,7 @@ private slots:
     void listsPacksFromRoot();
     void resolvesKnownDevice();
     void cachesIndexUntilPackChanges();
+    void pointerStableAcrossCacheHitReads();
     void findsPackByDeviceName();
     void rejectsTooManyEntries();
     void rejectsOversizedEntry();
@@ -109,6 +110,29 @@ void TestPackLocator::cachesIndexUntilPackChanges()
     const auto *second = locator.deviceIndex(path);
     QVERIFY(second != nullptr);
     QCOMPARE(second, first);                     // 同一份缓存对象，没重复解析
+}
+
+void TestPackLocator::pointerStableAcrossCacheHitReads()
+{
+    const QString path = packPath();
+    QVERIFY2(QFileInfo(path).isFile(), qPrintable(QStringLiteral("夹具缺失：") + path));
+
+    // 契约护栏（R-P2 批3）：非变更调用链（hasCachedIndex / 同路径缓存命中 /
+    // deviceNames 内部命中）不得使已取回的 index 指针失效 —— 这是 deviceIndex
+    // 注释里钉死的"当次取、立即解引用"用法的合法延长线。跨路径新 insert /
+    // primeIndex 新键 / setRoots 允许失效（Qt6 QHash rehash），调用方不得那样持有。
+    PackLocator locator({QFileInfo(path).absolutePath()});
+    const auto *first = locator.deviceIndex(path);
+    QVERIFY(first != nullptr);
+    QCOMPARE(first->packName, QStringLiteral("Keil.STM32F1xx_DFP"));
+
+    QVERIFY(locator.hasCachedIndex(path));
+    QCOMPARE(locator.deviceIndex(path), first);
+    QVERIFY(locator.deviceNames(path).contains(QStringLiteral("STM32F103ZE")));
+    QVERIFY(locator.hasCachedIndex(path));
+    QCOMPARE(locator.deviceIndex(path), first);
+    // 最后再解引用一次：整条只读链走完指针仍指向有效缓存
+    QVERIFY(!first->devices.isEmpty());
 }
 
 void TestPackLocator::findsPackByDeviceName()

@@ -17,6 +17,7 @@
 #include "use_cases/install_pack.h"
 
 #include <QtCore/private/qzipwriter_p.h>
+#include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
 #include <QEventLoop>
@@ -578,6 +579,37 @@ void TestPackStore::installFromLocalFile()
     // 大小不符：校验链第一关
     outcome = installPackFromFile(pack, root.path(), QFileInfo(pack).size() + 1);
     QVERIFY2(outcome.error.contains(QStringLiteral("大小不符")), qPrintable(outcome.error));
+
+    // R-P2 校验链⑤：expectedSha256 非空才比对——不符回滚拒绝，残目录不留
+    {
+        // 先算夹具 pack 的真实摘要
+        QFile pf(pack);
+        QVERIFY(pf.open(QIODevice::ReadOnly));
+        QCryptographicHash h(QCryptographicHash::Sha256);
+        constexpr qint64 kChunk = 1LL << 20;
+        while (!pf.atEnd())
+            h.addData(pf.read(kChunk));
+        const QString realSha = QString::fromLatin1(h.result().toHex());
+        pf.close();
+
+        QTemporaryDir packs;
+        QVERIFY(packs.isValid());
+        const QString verDir = QDir(packs.path()).filePath(
+            QStringLiteral("Keil/Keil.STM32F1xx_DFP/2.4.0"));
+        // 期望摘要写错：安装失败，残目录清掉（否则重装正确版本永久判重）
+        const auto bad = installPackFromFile(pack, packs.path(), -1, {},
+                                             QString(64, QLatin1Char('a')));
+        QVERIFY2(bad.error.contains(QStringLiteral("sha256")), qPrintable(bad.error));
+        QVERIFY2(!QFileInfo::exists(verDir),
+                 "sha256 不符的残目录必须清理，否则重装正确版本永久判重");
+        QVERIFY(InstalledPacks::load(packs.path()).isEmpty());
+
+        // 期望摘要写对（大写 hex，验证大小写不敏感）：照常入库
+        const auto good = installPackFromFile(pack, packs.path(), -1, {}, realSha.toUpper());
+        QVERIFY2(good.error.isEmpty(), qPrintable(good.error));
+        QVERIFY(QFileInfo(verDir).isDir());
+        QVERIFY(good.sha256 == realSha);
+    }
 }
 
 void TestPackStore::installRejectsBadPacks()

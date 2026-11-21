@@ -6,9 +6,11 @@
 #include "mcupacktr.h"
 
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFileInfo>
 #include <QProcess>
 #include <QFile>
+#include <QThread>
 #include <QUuid>
 
 namespace McuPack::Infra {
@@ -245,12 +247,39 @@ ProbeScanResult parseJLink(const QString &output, int exitCode)
     return r;
 }
 
+// R-P2：被停线程里的 pyocd / J-Link 枚举必须能感知打断（stopThread 先
+// requestInterruption 再等 20s）——堵死在 waitForFinished 里等 terminate 的话
+// 线程栈直接死掉、QProcess 析构不跑，pyocd 子进程成孤儿继续占住探针。
+bool threadStopRequested()
+{
+    QThread *t = QThread::currentThread();
+    return t && t->isInterruptionRequested();
+}
+
+// 等价 waitForFinished(timeoutMs)：200ms 分片轮询，打断或到点都 kill + 收尸
+// 后早退（与原超时口径一致）。正常退出返回 true。
+bool waitFinishedInterruptible(QProcess &p, int timeoutMs)
+{
+    QElapsedTimer clock;
+    clock.start();
+    while (!p.waitForFinished(200)) {
+        if (threadStopRequested() || clock.elapsed() >= timeoutMs) {
+            p.kill();
+            p.waitForFinished(2000);
+            return false;
+        }
+    }
+    return true;
+}
+
 QString runCapture(const QString &exe, const QStringList &args, int timeoutMs, int *exitCodeOut,
                    bool utf8Output = false)
 {
     if (exitCodeOut)
         *exitCodeOut = -1;
     if (!QFileInfo::exists(exe))
+        return {};
+    if (threadStopRequested())   // 已打断：不再起新子进程
         return {};
 
     QProcess p;
@@ -266,11 +295,8 @@ QString runCapture(const QString &exe, const QStringList &args, int timeoutMs, i
     p.start();
     if (!p.waitForStarted(timeoutMs))
         return {};
-    if (!p.waitForFinished(timeoutMs)) {
-        p.kill();
-        p.waitForFinished(2000);
+    if (!waitFinishedInterruptible(p, timeoutMs))
         return {};
-    }
     if (exitCodeOut)
         *exitCodeOut = (p.exitStatus() == QProcess::NormalExit) ? p.exitCode() : -1;
     const QByteArray raw = p.readAll();
@@ -481,8 +507,12 @@ ProbeScanResult ProbeDetector::scan(const ProbeBackend &backend) const
 QList<ProbeScanResult> ProbeDetector::scanAll() const
 {
     QList<ProbeScanResult> all;
-    for (const ProbeBackend &b : m_backends)
+    for (const ProbeBackend &b : m_backends) {
+        // ProbeScanTask 被 stopThread 强停：剩余后端不再枚举（runCapture 已不起新子进程）
+        if (threadStopRequested())
+            break;
         all.append(scan(b));
+    }
     return all;
 }
 

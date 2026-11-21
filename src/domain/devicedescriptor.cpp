@@ -98,6 +98,7 @@ QString DeviceDescriptor::vendorDisplay() const
     return colon < 0 ? vendor : vendor.left(colon);
 }
 
+// 指针契约见 devicedescriptor.h：返回 devices 内元素地址，index 只读期间稳定
 const DeviceDescriptor *DeviceIndex::find(const QString &name) const
 {
     const QString key = name.trimmed();

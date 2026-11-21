@@ -11,6 +11,7 @@
 #include <QFileInfo>
 #include <QProcess>
 #include <QStandardPaths>
+#include <QThread>
 
 #include <QtCore/private/qzipreader_p.h>
 
@@ -212,11 +213,23 @@ QByteArray PackArchive::readExternal(const QString &entry)
         process.setProgram(exe);
         process.setArguments(args);
         process.start();
-        if (!process.waitForFinished(kPerCandidateMs)) {
-            process.kill();
-            process.waitForFinished(2000);
-            continue;
+        // R-P2：分片等待 + 打断检查（PackParseTask/ChipCatalogTask 被 stopThread 强停前
+        // 先 requestInterruption）——打断或到点都 kill + 收尸，不留孤儿 tar/7z 进程，
+        // run() 也能走正常返回让栈上 QProcess 析构收尾。
+        QElapsedTimer candidateClock;
+        candidateClock.start();
+        bool finished = false;
+        while (!(finished = process.waitForFinished(200))) {
+            QThread *worker = QThread::currentThread();
+            if (candidateClock.elapsed() >= kPerCandidateMs
+                || (worker && worker->isInterruptionRequested())) {
+                process.kill();
+                process.waitForFinished(2000);
+                break;
+            }
         }
+        if (!finished)
+            continue;
         if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0)
             continue;
         out = process.readAllStandardOutput();

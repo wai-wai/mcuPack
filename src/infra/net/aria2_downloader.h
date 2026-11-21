@@ -50,7 +50,7 @@ public:
         int timeoutMs = 30000;    // RPC 就绪等待上限的基准
         QString proxyHost;        // manual 代理 → --all-proxy
         int proxyPort = 0;
-        qint64 maxBytes = 2LL << 30;   // aria2 侧上限（完成后按实际文件大小复核）
+        qint64 maxBytes = 2LL << 30;   // aria2 侧上限（RPC 轮询增量复核 + 完成后按实际文件大小复核）
     };
 
     explicit Aria2Downloader(Options options, QObject *parent = nullptr);

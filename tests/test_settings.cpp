@@ -13,10 +13,13 @@
 #include "pack_parse_task.h"
 #include "pack_scan_task.h"
 #include "thread_stop.h"
+#include "toolchain_probe.h"
 
 #include <QDir>
+#include <QElapsedTimer>
 #include <QSettings>
 #include <QSignalSpy>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QThread>
 #include <QtTest>
@@ -47,6 +50,7 @@ private slots:
     void packParseTaskReadsFixture();
     void packScanTaskFindsFixturePacks();
     void threadStopWaitsInsteadOfAborting();
+    void interruptedRunCaptureKillsChild();
     void scratchStoreIsIsolated();
     void scratchStoreSnapshotTracksEdits();
     void roundTripIsIdempotent();
@@ -321,6 +325,43 @@ void TestSettings::threadStopWaitsInsteadOfAborting()
     QVERIFY(t->isFinished());
     delete t;
     QVERIFY(true);   // 走到这里 = 没有 qFatal
+}
+
+// R-P2 回归：被停线程里堵在 QProcess::waitForFinished 的 run() 必须对
+// requestInterruption 有反应（200ms 分片轮询）。否则 stopThread 只能等 20s
+// 超时后 terminate——线程栈直接死掉、QProcess 析构不跑，pyocd/gcc 子进程成
+// 孤儿继续占串口/探针。用 ping.exe 挂 30s 当"不肯退出的子进程"：
+// 老实现 waitForFinished(30s) 必红；新实现打断后 kill 子进程约 1s 内返回。
+void TestSettings::interruptedRunCaptureKillsChild()
+{
+    const QString ping = QStandardPaths::findExecutable(QStringLiteral("ping.exe"));
+    if (ping.isEmpty())
+        QSKIP("ping.exe 不可用（非 Windows 环境）");
+
+    class CapThread : public QThread
+    {
+    public:
+        QString ping;
+        void run() override
+        {
+            // 超时 30s：老实现会堵满；新实现打断后 kill + 收尸早退，子进程不孤儿
+            McuPack::Infra::ToolchainProbe::runCapture(
+                ping, {QStringLiteral("-n"), QStringLiteral("30"),
+                       QStringLiteral("127.0.0.1")},
+                30000, nullptr);
+        }
+    };
+
+    CapThread t;
+    t.ping = ping;
+    t.start();
+    QTest::qWait(500);          // 让 runCapture 进入 waitForFinished 等待段
+    QVERIFY(t.isRunning());
+    QElapsedTimer clock;
+    clock.start();
+    t.requestInterruption();
+    QVERIFY2(t.wait(8000), "打断后 runCapture 仍堵满 30s —— QProcess 等待未分片检查打断");
+    QVERIFY2(clock.elapsed() < 8000, "打断后过久才返回");
 }
 
 

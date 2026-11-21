@@ -48,11 +48,19 @@ public:
     // 扫全部根目录下的 *.pack（递归）。refresh=false 时复用上次结果。
     QVector<PackEntry> packs(bool refresh = false);
 
-    // 器件索引（懒加载 + 缓存）；失败返回 nullptr，原因见 lastError()
+    // 器件索引（懒加载 + 缓存）；失败返回 nullptr，原因见 lastError()。
+    // 指针契约（R-P2 批3 钉死）：返回值指向 m_cache（QHash<QString, CachedIndex>）
+    // 内元素的 index 成员。Qt 6 的 QHash 是开放寻址扁平表，新键 insert 触发 rehash
+    // 时元素会被搬动 —— 所以这个指针只在"当次取、立即解引用"的用法下有效
+    // （deviceNames / packsContaining / packs_probe / 单测全是这个用法）；不得跨
+    // 本 locator 的任何变更调用持有（对未缓存路径调 deviceIndex、primeIndex 新
+    // 键、setRoots 清缓存、packs(true) 重扫回填都算变更）。需要长存就拷贝
+    // DeviceIndex 值（全 QString/QVector，COW，拷贝近乎免费）。
     const Domain::DeviceIndex *deviceIndex(const QString &packPath);
 
     // v2.29：页面在工作线程用独立实例解析 zip，再回到主线程 prime —— 之后
-    // deviceIndex() 就是纯缓存命中，UI 线程不再解包。指针仍指向本对象的缓存，稳定。
+    // deviceIndex() 就是纯缓存命中，UI 线程不再解包（不再解压；指针本身的
+    // rehash 失效约束见上方 deviceIndex 注释）。
     bool hasCachedIndex(const QString &packPath) const;
     void primeIndex(const QString &packPath, const Domain::DeviceIndex &index);
     QStringList deviceNames(const QString &packPath);

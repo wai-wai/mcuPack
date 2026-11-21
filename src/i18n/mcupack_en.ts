@@ -2034,7 +2034,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/net/aria2_downloader.cpp" line="347" />
+            <location filename="../infra/net/aria2_downloader.cpp" line="348" />
             <source>下载超过大小上限（%1 MB）</source>
             <translation>Download exceeds the size limit (%1 MB)</translation>
         </message>
@@ -2042,7 +2042,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/net/aria2_downloader.cpp" line="354" />
+            <location filename="../infra/net/aria2_downloader.cpp" line="363" />
             <source>下载失败</source>
             <translation>Download failed</translation>
         </message>
@@ -2050,7 +2050,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/net/aria2_downloader.cpp" line="402" />
+            <location filename="../infra/net/aria2_downloader.cpp" line="411" />
             <source>找不到 aria2c.exe（设置 → 环境与路径 可指定，或放 tools/sdk/aria2/）</source>
             <translation>aria2c.exe not found (set it under Settings → Environment &amp; Paths, or place it in tools/sdk/aria2/)</translation>
         </message>
@@ -2058,7 +2058,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/net/aria2_downloader.cpp" line="446" />
+            <location filename="../infra/net/aria2_downloader.cpp" line="455" />
             <source>下载失败（aria2c 退出码 %1）</source>
             <translation>Download failed (aria2c exit code %1)</translation>
         </message>
@@ -2130,7 +2130,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/pack/pack_archive.cpp" line="25" />
+            <location filename="../infra/pack/pack_archive.cpp" line="26" />
             <source>pack 打不开或不是合法 zip：%1（status=%2）</source>
             <translation>Pack cannot be opened or is not a valid zip: %1 (status=%2)</translation>
         </message>
@@ -2138,7 +2138,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/pack/pack_archive.cpp" line="46" />
+            <location filename="../infra/pack/pack_archive.cpp" line="47" />
             <source>条目数超限：%1 条 &gt; 上限 %2（疑似 zip 条目爆炸）</source>
             <translation>Entry count over the limit: %1 &gt; %2 (possible zip entry bomb)</translation>
         </message>
@@ -2146,7 +2146,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/pack/pack_archive.cpp" line="59" />
+            <location filename="../infra/pack/pack_archive.cpp" line="60" />
             <source>声明的解压总量超限：&gt; %1 MB（上限 %2 MB，疑似 zip bomb）</source>
             <translation>Declared unpacked size over the limit: &gt; %1 MB (limit %2 MB, possible zip bomb)</translation>
         </message>
@@ -2154,7 +2154,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/pack/pack_archive.cpp" line="109" />
+            <location filename="../infra/pack/pack_archive.cpp" line="110" />
             <source>pack 未打开</source>
             <translation>Pack is not open</translation>
         </message>
@@ -2162,7 +2162,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/pack/pack_archive.cpp" line="117" />
+            <location filename="../infra/pack/pack_archive.cpp" line="118" />
             <source>单条解压大小超限：%1 声明 %2 MB（上限 %3 MB）</source>
             <translation>Single-entry unpacked size over the limit: %1 declares %2 MB (limit %3 MB)</translation>
         </message>
@@ -2170,7 +2170,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/pack/pack_archive.cpp" line="128" />
+            <location filename="../infra/pack/pack_archive.cpp" line="129" />
             <source>pack 内不存在：%1</source>
             <translation>Not present in the pack: %1</translation>
         </message>
@@ -2178,7 +2178,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/pack/pack_archive.cpp" line="153" />
+            <location filename="../infra/pack/pack_archive.cpp" line="154" />
             <source>单条解压大小超限：%1 实际 %2 MB（上限 %3 MB）</source>
             <translation>Single-entry unpacked size over the limit: %1 is actually %2 MB (limit %3 MB)</translation>
         </message>
@@ -2186,7 +2186,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/pack/pack_archive.cpp" line="161" />
+            <location filename="../infra/pack/pack_archive.cpp" line="162" />
             <source>累计解压总量超限：已读 %1 MB（上限 %2 MB）</source>
             <translation>Total unpacked size over the limit: read %1 MB (limit %2 MB)</translation>
         </message>
@@ -2194,7 +2194,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/pack/pack_archive.cpp" line="265" />
+            <location filename="../infra/pack/pack_archive.cpp" line="278" />
             <source>拒绝可疑路径：%1</source>
             <translation>Rejected suspicious path: %1</translation>
         </message>
@@ -2202,7 +2202,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/pack/pack_archive.cpp" line="271" />
+            <location filename="../infra/pack/pack_archive.cpp" line="284" />
             <source>目标路径越界：%1</source>
             <translation>Target path escapes the destination: %1</translation>
         </message>
@@ -2217,7 +2217,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/pack/pack_archive.cpp" line="283" />
+            <location filename="../infra/pack/pack_archive.cpp" line="296" />
             <source>写文件失败：%1（%2）</source>
             <translation>Failed to write the file: %1 (%2)</translation>
         </message>
@@ -2225,7 +2225,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/pack/pack_archive.cpp" line="285" />
+            <location filename="../infra/pack/pack_archive.cpp" line="298" />
             <source>写入不完整：%1</source>
             <translation>Write incomplete: %1</translation>
         </message>
@@ -2401,7 +2401,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="23" />
+            <location filename="../infra/probe/probe_detector.cpp" line="25" />
             <source>
 ... (截断)</source>
             <translation>
@@ -2411,7 +2411,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="138" />
+            <location filename="../infra/probe/probe_detector.cpp" line="140" />
             <source>pyocd list 退出码 %1</source>
             <translation>pyocd list exit code %1</translation>
         </message>
@@ -2419,7 +2419,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="157" />
+            <location filename="../infra/probe/probe_detector.cpp" line="159" />
             <source>认不出 pyocd list 的输出（既没有表头也没有「无探针」提示）</source>
             <translation>Unrecognized pyocd list output (neither a table header nor a "no probes" hint)</translation>
         </message>
@@ -2427,7 +2427,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="173" />
+            <location filename="../infra/probe/probe_detector.cpp" line="175" />
             <source>J-Link Commander 退出码 %1：%2</source>
             <translation>J-Link Commander exit code %1: %2</translation>
         </message>
@@ -2435,7 +2435,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="324" />
+            <location filename="../infra/probe/probe_detector.cpp" line="350" />
             <source>%1: 失败 —— %2</source>
             <translation>%1: failed — %2</translation>
         </message>
@@ -2443,7 +2443,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="326" />
+            <location filename="../infra/probe/probe_detector.cpp" line="352" />
             <source>%1: 没有可用探针%2</source>
             <translation>%1: no probes available%2</translation>
         </message>
@@ -2451,7 +2451,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="327" />
+            <location filename="../infra/probe/probe_detector.cpp" line="353" />
             <source>（工具明确报告 0 个）</source>
             <translation> (the tool explicitly reported 0)</translation>
         </message>
@@ -2459,7 +2459,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="329" />
+            <location filename="../infra/probe/probe_detector.cpp" line="355" />
             <source>%1: %2 个探针</source>
             <translation>%1: %2 probes</translation>
         </message>
@@ -2467,7 +2467,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="440" />
+            <location filename="../infra/probe/probe_detector.cpp" line="466" />
             <source>无法创建 J-Link 命令脚本（临时目录不可写）</source>
             <translation>Cannot create the J-Link command script (temp directory not writable)</translation>
         </message>
@@ -2475,7 +2475,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="451" />
+            <location filename="../infra/probe/probe_detector.cpp" line="477" />
             <source>未配置可执行文件</source>
             <translation>No executable configured</translation>
         </message>
@@ -2483,7 +2483,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="463" />
+            <location filename="../infra/probe/probe_detector.cpp" line="489" />
             <source>未找到 %1</source>
             <translation>%1 not found</translation>
         </message>
@@ -2491,7 +2491,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="475" />
+            <location filename="../infra/probe/probe_detector.cpp" line="501" />
             <source>%1 没能跑起来（未安装 / 不在 PATH / 超时）</source>
             <translation>%1 could not run (not installed / not on PATH / timed out)</translation>
         </message>
@@ -2499,7 +2499,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="499" />
+            <location filename="../infra/probe/probe_detector.cpp" line="529" />
             <source>合计: %1 个探针</source>
             <translation>Total: %1 probes</translation>
         </message>
@@ -2691,7 +2691,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/toolchain_probe.cpp" line="22" />
+            <location filename="../infra/toolchain_probe.cpp" line="53" />
             <source>(未取到)</source>
             <translation>(not detected)</translation>
         </message>
@@ -2699,7 +2699,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/toolchain_probe.cpp" line="33" />
+            <location filename="../infra/toolchain_probe.cpp" line="64" />
             <source>缺程序    : </source>
             <translation>missing   : </translation>
         </message>
@@ -2707,7 +2707,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/toolchain_probe.cpp" line="35" />
+            <location filename="../infra/toolchain_probe.cpp" line="66" />
             <source>降级      : </source>
             <translation>degraded  : </translation>
         </message>
@@ -2715,7 +2715,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/toolchain_probe.cpp" line="36" />
+            <location filename="../infra/toolchain_probe.cpp" line="67" />
             <source>结论      : </source>
             <translation>verdict   : </translation>
         </message>
@@ -2723,7 +2723,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/toolchain_probe.cpp" line="36" />
+            <location filename="../infra/toolchain_probe.cpp" line="67" />
             <source>可用</source>
             <translation>available</translation>
         </message>
@@ -2731,7 +2731,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/toolchain_probe.cpp" line="36" />
+            <location filename="../infra/toolchain_probe.cpp" line="67" />
             <source>不可用</source>
             <translation>unavailable</translation>
         </message>
@@ -2739,7 +2739,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/toolchain_probe.cpp" line="154" />
+            <location filename="../infra/toolchain_probe.cpp" line="184" />
             <source>无 nano.specs：退回全量 newlib，Flash 占用变大（可编译，需提示）</source>
             <translation>No nano.specs: falls back to full newlib; Flash footprint grows (compiles, worth a hint)</translation>
         </message>
@@ -2747,7 +2747,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/toolchain_probe.cpp" line="156" />
+            <location filename="../infra/toolchain_probe.cpp" line="186" />
             <source>无 nosys.specs：改用模板自带的 syscalls.c 顶上（附录 I.7）</source>
             <translation>No nosys.specs: the template's own syscalls.c takes over (Appendix I.7)</translation>
         </message>
@@ -2755,7 +2755,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/toolchain_probe.cpp" line="159" />
+            <location filename="../infra/toolchain_probe.cpp" line="189" />
             <source>nano.specs 在，但 libm_nano.a 缺失：浮点运算会拉入全量 libm</source>
             <translation>nano.specs present but libm_nano.a missing: float math pulls in the full libm</translation>
         </message>
@@ -2763,7 +2763,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/toolchain_probe.cpp" line="163" />
+            <location filename="../infra/toolchain_probe.cpp" line="193" />
             <source>nano.specs 与 nosys.specs 都没有：编译能过但链接会缺 _write 等符号</source>
             <translation>Neither nano.specs nor nosys.specs: it compiles but the link misses _write and friends</translation>
         </message>
@@ -2779,7 +2779,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/pack/pack_archive.cpp" line="143" />
+            <location filename="../infra/pack/pack_archive.cpp" line="144" />
             <source>QZipReader 解不出 %1，且系统里找不到可用的解压工具（tar / bsdtar / 7z）</source>
             <translation>QZipReader cannot unpack %1 and no usable unpacker (tar / bsdtar / 7z) found on the system</translation>
         </message>
@@ -2787,7 +2787,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="130" />
+            <location filename="../infra/probe/probe_detector.cpp" line="132" />
             <source>pyocd list 异常退出（退出码 %1），输出被截断；探针按已收到的内容识别</source>
             <translation>pyocd list exited abnormally (exit code %1); output truncated — probes identified from what was received</translation>
         </message>
@@ -2795,7 +2795,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/toolchain_probe.cpp" line="138" />
+            <location filename="../infra/toolchain_probe.cpp" line="168" />
             <source>无 gdb：只能编译+烧录，不能调试</source>
             <translation>no gdb: build+flash only, no debugging</translation>
         </message>
@@ -2803,7 +2803,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/toolchain_probe.cpp" line="139" />
+            <location filename="../infra/toolchain_probe.cpp" line="169" />
             <source>无 size：产物体积只能靠 objdump 粗估</source>
             <translation>no size: image size can only be estimated via objdump</translation>
         </message>
@@ -2811,7 +2811,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/toolchain_probe.cpp" line="140" />
+            <location filename="../infra/toolchain_probe.cpp" line="170" />
             <source>无 objcopy：生成不了 .hex/.bin</source>
             <translation>no objcopy: cannot generate .hex/.bin</translation>
         </message>
@@ -2835,7 +2835,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/environment_check.cpp" line="160" />
+            <location filename="../app/environment_check.cpp" line="161" />
             <source>；</source>
             <translation>; </translation>
         </message>
@@ -2843,7 +2843,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/pack/pack_archive.cpp" line="35" />
+            <location filename="../infra/pack/pack_archive.cpp" line="36" />
             <source>%1：%2</source>
             <translation>%1: %2</translation>
         </message>
@@ -2859,7 +2859,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="331" />
+            <location filename="../infra/probe/probe_detector.cpp" line="357" />
             <source>（%1）</source>
             <translation> (%1)</translation>
         </message>
@@ -2867,7 +2867,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/environment_check.cpp" line="47" />
+            <location filename="../app/environment_check.cpp" line="48" />
             <source>警告</source>
             <translation>Warning</translation>
         </message>
@@ -2875,7 +2875,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/environment_check.cpp" line="49" />
+            <location filename="../app/environment_check.cpp" line="50" />
             <source>错误</source>
             <translation>Error</translation>
         </message>
@@ -2883,7 +2883,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/environment_check.cpp" line="56" />
+            <location filename="../app/environment_check.cpp" line="57" />
             <source>[%1] %2：%3</source>
             <translation>[%1] %2: %3</translation>
         </message>
@@ -2891,7 +2891,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/environment_check.cpp" line="85" />
+            <location filename="../app/environment_check.cpp" line="86" />
             <source>结论：%1 个错误，%2 个警告。%3</source>
             <translation>Conclusion: %1 error(s), %2 warning(s). %3</translation>
         </message>
@@ -2899,7 +2899,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/environment_check.cpp" line="88" />
+            <location filename="../app/environment_check.cpp" line="89" />
             <source>可以生成工程。</source>
             <translation>Ready to generate the project.</translation>
         </message>
@@ -2907,7 +2907,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/environment_check.cpp" line="89" />
+            <location filename="../app/environment_check.cpp" line="90" />
             <source>先修掉错误项再生成。</source>
             <translation>Fix the error items first, then generate.</translation>
         </message>
@@ -2915,7 +2915,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/environment_check.cpp" line="128" />
+            <location filename="../app/environment_check.cpp" line="129" />
             <source>未设置（设置项 McuPack/paths/toolsRoot 或环境变量 MCUPACK_TOOLS_ROOT）；pack/gcc/cmsis 的默认值无从推导</source>
             <translation>Not set (setting McuPack/paths/toolsRoot or environment variable MCUPACK_TOOLS_ROOT); defaults for pack/gcc/cmsis cannot be derived</translation>
         </message>
@@ -2923,7 +2923,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/environment_check.cpp" line="132" />
+            <location filename="../app/environment_check.cpp" line="133" />
             <source>%1目录不存在：%2</source>
             <translation>%1Directory does not exist: %2</translation>
         </message>
@@ -2931,7 +2931,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/environment_check.cpp" line="142" />
+            <location filename="../app/environment_check.cpp" line="143" />
             <source>%1没有任何 pack 根目录；生成器拿不到器件事实</source>
             <translation>%1No pack root directories; the generator cannot obtain device facts</translation>
         </message>
@@ -2939,7 +2939,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/environment_check.cpp" line="158" />
+            <location filename="../app/environment_check.cpp" line="159" />
             <source>%1不存在：%2</source>
             <translation>%1Does not exist: %2</translation>
         </message>
@@ -2947,7 +2947,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/environment_check.cpp" line="163" />
+            <location filename="../app/environment_check.cpp" line="164" />
             <source>目录可访问，但没找到 *.pack：%1</source>
             <translation>Directory is accessible but contains no *.pack: %1</translation>
         </message>
@@ -2955,7 +2955,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/environment_check.cpp" line="167" />
+            <location filename="../app/environment_check.cpp" line="168" />
             <source>%1 个目录，%2 个 .pack</source>
             <translation>%1 director(y/ies), %2 .pack file(s)</translation>
         </message>
@@ -2963,7 +2963,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/environment_check.cpp" line="186" />
+            <location filename="../app/environment_check.cpp" line="187" />
             <source>%1未探测到；请指定 gcc 根目录（其下有 bin/ 与 arm-none-eabi/）</source>
             <translation>%1Not detected; specify the gcc root directory (containing bin/ and arm-none-eabi/)</translation>
         </message>
@@ -2971,7 +2971,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/environment_check.cpp" line="190" />
+            <location filename="../app/environment_check.cpp" line="191" />
             <source>%1缺少 bin/arm-none-eabi-gcc.exe：%2</source>
             <translation>%1Missing bin/arm-none-eabi-gcc.exe: %2</translation>
         </message>
@@ -2979,7 +2979,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/environment_check.cpp" line="194" />
+            <location filename="../app/environment_check.cpp" line="195" />
             <source>版本未取到</source>
             <translation>Version not obtained</translation>
         </message>
@@ -2987,7 +2987,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/environment_check.cpp" line="198" />
+            <location filename="../app/environment_check.cpp" line="199" />
             <source> · %1</source>
             <translation> · %1</translation>
         </message>
@@ -2995,7 +2995,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/environment_check.cpp" line="201" />
+            <location filename="../app/environment_check.cpp" line="202" />
             <source>%1%2（%3）</source>
             <translation>%1%2 (%3)</translation>
         </message>
@@ -3003,7 +3003,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/environment_check.cpp" line="205" />
+            <location filename="../app/environment_check.cpp" line="206" />
             <source>工具链程序完整性</source>
             <translation>Toolchain program completeness</translation>
         </message>
@@ -3011,7 +3011,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/environment_check.cpp" line="208" />
+            <location filename="../app/environment_check.cpp" line="209" />
             <source>必需程序齐全（%1 个：cc/cxx/ar/ld/objcopy/size）</source>
             <translation>All required programs present (%1: cc/cxx/ar/ld/objcopy/size)</translation>
         </message>
@@ -3019,7 +3019,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/environment_check.cpp" line="210" />
+            <location filename="../app/environment_check.cpp" line="211" />
             <source>缺少：%1</source>
             <translation>Missing: %1</translation>
         </message>
@@ -3027,7 +3027,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/environment_check.cpp" line="216" />
+            <location filename="../app/environment_check.cpp" line="217" />
             <source>nano.specs 有</source>
             <translation>nano.specs present</translation>
         </message>
@@ -3035,7 +3035,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/environment_check.cpp" line="216" />
+            <location filename="../app/environment_check.cpp" line="217" />
             <source>nano.specs 缺</source>
             <translation>nano.specs missing</translation>
         </message>
@@ -3043,7 +3043,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/environment_check.cpp" line="217" />
+            <location filename="../app/environment_check.cpp" line="218" />
             <source>nosys.specs 有</source>
             <translation>nosys.specs present</translation>
         </message>
@@ -3051,7 +3051,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/environment_check.cpp" line="217" />
+            <location filename="../app/environment_check.cpp" line="218" />
             <source>nosys.specs 缺</source>
             <translation>nosys.specs missing</translation>
         </message>
@@ -3059,7 +3059,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/environment_check.cpp" line="220" />
+            <location filename="../app/environment_check.cpp" line="221" />
             <source>newlib 能力（生成器据此开关）</source>
             <translation>newlib capabilities (the generator switches on these)</translation>
         </message>
@@ -3067,7 +3067,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/environment_check.cpp" line="230" />
+            <location filename="../app/environment_check.cpp" line="231" />
             <source>未设置（M4 内核的工程会用到 core_cm4.h）</source>
             <translation>Not set (core_cm4.h is needed by M4-core projects)</translation>
         </message>
@@ -3075,7 +3075,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/environment_check.cpp" line="233" />
+            <location filename="../app/environment_check.cpp" line="234" />
             <source>目录里没有 core_cm3.h：%1</source>
             <translation>No core_cm3.h in the directory: %1</translation>
         </message>
@@ -3083,7 +3083,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/environment_check.cpp" line="245" />
+            <location filename="../app/environment_check.cpp" line="246" />
             <source>PATH、工具目录与插件资源里都没有 ninja.exe；generator 为 Ninja 时会失败</source>
             <translation>ninja.exe not found in PATH, tool directories or plugin resources; generation fails when the generator is Ninja</translation>
         </message>
@@ -3091,7 +3091,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/environment_check.cpp" line="251" />
+            <location filename="../app/environment_check.cpp" line="252" />
             <source>PATH 里没有 cmake；生成后无法一键构建</source>
             <translation>cmake not in PATH; one-click build after generation is unavailable</translation>
         </message>
@@ -3099,7 +3099,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/environment_check.cpp" line="281" />
+            <location filename="../app/environment_check.cpp" line="282" />
             <source>未找到（默认烧录后端）；可用 pip 安装或指定目录</source>
             <translation>Not found (default flashing backend); install via pip or specify a directory</translation>
         </message>
@@ -3107,7 +3107,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/environment_check.cpp" line="283" />
+            <location filename="../app/environment_check.cpp" line="284" />
             <source>未找到（J-Link 探针需要它；只影响该后端）</source>
             <translation>Not found (required by J-Link probes; only affects that backend)</translation>
         </message>
@@ -3115,7 +3115,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/environment_check.cpp" line="285" />
+            <location filename="../app/environment_check.cpp" line="286" />
             <source>未找到（兜底后端）</source>
             <translation>Not found (fallback backend)</translation>
         </message>
@@ -3123,7 +3123,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/environment_check.cpp" line="287" />
+            <location filename="../app/environment_check.cpp" line="288" />
             <source>未找到（下载器；缺了走 Qt 原生下载）</source>
             <translation>Not found (downloader; without it Qt native download is used)</translation>
         </message>
@@ -3131,7 +3131,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/environment_check.cpp" line="328" />
+            <location filename="../app/environment_check.cpp" line="334" />
             <source>没有可用的枚举工具（pyOCD / J-Link 都没装）</source>
             <translation>No enumeration tool available (neither pyOCD nor J-Link installed)</translation>
         </message>
@@ -3139,7 +3139,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/environment_check.cpp" line="331" />
+            <location filename="../app/environment_check.cpp" line="337" />
             <source>调试探针（真枚举）</source>
             <translation>Debug probes (real enumeration)</translation>
         </message>
@@ -3147,7 +3147,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/environment_check.cpp" line="333" />
+            <location filename="../app/environment_check.cpp" line="339" />
             <source>%1 个：%2</source>
             <translation>%1: %2</translation>
         </message>
@@ -3155,7 +3155,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/environment_check.cpp" line="334" />
+            <location filename="../app/environment_check.cpp" line="340" />
             <source>（上电并接好 SWD 后再试）</source>
             <translation>(power the board and connect SWD, then retry)</translation>
         </message>
@@ -4565,7 +4565,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/use_cases/install_pack.cpp" line="37" />
+            <location filename="../app/use_cases/install_pack.cpp" line="38" />
             <source>pack 文件不存在：%1</source>
             <translation>Pack file does not exist: %1</translation>
         </message>
@@ -4573,7 +4573,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/use_cases/install_pack.cpp" line="42" />
+            <location filename="../app/use_cases/install_pack.cpp" line="43" />
             <source>文件大小不符：实际 %1 字节，索引声明 %2 字节（下载可能不完整）</source>
             <translation>File size mismatch: actual %1 bytes, index declares %2 bytes (download may be incomplete)</translation>
         </message>
@@ -4581,7 +4581,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/use_cases/install_pack.cpp" line="49" />
+            <location filename="../app/use_cases/install_pack.cpp" line="50" />
             <source>正在打开 pack…</source>
             <translation>Opening the pack…</translation>
         </message>
@@ -4589,7 +4589,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/use_cases/install_pack.cpp" line="52" />
+            <location filename="../app/use_cases/install_pack.cpp" line="53" />
             <source>%1无法打开 pack（不是有效的 zip 包？）：%2</source>
             <translation>%1Cannot open the pack (not a valid zip?): %2</translation>
         </message>
@@ -4597,7 +4597,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/use_cases/install_pack.cpp" line="58" />
+            <location filename="../app/use_cases/install_pack.cpp" line="59" />
             <source>%1pack 里没有找到 .pdsc 描述文件，无法入库</source>
             <translation>%1No .pdsc descriptor found in the pack; cannot install it</translation>
         </message>
@@ -4605,7 +4605,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/use_cases/install_pack.cpp" line="63" />
+            <location filename="../app/use_cases/install_pack.cpp" line="64" />
             <source>正在解析 %1…</source>
             <translation>Parsing %1…</translation>
         </message>
@@ -4613,7 +4613,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/use_cases/install_pack.cpp" line="67" />
+            <location filename="../app/use_cases/install_pack.cpp" line="68" />
             <source>读取 %1 失败：%2</source>
             <translation>Failed to read %1: %2</translation>
         </message>
@@ -4621,7 +4621,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/use_cases/install_pack.cpp" line="72" />
+            <location filename="../app/use_cases/install_pack.cpp" line="73" />
             <source>pdsc 缺少 vendor/pack/version，无法确定落库位置</source>
             <translation>The pdsc lacks vendor/pack/version; the install location cannot be determined</translation>
         </message>
@@ -4629,7 +4629,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/use_cases/install_pack.cpp" line="87" />
+            <location filename="../app/use_cases/install_pack.cpp" line="88" />
             <source>pdsc 的 vendor/pack/version 含非法字符，拒绝落库："%1"</source>
             <translation>The pdsc's vendor/pack/version contains illegal characters; installation refused: "%1"</translation>
         </message>
@@ -4637,7 +4637,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/use_cases/install_pack.cpp" line="95" />
+            <location filename="../app/use_cases/install_pack.cpp" line="96" />
             <source>该包不含器件描述（驱动/中间件包），已安装但不会出现在器件向导的器件列表里</source>
             <translation>This pack contains no device descriptions (driver/middleware pack); it is installed but will not appear in the wizard's device list</translation>
         </message>
@@ -4645,7 +4645,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/use_cases/install_pack.cpp" line="102" />
+            <location filename="../app/use_cases/install_pack.cpp" line="103" />
             <source>该版本已安装：%1</source>
             <translation>This version is already installed: %1</translation>
         </message>
@@ -4653,7 +4653,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/use_cases/install_pack.cpp" line="106" />
+            <location filename="../app/use_cases/install_pack.cpp" line="107" />
             <source>正在解压到 %1…</source>
             <translation>Extracting to %1…</translation>
         </message>
@@ -4661,7 +4661,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/use_cases/install_pack.cpp" line="115" />
+            <location filename="../app/use_cases/install_pack.cpp" line="116" />
             <source>解压 %1 失败：%2</source>
             <translation>Failed to extract %1: %2</translation>
         </message>
@@ -4669,7 +4669,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/use_cases/install_pack.cpp" line="121" />
+            <location filename="../app/use_cases/install_pack.cpp" line="127" />
             <source>正在计算 sha256…</source>
             <translation>Computing sha256…</translation>
         </message>
@@ -4677,7 +4677,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/use_cases/install_pack.cpp" line="124" />
+            <location filename="../app/use_cases/install_pack.cpp" line="130" />
             <source>无法读回 pack 计算 sha256：%1</source>
             <translation>Cannot read the pack back to compute sha256: %1</translation>
         </message>
@@ -4960,6 +4960,14 @@ Review before sending (sensitive settings are redacted).</translation>
             <location filename="../app/use_cases/ota_slots.cpp" line="71" />
             <source>分区表里出现没有名字的 App 分区——src/partitions.c 应由 McuPack 生成后使用</source>
             <translation>An App partition in the table has no name — src/partitions.c should be generated by McuPack before use</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/install_pack.cpp" line="142" />
+            <source>sha256 校验不符：实际 %1…，期望 %2…（安装已回滚）</source>
+            <translation>sha256 mismatch: got %1..., expected %2... (install rolled back)</translation>
         </message>
     </context>
     <context>

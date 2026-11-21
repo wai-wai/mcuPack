@@ -339,6 +339,15 @@ void Aria2Downloader::rpcCall(const QString &method, const QJsonArray &params)
             m_pollTries = 0;
             if (total > 0)
                 emit progress(done, total);
+            // R-P2：completedLength 增量复核——超限立即止损（对照 pack_downloader
+            // 落地前实时 sizeCap），不等 complete 后才查 fi.size()（2GB+ 大包撑满
+            // 磁盘才报错）。杀进程即停 RPC 任务，半截文件一并清掉。
+            if (m_options.maxBytes > 0 && done > m_options.maxBytes) {
+                stopProcess();
+                QFile::remove(m_destPath);
+                finish(Tr::tr("下载超过大小上限（%1 MB）").arg(m_options.maxBytes >> 20));
+                return;
+            }
             if (status == QLatin1String("complete")) {
                 stopProcess();
                 const QFileInfo fi(m_destPath);

@@ -94,7 +94,13 @@ struct DeviceIndex
 
     int count() const { return devices.size(); }
 
-    // 仅匹配独立条目的名称（含 variant）；订购型号前缀推导在 app 层做
+    // 仅匹配独立条目的名称（含 variant）；订购型号前缀推导在 app 层做。
+    // 指针契约（R-P2 批3 钉死）：返回 devices（QVector）内元素地址。DeviceIndex
+    // 由 PdscReader::parse 一次成型、之后只读不增删，指针在本 index 对象存活且
+    // devices 未被改动期间稳定；不得越过 index 的生命周期持有。现调用方两式皆
+    // 合规：当次解引用（adjust_partitions_dialog / probe 工具），或立刻拷值
+    // （upgrade_partitions_dialog 的 m_device = *found、partition_page 的
+    // m_device = *device）。
     const DeviceDescriptor *find(const QString &name) const;
 };
 

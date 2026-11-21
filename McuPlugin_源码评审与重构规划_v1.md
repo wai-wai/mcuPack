@@ -513,6 +513,16 @@ R-P2 清单中挑出 1 大项 + 4 小项关闭，其余 R-P2 条目仍开放：
 评审勘误两条：settings_tabs pathRow 全文件 6 个调用点均有父、无 nullptr 父问题（假阳性）；serial_pane 按行解码不存在"每块独立 decode 跨块乱码"。
 验证：i18n 管线补译 2 条新串（1068 条 0 unfinished）+ Ninja 全量编译过 + ctest 24/24（35.9s）+ 真编译门禁/host_sim 过（clockFailed=0）；已部署 McuPack.dll + mcupack_debug.exe 到 IDE（11:45，qtcreator 未运行）。R-P2 仍开放：install_pack sha256 只算不比、thread_stop 子进程树、RPC maxBytes 复核、pack_locator 裸指针、ide 8 项、ui tool_center/诊断 task 两项、DeviceIndex::find 契约、tests/构建 CI 类。
 
+### R-P2 第三批处置（v2.96 修复轮，2026-11-21）
+三单元并行修复，六条全部复核 diff 后关闭；两条指针契约复核结论是"无现网悬空路径，仅契约不明"：
+- **install_pack sha256 比对**：数据流追踪结论——期望摘要当前无任何来源（Keil index.pidx 的 &lt;pdsc&gt; 属性只有 vendor/name/version/url/date/size 不带 sha256；PackDownloader/Aria2Downloader 下载层也不校验摘要），所以商店与本地两条路径现状都"只算只记"是对的，台账说"名不副实"改法不是硬造比对。落地：installPackFromFile 追加第 5 参 `expectedSha256 = QString()`（两现有调用点与 7 处测试零改动），非空时算完即比对（大小写不敏感），不符 `removeRecursively()` 回滚残目录（同 D4 口径：残目录留着会让重装永久判重）+ fail，诊断只带前后 16 位 hex；头/注释钉死"空 = 只算只记，非空即启用比对"。test_packstore 补两条回归（错摘要拒装回滚 / 真摘要大小写不敏感装成）。
+- **aria2 RPC maxBytes 增量复核**：tellStatus 成功分支在 progress emit 后、complete 判定前对 completedLength 复核 options.maxBytes，超限立即 stopProcess + 删半截文件 + finish（超限文案与既有三处同一 i18n key）。勘误：CLI 模式其实也没实时 cap（D38 只在 finished 复核），实时 sizeCap 的对照物是 pack_downloader 落地前把关；不走去 aria2.remove RPC——status=="removed" 会触发 rpcFailed 误回退 CLI 重下的竞态。
+- **thread_stop 子进程树**：复核结论——stopThread 管辖 7 task 里 QProcess 全是 worker 线程栈上局部对象（挂父到线程对象违反 QObject 线程亲缘，方案不可行），terminate 杀 OS 线程后栈不析构 → pyocd/gcc/tar 孤儿占探针/串口。修法：toolchain_probe.runCapture / probe_detector.runCapture / pack_archive.readExternal 三处阻塞等待统一 200ms 分片轮询 + `currentThread()->isInterruptionRequested()` 检查（打断或到点都 kill+收尸早退，runCapture 入口拒起新子进程，scanAll/探针枚举循环逐后端检查），stopThread 的 requestInterruption+wait(20s) 从此走体面退出路径，terminate 退化为非 QProcess 卡死兜底；thread_stop.h/.cpp 注释钉契约。主线程调用点打断恒 false 行为不变。test_settings 新增 interruptedRunCaptureKillsChild（worker 里 runCapture ping -n 30，500ms 后打断，8s 内返回——老实现堵满 30s 必红；ping 缺失 QSKIP）。
+- **诊断 task requestInterruption**：EnvironmentCheckTask 析构已走 stopThread（打断+wait 在位），缺的是 run() 体响应——EnvironmentCheck::run 探针枚举循环逐后端查打断提前 break 按已收集项返回；ToolchainProbeTask/ProbeScanTask 的长循环由 infra 层检查顺带覆盖。
+- **pack_locator deviceIndex() 裸指针**：核实为"仅契约不明"——Qt6 QHash 开放寻址 rehash 会搬动元素、头文件原注释"指针稳定"是 v2.29 按 Qt5 节点式经验写的错误陈述；现网所有调用点均"当次取、立即解引用"无跨变更持有。修法：注释钉死契约（只在当次解引用用法下有效；需长存就拷 DeviceIndex——全 COW 拷贝近乎免费）+ 纠正 primeIndex 错误表述；test_pack_locator 新增 pointerStableAcrossCacheHitReads 钉合法边界。
+- **DeviceIndex::find 指针契约**：核实为"仅契约不明"——index 由 PdscReader::parse 一次成型后只读，指针天然稳定；调用方均当次解引用或立刻拷值（upgrade_partitions_dialog 已有显式拷值注释）。修法：devicedescriptor.h 注释钉契约 + test_domain 扩充指针稳定性断言。
+验证：i18n 补译 1 条新串（1069 条 0 unfinished）+ Ninja 全量编译过 + ctest 24/24（35.5s）+ 真编译门禁/host_sim 过（clockFailed=0）；已部署到 IDE（12:05，qtcreator 未运行）。R-P2 仍开放：ide 8 项、ui tool_center queryLatest 一项、tests/构建 CI 类（D79-81 待用户拍板）。
+
 ### 本轮核过无问题的关键面
 domain 溢出安全/RT 真值表/分区校验、infra zip 三层防护闭合与 zip-slip 大小写无绕过、file_writer 回滚状态机、aria2 cancel 跨线程、诊断包 D75 白名单、winpid 回收链、ide 环境注入不污染进程级、Debugger 私有符号编译期依赖失败模式安全、rowsInserted 无递归、ui 对话框栈与 worker 析构纪律、24 add_test 一一对应、错误码表 22 条硬钉。
 

@@ -623,6 +623,13 @@ void DomainTests::deviceIndexMatchesExplicitNamesOnly()
     QVERIFY(!idx.find(QStringLiteral("MissingAlias")));
     QVERIFY(!idx.find(QStringLiteral("VariantSuffix")));
     QVERIFY(!idx.find(QStringLiteral(" ")));
+    // R-P2 批3 护栏：find 返回 devices 内元素地址（见 devicedescriptor.h 契约），
+    // index 只读期间指针稳定——先取指针，中间穿插别的 find，地址不变。
+    const DeviceDescriptor *held = idx.find(QStringLiteral("base"));
+    (void)idx.find(QStringLiteral("Variant"));
+    (void)idx.find(QStringLiteral("nope"));
+    QCOMPARE(held, &idx.devices.at(0));
+    QCOMPARE(held->name, QStringLiteral("Base"));
 }
 
 void DomainTests::descriptorClassifiesGenericCore()
