@@ -423,6 +423,11 @@ qt_add_resources(McuPack "mcupack_i18n_res"
   BASE ${CMAKE_CURRENT_BINARY_DIR}/i18n
   FILES ${MCUPACK_I18N_QM})
 add_dependencies(McuPack mcupack_i18n)
+# v2.108 M2/A7：断点武装脚本从 C++ 原始串移入资源文件，运行期落盘到工程目录
+qt_add_resources(McuPack "mcupack_bp_watch_res"
+  PREFIX "/mcupack"
+  BASE ${CMAKE_CURRENT_SOURCE_DIR}/resources
+  FILES resources/bp_watch.py)
 # 插件入口打版本日志要用 mcupack_version.h（src 根）
 target_include_directories(McuPack PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 

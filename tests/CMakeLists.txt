@@ -120,6 +120,17 @@ add_executable(test_layering test_layering.cpp)
 target_link_libraries(test_layering PRIVATE Qt6::Test Qt6::Core)
 add_test(NAME layering COMMAND test_layering)
 
+# 断点武装脚本 Python 单测（v2.108 M2/A7）：假 gdb 桩驱动 stop hook 与
+# await 断点解析。机器没有 Python 解释器时静默跳过注册（本机 MCUPACK_CMAKE
+# 环境下始终有 C:/py64，CI 无 Python 时其余 24 例照跑）。
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if (Python3_Interpreter_FOUND)
+  add_test(NAME bp_watch_py COMMAND ${Python3_EXECUTABLE}
+           ${CMAKE_CURRENT_SOURCE_DIR}/test_bp_watch.py)
+  set_tests_properties(bp_watch_py PROPERTIES ENVIRONMENT
+           "MCUPACK_BP_WATCH_SRC=${CMAKE_SOURCE_DIR}/src/resources/bp_watch.py")
+endif ()
+
 # 设置页的真控件测试（v2.32）：用 offscreen 平台真建控件树，真 setValue / 真 apply，
 # 再读 SettingsStore 断言五个子页的字段映射。它验的是"拆完还对不对"，不是"好不好看"。
 add_executable(test_settings_ui test_settings_ui.cpp)

@@ -41,3 +41,7 @@ desktop.ini
 
 # 用户提供的实跑参考工程（第三方，不入库）
 参考/
+
+# Python 单测（bp_watch_py）的缓存
+__pycache__/
+*.pyc
