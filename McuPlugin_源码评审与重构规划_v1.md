@@ -442,6 +442,44 @@
 - **核实不改（8 条）**：D52（F1xx/F4xx 后缀等长、死代码）；D65（开头清空+结尾选中两种语义非冗余）；D68（单线程契约下无交错、日志静默是防阻塞）；D69（写入先于 gdb source 无重叠窗口、内容幂等）；D70（外层 connect context=工厂 + receiver=bc 双向覆盖，SynchronousShutdown 无残留窗口）；D72（m_settings 实际非空、terminate 仍发 finished 光标可恢复）；D73（CMSIS/ST 头均带括号 defined）；D78（超时返 true 有意保守设计）。以上均有源码级证据，改动风险大于收益。
 - **待策略确认（3 条）**：D79（CMake 下限 3.20 vs ENVIRONMENT_MODIFICATION 需 3.22）、D80（CI 仅 master push 触发）、D81（CI script cmd 语法与 runner shell 匹配）——均属 CI/配置层，需用户拍板触发策略与下限，不擅自改。
 
+## 2.3 缺陷清单 R：第 3 轮全面审核（2026-11-21，6 单元并行逐文件审，post-v2.92）
+
+审核范围：src/domain、src/app、src/infra、src/ide、src/ui、tests/构建体系全量逐文件（约 6.6 万行）。以下每条均经主审复核源码确认。
+
+### R-P0（正确性 bug，1 条）
+- **R1** `debug_server_supervisor.cpp:824-843`：QProcess::start() 对 FailedToStart 在 Windows 上**同步**发 errorOccurred → 槽内 finishFailure() 把 m_process 置 nullptr 并 emit failed → 返回后 `m_process->waitForStarted(3000)` 空指针解引用（且二次 emit failed）。触发条件 = server 可执行文件存在但 CreateProcess 失败（被删/权限/占用）——E033 报错路径自身就是崩溃路径。修法：start() 后先判 `if (!m_process) return false;`。
+
+### R-P1（13 条）
+- **R2** `install_pack.cpp:84-99`：落库路径 `packsRoot/<vendor>/<packName>/<packVersion>` 三组件直接取自外部 pdsc 原文，无白名单——恶意 pdsc 写 `<vendor>../../evil</vendor>` 把整包解到 packsRoot 外，失败分支 removeRecursively 还在越界目录删树。extractEntry 的 zip-slip 防护只相对 installDir，管不住 installDir 本身越界。（pack 商店装包 = 外部输入入口，最高优先修）
+- **R3** `svd_interrupts.cpp:87`：`names.resize(e.number + 1)` 无上限（header_irqs.cpp 有 ≥1024 守卫，SVD 侧漏）——恶意 SVD `<value>2147483647</value>` → 20 亿 QString 分配 OOM。
+- **R4** 8 个时钟档案 VTOR 口径分裂：cm0_c0/g0/l0、cm23_gd32e23、cm33_l5/h5/u5、cm4_gd32f4 硬编码 `SCB->VTOR = 0x08000000u`，F1/F2/F4/F7/H7/Air001 用 `&__MCUPACK_ACTIVE_BASE`（M65 修分区跑飞的正确口径）——这些档案生成的分区 OTA APP 镜像 VTOR 指回 boot 向量表，M65 回归。
+- **R5** 全档案 `SystemCoreClockUpdate()` 输出 `SystemCoreClock = reachable ? kTargetHz : 8MHz`，无视 `g_mcupack_clock_failed`——PLL 超时降级 HSI 后（M56 标志置位）一调 update 就把 SystemCoreClock 抹回目标频，波特率/延时全错，与降级标志设计自相矛盾。应输出按标志分流的代码。
+- **R6** `mcu_kit_setup.cpp:159-177`：applyBuildEnvFixes 用只含 TEMP/TMP/TMPDIR/PATH 的新 EnvironmentChanges 调 setBuildEnvChanges（整体替换语义），kit 复用分支每次生成工程都执行 → 用户自加的 kit 环境项被静默清空。修法：读现有 buildEnvChanges 合并后再写。
+- **R7** `breakpoint_armer.cpp:107-118`：500ms 回调只判 guard 指针不判 engine state——中断未落地（慢探针）或用户在窗口内手动暂停都会被顶掉，与头文件「手动暂停绝不被顶掉」承诺矛盾。修法：回调里先 `state == InferiorRunOk`（或记录 interrupt 发起时的 state）才 continue。（窗口宽度经真机实测维持 500ms，本条只修 state 复核缺失）
+- **R8** `pack_device_page.cpp:113,142`：startScan/startCatalog 无重入守卫（对比 debug_page.cpp:230 有 `if (m_scanTask) return;`）——扫描中触发 packsChanged 重入，旧任务 finished lambda 误读新任务 packs() 并 deleteLater 新任务，第二次扫描整体丢失。修法：补守卫 + 扫描期禁用 m_storeBtn。
+- **R9** i18n 漏网（用户可见、未进 .ts）：`partition_page.cpp:1185`（⚠ 载入时大小不足）、`settings_tabs.cpp:176-178`（[警告] 没探测到工具根 HTML）、`pack_archive.cpp:35`、`pack_locator.cpp:22,29`、`probe_detector.cpp:331`、`probe_selector.cpp:96,99`、`file_writer.cpp:140,294`、`pack_downloader.cpp:283`（全角「；」裸字面量）。
+- **R10** `pack_archive.cpp:273-275`：extractEntry 对合法 0 字节条目必然失败——read() 走 D77 分支返回空 data，被当「读取失败」报错误导用户。空 .gitkeep/空配置解不了包。
+- **R11** `debug_server_supervisor.cpp:921-925`：capPendingOutputBytes 在切行**之前**执行——一次 >8KB read 块含完整 listening 行时整行被丢、尾部截断，ready 探测可能永远等不到，落 15s 超时。修法：先切行、只对残尾 cap。
+- **R12** `tools/i18n_update.py:114`：主循环 `type != "unfinished"` 让 vanished 条目带译文直接进 merged——lupdate 保留的已删源码 vanished 串被永久复活，.ts 只增不减、门禁保持假绿。修法：主循环跳过 vanished（type == "vanished" 不当 finished），回退池已保证活串译文回收（池按 key 命中仅在扫描存在新条目时生效）。
+- **R13** `test_generator.cpp:1665`：永真断言 `flashVerify == false || flashVerify == true`，原意（布尔字段被解析）永远不红。修法：改为与期望值直接比较。
+- **R14** `test_layering.cpp:471,561,921,923`：4 处守卫锚在注释原文（"// D11"、"// D60"、"// D41"、"// D35"）——删代码留注释守卫照样绿。修法：锚代码语句片段。
+
+### R-P2（要点汇总，修复时顺路）
+- app 层用户可见诊断几乎全为裸中文 QStringLiteral（仅 pack_report 用 Tr::tr），SCAN_ROOTS 已含 src/app → 新串入不了 .ts；建议随 C1 同口径收口 app 层（量级大，单独一批）。
+- project_generator render() 各失败站点无 [MCU-E0xx]（生成器段只有 E004/E005），与已挂码站点混排；若有意需台账记豁免。
+- scan_devices.cpp:51-54 挂码口径矛盾：errorString 为空才挂 E003，非空反而不挂。
+- gen 落盘 packPath 未绝对化（mcu_project.json 带相对路径喂 pyocd --pack，CLI 实测已踩过）；generation_defaults.cpp GetModuleFileNameW 固定 MAX_PATH=260。
+- install_pack sha256 只算不比（校验链⑤名不副实）；thread_stop terminate 后不回收子进程树；environment_check.cpp:296 pyocdDir 覆盖分支按 pip Scripts 布局会误判（与新 pyocd 布局相关，注意）。
+- template_catalog.cpp:595 函数级 static QHash 无锁（D17 单线程契约，注释已认账）。
+- infra：aria2 finish() 不停轮询定时器 + 每次 download 泄漏一个 QNAM；RPC 模式 maxBytes 完整落盘后才复核（2GB+ 可撑满磁盘）；serial_link 重连挂起期同源错误双报；pack_downloader cleanupDualParts 后对端 reply 假进度；pack_locator.cpp:182 返回 QHash 内部裸指针契约脆。
+- ide：m_defaultPinned 跨工程共享导致后续工程不钉回主应用；attemptAdopt/attachWhenOpened 裸 Kit* 捕进 15s 轮询链悬空风险；registerKit 半创建无回滚；peripherals_panel connectModelOnce 一次性锁死换 engine 后值停更；menu_actions 光标泄漏 + QThread 销毁时序；wipeStaleGeneratorCache 只读 CMakeCache 前 256KB；serial_pane 长流拦腰截断 UTF-8；F5 路径同步 saveKits 磁盘 IO。
+- ui：tool_center queryLatest 嵌套 QEventLoop 期按钮未禁用；ota_dialog 析构 kill 不 wait + resolveOtaSlots 空槽名越界；translator 加载失败无 qWarning（静默回退）；settings pathRow nullptr 父；诊断 task 挂 this 析构阻塞 UI 无 requestInterruption。
+- tests/构建：test_layering C1 正则盲区（`")` 结尾才匹配漏链式 .arg 与跨行、只扫 infra 一级子目录、剥注释不处理字符字面量）；build.ps1 真编译资产缺失静默降级无「最少跑过一套」兜底、-NoCompile/-NoSim CI 无防呆、%TEMP% 临时目录累积；i18n_update.py lupdate 路径硬编码、变体拒绝时磁盘留脏态、location 逐轮丢失。
+- partitions.cpp activeImage 匹配大小写敏感（与查重/保留名 CaseInsensitive 口径不一致，报错让人摸不着头脑）；pdsc_reader toNumber base 0 八进制陷阱；DeviceIndex::find 返回内部指针值语义悬空契约；rt_table 非 Latin1 静默 '?'（建议 decode 侧钉行为测试）；toolchain_profile JSON 值类型不对静默空串。
+
+### 本轮核过无问题的关键面
+domain 溢出安全/RT 真值表/分区校验、infra zip 三层防护闭合与 zip-slip 大小写无绕过、file_writer 回滚状态机、aria2 cancel 跨线程、诊断包 D75 白名单、winpid 回收链、ide 环境注入不污染进程级、Debugger 私有符号编译期依赖失败模式安全、rowsInserted 无递归、ui 对话框栈与 worker 析构纪律、24 add_test 一一对应、错误码表 22 条硬钉。
+
 ---
 
 ## 3. 缺陷清单 B：逻辑缺陷与设计债务（不是崩溃，是会持续制造 bug 的结构）
