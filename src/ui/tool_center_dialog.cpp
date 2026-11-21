@@ -105,8 +105,14 @@ void ToolCenterDialog::queryLatest()
 {
     const App::NetworkOptions net = m_store->network().read();
     m_releases.clear();
+    // R-P2 批4：查询走嵌套 QEventLoop（每工具一次 loop.exec 等 reply），期间
+    // 事件循环活着，任何未禁用的按钮都能重入——尤其「从本地文件安装」会在
+    // 嵌套循环里弹 QFileDialog 并改写同一张表/状态行。四个按钮全部禁用，
+    // 结束统一恢复。
     m_queryBtn->setEnabled(false);
     m_installBtn->setEnabled(false);
+    m_localBtn->setEnabled(false);
+    m_homeBtn->setEnabled(false);
     m_status->setText(tr("正在查询 GitHub Releases…"));
     QApplication::processEvents();
 
@@ -161,6 +167,8 @@ void ToolCenterDialog::queryLatest()
 
     m_queryBtn->setEnabled(true);
     m_installBtn->setEnabled(true);
+    m_localBtn->setEnabled(true);
+    m_homeBtn->setEnabled(true);
     if (reachable == 0) {
         // §6.8.4：取不到联网数据 → 整页降级「手动安装」，不报错不阻塞
         // v2.90 M28：UI 一行式挂 MCU-E050（tr 字面量不动，i18n .ts 不受影响）

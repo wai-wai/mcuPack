@@ -490,27 +490,52 @@ public:
         return true;
     }
 
-    // 引擎起好后才有 watch 模型：首次挂观察时把值镜像的信号连上（只连一次）
+    // 引擎起好后才有 watch 模型：把值镜像信号连到「当前 engine」的模型上。
+    // R-P2：标志语义 = 跟随当前 engine，不是"只连一次"——换 engine（重开调试/
+    // 换工程/多会话切换）后旧连接挂在旧模型上，新模型值停更。重连时同时清掉
+    // 面板侧的观察登记：旧 engine 的 watch 行随其 WatchHandler 销毁，temporary
+    // 表达式不落 Session，新 engine 里没有这些行；不清则 healed() 误判已治愈、
+    // 自愈表不再重臂，勾选永远挂不回新 engine
     void connectModelOnce()
     {
-        if (m_modelConnected)
-            return;
         auto *engine = Debugger::Internal::EngineManager::currentEngine().data();
         if (!engine || !engine->watchHandler())
             return;
-        m_modelConnected = true;
         auto *model = engine->watchHandler()->model();
-        connect(model, &QAbstractItemModel::dataChanged, this,
-                [this](const QModelIndex &tl, const QModelIndex &br) {
-                    for (int row = tl.row(); row <= br.row(); ++row) {
-                        const QModelIndex idx = tl.siblingAtRow(row);
-                        mirrorValue(idx);
-                    }
-                });
-        connect(model, &QAbstractItemModel::modelReset, this, &PeripheralsPanel::syncValues);
+        if (m_connectedModel == model)
+            return;   // 已跟随当前 engine：不重复连
+        // 断掉旧模型的残留连接（旧模型多数已随旧 engine 销毁自动断，显式断保险）
+        for (const QMetaObject::Connection &connection : m_modelConnections)
+            disconnect(connection);
+        m_modelConnections.clear();
+        m_connectedModel = model;
+        m_modelConnected = true;
+        // 旧 engine 的 iname 登记全部作废：清 kInameRole 让 healed() 重新判出
+        // 「勾着未挂」，currentEngineChanged 重臂自愈后下一拍按新 engine 重挂。
+        // 屏蔽 itemChanged，防止清行同步触发 watchPeripheral 重入
+        m_openPeripherals.clear();
+        m_tree->blockSignals(true);
+        for (int i = 0; i < m_tree->topLevelItemCount(); ++i) {
+            QTreeWidgetItem *periphItem = m_tree->topLevelItem(i);
+            if (!periphItem->data(0, kInameRole).toString().isEmpty())
+                periphItem->setData(0, kInameRole, QString());
+        }
+        m_tree->blockSignals(false);
+        m_modelConnections.append(
+            connect(model, &QAbstractItemModel::dataChanged, this,
+                    [this](const QModelIndex &tl, const QModelIndex &br) {
+                        for (int row = tl.row(); row <= br.row(); ++row) {
+                            const QModelIndex idx = tl.siblingAtRow(row);
+                            mirrorValue(idx);
+                        }
+                    }));
+        m_modelConnections.append(
+            connect(model, &QAbstractItemModel::modelReset, this,
+                    &PeripheralsPanel::syncValues));
         // WatchModelBase::updateFinished：每个停点刷新完成
-        connect(model, &Debugger::Internal::WatchModelBase::updateFinished, this,
-                &PeripheralsPanel::syncValues);
+        m_modelConnections.append(
+            connect(model, &Debugger::Internal::WatchModelBase::updateFinished, this,
+                    &PeripheralsPanel::syncValues));
     }
 
     QSet<QString> trackedINames() const
@@ -870,7 +895,9 @@ private:
     QHash<QString, PeriphViewer *> m_viewers;            // watch iname → 独立外设窗口
     QHash<QString, App::SvdPeripheral> m_peripherals;    // 名称 → 外设数据（弹窗用）
     QSet<QTreeWidgetItem *> m_pendingWatch;              // 运行中勾选、等停点再挂的外设
-    bool m_modelConnected = false;
+    bool m_modelConnected = false;   // 当前 engine 的模型已连接（换 engine 重连）
+    QList<QMetaObject::Connection> m_modelConnections; // 值镜像信号连接（换 engine 先断再接）
+    QPointer<QAbstractItemModel> m_connectedModel;     // 已连接的模型（判重；QPointer 防悬空比较）
     QTimer m_viewerSyncTimer;           // 独立窗口值同步的合并定时器（50ms 单发）
     QTimer *m_selfHeal = nullptr;       // 自愈轮询（治愈后停，引擎变化时重臂）
 };

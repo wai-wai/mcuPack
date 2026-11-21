@@ -28,9 +28,9 @@ private:
     void watchProject(ProjectExplorer::Project *project);
     void watchTargetForActiveRc(ProjectExplorer::Target *target);
     void cleanupRunConfigurations(ProjectExplorer::BuildConfiguration *bc);
-    // 每会话一次：清理把原生 RC 删掉后 QtC 可能重指派活动 RC 到 boot/app_b
-    // （真机踩过：默认选了 boot）——首次清理强制拨回主应用，此后绝不干预
-    bool m_defaultPinned = false;
+    // 「每工程首次清理强制拨回主应用」标志挂在 Project 动态属性
+    // （mcupackDefaultPinned）上——工厂级 bool 会跨工程共享，第二个工程的
+    // 首轮清理不再钉回主应用（R-P2 修复）；挂工程上随其析构自然失效。
 };
 
 // 注册"怎么跑"：QtC 的 RunControl 靠 RunWorkerFactory（按 runConfigId 匹配）找执行者，

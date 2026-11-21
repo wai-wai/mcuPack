@@ -236,7 +236,7 @@ void McuRunConfigurationFactory::watchTargetForActiveRc(ProjectExplorer::Target 
 // 非 MCU 工程一根手指都不动。
 void McuRunConfigurationFactory::cleanupRunConfigurations(ProjectExplorer::BuildConfiguration *bc)
 {
-    const ProjectExplorer::Project *project = bc->project();
+    ProjectExplorer::Project *project = bc->project();
     if (!project)
         return;
     const Utils::FilePath json = project->projectDirectory()
@@ -274,9 +274,13 @@ void McuRunConfigurationFactory::cleanupRunConfigurations(ProjectExplorer::Build
     }
     const ProjectExplorer::RunConfiguration *active = bc->activeRunConfiguration();
     const bool activeIsOurs = active && active->id() == mcuRunConfigurationId();
-    if (mainRc && (!activeIsOurs || !m_defaultPinned)) {
+    // R-P2：首钉标志按工程区分（旧实现是工厂级 bool，第一个工程钉过后，后续
+    // 工程的首轮清理不再强制拨回主应用——QtC 对新工程默认指派的活动 RC 可能
+    // 不是主应用，F5 默认就调错镜像）。挂在 Project 动态属性上，随工程析构失效。
+    const bool alreadyPinned = project->property("mcupackDefaultPinned").toBool();
+    if (mainRc && (!activeIsOurs || !alreadyPinned)) {
         bc->setActiveRunConfiguration(mainRc);
-        m_defaultPinned = true;
+        project->setProperty("mcupackDefaultPinned", true);
     }
 }
 

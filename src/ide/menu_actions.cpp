@@ -54,7 +54,20 @@ MenuActions::MenuActions(App::SettingsStore *settings, WizardFactoryAdapter *wiz
     , m_wizard(wizard)
 {}
 
-MenuActions::~MenuActions() = default;
+MenuActions::~MenuActions()
+{
+    // R-P2 兜底：正常退出路径 aboutToShutdown / 插件析构都会先调 stopTasks()，
+    // 但本对象若在任务运行中被销毁，成员任务作为子对象随裸析构被 delete——
+    // 线程还在 run() 里就是 qFatal（thread_stop.h 头注）。这里再停一次；
+    // stopThread 幂等（空指针 / 已结束直接返回）。
+    // 同时收忙等待光标：setOverrideCursor 只在 finished 回调里还原，若对象
+    // 先于回调销毁（排队信号随接收者丢弃），光标就永久停在转圈——按仍在跑的
+    // 任务数逐个还原（每个任务启动时各压了一层 override）。
+    stopTasks();
+    const int pendingRestores = (m_diagTask ? 1 : 0) + (m_parseTask ? 1 : 0);
+    for (int i = 0; i < pendingRestores; ++i)
+        QApplication::restoreOverrideCursor();
+}
 
 void MenuActions::stopTasks()
 {

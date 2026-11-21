@@ -523,6 +523,20 @@ R-P2 清单中挑出 1 大项 + 4 小项关闭，其余 R-P2 条目仍开放：
 - **DeviceIndex::find 指针契约**：核实为"仅契约不明"——index 由 PdscReader::parse 一次成型后只读，指针天然稳定；调用方均当次解引用或立刻拷值（upgrade_partitions_dialog 已有显式拷值注释）。修法：devicedescriptor.h 注释钉契约 + test_domain 扩充指针稳定性断言。
 验证：i18n 补译 1 条新串（1069 条 0 unfinished）+ Ninja 全量编译过 + ctest 24/24（35.5s）+ 真编译门禁/host_sim 过（clockFailed=0）；已部署到 IDE（12:05，qtcreator 未运行）。R-P2 仍开放：ide 8 项、ui tool_center queryLatest 一项、tests/构建 CI 类（D79-81 待用户拍板）。
 
+### R-P2 第四批处置（v2.97 修复轮，2026-11-21）——ide/ui 收官
+三单元并行修复八条全关，R-P2 只剩 tests/构建 CI 类（D79-81 待用户拍板）。两条台账假设被复核勘误。ide 层无单测，需 IDE 截图验证的清单见下：
+- **m_defaultPinned 跨工程共享**：确认成立（工厂级 bool，第一个工程钉过后第二个工程首轮清理不再拨回主应用，F5 默认调错镜像）。修法：标志改挂 Project 动态属性 `mcupackDefaultPinned`，按工程区分、随工程析构失效；"每工程首轮强钉、之后绝不干预"语义不变。
+- **attemptAdopt/attachWhenOpened 裸 Kit\* 捕获**：确认成立但台账假设的 QPointer/destroyed 方案不可行——勘误：**QtC 20 的 Kit 不是 QObject**（纯 Pimpl，无 destroyed 信号）。修法：15s 轮询链全程只传 `Utils::Id`（入口 kit->id() 解一次），动手前 `KitManager::kit(kitId)` 重解析，被删即日志放弃接管。
+- **registerKit 半创建无回滚**：确认成立（异常发生在 registerKit 返回之后时 catch 只打日志，半配置 kit 留在 KitManager）。修法：两个 catch 块调 rollbackHalfRegisteredKit → deregisterKit 撤销注册；init 回调内部异常时 kit 未入库、指针拿不到且外部 delete 不安全，注释钉边界不碰。
+- **peripherals_panel connectModelOnce**：确认成立且比台账更深一层——只重连信号治标不治本：旧 engine 的 watch 行 temporary=true 不落 Session，新 engine 模型里没有这些行，healed() 误判已治愈 → 自愈表不重臂，勾选永远挂不回。修法：标志语义改"跟随当前 engine"（存 m_modelConnections 逐个断开 + m_connectedModel QPointer 判重），重连同时清 m_openPeripherals 与 kInameRole 登记（blockSignals 防重入），healed() 重新判出"勾着未挂" → 既有 currentEngineChanged 重臂通道按新 engine 重挂。#60 selfHeal 治愈即停逻辑未破坏。
+- **menu_actions 光标泄漏 + QThread 销毁时序**：确认实际形态是销毁时序——MenuActions 在任务运行中被析构时排队 finished 信号随接收者丢弃，光标永久转圈 + 子 QThread 裸析构 qFatal。修法：析构 stopTasks()（stopThread 幂等）+ 按"finished 回调还没来得及清的非空任务成员数"逐个 restoreOverrideCursor（正常完成时成员已清零，无双重 restore）。
+- **wipeStaleGeneratorCache 前 256KB**：确认成立（标记行字典序通常在头部但不保证，截断丢标记 → 该删的残留缓存漏删，保守方向无破坏）。修法：256KB 定长读改 readLine() 流式扫到标记行，recorded 空仍不动目录（保守口径不变）。
+- **F5 同步 saveKits**：确认且根因有两层——①healDebuggerAspect 裸 FilePath == 对分隔符/大小写敏感，向导 '/' 路径 vs DebuggerItem settings 回读 '\' 路径判不等 → **每次 F5 都重复 heal+saveKits**；②真 heal 时 saveKits 同步阻塞起飞栈（KitManager 无异步保存 API）。修法：比对改用同文件已有 sameExe（清洗+大小写不敏感）→ 稳态 F5 零磁盘 IO；真 heal 时 aspect 修改仍同步（fromRunControl 依赖），saveKits 延到事件循环下一拍落盘。
+- **tool_center queryLatest**：台账"查询按钮未禁用"部分为假（m_queryBtn/m_installBtn 入口已禁用）；真实缺口是嵌套 QEventLoop 期间 m_localBtn（可弹 QFileDialog 并发改写同一张表）与 m_homeBtn 未禁用。修法：入口四按钮全禁用、结束统一恢复（E050 降级路径在恢复之后无漏恢复）。
+- 守卫锚：test_layering 对这批文件的全部锚（kMaxWaitMs=15000、id.endsWith、created<<bc、D27/D64/E050 等）逐一核过未破坏；无新守卫锚需求（ide 层行为靠 IDE 验证）。
+验证：Ninja 全量编译过（sameExe 调用一处 C2664 现场修正后复过）+ ctest 24/24（35.2s）+ 真编译门禁/host_sim 过（clockFailed=0）；i18n 补译 2 条新串（1071 条 0 unfinished）；已部署到 IDE（13:42，qtcreator 未运行）。
+**待 IDE 截图/操作验证清单（用户侧）**：①双工程首钉——打开工程 B 后 F5 默认应选主应用；②外设面板重调试跟走——F5→勾外设→停止→再 F5，值应自动重挂非 "—"（修复前第二次调试值永远停 "—"）；③工具中心查询期间四按钮全置灰；④F5 稳态不再出现 "[kit] Debugger aspect 修到" 日志；⑤诊断运行中关 IDE 不 qFatal。
+
 ### 本轮核过无问题的关键面
 domain 溢出安全/RT 真值表/分区校验、infra zip 三层防护闭合与 zip-slip 大小写无绕过、file_writer 回滚状态机、aria2 cancel 跨线程、诊断包 D75 白名单、winpid 回收链、ide 环境注入不污染进程级、Debugger 私有符号编译期依赖失败模式安全、rowsInserted 无递归、ui 对话框栈与 worker 析构纪律、24 add_test 一一对应、错误码表 22 条硬钉。
 

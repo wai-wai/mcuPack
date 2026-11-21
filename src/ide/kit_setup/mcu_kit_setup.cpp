@@ -203,17 +203,20 @@ void wipeStaleGeneratorCache(const QString &binaryDir, const QString &presetGene
     QFile cache(QDir(binaryDir).filePath(QStringLiteral("CMakeCache.txt")));
     if (!cache.exists() || !cache.open(QIODevice::ReadOnly | QIODevice::Text))
         return;
-    const QByteArray head = cache.read(256 * 1024);
-    cache.close();
+    // 标记位置：CMakeCache.txt 是 cmake configure 时写的（project_renderer 不落它），
+    // 变量按字典序落盘，CMAKE_GENERATOR 通常在头部几 KB，但缓存可被三方工具改写/
+    // 追加，不能赌固定 256KB 截断（截断丢标记 → 该删的残留生成器缓存不删）。
+    // 改为流式逐行扫到标记行为止，找不到就扫完全文（recorded 空 → 不动目录，保守）。
     QString recorded;
     const char marker[] = "CMAKE_GENERATOR:INTERNAL=";
-    for (const QByteArray &raw : head.split('\n')) {
-        const QByteArray line = raw.trimmed();
+    while (!cache.atEnd()) {
+        const QByteArray line = cache.readLine().trimmed();
         if (line.startsWith(marker)) {
             recorded = QString::fromUtf8(line.mid(int(sizeof(marker) - 1)));
             break;
         }
     }
+    cache.close();
     if (recorded.isEmpty() || recorded == presetGenerator)
         return;
     QDir dir(binaryDir);
@@ -336,6 +339,19 @@ void adoptPresetBuildConfigurations(Target *target, const Utils::FilePath &proje
         target->setActiveBuildConfiguration(created.first(), SetActive::NoCascade);
 }
 
+// R-P2：registerKit 半创建回滚。异常若发生在 registerKit 返回之后（如 saveKits
+// 落盘失败），kit 已入库——不 deregister 就会留下一个半配置 kit 污染用户设置。
+// 异若发生在 init 回调内部，kit 尚未入库（不会进 settings），仅进程内泄漏一个
+// Kit 对象：那根指针在我们侧拿不到（registerKit 未返回），且 QtC 内部异常路径
+// 可能还要 touch 它，外部 delete 不安全，只能不碰。
+void rollbackHalfRegisteredKit(Kit *kit)
+{
+    if (!kit)
+        return;
+    KitManager::deregisterKit(kit);
+    SetupLog::write(Tr::tr("[kit] 新建 kit 异常，已撤销注册回滚"));
+}
+
 } // namespace
 
 // v2.56：实现提成 App::resolveArmGdbExecutable（OTA 对话框共用同一份 gdb 口径）
@@ -349,12 +365,22 @@ void McuKitSetup::healDebuggerAspect(Kit *kit, const QString &gdbExe)
     if (!kit)
         return;
     const Utils::FilePath gdbPath = Utils::FilePath::fromString(gdbExe);
-    if (!gdbPath.exists() || Debugger::DebuggerKitAspect::debugger(kit).command() == gdbPath)
+    if (!gdbPath.exists())
+        return;
+    // 比对用 sameExe 口径（清洗路径 + 大小写不敏感）：裸 FilePath == 对分隔符/
+    // 大小写敏感，向导存的 '/' 路径与 DebuggerItem 回读（settings 往返）的
+    // '\' 路径会判不等 → 每次 F5 都重复 heal + saveKits，这才是 F5 热路径
+    // 同步磁盘 IO 的根因（R-P2 批4）。
+    if (sameExe(Debugger::DebuggerKitAspect::debugger(kit).command(), gdbPath))
         return;
     const QVariant dbgId = findOrCreateDebugger(gdbPath);
     if (dbgId.isValid()) {
         Debugger::DebuggerKitAspect::setDebugger(kit, dbgId);
-        KitManager::saveKits();
+        // saveKits 是同步写 settings 磁盘 IO。heal 常挂在 F5 起飞栈上
+        // （mcurunconfigurationfactory 在 fromRunControl 读 Debugger aspect
+        // 之前调进来）：aspect 修改必须同步（调试器读取依赖它），但持久化
+        // 不必阻塞起飞——延到事件循环空转时落盘，不丢（QtC 退出时也会兜底保存）。
+        QTimer::singleShot(0, KitManager::instance(), []() { KitManager::saveKits(); });
         SetupLog::write(Tr::tr("[kit] Debugger aspect 修到 %1").arg(gdbExe));
     }
 }
@@ -420,9 +446,11 @@ Kit *McuKitSetup::ensureArmKit(const QString &gccRoot, const QString &gdbExe, co
         KitManager::saveKits();
     } catch (const std::exception &e) {
         SetupLog::write(Tr::tr("[kit] registerKit 异常：%1").arg(e.what()));
+        rollbackHalfRegisteredKit(kit);
         return nullptr;
     } catch (...) {
         SetupLog::write(Tr::tr("[kit] registerKit 未知异常"));
+        rollbackHalfRegisteredKit(kit);
         return nullptr;
     }
     SetupLog::write(Tr::tr("[kit] 新建 kit 成功：%1").arg(kit->displayName()));
@@ -463,7 +491,10 @@ void selectMcuRunConfiguration(QPointer<Target> guard, int tries = 0)
 // 2) 绝不能在 TaskTree/解析完成回调的调用栈里直接改 BC 列表——删除带任务的
 //    CMakeBuildSystem 会崩在 Qt6TaskTree（v2.39 实测闪退）。所以一律经事件循环
 //    轮询，等解析结束且回调栈退干净后再动手。
-void attemptAdopt(QPointer<Project> guard, Kit *kit, const Utils::FilePath &projectFile,
+// R-P2：链上只传 kit 的 id 而不是裸 Kit*——QtC 20 的 Kit 不是 QObject（无
+// destroyed 信号，QPointer 不可用），15 s 轮询期间用户可能在 Kits 页删掉我们的
+// kit；每次动手前按 id 重新解析，被删即放弃接管，不留悬空指针。
+void attemptAdopt(QPointer<Project> guard, const Utils::Id &kitId, const Utils::FilePath &projectFile,
                   bool waited = false, bool activateEdit = false, int waitedMs = 0)
 {
     if (!guard)
@@ -481,9 +512,14 @@ void attemptAdopt(QPointer<Project> guard, Kit *kit, const Utils::FilePath &proj
             SetupLog::write(Tr::tr("[attach] 工程解析中，延后接管"));
         const int nextMs = qMin(waitedMs + 200, kMaxWaitMs);
         QTimer::singleShot(200, guard.data(),
-                           [guard, kit, projectFile, activateEdit, nextMs]() {
-                               attemptAdopt(guard, kit, projectFile, true, activateEdit, nextMs);
+                           [guard, kitId, projectFile, activateEdit, nextMs]() {
+                               attemptAdopt(guard, kitId, projectFile, true, activateEdit, nextMs);
                            });
+        return;
+    }
+    Kit *kit = KitManager::kit(kitId);
+    if (!kit) {
+        SetupLog::write(Tr::tr("[attach] Kit 已被删除，放弃接管"));
         return;
     }
     Target *target = guard->target(kit);
@@ -501,12 +537,13 @@ void attemptAdopt(QPointer<Project> guard, Kit *kit, const Utils::FilePath &proj
         Core::ModeManager::activateMode(Core::Constants::MODE_EDIT);
 }
 
-void adoptWhenIdle(Project *p, Kit *kit, const Utils::FilePath &projectFile,
+void adoptWhenIdle(Project *p, const Utils::Id &kitId, const Utils::FilePath &projectFile,
                    bool activateEdit = false)
 {
-    // singleShot(0) 把接管挪出当前信号调用栈（currentProjectChanged / 解析回调）
-    QTimer::singleShot(0, p, [p, kit, projectFile, activateEdit]() {
-        attemptAdopt(QPointer<Project>(p), kit, projectFile, false, activateEdit);
+    // singleShot(0) 把接管挪出当前信号调用栈（currentProjectChanged / 解析回调）；
+    // kit 只带 id，取 Kit 的动作推迟到 attemptAdopt 内（见其注释的悬空防护）。
+    QTimer::singleShot(0, p, [p, kitId, projectFile, activateEdit]() {
+        attemptAdopt(QPointer<Project>(p), kitId, projectFile, false, activateEdit);
     });
 }
 
@@ -517,10 +554,12 @@ void McuKitSetup::attachWhenOpened(const Utils::FilePath &projectFile, Kit *kit,
 {
     if (!kit || projectFile.isEmpty())
         return;
-    const auto attach = [projectFile, kit, activateEdit](Project *p) {
+    // 只在入口解一次 id，后续轮询链全程不带裸 Kit*（R-P2：kit 可能在链上被删）
+    const Utils::Id kitId = kit->id();
+    const auto attach = [projectFile, kitId, activateEdit](Project *p) {
         if (!p || !sameProject(p->projectFilePath(), projectFile))
             return false;
-        adoptWhenIdle(p, kit, projectFile, activateEdit);
+        adoptWhenIdle(p, kitId, projectFile, activateEdit);
         return true;
     };
     if (attach(ProjectTree::currentProject()))
@@ -554,7 +593,7 @@ void McuKitSetup::installOpenAdoptHook()
                              return;
                          SetupLog::begin(p->projectFilePath().parentDir().toString());
                          SetupLog::write(Tr::tr("[openFix] 活动 BC 无构建步骤，重新接管修复"));
-                         adoptWhenIdle(p, kit, p->projectFilePath());
+                         adoptWhenIdle(p, kit->id(), p->projectFilePath());
                      });
 }
 

@@ -38,6 +38,8 @@ public:
     // 工程成为 current 后给它加一个 kit 的 target（触发自动配置）；只加一次。
     // activateEdit：接管完成后切回编辑模式（向导新工程的路径用 true，免得停在
     // Projects 配置页；打开旧工程的修复路径不切）。
+    // Kit 生命周期：入口只取 kit->id()，轮询链全程按 id 重解析（R-P2：QtC 20 的
+    // Kit 非 QObject 无 destroyed 信号，链上持裸 Kit* 有悬空风险）。
     static void attachWhenOpened(const Utils::FilePath &projectFile, ProjectExplorer::Kit *kit,
                                  bool activateEdit = false);
 

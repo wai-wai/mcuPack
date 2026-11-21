@@ -3,7 +3,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="441" />
+            <location filename="../ide/mcurunconfigurationfactory.cpp" line="445" />
             <source>调试：找不到 MCU Pack 运行配置</source>
             <translation>Debug: no MCU Pack run configuration found</translation>
         </message>
@@ -11,7 +11,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="446" />
+            <location filename="../ide/mcurunconfigurationfactory.cpp" line="450" />
             <source>调试：读不到 mcupack/mcu_project.json：%1</source>
             <translation>Debug: cannot read mcupack/mcu_project.json: %1</translation>
         </message>
@@ -19,7 +19,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="453" />
+            <location filename="../ide/mcurunconfigurationfactory.cpp" line="457" />
             <source>调试：工程里「下载后」选的是「复位运行（纯烧录）」，与 F5 调试会话冲突。请在 Run 页改回「停在 main 断点（调试）」；纯烧录请用工具菜单或 mcupack_debug --run 命令行。</source>
             <translation>Debug: "Reset and Run (flash only)" is selected under "After Download", which conflicts with the F5 debug session. Set it back to "Break at main (debug)" on the Run page; for flash-only use the tools menu or the mcupack_debug --run command line.</translation>
         </message>
@@ -27,7 +27,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="477" />
+            <location filename="../ide/mcurunconfigurationfactory.cpp" line="481" />
             <source>调试：找不到 arm-none-eabi-gdb（工具链目录 %1）</source>
             <translation>Debug: arm-none-eabi-gdb not found (toolchain dir %1)</translation>
         </message>
@@ -35,7 +35,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="510" />
+            <location filename="../ide/mcurunconfigurationfactory.cpp" line="514" />
             <source>MCU Debug (%1)</source>
             <translation>MCU Debug (%1)</translation>
         </message>
@@ -43,7 +43,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="563" />
+            <location filename="../ide/mcurunconfigurationfactory.cpp" line="567" />
             <source>未找到 pyOCD 探针序列号，全芯片擦除回退为区域擦除</source>
             <translation>No pyOCD probe serial found; chip erase falls back to sector erase</translation>
         </message>
@@ -51,7 +51,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="597" />
+            <location filename="../ide/mcurunconfigurationfactory.cpp" line="601" />
             <source>调试目标 buildKey=%1，镜像=%2，软启动=%3</source>
             <translation>Debug target buildKey=%1, image=%2, soft start=%3</translation>
         </message>
@@ -59,7 +59,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="599" />
+            <location filename="../ide/mcurunconfigurationfactory.cpp" line="603" />
             <source>不注入（复位直达）</source>
             <translation>No injection (reset straight to target)</translation>
         </message>
@@ -67,7 +67,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="600" />
+            <location filename="../ide/mcurunconfigurationfactory.cpp" line="604" />
             <source>注入 SP/PC</source>
             <translation>Inject SP/PC</translation>
         </message>
@@ -75,7 +75,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="625" />
+            <location filename="../ide/mcurunconfigurationfactory.cpp" line="629" />
             <source>断点即时生效脚本（pyOCD 运行中下断点）落盘或存在性校验失败，运行中新增断点要等下次暂停才会武装</source>
             <translation>Failed to write or verify the instant-breakpoint script (pyOCD set-while-running); breakpoints added while running only arm at the next pause</translation>
         </message>
@@ -83,7 +83,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="631" />
+            <location filename="../ide/mcurunconfigurationfactory.cpp" line="635" />
             <source>运行时间测量已开启：观察窗口加 *(unsigned int*)0xE0001004，两次停点差值 ÷ SystemCoreClock = 秒</source>
             <translation>Cycle measurement enabled: add *(unsigned int*)0xE0001004 to Watchers; (delta between stops) / SystemCoreClock = seconds</translation>
         </message>
@@ -91,7 +91,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="656" />
+            <location filename="../ide/mcurunconfigurationfactory.cpp" line="660" />
             <source>外设寄存器视图：SVD 已就绪（%1）。工具条「外设」开关可显隐浮动外设面板；内置 Peripheral Registers 面板仍可右键 → View Groups 选择外设</source>
             <translation>Peripheral registers view: SVD ready (%1). Toggle "Peripherals" on the toolbar to show/hide the floating panel; the built-in Peripheral Registers dock still supports right-click → View Groups</translation>
         </message>
@@ -99,7 +99,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="662" />
+            <location filename="../ide/mcurunconfigurationfactory.cpp" line="666" />
             <source>浮动外设面板解析 SVD 失败，内置 Peripheral Registers 不受影响</source>
             <translation>Failed to parse SVD for the floating peripherals panel; built-in Peripheral Registers unaffected</translation>
         </message>
@@ -107,7 +107,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="666" />
+            <location filename="../ide/mcurunconfigurationfactory.cpp" line="670" />
             <source>外设寄存器视图不可用（不影响调试）：%1</source>
             <translation>Peripheral registers view unavailable (debugging unaffected): %1</translation>
         </message>
@@ -115,7 +115,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="701" />
+            <location filename="../ide/mcurunconfigurationfactory.cpp" line="705" />
             <source>调试服务器 %1 秒内未报告就绪，仍继续启动调试器。</source>
             <translation>Debug server did not report ready within %1 s; starting the debugger anyway.</translation>
         </message>
@@ -123,7 +123,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="723" />
+            <location filename="../ide/mcurunconfigurationfactory.cpp" line="727" />
             <source>全芯片擦除（pyocd erase --chip）进行中…</source>
             <translation>Chip erase (pyocd erase --chip) in progress…</translation>
         </message>
@@ -900,7 +900,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="237" />
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="240" />
             <source>[presets] 打不开 CMakePresets.json，跳过接管</source>
             <translation>[presets] cannot open CMakePresets.json, skipping adoption</translation>
         </message>
@@ -908,7 +908,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="243" />
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="246" />
             <source>[presets] CMakePresets.json 里没有 configurePresets</source>
             <translation>[presets] no configurePresets in CMakePresets.json</translation>
         </message>
@@ -916,7 +916,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="246" />
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="249" />
             <source>[presets] 发现 %1 个 preset，准备重建构建配置</source>
             <translation>[presets] found %1 presets, rebuilding build configurations</translation>
         </message>
@@ -924,7 +924,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="267" />
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="270" />
             <source>[presets] 移除旧接管构建配置 %1</source>
             <translation>[presets] removed stale adopted build configuration %1</translation>
         </message>
@@ -932,7 +932,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="328" />
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="331" />
             <source>[presets] 接管 %1 → %2（初始参数 %3 条，环境改动 %4 条，构建步骤 %5 个）</source>
             <translation>[presets] adopted %1 → %2 (%3 initial params, %4 env changes, %5 build steps)</translation>
         </message>
@@ -940,7 +940,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="358" />
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="384" />
             <source>[kit] Debugger aspect 修到 %1</source>
             <translation>[kit] debugger aspect healed to %1</translation>
         </message>
@@ -948,7 +948,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="378" />
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="404" />
             <source>[kit] 复用已有 kit：%1</source>
             <translation>[kit] reusing existing kit: %1</translation>
         </message>
@@ -956,7 +956,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="387" />
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="413" />
             <source>[kit] 新建 kit 失败：cc 存在=%1 cmake='%2'</source>
             <translation>[kit] failed to create kit: cc exists=%1 cmake='%2'</translation>
         </message>
@@ -964,7 +964,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="397" />
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="423" />
             <source>[kit] 工具链注册被拒（rejected list），新建 kit 失败</source>
             <translation>[kit] toolchain registration rejected (rejected list); kit creation failed</translation>
         </message>
@@ -972,7 +972,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="422" />
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="448" />
             <source>[kit] registerKit 异常：%1</source>
             <translation>[kit] registerKit exception: %1</translation>
         </message>
@@ -980,7 +980,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="425" />
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="452" />
             <source>[kit] registerKit 未知异常</source>
             <translation>[kit] registerKit unknown exception</translation>
         </message>
@@ -988,7 +988,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="428" />
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="456" />
             <source>[kit] 新建 kit 成功：%1</source>
             <translation>[kit] kit created: %1</translation>
         </message>
@@ -996,7 +996,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="448" />
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="476" />
             <source>[attach] 活动 RC 已钉到 McuPack.RunConfig</source>
             <translation>[attach] active run configuration pinned to McuPack.RunConfig</translation>
         </message>
@@ -1004,7 +1004,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="481" />
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="512" />
             <source>[attach] 工程解析中，延后接管</source>
             <translation>[attach] project still parsing, adoption deferred</translation>
         </message>
@@ -1012,7 +1012,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="492" />
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="528" />
             <source>[attach] 工程已打开，target=%1，开始接管构建配置</source>
             <translation>[attach] project open, target=%1, adopting build configurations</translation>
         </message>
@@ -1020,7 +1020,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="493" />
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="529" />
             <source>&lt;空&gt;</source>
             <translation>&lt;empty&gt;</translation>
         </message>
@@ -1028,7 +1028,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="497" />
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="533" />
             <source>[attach] 接管完成，耗时 %1 ms</source>
             <translation>[attach] adoption finished in %1 ms</translation>
         </message>
@@ -1036,7 +1036,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="556" />
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="595" />
             <source>[openFix] 活动 BC 无构建步骤，重新接管修复</source>
             <translation>[openFix] active build configuration has no build steps, re-adopting to repair</translation>
         </message>
@@ -1052,7 +1052,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="70" />
+            <location filename="../ide/menu_actions.cpp" line="83" />
             <source>&amp;MCU Pack</source>
             <translation>&amp;MCU Pack</translation>
         </message>
@@ -1060,7 +1060,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="76" />
+            <location filename="../ide/menu_actions.cpp" line="89" />
             <source>新建 MCU Pack 工程…</source>
             <translation>New MCU Pack Project…</translation>
         </message>
@@ -1068,7 +1068,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="87" />
+            <location filename="../ide/menu_actions.cpp" line="100" />
             <source>环境诊断（P0-2）</source>
             <translation>Environment Diagnosis (P0-2)</translation>
         </message>
@@ -1076,7 +1076,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="93" />
+            <location filename="../ide/menu_actions.cpp" line="106" />
             <source>设置…（P0-2）</source>
             <translation>Settings… (P0-2)</translation>
         </message>
@@ -1084,7 +1084,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="102" />
+            <location filename="../ide/menu_actions.cpp" line="115" />
             <source>解析 Pack（P0-1 实测）</source>
             <translation>Parse Pack (P0-1 check)</translation>
         </message>
@@ -1092,7 +1092,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="109" />
+            <location filename="../ide/menu_actions.cpp" line="122" />
             <source>工具链下载中心…</source>
             <translation>Toolchain Download Center…</translation>
         </message>
@@ -1100,7 +1100,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="119" />
+            <location filename="../ide/menu_actions.cpp" line="132" />
             <source>检查 Pack 更新…</source>
             <translation>Check Pack Updates…</translation>
         </message>
@@ -1108,7 +1108,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="126" />
+            <location filename="../ide/menu_actions.cpp" line="139" />
             <source>OTA：更新备用槽…</source>
             <translation>OTA: Update Standby Slot…</translation>
         </message>
@@ -1116,7 +1116,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="141" />
+            <location filename="../ide/menu_actions.cpp" line="154" />
             <source>调整分区…</source>
             <translation>Adjust Partitions…</translation>
         </message>
@@ -1124,7 +1124,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="147" />
+            <location filename="../ide/menu_actions.cpp" line="160" />
             <source>调整分区</source>
             <translation>Adjust Partitions</translation>
         </message>
@@ -1132,7 +1132,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="148" />
+            <location filename="../ide/menu_actions.cpp" line="161" />
             <source>先打开一个 McuPack 工程（生成过的工程目录里有 mcupack/mcu_project.json）。</source>
             <translation>Open an McuPack project first (generated project dirs contain mcupack/mcu_project.json).</translation>
         </message>
@@ -1140,7 +1140,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="159" />
+            <location filename="../ide/menu_actions.cpp" line="172" />
             <source>升级为 Boot + 双 App…</source>
             <translation>Upgrade to Boot + Dual App…</translation>
         </message>
@@ -1148,7 +1148,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="165" />
+            <location filename="../ide/menu_actions.cpp" line="178" />
             <source>结构升级</source>
             <translation>Structure Upgrade</translation>
         </message>
@@ -1156,7 +1156,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="166" />
+            <location filename="../ide/menu_actions.cpp" line="179" />
             <source>先打开一个 McuPack 生成的单 App 工程（工程目录里有 mcupack/mcu_project.json）。</source>
             <translation>Open a single-App project generated by McuPack first (the project dir contains mcupack/mcu_project.json).</translation>
         </message>
@@ -1164,7 +1164,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="177" />
+            <location filename="../ide/menu_actions.cpp" line="190" />
             <source>导出诊断包…</source>
             <translation>Export Diagnostic Bundle…</translation>
         </message>
@@ -1172,7 +1172,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="189" />
+            <location filename="../ide/menu_actions.cpp" line="202" />
             <source>导出诊断包</source>
             <translation>Export Diagnostic Bundle</translation>
         </message>
@@ -1180,7 +1180,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="191" />
+            <location filename="../ide/menu_actions.cpp" line="204" />
             <source>Zip 压缩包 (*.zip)</source>
             <translation>Zip archive (*.zip)</translation>
         </message>
@@ -1188,7 +1188,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="252" />
+            <location filename="../ide/menu_actions.cpp" line="265" />
             <source>写入失败：%1</source>
             <translation>Write failed: %1</translation>
         </message>
@@ -1196,7 +1196,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="257" />
+            <location filename="../ide/menu_actions.cpp" line="270" />
             <source>已导出 %1 个文件到：
 %2
 
@@ -1210,7 +1210,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="267" />
+            <location filename="../ide/menu_actions.cpp" line="280" />
             <source>MCU Pack</source>
             <translation>MCU Pack</translation>
         </message>
@@ -1218,7 +1218,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="268" />
+            <location filename="../ide/menu_actions.cpp" line="281" />
             <source>上一次环境诊断还在进行，请稍等。</source>
             <translation>Previous environment diagnosis still running, please wait.</translation>
         </message>
@@ -1226,7 +1226,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="284" />
+            <location filename="../ide/menu_actions.cpp" line="297" />
             <source>MCU Pack 环境诊断</source>
             <translation>MCU Pack Environment Diagnosis</translation>
         </message>
@@ -1234,7 +1234,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="303" />
+            <location filename="../ide/menu_actions.cpp" line="316" />
             <source>上一次 Pack 解析还在进行，请稍等。</source>
             <translation>Previous pack parsing still running, please wait.</translation>
         </message>
@@ -1242,7 +1242,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="308" />
+            <location filename="../ide/menu_actions.cpp" line="321" />
             <source>选择 CMSIS-Pack</source>
             <translation>Select CMSIS-Pack</translation>
         </message>
@@ -1250,7 +1250,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="309" />
+            <location filename="../ide/menu_actions.cpp" line="322" />
             <source>CMSIS-Pack (*.pack);;所有文件 (*)</source>
             <translation>CMSIS-Pack (*.pack);;All files (*)</translation>
         </message>
@@ -1258,7 +1258,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="346" />
+            <location filename="../ide/menu_actions.cpp" line="359" />
             <source>检查 Pack 更新</source>
             <translation>Check Pack Updates</translation>
         </message>
@@ -1266,7 +1266,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="351" />
+            <location filename="../ide/menu_actions.cpp" line="364" />
             <source>尚未安装任何 pack。可在向导的 Pack 页或 Pack 商店里安装。</source>
             <translation>No packs installed yet. Install from the wizard Pack page or the Pack Store.</translation>
         </message>
@@ -1274,7 +1274,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="352" />
+            <location filename="../ide/menu_actions.cpp" line="365" />
             <source>已安装 %1 个 pack，商店索引里没有更新的版本。</source>
             <translation>%1 packs installed; no newer versions in the store index.</translation>
         </message>
@@ -1322,7 +1322,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/peripherals_panel.cpp" line="643" />
+            <location filename="../ide/peripherals_panel.cpp" line="668" />
             <source>（外设）</source>
             <translation> (peripheral)</translation>
         </message>
@@ -1330,7 +1330,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/peripherals_panel.cpp" line="930" />
+            <location filename="../ide/peripherals_panel.cpp" line="957" />
             <source>外设寄存器</source>
             <translation>Peripheral Registers</translation>
         </message>
@@ -1338,7 +1338,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/peripherals_panel.cpp" line="933" />
+            <location filename="../ide/peripherals_panel.cpp" line="960" />
             <source>F5 启动调试后自动载入外设列表</source>
             <translation>Auto-load the peripheral list after F5 starts debugging</translation>
         </message>
@@ -1346,7 +1346,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/peripherals_panel.cpp" line="948" />
+            <location filename="../ide/peripherals_panel.cpp" line="975" />
             <source>外设</source>
             <translation>Peripherals</translation>
         </message>
@@ -1354,7 +1354,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/peripherals_panel.cpp" line="949" />
+            <location filename="../ide/peripherals_panel.cpp" line="976" />
             <source>显示/隐藏外设寄存器面板（展开外设即把它的寄存器挂进观察，收起自动移除）</source>
             <translation>Show/hide the peripheral registers panel (expanding a peripheral attaches its registers to Watchers, collapsing removes them)</translation>
         </message>
@@ -4971,6 +4971,22 @@ Review before sending (sensitive settings are redacted).</translation>
         </message>
     </context>
     <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="352" />
+            <source>[kit] 新建 kit 异常，已撤销注册回滚</source>
+            <translation>[kit] exception while creating the kit, registration rolled back</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="522" />
+            <source>[attach] Kit 已被删除，放弃接管</source>
+            <translation>[attach] kit was deleted, adoption abandoned</translation>
+        </message>
+    </context>
+    <context>
         <name>McuPack::Ide::DebugFloatingToolbar</name>
         <message>
             <location filename="../ide/debug_toolbar.cpp" line="166" />
@@ -5069,7 +5085,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>McuPack::Ide::PeripheralsPanel</name>
         <message>
-            <location filename="../ide/peripherals_panel.cpp" line="552" />
+            <location filename="../ide/peripherals_panel.cpp" line="577" />
             <source>选择左侧外设查看寄存器明细</source>
             <translation>Select a peripheral on the left to see its register details</translation>
         </message>
@@ -5077,7 +5093,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>McuPack::Ide::PeripheralsPanel</name>
         <message>
-            <location filename="../ide/peripherals_panel.cpp" line="562" />
+            <location filename="../ide/peripherals_panel.cpp" line="587" />
             <source>%1 @ %2 — 已打开（停点自动刷新）</source>
             <translation>%1 @ %2 — open (auto-refresh at halts)</translation>
         </message>
@@ -5085,7 +5101,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>McuPack::Ide::PeripheralsPanel</name>
         <message>
-            <location filename="../ide/peripherals_panel.cpp" line="563" />
+            <location filename="../ide/peripherals_panel.cpp" line="588" />
             <source>%1 @ %2 — 未打开（勾选左侧外设后取值）</source>
             <translation>%1 @ %2 — not open (check it on the left to fetch values)</translation>
         </message>
@@ -5093,7 +5109,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>McuPack::Ide::PeripheralsPanel</name>
         <message>
-            <location filename="../ide/peripherals_panel.cpp" line="571" />
+            <location filename="../ide/peripherals_panel.cpp" line="596" />
             <source>访问：%1</source>
             <translation>Access: %1</translation>
         </message>
@@ -5101,7 +5117,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>McuPack::Ide::PeripheralsPanel</name>
         <message>
-            <location filename="../ide/peripherals_panel.cpp" line="624" />
+            <location filename="../ide/peripherals_panel.cpp" line="649" />
             <source>McuPack：%1 已排队——目标运行中建观察取不到值，下一个停点自动打开</source>
             <translation>McuPack: %1 queued — watch entries cannot be created while the target runs; opens automatically at the next halt</translation>
         </message>
@@ -5109,7 +5125,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>McuPack::Ide::PeripheralsPanel</name>
         <message>
-            <location filename="../ide/peripherals_panel.cpp" line="664" />
+            <location filename="../ide/peripherals_panel.cpp" line="689" />
             <source>McuPack：已打开外设 %1（观察窗口出现同名行；可同时勾选多个外设）</source>
             <translation>McuPack: peripheral %1 opened (a row with the same name appears in the watch window; multiple peripherals can be checked)</translation>
         </message>
@@ -5117,7 +5133,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>McuPack::Ide::PeripheralsPanel</name>
         <message>
-            <location filename="../ide/peripherals_panel.cpp" line="714" />
+            <location filename="../ide/peripherals_panel.cpp" line="739" />
             <source>未打开外设：勾选任意外设即打开（可多选）</source>
             <translation>No peripherals open: check any peripheral to open one (multi-select supported)</translation>
         </message>
@@ -5125,7 +5141,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>McuPack::Ide::PeripheralsPanel</name>
         <message>
-            <location filename="../ide/peripherals_panel.cpp" line="716" />
+            <location filename="../ide/peripherals_panel.cpp" line="741" />
             <source>已打开：%1（取消勾选即移除）</source>
             <translation>Open: %1 (uncheck to remove)</translation>
         </message>
@@ -5675,7 +5691,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::McuRunConfigurationFactory</name>
         <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="326" />
+            <location filename="../ide/mcurunconfigurationfactory.cpp" line="330" />
             <source>MCU Pack 调试（主应用）</source>
             <translation>MCU Pack Debug (main app)</translation>
         </message>
@@ -5683,7 +5699,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::McuRunConfigurationFactory</name>
         <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="327" />
+            <location filename="../ide/mcurunconfigurationfactory.cpp" line="331" />
             <source>MCU Pack 调试（boot）</source>
             <translation>MCU Pack Debug (boot)</translation>
         </message>
@@ -5691,7 +5707,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::McuRunConfigurationFactory</name>
         <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="328" />
+            <location filename="../ide/mcurunconfigurationfactory.cpp" line="332" />
             <source>MCU Pack 调试（app_b）</source>
             <translation>MCU Pack Debug (app_b)</translation>
         </message>
@@ -5699,7 +5715,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::McuRunConfigurationFactory</name>
         <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="330" />
+            <location filename="../ide/mcurunconfigurationfactory.cpp" line="334" />
             <source>MCU Pack 调试</source>
             <translation>MCU Pack Debug</translation>
         </message>
@@ -6179,7 +6195,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::ToolCenterDialog</name>
         <message>
-            <location filename="../ui/tool_center_dialog.cpp" line="110" />
+            <location filename="../ui/tool_center_dialog.cpp" line="116" />
             <source>正在查询 GitHub Releases…</source>
             <translation>Querying GitHub Releases…</translation>
         </message>
@@ -6187,7 +6203,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::ToolCenterDialog</name>
         <message>
-            <location filename="../ui/tool_center_dialog.cpp" line="121" />
+            <location filename="../ui/tool_center_dialog.cpp" line="127" />
             <source>仅官网链接</source>
             <translation>Website link only</translation>
         </message>
@@ -6195,7 +6211,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::ToolCenterDialog</name>
         <message>
-            <location filename="../ui/tool_center_dialog.cpp" line="123" />
+            <location filename="../ui/tool_center_dialog.cpp" line="129" />
             <source>离线模式</source>
             <translation>Offline mode</translation>
         </message>
@@ -6203,7 +6219,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::ToolCenterDialog</name>
         <message>
-            <location filename="../ui/tool_center_dialog.cpp" line="152" />
+            <location filename="../ui/tool_center_dialog.cpp" line="158" />
             <source>—（%1）</source>
             <translation>— (%1)</translation>
         </message>
@@ -6211,7 +6227,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::ToolCenterDialog</name>
         <message>
-            <location filename="../ui/tool_center_dialog.cpp" line="168" />
+            <location filename="../ui/tool_center_dialog.cpp" line="176" />
             <source>无法访问 GitHub（离线/限流/防火墙）：已切换手动安装模式，仍可用「从本地文件安装…」与「打开官网」。</source>
             <translation>GitHub unreachable (offline/rate-limited/firewall): switched to manual install mode; "Install from Local File…" and "Open Website" still work.</translation>
         </message>
@@ -6219,7 +6235,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::ToolCenterDialog</name>
         <message>
-            <location filename="../ui/tool_center_dialog.cpp" line="174" />
+            <location filename="../ui/tool_center_dialog.cpp" line="182" />
             <source>查询完成：%1/%2 个工具有最新版本信息。</source>
             <translation>Query done: %1/%2 tools have latest-version info.</translation>
         </message>
@@ -6227,7 +6243,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::ToolCenterDialog</name>
         <message>
-            <location filename="../ui/tool_center_dialog.cpp" line="185" />
+            <location filename="../ui/tool_center_dialog.cpp" line="193" />
             <source>先「查询最新版本」并选中一行。</source>
             <translation>Run "Query Latest Versions" and select a row first.</translation>
         </message>
@@ -6235,7 +6251,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::ToolCenterDialog</name>
         <message>
-            <location filename="../ui/tool_center_dialog.cpp" line="190" />
+            <location filename="../ui/tool_center_dialog.cpp" line="198" />
             <source>该行没有可下载资产（%1）。</source>
             <translation>The row has no downloadable asset (%1).</translation>
         </message>
@@ -6243,7 +6259,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::ToolCenterDialog</name>
         <message>
-            <location filename="../ui/tool_center_dialog.cpp" line="191" />
+            <location filename="../ui/tool_center_dialog.cpp" line="199" />
             <source>未查询</source>
             <translation>Not queried</translation>
         </message>
@@ -6251,7 +6267,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::ToolCenterDialog</name>
         <message>
-            <location filename="../ui/tool_center_dialog.cpp" line="206" />
+            <location filename="../ui/tool_center_dialog.cpp" line="214" />
             <source>正在下载 %1…</source>
             <translation>Downloading %1…</translation>
         </message>
@@ -6259,7 +6275,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::ToolCenterDialog</name>
         <message>
-            <location filename="../ui/tool_center_dialog.cpp" line="217" />
+            <location filename="../ui/tool_center_dialog.cpp" line="225" />
             <source>下载失败：%1。可「打开官网」手动下载后「从本地文件安装…」。</source>
             <translation>Download failed: %1. Use "Open Website" to download manually, then "Install from Local File…".</translation>
         </message>
@@ -6267,7 +6283,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::ToolCenterDialog</name>
         <message>
-            <location filename="../ui/tool_center_dialog.cpp" line="226" />
+            <location filename="../ui/tool_center_dialog.cpp" line="234" />
             <source>安装完成（解压到 %1）。路径可在「设置 → 环境与路径」里指定。</source>
             <translation>Install complete (extracted to %1). Set paths in "Settings -&gt; Environment and Paths".</translation>
         </message>
@@ -6275,7 +6291,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::ToolCenterDialog</name>
         <message>
-            <location filename="../ui/tool_center_dialog.cpp" line="231" />
+            <location filename="../ui/tool_center_dialog.cpp" line="239" />
             <source>解压失败：%1</source>
             <translation>Extraction failed: %1</translation>
         </message>
@@ -6283,7 +6299,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::ToolCenterDialog</name>
         <message>
-            <location filename="../ui/tool_center_dialog.cpp" line="244" />
+            <location filename="../ui/tool_center_dialog.cpp" line="252" />
             <source>离线模式不联网下载</source>
             <translation>Offline mode does not download</translation>
         </message>
@@ -6291,7 +6307,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::ToolCenterDialog</name>
         <message>
-            <location filename="../ui/tool_center_dialog.cpp" line="327" />
+            <location filename="../ui/tool_center_dialog.cpp" line="335" />
             <source>从本地文件安装</source>
             <translation>Install from Local File</translation>
         </message>
@@ -6299,7 +6315,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::ToolCenterDialog</name>
         <message>
-            <location filename="../ui/tool_center_dialog.cpp" line="328" />
+            <location filename="../ui/tool_center_dialog.cpp" line="336" />
             <source>压缩包 (*.zip)</source>
             <translation>Archive (*.zip)</translation>
         </message>
@@ -6307,7 +6323,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::ToolCenterDialog</name>
         <message>
-            <location filename="../ui/tool_center_dialog.cpp" line="340" />
+            <location filename="../ui/tool_center_dialog.cpp" line="348" />
             <source>安装完成（%1）。</source>
             <translation>Install complete (%1).</translation>
         </message>
