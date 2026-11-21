@@ -32,7 +32,9 @@ DebugPage::DebugPage(App::SettingsStore &settings, QWidget *parent)
     , m_settings(settings)
 {
     setTitle(tr("P5 · 调试与烧录"));
-    setSubTitle(tr("这些值会写进 mcupack/mcu_project.json 的 debug 段；真正启动调试在 P0-3。"));
+    setSubTitle(tr("这些值会写进 mcupack/mcu_project.json 的 debug 段。"
+                   "编码阶段用不上调试器——探针可以先不配，编译完 F5 下载时自动扫描在线探针，"
+                   "之后随时从 MCU Pack 菜单的「调试器设置…」修改。"));
 
     m_pyocdDir = settings.env().read().pyocdDir;
     m_jlinkDir = settings.env().read().jlinkDir;
@@ -49,7 +51,7 @@ DebugPage::DebugPage(App::SettingsStore &settings, QWidget *parent)
     }
 
     m_serial = new QLineEdit(this);
-    m_serial->setPlaceholderText(tr("探针序列号；留空 = 按优先级自动选（D30）"));
+    m_serial->setPlaceholderText(tr("可以先留空 = 下载时自动扫描（多探针时要求唯一或前缀匹配）"));
     m_serial->setObjectName(QStringLiteral("debugProbeSerial"));
 
     m_probeCombo = new QComboBox(this);
@@ -102,7 +104,7 @@ DebugPage::DebugPage(App::SettingsStore &settings, QWidget *parent)
     auto *probeRow = new QHBoxLayout;
     probeRow->addWidget(m_probeCombo, 1);
     probeRow->addWidget(m_scan);
-    form->addRow(tr("探针："), m_serial);
+    form->addRow(tr("探针（可选）："), m_serial);
     form->addRow(QString(), probeRow);
     form->addRow(tr("连接模式："), m_connect);
     form->addRow(tr("烧录擦除："), m_erase);

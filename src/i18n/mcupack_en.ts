@@ -6800,7 +6800,6 @@ Next: rebuild the project (boot / app_a / app_b targets) and reflash all three; 
     <context>
         <name>McuPack::Ui::DebugPage</name>
         <message>
-            <location filename="../ui/wizard/debug_page.cpp" line="35" />
             <source>这些值会写进 mcupack/mcu_project.json 的 debug 段；真正启动调试在 P0-3。</source>
             <translation>These values go into the debug section of mcupack/mcu_project.json; debugging actually starts in P0-3.</translation>
         </message>
@@ -6808,7 +6807,6 @@ Next: rebuild the project (boot / app_a / app_b targets) and reflash all three; 
     <context>
         <name>McuPack::Ui::DebugPage</name>
         <message>
-            <location filename="../ui/wizard/debug_page.cpp" line="52" />
             <source>探针序列号；留空 = 按优先级自动选（D30）</source>
             <translation>Probe serial number; empty = pick automatically by priority (D30)</translation>
         </message>
@@ -6816,7 +6814,23 @@ Next: rebuild the project (boot / app_a / app_b targets) and reflash all three; 
     <context>
         <name>McuPack::Ui::DebugPage</name>
         <message>
-            <location filename="../ui/wizard/debug_page.cpp" line="58" />
+            <location filename="../ui/wizard/debug_page.cpp" line="35" />
+            <source>这些值会写进 mcupack/mcu_project.json 的 debug 段。编码阶段用不上调试器——探针可以先不配，编译完 F5 下载时自动扫描在线探针，之后随时从 MCU Pack 菜单的「调试器设置…」修改。</source>
+            <translation>These values go into the debug section of mcupack/mcu_project.json. No debugger is needed while coding — you can leave the probe unconfigured; it is scanned automatically when you press F5 to download after building, and can be changed anytime via MCU Pack menu &gt; Debugger Settings.</translation>
+        </message>
+    </context>
+    <context>
+        <name>McuPack::Ui::DebugPage</name>
+        <message>
+            <location filename="../ui/wizard/debug_page.cpp" line="54" />
+            <source>可以先留空 = 下载时自动扫描（多探针时要求唯一或前缀匹配）</source>
+            <translation>Can stay empty = scanned automatically at download time (multiple probes require a unique or prefix match)</translation>
+        </message>
+    </context>
+    <context>
+        <name>McuPack::Ui::DebugPage</name>
+        <message>
+            <location filename="../ui/wizard/debug_page.cpp" line="60" />
             <source>还没探测——点右边的按钮</source>
             <translation>Not probed yet — click the button on the right</translation>
         </message>
@@ -6824,7 +6838,7 @@ Next: rebuild the project (boot / app_a / app_b targets) and reflash all three; 
     <context>
         <name>McuPack::Ui::DebugPage</name>
         <message>
-            <location filename="../ui/wizard/debug_page.cpp" line="60" />
+            <location filename="../ui/wizard/debug_page.cpp" line="62" />
             <source>探测探针</source>
             <translation>Detect Probes</translation>
         </message>
@@ -6832,7 +6846,7 @@ Next: rebuild the project (boot / app_a / app_b targets) and reflash all three; 
     <context>
         <name>McuPack::Ui::DebugPage</name>
         <message>
-            <location filename="../ui/wizard/debug_page.cpp" line="65" />
+            <location filename="../ui/wizard/debug_page.cpp" line="67" />
             <source>正常连接</source>
             <translation>Normal connect</translation>
         </message>
@@ -6840,7 +6854,7 @@ Next: rebuild the project (boot / app_a / app_b targets) and reflash all three; 
     <context>
         <name>McuPack::Ui::DebugPage</name>
         <message>
-            <location filename="../ui/wizard/debug_page.cpp" line="66" />
+            <location filename="../ui/wizard/debug_page.cpp" line="68" />
             <source>连接期间保持复位（under-reset，老 ST-Link 适用）</source>
             <translation>Connect under reset (under-reset; older ST-Links)</translation>
         </message>
@@ -6848,7 +6862,7 @@ Next: rebuild the project (boot / app_a / app_b targets) and reflash all three; 
     <context>
         <name>McuPack::Ui::DebugPage</name>
         <message>
-            <location filename="../ui/wizard/debug_page.cpp" line="68" />
+            <location filename="../ui/wizard/debug_page.cpp" line="70" />
             <source>连接前先复位一次（pre-reset，固件改过调试脚时用）</source>
             <translation>Reset once before connecting (pre-reset; for firmware that changed the debug pins)</translation>
         </message>
@@ -6856,7 +6870,7 @@ Next: rebuild the project (boot / app_a / app_b targets) and reflash all three; 
     <context>
         <name>McuPack::Ui::DebugPage</name>
         <message>
-            <location filename="../ui/wizard/debug_page.cpp" line="74" />
+            <location filename="../ui/wizard/debug_page.cpp" line="76" />
             <source>区域擦除（按扇区，速度快）</source>
             <translation>Sector erase (per sector, fast)</translation>
         </message>
@@ -6864,7 +6878,7 @@ Next: rebuild the project (boot / app_a / app_b targets) and reflash all three; 
     <context>
         <name>McuPack::Ui::DebugPage</name>
         <message>
-            <location filename="../ui/wizard/debug_page.cpp" line="75" />
+            <location filename="../ui/wizard/debug_page.cpp" line="77" />
             <source>全芯片擦除（整片抹平，慢；换镜像/救砖用）</source>
             <translation>Chip erase (whole chip, slow; for image swap / recovery)</translation>
         </message>
@@ -6872,7 +6886,7 @@ Next: rebuild the project (boot / app_a / app_b targets) and reflash all three; 
     <context>
         <name>McuPack::Ui::DebugPage</name>
         <message>
-            <location filename="../ui/wizard/debug_page.cpp" line="84" />
+            <location filename="../ui/wizard/debug_page.cpp" line="86" />
             <source> 秒</source>
             <translation> s</translation>
         </message>
@@ -6880,7 +6894,7 @@ Next: rebuild the project (boot / app_a / app_b targets) and reflash all three; 
     <context>
         <name>McuPack::Ui::DebugPage</name>
         <message>
-            <location filename="../ui/wizard/debug_page.cpp" line="87" />
+            <location filename="../ui/wizard/debug_page.cpp" line="89" />
             <source>调试时冻结 IWDG（D31 建议③）</source>
             <translation>Freeze IWDG during debug (D31 recommendation ③)</translation>
         </message>
@@ -6888,7 +6902,7 @@ Next: rebuild the project (boot / app_a / app_b targets) and reflash all three; 
     <context>
         <name>McuPack::Ui::DebugPage</name>
         <message>
-            <location filename="../ui/wizard/debug_page.cpp" line="90" />
+            <location filename="../ui/wizard/debug_page.cpp" line="92" />
             <source>烧录后校验（读回比对）</source>
             <translation>Verify after flashing (read-back compare)</translation>
         </message>
@@ -6896,7 +6910,7 @@ Next: rebuild the project (boot / app_a / app_b targets) and reflash all three; 
     <context>
         <name>McuPack::Ui::DebugPage</name>
         <message>
-            <location filename="../ui/wizard/debug_page.cpp" line="100" />
+            <location filename="../ui/wizard/debug_page.cpp" line="102" />
             <source>后端：</source>
             <translation>Backend:</translation>
         </message>
@@ -6904,7 +6918,14 @@ Next: rebuild the project (boot / app_a / app_b targets) and reflash all three; 
     <context>
         <name>McuPack::Ui::DebugPage</name>
         <message>
-            <location filename="../ui/wizard/debug_page.cpp" line="105" />
+            <location filename="../ui/wizard/debug_page.cpp" line="107" />
+            <source>探针（可选）：</source>
+            <translation>Probe (optional):</translation>
+        </message>
+    </context>
+    <context>
+        <name>McuPack::Ui::DebugPage</name>
+        <message>
             <source>探针：</source>
             <translation>Probe:</translation>
         </message>
@@ -6912,7 +6933,7 @@ Next: rebuild the project (boot / app_a / app_b targets) and reflash all three; 
     <context>
         <name>McuPack::Ui::DebugPage</name>
         <message>
-            <location filename="../ui/wizard/debug_page.cpp" line="107" />
+            <location filename="../ui/wizard/debug_page.cpp" line="109" />
             <source>连接模式：</source>
             <translation>Connect mode:</translation>
         </message>
@@ -6920,7 +6941,7 @@ Next: rebuild the project (boot / app_a / app_b targets) and reflash all three; 
     <context>
         <name>McuPack::Ui::DebugPage</name>
         <message>
-            <location filename="../ui/wizard/debug_page.cpp" line="108" />
+            <location filename="../ui/wizard/debug_page.cpp" line="110" />
             <source>烧录擦除：</source>
             <translation>Flash erase:</translation>
         </message>
@@ -6928,7 +6949,7 @@ Next: rebuild the project (boot / app_a / app_b targets) and reflash all three; 
     <context>
         <name>McuPack::Ui::DebugPage</name>
         <message>
-            <location filename="../ui/wizard/debug_page.cpp" line="109" />
+            <location filename="../ui/wizard/debug_page.cpp" line="111" />
             <source>GDB Server 起始端口：</source>
             <translation>GDB server base port:</translation>
         </message>
@@ -6936,7 +6957,7 @@ Next: rebuild the project (boot / app_a / app_b targets) and reflash all three; 
     <context>
         <name>McuPack::Ui::DebugPage</name>
         <message>
-            <location filename="../ui/wizard/debug_page.cpp" line="110" />
+            <location filename="../ui/wizard/debug_page.cpp" line="112" />
             <source>调试超时：</source>
             <translation>Debug timeout:</translation>
         </message>
@@ -6944,7 +6965,7 @@ Next: rebuild the project (boot / app_a / app_b targets) and reflash all three; 
     <context>
         <name>McuPack::Ui::DebugPage</name>
         <message>
-            <location filename="../ui/wizard/debug_page.cpp" line="212" />
+            <location filename="../ui/wizard/debug_page.cpp" line="214" />
             <source>🔴 没找到 %1（设置目录、工具根 sdk、PATH 都没有）；生成不受影响，但 P0-3 之前点不了调试。</source>
             <translation>🔴 %1 not found (not in the settings directory, the tools root sdk, or PATH); generation is unaffected, but debug is unavailable before P0-3.</translation>
         </message>
@@ -6952,7 +6973,7 @@ Next: rebuild the project (boot / app_a / app_b targets) and reflash all three; 
     <context>
         <name>McuPack::Ui::DebugPage</name>
         <message>
-            <location filename="../ui/wizard/debug_page.cpp" line="218" />
+            <location filename="../ui/wizard/debug_page.cpp" line="220" />
             <source>🟢 找到：%1</source>
             <translation>🟢 Found: %1</translation>
         </message>
@@ -6960,7 +6981,7 @@ Next: rebuild the project (boot / app_a / app_b targets) and reflash all three; 
     <context>
         <name>McuPack::Ui::DebugPage</name>
         <message>
-            <location filename="../ui/wizard/debug_page.cpp" line="235" />
+            <location filename="../ui/wizard/debug_page.cpp" line="237" />
             <source>正在探测探针（pyOCD / J-Link，几秒钟）…</source>
             <translation>Probing probes (pyOCD / J-Link, a few seconds)…</translation>
         </message>
@@ -6968,7 +6989,7 @@ Next: rebuild the project (boot / app_a / app_b targets) and reflash all three; 
     <context>
         <name>McuPack::Ui::DebugPage</name>
         <message>
-            <location filename="../ui/wizard/debug_page.cpp" line="254" />
+            <location filename="../ui/wizard/debug_page.cpp" line="256" />
             <source>没有可选的探针</source>
             <translation>No probes available</translation>
         </message>
@@ -6976,7 +6997,7 @@ Next: rebuild the project (boot / app_a / app_b targets) and reflash all three; 
     <context>
         <name>McuPack::Ui::DebugPage</name>
         <message>
-            <location filename="../ui/wizard/debug_page.cpp" line="256" />
+            <location filename="../ui/wizard/debug_page.cpp" line="258" />
             <source>🔴 %1</source>
             <translation>🔴 %1</translation>
         </message>
@@ -6984,7 +7005,7 @@ Next: rebuild the project (boot / app_a / app_b targets) and reflash all three; 
     <context>
         <name>McuPack::Ui::DebugPage</name>
         <message>
-            <location filename="../ui/wizard/debug_page.cpp" line="299" />
+            <location filename="../ui/wizard/debug_page.cpp" line="301" />
             <source>🟢 已选 %1 —— %2</source>
             <translation>🟢 Selected %1 — %2</translation>
         </message>
