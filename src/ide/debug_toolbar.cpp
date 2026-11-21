@@ -198,6 +198,10 @@ public:
         setWindowTitle(tr("MCU 调试工具条"));
         setFocusPolicy(Qt::NoFocus);
         setAttribute(Qt::WA_ShowWithoutActivating);
+        // ToolTip 事件只发给"激活窗口"或顶层带 WA_AlwaysShowToolTips 的窗口；
+        // 工具条永远不激活（ShowWithoutActivating），不开这个属性悬停事件
+        // 根本到不了 TipToolButton（v2.99 实测：提示全不显示）
+        setAttribute(Qt::WA_AlwaysShowToolTips, true);
         // 无边框：没有标题条（也就没有 qtcreator 字样），空白处按住即可拖动
         setCursor(Qt::SizeAllCursor);
 
