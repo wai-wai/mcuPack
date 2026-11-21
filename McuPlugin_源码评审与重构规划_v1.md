@@ -727,7 +727,7 @@ ui/ (Qt Widgets 页面) ──► app/ (用例 + 渲染器 + 工程文件 + 设�
 
 ### M2 · 拆上帝（约 8~10 人日）
 
-- [ ] `render` 943 → `GeneratePipeline` + 7 个 renderer（**输出逐字节不变**，用 golden 守）
+- [ ] `render` 943 → `GeneratePipeline` + 7 个 renderer（**输出逐字节不变**，用 golden 守）——2026-11-21 v2.105 首步落地：RenderCtx + 22 分相函数，ctest 24/24 全等通过（test_generator/test_renderer 语义断言全绿即行为不变证明）
 - [ ] 断点监视 Python 移出 C++（资源文件）+ Python 单测 + A7/A8
 - [ ] `DebugScript` 抽取，IDE/CLI 收敛到一份；删除 `debug_probe` 里重复的拼装
 - [ ] `PeripheralsPanel` 拆为：`PeripheralListModel`（数据）/`PeripheralDetailView` / `PeripheralWatchBridge`（watch 通道）/`PeripheralWindowManager`（独立窗）
@@ -899,7 +899,7 @@ docs/adr/ docs/plan/ docs/guides # 文档拆分（M4）
 |---|---|---|
 | M0 护栏先行 | 基本完成（除 CI） | 2026-11-21 v2.103/v2.104：函数长度（≤120 行）/文件长度（≤800 行）护栏 + 语义断言占比检查（告警级）落地，`layering_baseline.json` 双向白名单只许减不许增；剩余：clang-tidy/CI（D79-81，待用户定盘）、`ctest -R layering` 进 pre-commit（可选） |
 | M1 P0/P1 真 Bug | 进行中 | A1 / A4 / A19 / A20 关闭；A2 / A3 / A5 / A7 / A18 部分处置（A5 的"冻结 GUI"前提经回查已不成立）；唯一堵点「三后端断连是否 resume」的真机验收手册已落主规划 §6.6.16.2；A8~A13 大部分仍在 |
-| M2 拆上帝 | 未启动 | `ProjectGenerator::render` / `project_renderer.cpp` / `debug_probe/main` / `PeripheralsPanel` 未拆 |
+| M2 拆上帝 | 进行中 | 2026-11-21 v2.105：`ProjectGenerator::render` 1081 行 → RenderCtx + 22 分相函数逐字搬迁（脚本手术），render() 仅 33 行编排；护栏抓到 buildMetadata/emitProjectFiles 超限再各拆一刀；DeviceIndex 悬垂修入 ctx。待拆：`debug_probe/main`（492）/ `project_renderer.cpp`（2461）/ `PeripheralsPanel` / `TemplateCatalog` |
 | M3 能力对齐 | 未启动 | attach-without-flash、适配器速率、live watch 最小版均未做 |
 | M4 项目管理产品化 | 未启动 | 再生成 / schemaVersion 迁移 / 板级预设 / release-size 变体均未做 |
 
