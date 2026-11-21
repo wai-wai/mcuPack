@@ -18,6 +18,7 @@ using McuPack::Infra::ProbeRole;
 using McuPack::Infra::ProbeScanResult;
 using McuPack::Infra::parseProbeListing;
 using McuPack::Infra::probeRoleFor;
+using McuPack::Infra::ProbeUidResolution;
 using McuPack::Infra::selectProbe;
 
 namespace {
@@ -452,6 +453,148 @@ void TestProbeDetector::selectorExplainsNoProbe()
                                                 QStringLiteral("  "))});
     QVERIFY(!selectProbe({uidless}, QStringLiteral("jlink-first"), QString(), &picked, &reason));
     QVERIFY(reason.contains(QStringLiteral("序列号")));
+}
+
+// ---- 2026-11-21 通用探针匹配 ----
+
+// pylink 1.7 与 SEGGER V8.12+ 枚举结构不兼容：J-Link 行的 Unique ID 恒为 "0"、
+// 型号恒 "(unknown)"（2026-11-21 真机实测）。这种行解析层直接滤掉——
+// 它传给 --uid 只会让 pyocd 永远等，J-Link 该走 jlink 后端。
+void TestProbeDetector::parseFiltersZeroUidArtifactRow()
+{
+    // 列宽按 pyocd 0.46.1 真实表（48 字符 uid 列）
+    const QString text = QStringLiteral(
+        "  #   Probe/Board               Unique ID                                          Target         \n"
+        "--------------------------------------------------------------------------------------------------\n"
+        "  0   Arm Air32 CMSIS-DAP       070000011a5a5cc60000000000068909a5a5a5a597969908   stm32f103ze    \n"
+        "  1   Segger J-Link (unknown)   0                                                  n/a            \n");
+    const ProbeScanResult r = parseProbeListing(ProbeKind::PyOcd, text, 0);
+    QVERIFY2(r.ok, qPrintable(r.error));
+    QCOMPARE(r.probes.size(), 1);
+    QCOMPARE(r.probes.at(0).uniqueId,
+             QStringLiteral("070000011a5a5cc60000000000068909a5a5a5a597969908"));
+}
+
+void TestProbeDetector::resolveUidExactAndPrefixPassThrough()
+{
+    using McuPack::Infra::resolveProbeUidFromList;
+    const QList<ProbeInfo> probes{
+        makeProbe(ProbeKind::PyOcd, QStringLiteral("Air32 DAP"),
+                  QStringLiteral("070000011a5a5cc60000000000068909a5a5a5a597969908")),
+    };
+
+    // 精确命中：原样放行
+    const ProbeUidResolution exact =
+        resolveProbeUidFromList(QStringLiteral("070000011a5a5cc60000000000068909a5a5a5a597969908"),
+                                probes);
+    QCOMPARE(exact.uid, QStringLiteral("070000011a5a5cc60000000000068909a5a5a5a597969908"));
+    QVERIFY(exact.passThrough);
+    QVERIFY(exact.note.isEmpty());
+
+    // 前缀命中（≥8 位）：原样放行，pyOCD 原生前缀匹配兜底 uid 漂移
+    const ProbeUidResolution prefix = resolveProbeUidFromList(
+        QStringLiteral("070000011a5a5cc600000000000689"), probes);
+    QVERIFY(prefix.passThrough);
+    QVERIFY(prefix.note.isEmpty());
+
+    // 探针 uid 恰好是配置的前缀（只增不减式漂移）：pyocd 前缀匹配要求探针 uid
+    // 以配置开头，配置更长时传下去必落空——唯一在线探针应自动切换而非放行
+    const QList<ProbeInfo> shortProbe{
+        makeProbe(ProbeKind::PyOcd, QStringLiteral("STLink"), QStringLiteral("0668FF30"))};
+    const ProbeUidResolution grown =
+        resolveProbeUidFromList(QStringLiteral("0668FF30303030303030303030303030"), shortProbe);
+    QCOMPARE(grown.uid, QStringLiteral("0668FF30"));
+    QVERIFY(!grown.note.isEmpty());
+}
+
+void TestProbeDetector::resolveUidEmptyConfiguredSelectsUniqueOrFail()
+{
+    using McuPack::Infra::resolveProbeUidFromList;
+    const QList<ProbeInfo> one{
+        makeProbe(ProbeKind::PyOcd, QStringLiteral("Air32 DAP"), QStringLiteral("07000001"))};
+    const QList<ProbeInfo> two{
+        makeProbe(ProbeKind::PyOcd, QStringLiteral("Air32 DAP"), QStringLiteral("07000001")),
+        makeProbe(ProbeKind::PyOcd, QStringLiteral("STLink"), QStringLiteral("0668FF30"))};
+
+    // 未配置 + 唯一探针：直接选定（老 autoSelect 行为收编进 resolver）
+    const ProbeUidResolution auto1 = resolveProbeUidFromList(QString(), one);
+    QCOMPARE(auto1.uid, QStringLiteral("07000001"));
+    QVERIFY(!auto1.note.isEmpty());
+
+    // 未配置 + 多探针：不猜，报清单要求选一个
+    const ProbeUidResolution auto2 = resolveProbeUidFromList(QString(), two);
+    QVERIFY(auto2.uid.isEmpty());
+    QVERIFY(auto2.note.contains(QStringLiteral("07000001")));
+    QVERIFY(auto2.note.contains(QStringLiteral("0668FF30")));
+
+    // 未配置 + 无探针：放行交后端（pyOCD 有自己的报错路径）
+    const ProbeUidResolution none = resolveProbeUidFromList(QString(), {});
+    QVERIFY(none.uid.isEmpty());
+    QVERIFY(none.passThrough);
+}
+
+void TestProbeDetector::resolveUidDriftAutoSwitches()
+{
+    using McuPack::Infra::resolveProbeUidFromList;
+    // 真机事故形态：配置存的是重插前的 uid（…68900a5a5…），重插后变（…68909a5a5…）
+    const QList<ProbeInfo> probes{
+        makeProbe(ProbeKind::PyOcd, QStringLiteral("Air32 DAP"),
+                  QStringLiteral("070000011a5a5cc60000000000068909a5a5a5a597969908"))};
+    const ProbeUidResolution r = resolveProbeUidFromList(
+        QStringLiteral("070000011a5a5cc60000000000068900a5a5a5a597969908"), probes);
+    QCOMPARE(r.uid, QStringLiteral("070000011a5a5cc60000000000068909a5a5a5a597969908"));
+    QVERIFY(!r.passThrough);
+    QVERIFY(r.note.contains(QStringLiteral("自动切")));
+    QVERIFY(r.note.contains(QStringLiteral("Air32 DAP")));
+
+    // 配置是假条目 uid "0"（pylink/V8.12g 枚举产物）：同样自动切到唯一真探针
+    const ProbeUidResolution zero = resolveProbeUidFromList(QStringLiteral("0"), probes);
+    QCOMPARE(zero.uid, QStringLiteral("070000011a5a5cc60000000000068909a5a5a5a597969908"));
+
+    // 唯一探针都不在线：报清楚，不空手放行
+    const ProbeUidResolution absent =
+        resolveProbeUidFromList(QStringLiteral("1234567890abcdef"), {});
+    QVERIFY(absent.uid.isEmpty());
+    QVERIFY(!absent.passThrough);
+    QVERIFY(!absent.note.isEmpty());
+}
+
+void TestProbeDetector::resolveUidDriftWithMultipleProbes()
+{
+    using McuPack::Infra::resolveProbeUidFromList;
+    const QString driftedAir = QStringLiteral("070000011a5a5cc60000000000068909a5a5a5a597969908");
+    const QList<ProbeInfo> two{
+        makeProbe(ProbeKind::PyOcd, QStringLiteral("Air32 DAP"), driftedAir),
+        makeProbe(ProbeKind::PyOcd, QStringLiteral("STLink"), QStringLiteral("0668FF3030303030"))};
+
+    // 配置的是 Air32 重插前的 uid：与现 uid 公共前缀 30 位 → 唯一命中 Air32
+    const ProbeUidResolution byCommon =
+        resolveProbeUidFromList(
+            QStringLiteral("070000011a5a5cc60000000000068900a5a5a5a597969908"), two);
+    QCOMPARE(byCommon.uid, driftedAir);
+    QVERIFY(!byCommon.passThrough);
+
+    // 配置的是彻底不认识的 uid：两探针无法唯一区分 → 报清单失败，绝不猜
+    const ProbeUidResolution ambiguous =
+        resolveProbeUidFromList(QStringLiteral("deadbeefdeadbeef"), two);
+    QVERIFY(ambiguous.uid.isEmpty());
+    QVERIFY(!ambiguous.passThrough);
+    QVERIFY(ambiguous.note.contains(QStringLiteral("0668FF3030303030")));
+    QVERIFY(ambiguous.note.contains(driftedAir));
+}
+
+// 短配置（<8 位）永不走前缀放行——单字符 "0" 会前缀命中几乎所有长 uid，
+// 假条目时代它就是"永远等"的根源；短 uid 必须落到唯一探针/清单失败分支。
+void TestProbeDetector::resolveUidShortConfiguredNeverPrefixPasses()
+{
+    using McuPack::Infra::resolveProbeUidFromList;
+    const QList<ProbeInfo> probes{
+        makeProbe(ProbeKind::PyOcd, QStringLiteral("Air32 DAP"),
+                  QStringLiteral("070000011a5a5cc60000000000068909a5a5a5a597969908"))};
+    const ProbeUidResolution r = resolveProbeUidFromList(QStringLiteral("0700"), probes);
+    QCOMPARE(r.uid, QStringLiteral("070000011a5a5cc60000000000068909a5a5a5a597969908"));
+    QVERIFY(!r.passThrough);
+    QVERIFY(r.note.contains(QStringLiteral("自动切")));
 }
 
 QTEST_GUILESS_MAIN(TestProbeDetector)

@@ -496,6 +496,20 @@ QtTaskTree::Group mcuDebugRecipe(ProjectExplorer::RunControl *rc)
     const QString gdbBinDir = data.gccDir + QStringLiteral("/bin");
     const QString toolRoot = QDir(gdbBinDir + QStringLiteral("/../../..")).absolutePath();
     request.executable = Infra::resolveDebugServerExecutable(request.backend, gdbBinDir, toolRoot);
+    // 通用探针匹配（2026-11-21）：pyOCD 探针序列号会漂移（Air32 CMSIS-DAP 重插
+    // USB 后 uid 变一位），旧配置还可能指着 pylink/V8.12g 枚举出的 uid "0" 假条目
+    // 或已换走的探针。四级匹配（精确/前缀/唯一探针自动切换/公共前缀唯一化）见
+    // Infra::resolvePyOcdProbeUid；解析不出唯一结论直接报错不起飞——pyocd 拿着
+    // 匹配不上的 uid 会永远挂着等，那才是用户眼里的"调试卡死"。
+    if (request.backend == Infra::DebugBackend::PyOcd) {
+        const Infra::ProbeUidResolution probeRes =
+            Infra::resolvePyOcdProbeUid(request.probeUid, toolRoot);
+        if (!probeRes.note.isEmpty())
+            rc->postMessage(probeRes.note, Utils::LogMessageFormat);
+        if (probeRes.uid.isEmpty() && !probeRes.passThrough)
+            return rc->errorTask(probeRes.note);
+        request.probeUid = probeRes.uid;
+    }
     const Infra::DebugServerPlan plan = Infra::buildDebugServerPlan(request);
     if (!plan.isValid())
         return rc->errorTask(plan.error);

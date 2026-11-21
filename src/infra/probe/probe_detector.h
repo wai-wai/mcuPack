@@ -63,6 +63,32 @@ ProbeScanResult parseProbeListing(ProbeKind kind,
                                   int exitCode,
                                   const QString &stderrText = QString());
 
+// ---- 配置 uid ↔ 在线探针 匹配（2026-11-21 通用化）----
+//
+// 通用工具口径：不锁死某个 uid。探针序列号会漂移（Air32 CMSIS-DAP 重插 USB 后
+// uid 变一位）、配置可能过期、同型多探针要能区分。四级匹配：
+//   1. 配置为空        → 唯一探针直接选定；多探针报清单要求选一个（不猜）；
+//   2. 精确/前缀命中    → 原样传（pyOCD 原生支持前缀匹配，≥8 位才走前缀防误配）；
+//   3. 没命中+唯一探针  → 自动切到该探针（uid 漂移自适应）；
+//   4. 没命中+多探针    → 反向前缀/公共前缀（≥8 位）唯一化；仍歧义则报清单失败，
+//                         绝不空手放行（pyOCD 匹配不上 uid 会永远挂着等）。
+// uid 恰为 "0" 的假条目（pylink 与 SEGGER V8.12+ 枚举结构不兼容）不参与匹配。
+struct ProbeUidResolution
+{
+    QString uid;              // 要传给后端的 uid；空 + !passThrough = 解析失败
+    bool passThrough = false; // true = 原样放行（配置为空或命中），失败语义看 passThrough
+    QString note;             // 给人看的说明（自动切换/失败原因/探针清单），可为空
+};
+
+// 纯函数版本：调用方已拿到的探针列表直接参与匹配（可单测）。
+ProbeUidResolution resolveProbeUidFromList(const QString &configuredUid,
+                                           const QList<ProbeInfo> &probes);
+
+// IO 包装：扫 toolRoot 的 pyOCD 探针（只枚举 pyocd 后端，省 J-Link 扫描的几秒）
+// 再套上面的纯逻辑。J-Link 后端不走这套——SEGGER 序列号稳定且由 Commander 报告。
+ProbeUidResolution resolvePyOcdProbeUid(const QString &configuredUid,
+                                        const QString &toolRoot);
+
 struct ProbeBackend
 {
     ProbeKind kind = ProbeKind::PyOcd;

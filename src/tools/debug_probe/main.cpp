@@ -125,24 +125,6 @@ QString toolRootForGdb(const QString &gdbPath)
     return QDir(QFileInfo(gdbPath).absolutePath() + QStringLiteral("/../../..")).absolutePath();
 }
 
-// pyOCD 没给 --uid：扫一遍探针把 uid 钉死。这不只是 D30 多探针的事 ——
-// 无 uid 的 pyocd 子命令会打探针表，冻结版 0.46 在 GBK 控制台打尾部 ✖ 直接崩
-// （UnicodeEncodeError），带 uid 的命令根本不打印表，从根上绕开。
-QString autoSelectPyocdUid(const QString &toolRoot)
-{
-    ProbeDetector detector(ProbeDetector::defaultBackends(toolRoot));
-    for (const ProbeScanResult &r : detector.scanAll()) {
-        if (!r.ok)
-            continue;
-        for (const ProbeInfo &p : r.probes) {
-            if (p.kind == ProbeKind::PyOcd && !p.uniqueId.isEmpty())
-                return p.uniqueId;
-        }
-    }
-    out() << "[probe] 没扫到 pyOCD 探针的 uid，命令行不带 --uid 直接交给后端挑" << Qt::endl;
-    return QString();
-}
-
 // 跑一条探针进程并把输出按行透出（OTA 烧镜像 / pyOCD 预擦除共用口径）
 int runProbeProcess(const QString &exe, const QStringList &args, int timeoutMs)
 {
@@ -187,7 +169,13 @@ int runFlashImageMode(DebugBackend backend, const QString &targetName, const QSt
                                              : QFileInfo(gdbPath).absolutePath();
     QString uid = uidOption;
     if (backend == DebugBackend::PyOcd) {
-        uid = uid.isEmpty() ? autoSelectPyocdUid(toolRoot) : uid;
+        // 与 gdbserver 主路径同一套通用探针匹配（uid 漂移自适应/多探针唯一化/假条目过滤）
+        const ProbeUidResolution res = resolvePyOcdProbeUid(uid, toolRoot);
+        if (!res.note.isEmpty())
+            out() << "[probe] " << res.note << Qt::endl;
+        if (res.uid.isEmpty() && !res.passThrough)
+            return 2;
+        uid = res.uid;
         if (!uid.isEmpty())
             out() << "[probe] pyOCD uid: " << uid << Qt::endl;
     }
@@ -432,12 +420,21 @@ int main(int argc, char **argv)
         const QString gdbDir = QFileInfo(gdbPath).absolutePath();
         const QString toolRoot = toolRootForGdb(gdbPath);
 
-        // pyOCD 没给 --uid：先扫一遍探针把 uid 钉死（GBK 探针表崩溃的根因绕开，见 helper 注释）
+        // pyOCD 通用探针匹配（2026-11-21）：uid 漂移自适应 + 多探针唯一化 +
+        // 假条目过滤（见 Infra::resolvePyOcdProbeUid）。配置 uid 解析不出唯一
+        // 结论时直接退出，不让 pyocd 拿着匹配不上的 uid 永远挂着等。
+        // 无 uid 时扫一遍探针把 uid 钉死的老行为保留在 resolver 里
+        //（GBK 探针表崩溃的根因绕开依旧成立：带 uid 的命令不打印探针表）。
         QString uid = uidOption;
-        if (backend == DebugBackend::PyOcd && uid.isEmpty()) {
-            uid = autoSelectPyocdUid(toolRoot);
-            if (!uid.isEmpty())
-                out() << "[probe] 自动选定 pyOCD 探针 uid: " << uid << Qt::endl;
+        if (backend == DebugBackend::PyOcd) {
+            const ProbeUidResolution res = resolvePyOcdProbeUid(uid, toolRoot);
+            if (!res.note.isEmpty())
+                out() << "[probe] " << res.note << Qt::endl;
+            if (res.uid.isEmpty() && !res.passThrough)
+                return 2;
+            uid = res.uid;
+            if (!uid.isEmpty() && uid != uidOption)
+                out() << "[probe] 实际使用探针 uid: " << uid << Qt::endl;
         }
 
         DebugServerRequest req;

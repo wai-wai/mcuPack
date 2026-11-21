@@ -120,9 +120,14 @@ ProbeScanResult parsePyOcd(const QString &output, int exitCode)
             p.target = (colTarget > 0) ? sliceColumn(line, colTarget, -1) : QString();
 
             // 真探针行必有 Unique ID 且不含空格；崩出来的 traceback 碎片
-            // （"...codec can't encode character..."）两样至少缺一样，在这滤掉
+            // （"...codec can't encode character..."）两样至少缺一样，在这滤掉。
+            // uid 恰为 "0" 的行也滤：pylink 1.7 的枚举结构与 SEGGER V8.12+ 的
+            // JLINKARM_EMU_INFO 不再兼容，读出的序列号恒为 0、型号恒 unknown
+            //（2026-11-21 真机实测）——这种条目传 --uid 0 只会让 pyOCD 永远等，
+            // J-Link 该走 jlink 后端（序列号经 Commander ShowEmuList 拿，是准的）。
             const QString id = p.uniqueId.trimmed();
-            if (p.board.isEmpty() || id.isEmpty() || id.contains(QLatin1Char(' ')))
+            if (p.board.isEmpty() || id.isEmpty() || id.contains(QLatin1Char(' '))
+                || id == QLatin1String("0"))
                 continue;
             r.probes.append(p);
         }
@@ -368,6 +373,139 @@ ProbeScanResult parseProbeListing(ProbeKind kind, const QString &output, int exi
 
     return (kind == ProbeKind::JLink) ? parseJLink(text, exitCode)
                                       : parsePyOcd(text, exitCode);
+}
+
+// ---- 配置 uid ↔ 在线探针 匹配 ----
+
+namespace {
+
+int commonPrefixLength(const QString &a, const QString &b)
+{
+    const int n = qMin(a.size(), b.size());
+    int i = 0;
+    while (i < n && a.at(i) == b.at(i))
+        ++i;
+    return i;
+}
+
+QString probeListText(const QList<ProbeInfo> &probes)
+{
+    QStringList lines;
+    for (const ProbeInfo &p : probes)
+        lines << QStringLiteral("    - ") + p.describe();
+    return lines.join(QLatin1Char('\n'));
+}
+
+} // namespace
+
+ProbeUidResolution resolveProbeUidFromList(const QString &configuredUid,
+                                           const QList<ProbeInfo> &probes)
+{
+    QList<ProbeInfo> valid;
+    for (const ProbeInfo &p : probes) {
+        // uid "0" = pylink 与 SEGGER V8.12+ 枚举结构不兼容的假条目（2026-11-21 实测），
+        // 与 parsePyOcd 的过滤口径一致——这里再滤一道，防调用方拿原始列表绕进来
+        if (p.uniqueId.isEmpty() || p.uniqueId == QLatin1String("0"))
+            continue;
+        valid.append(p);
+    }
+
+    ProbeUidResolution r;
+
+    if (configuredUid.trimmed().isEmpty()) {
+        if (valid.isEmpty()) {
+            // 交后端自挑（老行为）：pyOCD 没给 uid 会自己枚举，有它自己的报错路径
+            r.passThrough = true;
+            return r;
+        }
+        if (valid.size() == 1) {
+            r.uid = valid.first().uniqueId;
+            r.note = Tr::tr("未配置探针 uid，自动选定唯一在线探针 %1（%2）")
+                         .arg(valid.first().uniqueId, valid.first().board);
+            return r;
+        }
+        r.note = Tr::tr("在线探针有 %1 个而未配置 uid，无法自动选定，请在设置里选一个：\n%2")
+                     .arg(valid.size())
+                     .arg(probeListText(valid));
+        return r;
+    }
+
+    const QString cfg = configuredUid.trimmed();
+    for (const ProbeInfo &p : valid) {
+        if (p.uniqueId == cfg) {
+            r.uid = cfg;
+            r.passThrough = true;
+            return r;
+        }
+    }
+    // 前缀命中 → 原样传，pyOCD 原生支持前缀匹配。短于 8 位的前缀不放行：
+    // "0" 这种单字符会把长 uid 全匹配上，命中假条目时就是"永远等"的根源。
+    if (cfg.size() >= 8) {
+        for (const ProbeInfo &p : valid) {
+            if (p.uniqueId.startsWith(cfg)) {
+                r.uid = cfg;
+                r.passThrough = true;
+                return r;
+            }
+        }
+    }
+
+    // 配置 uid 没命中任何在线探针：uid 漂移（重插 USB）/探针换了/拔了
+    if (valid.isEmpty()) {
+        r.note = Tr::tr("配置的探针 uid %1 不在线，也没有其他 pyOCD 探针在线。"
+                        "确认探针已接 USB 后重试").arg(cfg);
+        return r;
+    }
+    if (valid.size() == 1) {
+        r.uid = valid.first().uniqueId;
+        r.note = Tr::tr("配置的探针 uid %1 没匹配上（探针重插后序列号可能变化），"
+                        "已自动切到唯一在线探针 %2（%3）")
+                     .arg(cfg, valid.first().uniqueId, valid.first().board);
+        return r;
+    }
+    // 多探针：反向前缀（探针 uid 是配置的前缀，漂移只增不减时命中）
+    // 或公共前缀 ≥8 位唯一化；仍歧义就报清单，绝不猜。
+    QList<ProbeInfo> candidates;
+    for (const ProbeInfo &p : valid) {
+        if (cfg.startsWith(p.uniqueId) || commonPrefixLength(p.uniqueId, cfg) >= 8)
+            candidates.append(p);
+    }
+    if (candidates.size() == 1) {
+        r.uid = candidates.first().uniqueId;
+        r.note = Tr::tr("配置的探针 uid %1 没匹配上，按公共前缀唯一匹配到 %2（%3）")
+                     .arg(cfg, candidates.first().uniqueId, candidates.first().board);
+        return r;
+    }
+    r.note = Tr::tr("配置的探针 uid %1 不在线，且在线探针有 %2 个、无法唯一区分，"
+                    "请在设置里重新选择：\n%3")
+                 .arg(cfg).arg(valid.size()).arg(probeListText(valid));
+    return r;
+}
+
+ProbeUidResolution resolvePyOcdProbeUid(const QString &configuredUid, const QString &toolRoot)
+{
+    ProbeUidResolution r;
+    // 只枚举 pyocd 后端：scanAll 还会跑 J-Link Commander（好几秒），这里用不着
+    QList<ProbeBackend> backends;
+    for (const ProbeBackend &b : ProbeDetector::defaultBackends(toolRoot)) {
+        if (b.kind == ProbeKind::PyOcd)
+            backends.append(b);
+    }
+    if (backends.isEmpty()) {
+        r.passThrough = true;   // 找不到 pyocd.exe：交后端走它自己的报错路径
+        return r;
+    }
+    const ProbeScanResult scan = ProbeDetector(backends).scan(backends.first());
+    if (!scan.ok) {
+        if (configuredUid.trimmed().isEmpty()) {
+            r.passThrough = true;   // 没配置也没扫到：交后端
+            return r;
+        }
+        r.note = Tr::tr("pyOCD 探针枚举失败（%1），无法核对配置的 uid %2")
+                     .arg(scan.error, configuredUid.trimmed());
+        return r;
+    }
+    return resolveProbeUidFromList(configuredUid, scan.probes);
 }
 
 QList<ProbeBackend> ProbeDetector::defaultBackends(const QString &toolRoot)

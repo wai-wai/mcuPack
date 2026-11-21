@@ -35,7 +35,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="514" />
+            <location filename="../ide/mcurunconfigurationfactory.cpp" line="528" />
             <source>MCU Debug (%1)</source>
             <translation>MCU Debug (%1)</translation>
         </message>
@@ -43,7 +43,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="567" />
+            <location filename="../ide/mcurunconfigurationfactory.cpp" line="581" />
             <source>未找到 pyOCD 探针序列号，全芯片擦除回退为区域擦除</source>
             <translation>No pyOCD probe serial found; chip erase falls back to sector erase</translation>
         </message>
@@ -51,7 +51,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="601" />
+            <location filename="../ide/mcurunconfigurationfactory.cpp" line="615" />
             <source>调试目标 buildKey=%1，镜像=%2，软启动=%3</source>
             <translation>Debug target buildKey=%1, image=%2, soft start=%3</translation>
         </message>
@@ -59,7 +59,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="603" />
+            <location filename="../ide/mcurunconfigurationfactory.cpp" line="617" />
             <source>不注入（复位直达）</source>
             <translation>No injection (reset straight to target)</translation>
         </message>
@@ -67,7 +67,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="604" />
+            <location filename="../ide/mcurunconfigurationfactory.cpp" line="618" />
             <source>注入 SP/PC</source>
             <translation>Inject SP/PC</translation>
         </message>
@@ -75,7 +75,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="629" />
+            <location filename="../ide/mcurunconfigurationfactory.cpp" line="643" />
             <source>断点即时生效脚本（pyOCD 运行中下断点）落盘或存在性校验失败，运行中新增断点要等下次暂停才会武装</source>
             <translation>Failed to write or verify the instant-breakpoint script (pyOCD set-while-running); breakpoints added while running only arm at the next pause</translation>
         </message>
@@ -83,7 +83,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="635" />
+            <location filename="../ide/mcurunconfigurationfactory.cpp" line="649" />
             <source>运行时间测量已开启：观察窗口加 *(unsigned int*)0xE0001004，两次停点差值 ÷ SystemCoreClock = 秒</source>
             <translation>Cycle measurement enabled: add *(unsigned int*)0xE0001004 to Watchers; (delta between stops) / SystemCoreClock = seconds</translation>
         </message>
@@ -91,7 +91,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="660" />
+            <location filename="../ide/mcurunconfigurationfactory.cpp" line="674" />
             <source>外设寄存器视图：SVD 已就绪（%1）。工具条「外设」开关可显隐浮动外设面板；内置 Peripheral Registers 面板仍可右键 → View Groups 选择外设</source>
             <translation>Peripheral registers view: SVD ready (%1). Toggle "Peripherals" on the toolbar to show/hide the floating panel; the built-in Peripheral Registers dock still supports right-click → View Groups</translation>
         </message>
@@ -99,7 +99,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="666" />
+            <location filename="../ide/mcurunconfigurationfactory.cpp" line="680" />
             <source>浮动外设面板解析 SVD 失败，内置 Peripheral Registers 不受影响</source>
             <translation>Failed to parse SVD for the floating peripherals panel; built-in Peripheral Registers unaffected</translation>
         </message>
@@ -107,7 +107,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="670" />
+            <location filename="../ide/mcurunconfigurationfactory.cpp" line="684" />
             <source>外设寄存器视图不可用（不影响调试）：%1</source>
             <translation>Peripheral registers view unavailable (debugging unaffected): %1</translation>
         </message>
@@ -115,7 +115,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="705" />
+            <location filename="../ide/mcurunconfigurationfactory.cpp" line="719" />
             <source>调试服务器 %1 秒内未报告就绪，仍继续启动调试器。</source>
             <translation>Debug server did not report ready within %1 s; starting the debugger anyway.</translation>
         </message>
@@ -123,7 +123,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="727" />
+            <location filename="../ide/mcurunconfigurationfactory.cpp" line="741" />
             <source>全芯片擦除（pyocd erase --chip）进行中…</source>
             <translation>Chip erase (pyocd erase --chip) in progress…</translation>
         </message>
@@ -2411,7 +2411,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="140" />
+            <location filename="../infra/probe/probe_detector.cpp" line="145" />
             <source>pyocd list 退出码 %1</source>
             <translation>pyocd list exit code %1</translation>
         </message>
@@ -2419,7 +2419,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="159" />
+            <location filename="../infra/probe/probe_detector.cpp" line="164" />
             <source>认不出 pyocd list 的输出（既没有表头也没有「无探针」提示）</source>
             <translation>Unrecognized pyocd list output (neither a table header nor a "no probes" hint)</translation>
         </message>
@@ -2427,7 +2427,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="175" />
+            <location filename="../infra/probe/probe_detector.cpp" line="180" />
             <source>J-Link Commander 退出码 %1：%2</source>
             <translation>J-Link Commander exit code %1: %2</translation>
         </message>
@@ -2435,7 +2435,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="350" />
+            <location filename="../infra/probe/probe_detector.cpp" line="355" />
             <source>%1: 失败 —— %2</source>
             <translation>%1: failed — %2</translation>
         </message>
@@ -2443,7 +2443,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="352" />
+            <location filename="../infra/probe/probe_detector.cpp" line="357" />
             <source>%1: 没有可用探针%2</source>
             <translation>%1: no probes available%2</translation>
         </message>
@@ -2451,7 +2451,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="353" />
+            <location filename="../infra/probe/probe_detector.cpp" line="358" />
             <source>（工具明确报告 0 个）</source>
             <translation> (the tool explicitly reported 0)</translation>
         </message>
@@ -2459,7 +2459,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="355" />
+            <location filename="../infra/probe/probe_detector.cpp" line="360" />
             <source>%1: %2 个探针</source>
             <translation>%1: %2 probes</translation>
         </message>
@@ -2467,7 +2467,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="466" />
+            <location filename="../infra/probe/probe_detector.cpp" line="604" />
             <source>无法创建 J-Link 命令脚本（临时目录不可写）</source>
             <translation>Cannot create the J-Link command script (temp directory not writable)</translation>
         </message>
@@ -2475,7 +2475,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="477" />
+            <location filename="../infra/probe/probe_detector.cpp" line="615" />
             <source>未配置可执行文件</source>
             <translation>No executable configured</translation>
         </message>
@@ -2483,7 +2483,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="489" />
+            <location filename="../infra/probe/probe_detector.cpp" line="627" />
             <source>未找到 %1</source>
             <translation>%1 not found</translation>
         </message>
@@ -2491,7 +2491,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="501" />
+            <location filename="../infra/probe/probe_detector.cpp" line="639" />
             <source>%1 没能跑起来（未安装 / 不在 PATH / 超时）</source>
             <translation>%1 could not run (not installed / not on PATH / timed out)</translation>
         </message>
@@ -2499,7 +2499,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="529" />
+            <location filename="../infra/probe/probe_detector.cpp" line="667" />
             <source>合计: %1 个探针</source>
             <translation>Total: %1 probes</translation>
         </message>
@@ -2787,7 +2787,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="132" />
+            <location filename="../infra/probe/probe_detector.cpp" line="137" />
             <source>pyocd list 异常退出（退出码 %1），输出被截断；探针按已收到的内容识别</source>
             <translation>pyocd list exited abnormally (exit code %1); output truncated — probes identified from what was received</translation>
         </message>
@@ -2859,7 +2859,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="357" />
+            <location filename="../infra/probe/probe_detector.cpp" line="362" />
             <source>（%1）</source>
             <translation> (%1)</translation>
         </message>
@@ -4984,6 +4984,66 @@ Review before sending (sensitive settings are redacted).</translation>
             <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="522" />
             <source>[attach] Kit 已被删除，放弃接管</source>
             <translation>[attach] kit was deleted, adoption abandoned</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../infra/probe/probe_detector.cpp" line="423" />
+            <source>未配置探针 uid，自动选定唯一在线探针 %1（%2）</source>
+            <translation>No probe uid configured; auto-selected the only online probe %1 (%2)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../infra/probe/probe_detector.cpp" line="427" />
+            <source>在线探针有 %1 个而未配置 uid，无法自动选定，请在设置里选一个：
+%2</source>
+            <translation>%1 probes are online but no uid is configured; cannot auto-select. Pick one in Settings:
+%2</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../infra/probe/probe_detector.cpp" line="455" />
+            <source>配置的探针 uid %1 不在线，也没有其他 pyOCD 探针在线。确认探针已接 USB 后重试</source>
+            <translation>Configured probe uid %1 is offline and no other pyOCD probe is online. Reconnect the probe USB and retry</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../infra/probe/probe_detector.cpp" line="461" />
+            <source>配置的探针 uid %1 没匹配上（探针重插后序列号可能变化），已自动切到唯一在线探针 %2（%3）</source>
+            <translation>Configured probe uid %1 did not match (serial may change after re-plugging); auto-switched to the only online probe %2 (%3)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../infra/probe/probe_detector.cpp" line="475" />
+            <source>配置的探针 uid %1 没匹配上，按公共前缀唯一匹配到 %2（%3）</source>
+            <translation>Configured probe uid %1 did not match; uniquely matched %2 (%3) by common prefix</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../infra/probe/probe_detector.cpp" line="479" />
+            <source>配置的探针 uid %1 不在线，且在线探针有 %2 个、无法唯一区分，请在设置里重新选择：
+%3</source>
+            <translation>Configured probe uid %1 is offline and the %2 online probes cannot be told apart. Re-select in Settings:
+%3</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../infra/probe/probe_detector.cpp" line="504" />
+            <source>pyOCD 探针枚举失败（%1），无法核对配置的 uid %2</source>
+            <translation>pyOCD probe enumeration failed (%1); cannot verify configured uid %2</translation>
         </message>
     </context>
     <context>
