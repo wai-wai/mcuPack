@@ -9,7 +9,7 @@
 //   * M33 TrustZone 关闭态：device header 未定义 __ARM_FEATURE_CMSE=3 →
 //     RCC/FLASH/PWR 全别名到 _NS（默认非安全区 0x08000000/0x20000000）；
 //   * FPU：SystemInit 里 SCB->CPACR |= (3<<20)|(3<<22) 开 CP10/CP11；
-//   * VTOR：M33 有该字段——SCB->VTOR = 0x08000000；
+//   * VTOR：M33 有该字段——SCB->VTOR = &__MCUPACK_ACTIVE_BASE（ld 锚点）；
 //   * PLL 在 RCC_PLLCFGR 单寄存器且编码三方向（HAL 读回 pllm+1/plln/(pllr+1)*2
 //     实锤）：PLLM 写 M-1@4、PLLN 写直接值@8、PLLR 写 (R/2)-1@25 + PLLREN@24
 //     ——与 G0 的 R-1 不同！PLLSRC=MSI(01b)；VCO∈[64,344] MHz；
@@ -51,10 +51,14 @@ QString CM33L5Profile::systemClockSource(const QString &deviceHeader, quint32 hs
     out << QString();
     out << QStringLiteral("uint32_t SystemCoreClock = 4000000u;   /* 复位默认 MSI 4 MHz */");
     out << QString();
+    // M65：VTOR 锚点由 ld 提供（__MCUPACK_ACTIVE_BASE）。单镜像 = FLASH_BASE；
+    // 分区工程的 APP 链接在非零地址，向量表必须指到自己的基址。
+    out << QStringLiteral("extern uint32_t __MCUPACK_ACTIVE_BASE; /* 链接脚本符号，非变量 */");
+    out << QString();
     out << QStringLiteral("void SystemInit(void)");
     out << QStringLiteral("{");
-    out << QStringLiteral("    /* M33 有 VTOR：单镜像钉到非安全 FLASH 基址。 */");
-    out << QStringLiteral("    SCB->VTOR = 0x08000000u;");
+    out << QStringLiteral("    /* M33 有 VTOR：分区 APP 链接在非零地址时也正确 */");
+    out << QStringLiteral("    SCB->VTOR = (uint32_t)&__MCUPACK_ACTIVE_BASE;");
     out << QString();
     out << QStringLiteral("    /* M33 FPU（FPv5-SP）全访问：CP10/CP11=11（官方 system_stm32l5xx.c");
     out << QStringLiteral("       同款）；TrustZone 关闭态写的是非安全 SCB 的 CPACR。 */");
@@ -66,13 +70,19 @@ QString CM33L5Profile::systemClockSource(const QString &deviceHeader, quint32 hs
     out << QStringLiteral("    DBGMCU->APB1FZR1 |= DBGMCU_APB1FZR1_DBG_WWDG_STOP;");
     out << QStringLiteral("}");
     out << QString();
-    out << QStringLiteral("void SystemCoreClockUpdate(void)");
-    out << QStringLiteral("{");
-    out << QStringLiteral("    SystemCoreClock = %1u;").arg(kTargetHz);
-    out << QStringLiteral("}");
-    out << QString();
     out << QStringLiteral("/* 时钟降级标志：1 = PLL 没锁上或没切过去，SystemCoreClock 停在 MSI 4M（M56） */");
     out << QStringLiteral("volatile unsigned char g_mcupack_clock_failed = 0u;");
+    out << QString();
+    // R5：SystemCoreClockUpdate 尊重降级标志——降级时真实时钟是复位默认源，
+    // 报目标频率会让上层按错的主频算波特率/延时。
+    out << QStringLiteral("void SystemCoreClockUpdate(void)");
+    out << QStringLiteral("{");
+    out << QStringLiteral("    if (g_mcupack_clock_failed != 0u) {");
+    out << QStringLiteral("        SystemCoreClock = 4000000u;   /* 降级：时钟停在复位默认 MSI */");
+    out << QStringLiteral("    } else {");
+    out << QStringLiteral("        SystemCoreClock = %1u;").arg(kTargetHz);
+    out << QStringLiteral("    }");
+    out << QStringLiteral("}");
     out << QString();
     out << QStringLiteral("void SystemClock_Config(void)");
     out << QStringLiteral("{");

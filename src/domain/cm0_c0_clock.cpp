@@ -13,7 +13,7 @@
 //   * FLASH ACR：LATENCY 3 位但只两档（FLASH_LATENCY_1 = FLASH_ACR_LATENCY_0 = 1<<0），
 //     48 MHz = 1 WS + PRFTEN（G0 是 2 WS）；
 //   * 调试外设叫 DBG（同 G0）：成员 APBFZ1/APBFZ2，位宏 DBG_APB_FZ1_DBG_*；
-//   * M0+ 有 VTOR（core_cm0plus.h 有该字段）——SystemInit 写 SCB->VTOR = 0x08000000。
+//   * M0+ 有 VTOR（core_cm0plus.h 有该字段）——SystemInit 写 SCB->VTOR = &__MCUPACK_ACTIVE_BASE。
 
 #include "cm0_c0_profile.h"
 
@@ -43,11 +43,14 @@ QString CM0C0Profile::systemClockSource(const QString &deviceHeader, quint32 hse
     out << QString();
     out << QStringLiteral("uint32_t SystemCoreClock = 48000000u;   /* 复位默认 HSI 48 MHz */");
     out << QString();
+    // M65：VTOR 锚点由 ld 提供（__MCUPACK_ACTIVE_BASE）。单镜像 = FLASH_BASE；
+    // 分区工程的 APP 链接在非零地址，向量表必须指到自己的基址。
+    out << QStringLiteral("extern uint32_t __MCUPACK_ACTIVE_BASE; /* 链接脚本符号，非变量 */");
+    out << QString();
     out << QStringLiteral("void SystemInit(void)");
     out << QStringLiteral("{");
-    out << QStringLiteral("    /* M0+ 有 VTOR（core_cm0plus.h 该字段存在；F0 的 M0 没有）：");
-    out << QStringLiteral("       单镜像钉到 FLASH 基址，与 Air001/G0（设备头 __VTOR_PRESENT=1）同口径。 */");
-    out << QStringLiteral("    SCB->VTOR = 0x08000000u;");
+    out << QStringLiteral("    /* M0+ 有 VTOR（core_cm0plus.h 该字段存在；F0 的 M0 没有）：分区 APP 也正确 */");
+    out << QStringLiteral("    SCB->VTOR = (uint32_t)&__MCUPACK_ACTIVE_BASE;");
     out << QString();
     out << QStringLiteral("    /* M48：核心 halted 时冻结看门狗与低功耗时钟（仅调试器在位时生效）。");
     out << QStringLiteral("       C0 的调试外设叫 DBG（同 G0，不叫 DBGMCU），成员 APBFZ1、");
@@ -56,13 +59,19 @@ QString CM0C0Profile::systemClockSource(const QString &deviceHeader, quint32 hse
     out << QStringLiteral("    DBG->CR |= DBG_CR_DBG_STOP | DBG_CR_DBG_STANDBY;");
     out << QStringLiteral("}");
     out << QString();
-    out << QStringLiteral("void SystemCoreClockUpdate(void)");
-    out << QStringLiteral("{");
-    out << QStringLiteral("    SystemCoreClock = %1u;").arg(kTargetHz);
-    out << QStringLiteral("}");
-    out << QString();
     out << QStringLiteral("/* 时钟降级标志：1 = HSI 没就绪，SystemCoreClock 保留复位默认（M56） */");
     out << QStringLiteral("volatile unsigned char g_mcupack_clock_failed = 0u;");
+    out << QString();
+    // R5：SystemCoreClockUpdate 尊重降级标志——降级时真实时钟是复位默认源，
+    // 报目标频率会让上层按错的主频算波特率/延时。
+    out << QStringLiteral("void SystemCoreClockUpdate(void)");
+    out << QStringLiteral("{");
+    out << QStringLiteral("    if (g_mcupack_clock_failed != 0u) {");
+    out << QStringLiteral("        SystemCoreClock = 48000000u;   /* 降级：时钟停在复位默认 HSI */");
+    out << QStringLiteral("    } else {");
+    out << QStringLiteral("        SystemCoreClock = %1u;").arg(kTargetHz);
+    out << QStringLiteral("    }");
+    out << QStringLiteral("}");
     out << QString();
     out << QStringLiteral("void SystemClock_Config(void)");
     out << QStringLiteral("{");

@@ -137,7 +137,7 @@ bool rollback(const QVector<AppliedFile> &applied, const QStringList &created,
         staging.setAutoRemove(false);
         if (error)
             *error += Tr::tr("；回滚未完成，保留恢复目录 %1：%2")
-                          .arg(staging.path(), failures.join(QStringLiteral("；")));
+                          .arg(staging.path(), failures.join(Tr::tr("；")));
     }
     return false;
 }
@@ -291,7 +291,7 @@ bool rollbackOps(const QVector<AppliedOp> &applied, const QStringList &created,
         staging.setAutoRemove(false);
         if (error)
             *error += Tr::tr("；回滚未完成，保留恢复目录 %1：%2")
-                          .arg(staging.path(), failures.join(QStringLiteral("；")));
+                          .arg(staging.path(), failures.join(Tr::tr("；")));
     }
     return false;
 }

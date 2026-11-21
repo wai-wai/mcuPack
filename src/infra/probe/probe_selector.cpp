@@ -93,10 +93,10 @@ bool selectProbe(const QList<ProbeScanResult> &results,
                 continue;
             }
             ++failed;
-            errors << QStringLiteral("%1：%2").arg(probeKindName(r.kind), r.error);
+            errors << Tr::tr("%1：%2").arg(probeKindName(r.kind), r.error);
         }
         if (failed > 0 && noProbes == 0)
-            *reason = Tr::tr("探针扫描失败：%1").arg(errors.join(QStringLiteral("；")));
+            *reason = Tr::tr("探针扫描失败：%1").arg(errors.join(Tr::tr("；")));
         else if (noProbes > 0 && failed == 0)
             *reason = Tr::tr("本机没有插探针（工具都正常回答了“没有”）");
         else if (noProbes > 0)

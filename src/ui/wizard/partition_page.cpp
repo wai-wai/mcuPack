@@ -1182,8 +1182,8 @@ void PartitionPage::refreshState()
     // D63：非整 KB 分区明示缩界后果（页面按 KB 模型只能截断显示；保存即缩界，
     // 请重新生成分区工程或手动改回整 KB）
     if (!m_nonKbPartitions.isEmpty()) {
-        m_state->setText(m_state->text() + QStringLiteral("\n⚠ 分区 %1 载入时大小不足整 KB，"
-                                                         "已按 KB 取整显示——保存将缩界。")
+        m_state->setText(m_state->text() + tr("\n⚠ 分区 %1 载入时大小不足整 KB，"
+                                              "已按 KB 取整显示——保存将缩界。")
                              .arg(m_nonKbPartitions.join(QStringLiteral("、"))));
         m_state->setStyleSheet(QStringLiteral("color:#b8860b;"));
         emit completeChanged();

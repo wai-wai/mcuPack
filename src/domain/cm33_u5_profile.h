@@ -10,7 +10,7 @@
 // （tools/u5_exp，三源 C 形态 startup -Wall -Wextra 0 警告 + 11KB hard-float ELF，
 // __ARM_ARCH_8M_MAIN__ + FPv5/FP-D16 + VFP hard-float ABI 实锤），与 L5 的差异：
 //   * 内核 M33：同 L5（core_cm33.h + armv8-m.main + FPv5-SP FPU fpv5-sp-d16 hard、
-//     有 VTOR 写 0x08000000、CPACR 开 CP10/CP11、TrustZone 关闭态外设全 _NS 别名、
+//     有 VTOR 写 &__MCUPACK_ACTIVE_BASE（ld 锚点）、CPACR 开 CP10/CP11、TrustZone 关闭态外设全 _NS 别名、
 //     向量 16 项 + SecureFault@槽7）；
 //   * **时钟 160 MHz**（U5 上限，L5 是 110 MHz）：HSI16 ÷M(1) ×N(10) ÷R(1) = 160M
 //     （ST 社区 CubeMX 生成代码实锤：PLLM=1/N=10/R=1/MBOOST=DIV4/RGE=1/SCALE1/

@@ -433,7 +433,8 @@ void TestLayering::kitSetupAdoptionIsBounded()
     // 不能退回「删光所有 BC」，也不能退回「解析中无限 200 ms 重投」。
     QFile f(repoRoot() + QStringLiteral("/src/ide/kit_setup/mcu_kit_setup.cpp"));
     QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 kit 接管源码");
-    const QString code = QString::fromUtf8(f.readAll());
+    const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
 
     QVERIFY2(!code.contains(QStringLiteral(
                  "const QList<BuildConfiguration *> stale = target->buildConfigurations();")),
@@ -455,7 +456,8 @@ void TestLayering::aria2CliFallbackCutsRpcTraffic()
     // 刚起步的健康 CLI 下载，调用方再回退 QtDownloader 重下。
     QFile f(repoRoot() + QStringLiteral("/src/infra/net/aria2_downloader.cpp"));
     QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 aria2 下载器源码");
-    const QString code = QString::fromUtf8(f.readAll());
+    const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
 
     // ① 转 CLI 时停轮询定时器、清 gid（pollStatus 的 gid 空守卫随之生效）
     QVERIFY2(code.contains(QStringLiteral("m_pollTimer->stop()")),
@@ -468,7 +470,11 @@ void TestLayering::aria2CliFallbackCutsRpcTraffic()
     // ② rpcCall 入口与在途回复都要有 m_cliMode 闸门（addUri 重试链 / 残留轮询静默）
     QVERIFY2(code.contains(QStringLiteral("if (m_done || !m_running || m_cliMode)")),
              "D11：rpcCall 入口必须拒掉 CLI 模式下的 RPC 流量");
-    QVERIFY2(code.contains(QStringLiteral("m_done || !m_running || m_cliMode)   // D11")),
+    // R14：锚代码语句而不是锚注释——注释会漂移/被改写，语句不会。
+    // 在途回复的丢弃点 = finished 槽里 deleteLater 之后紧跟同一闸门
+    QVERIFY2(code.contains(QStringLiteral(
+                 "reply->deleteLater();\n"
+                 "        if (m_done || !m_running || m_cliMode)")),
              "D11：在途回复也要丢弃（CLI 模式下 RPC 响应不得再驱动状态机）");
 
     // ③ download() 复位要清旧轮询定时器，避免上一轮残留与新定时器双轮询
@@ -482,7 +488,8 @@ void TestLayering::windowLogOpensPerAppendWithRotation()
     // 诊断导出因共享冲突永远缺这份日志、双开 QtC 第二实例写不进、无轮转。
     QFile f(repoRoot() + QStringLiteral("/src/ide/peripherals_panel.cpp"));
     QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到外设面板源码");
-    const QString code = QString::fromUtf8(f.readAll());
+    const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
 
     QVERIFY2(!code.contains(QStringLiteral("static QFile logFile")),
              "D9：appendWindowLog 不得持有 static QFile 长期写句柄");
@@ -519,7 +526,8 @@ void TestLayering::downloaderCancelQueuesToOwnThread()
                                 QStringLiteral("/src/infra/net/aria2_downloader.h") }) {
         QFile f(repoRoot() + rel);
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), qPrintable(QStringLiteral("读不到 ") + rel));
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("std::atomic_bool m_cancelRequested")),
                  "D13：取消标志必须原子化（跨线程写、所属线程读）");
     }
@@ -527,7 +535,8 @@ void TestLayering::downloaderCancelQueuesToOwnThread()
                                 QStringLiteral("/src/infra/net/aria2_downloader.cpp") }) {
         QFile f(repoRoot() + rel);
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), qPrintable(QStringLiteral("读不到 ") + rel));
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("QMetaObject::invokeMethod(this,")),
                  "D13：cancel() 必须把 QObject 操作排队回所属线程");
         QVERIFY2(code.contains(QStringLiteral("void ") + (rel.contains(QStringLiteral("pack"))
@@ -545,7 +554,8 @@ void TestLayering::p3SmallFixesGuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/src/ide/debug_views.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 debug_views.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("QObject::disconnect(c);")),
                  "D31：bind 换 model 时必须显式断开旧连接句柄");
         QVERIFY2(!code.contains(QStringLiteral("auto *ticks = new int(0);")),
@@ -557,8 +567,9 @@ void TestLayering::p3SmallFixesGuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/src/infra/net/pack_downloader.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 pack_downloader.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
-        QVERIFY2(code.contains(QStringLiteral("// D60：单连接累计必须随新 attempt 复位")),
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
+        QVERIFY2(code.contains(QStringLiteral("m_received = 0;\n    singleAttempt();")),
                  "D60：startAttempt 必须复位 m_received");
         QVERIFY2(code.contains(QStringLiteral("void PackDownloader::retrySingleAfterDual")),
                  "D60：回退单连接路径存在（其 m_received 复位已核）");
@@ -567,7 +578,8 @@ void TestLayering::p3SmallFixesGuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/src/infra/net/aria2_downloader.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 aria2_downloader.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("D38：CLI 成功分支补 maxBytes 复核")),
                  "D38：CLI finished 分支必须补 maxBytes 复核");
     }
@@ -581,7 +593,8 @@ void TestLayering::p3SecondBatchGuardSourcePatterns()
                 + QStringLiteral("/src/app/use_cases/upgrade_project_structure.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
                  "读不到 upgrade_project_structure.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("D25：读失败/解析失败不再吞错")),
                  "D25：partitions.c 证据失败必须 fail-safe 拦停");
     }
@@ -590,7 +603,8 @@ void TestLayering::p3SecondBatchGuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/src/ui/tool_center_dialog.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 tool_center_dialog.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("D27：finished 可能同步发出")),
                  "D27：queryLatest 的 finished 必须带 QueuedConnection（防同步发出致挂死）");
     }
@@ -599,7 +613,8 @@ void TestLayering::p3SecondBatchGuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/tests/test_generator.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 test_generator.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("qScopeGuard([savedPath]")),
                  "D45：PATH 清空必须用 qScopeGuard 兜底恢复（QVERIFY 提前 return 不漏）");
     }
@@ -614,7 +629,8 @@ void TestLayering::p3SecondBatchGuardSourcePatterns()
             QFile f(repoRoot() + QLatin1String(rel));
             QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
                      qPrintable(QStringLiteral("读不到 ") + QLatin1String(rel)));
-            const QString code = QString::fromUtf8(f.readAll());
+            const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
             QVERIFY2(!code.contains(QStringLiteral("E:/work/mcuPlugin")),
                      qPrintable(QStringLiteral("D48：") + QLatin1String(rel)
                                 + QStringLiteral(" 不得残留开发机盘符硬编码")));
@@ -624,7 +640,8 @@ void TestLayering::p3SecondBatchGuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/src/ui/wizard/partition_page.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 partition_page.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("D63：历史存档可能")),
                  "D63：loadLayout 必须记录非整 KB 分区并在状态行明示缩界");
     }
@@ -636,7 +653,8 @@ void TestLayering::p3ThirdBatchGuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/src/domain/numeric_decode.h"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 numeric_decode.h");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("decodeSvdNumber")),
                  "D22：SVD 数值解码器必须下沉 domain（可直测）");
         QVERIFY2(code.contains(QStringLiteral("endsWith(QLatin1Char('k')")),
@@ -649,7 +667,8 @@ void TestLayering::p3ThirdBatchGuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/src/app/pack_store_task.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 pack_store_task.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         const int count = code.count(QStringLiteral("isInterruptionRequested"));
         QVERIFY2(count >= 4,
                  qPrintable(QStringLiteral("D23：run() 至少 4 处响应中断（轮询+三个出口），当前 %1").arg(count)));
@@ -660,7 +679,8 @@ void TestLayering::p3ThirdBatchGuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/src/ui/ota_update_dialog.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 ota_update_dialog.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("m_detectedDir")),
                  "D26：必须快照检测时工程目录并在 startUpdate 比对");
     }
@@ -668,7 +688,8 @@ void TestLayering::p3ThirdBatchGuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/src/ui/wizard/partition_page.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 partition_page.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("D29：改过名/删过行后旧名找不回")),
                  "D29：refreshActiveCombo 必须有回退首项兜底");
     }
@@ -683,7 +704,8 @@ void TestLayering::threadUiWrapUpGuardSourcePatterns()
         QFile f(repoRoot() + QStringLiteral("/src/ui/pack_store_dialog.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
                  "读不到 pack_store_dialog.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("PackStoreDialog::reject()")),
                  "D28：必须重写 reject()（关闭按钮/Esc/X 全走这里）");
         QVERIFY2(code.contains(QStringLiteral("requestInterruption")),
@@ -697,7 +719,8 @@ void TestLayering::threadUiWrapUpGuardSourcePatterns()
         QFile f(repoRoot() + QStringLiteral("/src/ui/pack_store_dialog.h"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
                  "读不到 pack_store_dialog.h");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("void reject() override")),
                  "D28：reject 必须以 override 声明（覆盖 Esc/X 等所有关闭路径）");
     }
@@ -705,7 +728,8 @@ void TestLayering::threadUiWrapUpGuardSourcePatterns()
         QFile f(repoRoot() + QStringLiteral("/src/app/pack_store_task.h"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
                  "读不到 pack_store_task.h");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("bool cancelled() const")),
                  "D28：任务必须暴露 cancelled()，对话框据此不把取消当失败弹框");
     }
@@ -715,7 +739,8 @@ void TestLayering::threadUiWrapUpGuardSourcePatterns()
         QFile f(repoRoot() + QStringLiteral("/src/app/installed_packs.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
                  "读不到 installed_packs.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("QLockFile")),
                  "D24：upsert 读改写必须持 QLockFile，防并发后写覆盖前写");
     }
@@ -723,7 +748,8 @@ void TestLayering::threadUiWrapUpGuardSourcePatterns()
         QFile f(repoRoot() + QStringLiteral("/src/app/pack_store_task.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
                  "读不到 pack_store_task.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("QUuid::createUuid")),
                  "D24：下载缓存文件名必须 UUID 唯一化，防并发同名互踩");
         QVERIFY2(code.contains(QStringLiteral("m_cancelled = true")),
@@ -740,7 +766,8 @@ void TestLayering::f5ProbeFallbackGuardSourcePatterns()
         QFile f(repoRoot() + QStringLiteral("/src/ide/mcurunconfigurationfactory.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
                  "读不到 mcurunconfigurationfactory.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(!code.contains(QStringLiteral("detector.scanAll()")),
                  "D30：F5 调用栈禁止 scanAll() 全后端同步扫描（J-Link 与 uid 兜底无关）");
         QVERIFY2(code.contains(QStringLiteral("b.kind != Infra::ProbeKind::PyOcd")),
@@ -758,7 +785,8 @@ void TestLayering::debugViewsAutonomyGuardSourcePatterns()
         QFile f(repoRoot() + QStringLiteral("/src/ide/debug_views.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
                  "读不到 debug_views.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("void updateCpu(const QString &cpu)")),
                  "D32：RegistersViewWidget 必须有 updateCpu（跨会话 cpu 自治）");
         QVERIFY2(code.contains(QStringLiteral("regs->updateCpu(cpu)")),
@@ -772,7 +800,8 @@ void TestLayering::debugViewsAutonomyGuardSourcePatterns()
         QFile f(repoRoot() + QStringLiteral("/src/ide/peripherals_panel.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
                  "读不到 peripherals_panel.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("current.toInt() == format")),
                  "D33：applyGlobalValueFormat 必须先比对现有格式再 setData");
     }
@@ -786,7 +815,8 @@ void TestLayering::partitionAdjustGuardSourcePatterns()
         QFile f(repoRoot() + QStringLiteral("/src/app/use_cases/adjust_partitions.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
                  "读不到 adjust_partitions.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(
                      QStringLiteral("readTextFile(projectDir + QStringLiteral(\"/CMakeLists.txt\"), &cmakeReadError)")),
                  "D20：CMakeLists.txt 读取必须带 err 出参");
@@ -809,7 +839,8 @@ void TestLayering::partitionAdjustGuardSourcePatterns()
         QFile f(repoRoot() + QStringLiteral("/src/app/project_generator.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
                  "读不到 project_generator.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(
                      QStringLiteral("peripheralExamplesComment(req.selectedPeripherals, family, req.kind)")),
                  "D2：peripheralExamplesComment 必须接收模板类型");
@@ -819,7 +850,8 @@ void TestLayering::partitionAdjustGuardSourcePatterns()
         QFile f(repoRoot() + QStringLiteral("/src/app/use_cases/install_pack.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
                  "读不到 install_pack.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("removeRecursively()")),
                  "D4：解压失败路径必须 removeRecursively 清残目录");
     }
@@ -829,7 +861,8 @@ void TestLayering::partitionAdjustGuardSourcePatterns()
                 + QStringLiteral("/src/ui/settings_page/mcupack_settings_widget.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
                  "读不到 mcupack_settings_widget.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("McuPackSettingsWidget::~McuPackSettingsWidget")),
                  "D8：设置页必须有析构（每开一次选项框泄 5 个 tab 对象）");
         QVERIFY2(code.contains(QStringLiteral("delete m_pathsTab")),
@@ -848,7 +881,8 @@ void TestLayering::p3TailGuardSourcePatterns()
                  "D3：必须声明 isSafeVendorFileName 文件名白名单");
         QFile f(repoRoot() + QStringLiteral("/src/app/project_generator.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 project_generator.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("ProjectRenderer::isSafeVendorFileName(name)")),
                  "D3：pack 条目名拼进生成物前必须过白名单");
     }
@@ -858,7 +892,8 @@ void TestLayering::p3TailGuardSourcePatterns()
                 + QStringLiteral("/src/app/use_cases/build_upgrade_artifacts.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
                  "读不到 build_upgrade_artifacts.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("hasSingleLineBlock")),
                  "D5：必须有单行块探测函数");
         QVERIFY2(code.contains(QStringLiteral("本次升级放弃")),
@@ -868,7 +903,8 @@ void TestLayering::p3TailGuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/src/infra/net/pack_downloader.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 pack_downloader.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("part.file->write(chunk) != chunk.size()")),
                  "D36：分片写入必须判 write 返回值 == 字节数（部分写也要拦）");
         const int mergeAt = code.indexOf(QStringLiteral("bool PackDownloader::mergeParts()"));
@@ -887,7 +923,8 @@ void TestLayering::p3FinalGuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/src/ide/peripherals_panel.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 peripherals_panel.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         const int at = code.indexOf(QStringLiteral("bool createPeripheralsPanel("));
         QVERIFY2(at >= 0, "D34：找不到 createPeripheralsPanel 定义");
         const QString fn = code.mid(at, code.indexOf(QLatin1String("} // namespace"), at) - at);
@@ -900,7 +937,8 @@ void TestLayering::p3FinalGuardSourcePatterns()
         QFile f(repoRoot() + QStringLiteral("/src/infra/debugserver/debug_server_supervisor.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
                  "读不到 debug_server_supervisor.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("capPendingOutputBytes(m_outBytes")),
                  "D40：pumpOutput 必须调用 capPendingOutputBytes 给尾巴加帽");
         QVERIFY2(code.contains(QStringLiteral("buffer = buffer.last(maxBytes)")),
@@ -915,19 +953,23 @@ void TestLayering::p3LastGuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/src/infra/serial/serial_link.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 serial_link.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("QTimer::singleShot(0, this")),
                  "D35：读写出错重连必须排到下一事件循环 tick");
-        QVERIFY2(code.contains(QStringLiteral("m_reconnectTried = true;   // D41")),
+        QVERIFY2(code.contains(QStringLiteral(
+                     "if (open(port, baud)) {\n                    m_reconnectTried = true;")),
                  "D41：重连成功必须保持已试过标志（open 会复位它）");
-        QVERIFY2(code.contains(QStringLiteral("m_reconnecting = false;   // D35")),
+        QVERIFY2(code.contains(QStringLiteral(
+                     "void QSerialPortLink::close()\n{\n    m_reconnecting = false;")),
                  "D35：用户显式 open/close 必须撤销挂起的重连");
     }
     // D16：boot_deinit 寄存器必须按家族条件化（F4 无 AHBENR）
     {
         QFile f(repoRoot() + QStringLiteral("/src/app/project_renderer.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 project_renderer.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("familyKey == QLatin1String(\"f4\")")),
                  "D16：boot_deinit 必须按家族条件化");
         QVERIFY2(code.contains(QStringLiteral("RCC->AHB1ENR = 0u;")),
@@ -941,7 +983,8 @@ void TestLayering::p3RemainingGuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/src/ide/kit_setup/mcu_kit_setup.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 mcu_kit_setup.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("created << bc")),
                  "D10：接管时必须收集本次新建的 BC");
         QVERIFY2(code.contains(QStringLiteral("setActiveBuildConfiguration(created.first()")),
@@ -954,7 +997,8 @@ void TestLayering::p3RemainingGuardSourcePatterns()
                                QStringLiteral("/tests/host_sim/run-sim.ps1")}) {
         QFile f(repoRoot() + rel);
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), qPrintable("读不到 " + rel));
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("if ($LASTEXITCODE -ne 0)")),
                  "D44：vcvars 退出码必须显式检查");
         QVERIFY2(code.contains(QStringLiteral("if (-not $seenInclude -or -not $seenLib)")),
@@ -969,7 +1013,8 @@ void TestLayering::p3RemainingGuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/tools/i18n_update.py"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 i18n_update.py");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("def translation_variant_issues")),
                  "D49：必须有变体检测纯函数");
         QVERIFY2(code.contains(QStringLiteral("len(translations) > 1")),
@@ -987,7 +1032,8 @@ void TestLayering::p3LastTwoGuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/src/infra/debugserver/debug_server_supervisor.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 debug_server_supervisor.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         const int discCount = code.count(QStringLiteral("disconnect(proc, nullptr, this, nullptr)"));
         QVERIFY2(discCount >= 2,
                  "D39：stop 与 finishFailure 两条摘除路径都必须 disconnect 旧进程信号");
@@ -996,7 +1042,8 @@ void TestLayering::p3LastTwoGuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/src/infra/pack/pack_archive.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 pack_archive.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("kPerCandidateMs = 8000")),
                  "D43：单候选超时必须收到 8s");
         QVERIFY2(code.contains(QStringLiteral("kTotalBudgetMs = 20000")),
@@ -1014,7 +1061,8 @@ void TestLayering::p4FirstBatchGuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/src/app/project_renderer.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 project_renderer.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("if (incr < 0)")),
                  "D51：_sbrk 必须有负 incr 分支");
         QVERIFY2(code.contains(QStringLiteral("(uintptr_t)(-incr) > (uintptr_t)(brk - &__end__)")),
@@ -1024,7 +1072,8 @@ void TestLayering::p4FirstBatchGuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/src/app/mcu_project_file.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 mcu_project_file.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("D56 澄清")),
                  "D56：缺键 default=0 是有意兼容语义，须留注释说明");
     }
@@ -1032,7 +1081,8 @@ void TestLayering::p4FirstBatchGuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/src/app/environment_check.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 environment_check.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("!dir.isEmpty() && QFileInfo(candidate).isFile()")),
                  "D57：空目录必须跳过 QDir(dir).filePath 检查");
     }
@@ -1040,7 +1090,8 @@ void TestLayering::p4FirstBatchGuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/src/app/tool_catalog.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 tool_catalog.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("rx.globalMatch(text)")),
                  "D58：extractVersion 必须逐候选扫描而非只取首个匹配");
         QVERIFY2(code.contains(QStringLiteral("major.size() == 4")),
@@ -1050,7 +1101,8 @@ void TestLayering::p4FirstBatchGuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/src/ui/tool_center_dialog.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 tool_center_dialog.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("++apiCandidates")),
                  "D64：必须按实际查询的工具计数");
         QVERIFY2(code.contains(QStringLiteral(".arg(apiCandidates)")),
@@ -1062,7 +1114,8 @@ void TestLayering::p4FirstBatchGuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/src/infra/pack/pack_archive.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 pack_archive.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("declared == 0")),
                  "D77：声明 0 字节的合法条目必须直接返回空数组");
     }
@@ -1074,7 +1127,8 @@ void TestLayering::p4SecondBatchGuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/src/infra/diagnostic_bundle.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 diagnostic_bundle.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("s.at(1) == QLatin1Char(':')")),
                  "D75：必须拒绝盘符绝对路径（C:/foo、d:evil）");
         QVERIFY2(code.contains(QStringLiteral("seen.contains(f.archivePath)")),
@@ -1084,7 +1138,8 @@ void TestLayering::p4SecondBatchGuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/src/ui/wizard/template_page.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 template_page.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("bool hseFound = false")),
                  "D61：必须记录是否命中预设档");
         QVERIFY2(code.contains(QStringLiteral("if (!hseFound && m_defaultHse != 0)")),
@@ -1094,7 +1149,8 @@ void TestLayering::p4SecondBatchGuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/src/ide/serial_pane/serial_pane.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 serial_pane.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("m_pending.size() > kMaxPending")),
                  "D71：HEX 攒批必须按 kMaxPending 保尾");
     }
@@ -1102,7 +1158,8 @@ void TestLayering::p4SecondBatchGuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/src/infra/probe/probe_detector.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 probe_detector.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         // 早退路径至少两处 remove（exe 空 / exe 不存在）+ 正常路径一处 = 3
         QVERIFY2(code.count(QStringLiteral("QFile::remove(scriptPath)")) >= 3,
                  "D74：两条早退 + 正常路径都须清理脚本");
@@ -1111,7 +1168,8 @@ void TestLayering::p4SecondBatchGuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/tests/test_upgrade_dialog.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 test_upgrade_dialog.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("QTRY_VERIFY_WITH_TIMEOUT")),
                  "D82：预览自动刷新须改轮询而非固定等待");
         QVERIFY2(!code.contains(QStringLiteral("QTest::qWait(400)")),
@@ -1121,7 +1179,8 @@ void TestLayering::p4SecondBatchGuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/src/domain/rt_table.h"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 rt_table.h");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("完整 48 字节")),
                  "D76：注释须写明完整 48 字节");
         QVERIFY2(code.contains(QStringLiteral("D76")),
@@ -1135,7 +1194,8 @@ void TestLayering::p4ThirdBatchGuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/src/app/generation_defaults.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 generation_defaults.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("bin/ninja")),
                  "D53：须有无 .exe 的 ninja 兜底候选");
         QVERIFY2(code.contains(QStringLiteral("D53")), "D53：须就地留说明注释");
@@ -1144,7 +1204,8 @@ void TestLayering::p4ThirdBatchGuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/src/app/use_cases/adjust_partitions.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 adjust_partitions.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("rename 失败则保留原文件")),
                  "D59：rename 失败须保留原文件而非硬删");
         QVERIFY2(!code.contains(QStringLiteral("QFile::remove(abs)")),
@@ -1154,7 +1215,8 @@ void TestLayering::p4ThirdBatchGuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/src/ui/wizard/partition_page.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 partition_page.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("已是第一个分区，无法再上移")),
                  "D62：首行上移须提示");
         QVERIFY2(code.contains(QStringLiteral("已是最后一个分区，无法再下移")),
@@ -1183,7 +1245,8 @@ void TestLayering::p4FourthBatchGuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/src/app/project_renderer.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 project_renderer.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("HAL_UART_Init(&huart) != HAL_OK")),
                  "D54：生成示例须接 HAL_UART_Init 返回值");
     }
@@ -1191,7 +1254,8 @@ void TestLayering::p4FourthBatchGuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/src/app/project_renderer.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 project_renderer.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("/* #define %2 */%3")),
                  "D55：注释行须拼回 tail 保留原行尾注释");
     }
@@ -1204,21 +1268,24 @@ void TestLayering::v274Air001GuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/src/app/template_catalog.h"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 template_catalog.h");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("QString regDeviceHeader;")),
                  "v2.74：FamilyTraits 须带 REG 设备头重定向字段");
     }
     {
         QFile f(repoRoot() + QStringLiteral("/src/app/template_catalog.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 template_catalog.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("air001_dev.h")),
                  "v2.74：familyTraitsFor 须给 Air001 重定向到 air001_dev.h");
     }
     {
         QFile f(repoRoot() + QStringLiteral("/src/app/project_generator.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 project_generator.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(
                      QStringLiteral("mainSrc = ProjectRenderer::mainSource(*coreProfile, regDeviceHeader, dev->name, req);")),
                  "v2.74：REG main include 须用重定向后的设备头");
@@ -1227,7 +1294,8 @@ void TestLayering::v274Air001GuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/src/app/project_renderer.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 project_renderer.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("coreVectorLayoutFor")),
                  "v2.74：startup 核心异常段须按 processor().cpu 走布局表");
         QVERIFY2(code.contains(QStringLiteral("保留 4..10")),
@@ -1237,7 +1305,8 @@ void TestLayering::v274Air001GuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/src/domain/cm0_air001_clock.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm0_air001_clock.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("*(uint32_t *)0x1fff0f04u")),
                  "v2.74：HSI TRIM 须从 0x1fff0f04 厂校区读入（官方模式）");
         QVERIFY2(code.contains(QStringLiteral("RCC_ICSCR_HSI_FS_Pos")),
@@ -1247,7 +1316,8 @@ void TestLayering::v274Air001GuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/src/domain/core_profile.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 core_profile.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("CM0Air001Profile")),
                  "v2.74：CoreProfileCatalog 须注册 CM0Air001Profile");
     }
@@ -1259,7 +1329,8 @@ void TestLayering::v275F7GuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/src/domain/cm7_f7_clock.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm7_f7_clock.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("RCC->APB1ENR |= RCC_APB1ENR_PWREN;")),
                  "v2.75：写 PWR CR1 前须先开 APB1 的 PWR 时钟");
         QVERIFY2(code.contains(QStringLiteral("PWR->CR1 = (PWR->CR1 & ~PWR_CR1_VOS) | PWR_CR1_VOS_1;")),
@@ -1275,7 +1346,8 @@ void TestLayering::v275F7GuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/src/domain/cm7_f7_uart.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm7_f7_uart.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("%1->ISR & USART_ISR_TXE")),
                  "v2.75：F7 USART 状态在 ISR（新式），不能沿用 F4 的 SR");
         QVERIFY2(code.contains(QStringLiteral("%1->TDR = (uint8_t)ptr[i];")),
@@ -1287,7 +1359,8 @@ void TestLayering::v275F7GuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/src/app/project_generator.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 project_generator.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("cachel1_armv7.h")),
                  "v2.75：CMSIS Core 拷贝清单须含 cachel1_armv7.h（M7 必需）");
     }
@@ -1295,14 +1368,16 @@ void TestLayering::v275F7GuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/src/domain/core_profile.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 core_profile.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("CM7F7Profile")),
                  "v2.75：CoreProfileCatalog 须注册 CM7F7Profile");
     }
     {
         QFile f(repoRoot() + QStringLiteral("/src/app/template_catalog.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 template_catalog.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("captured(1) == QLatin1String(\"7\")")),
                  "v2.75：familyTraitsFor 须把 STM32F7 归 f7 分支（防落回 F1 默认）");
     }
@@ -1315,7 +1390,8 @@ void TestLayering::v276H7GuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/src/domain/cm7_h7_clock.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm7_h7_clock.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("PWR->CR3 |= PWR_CR3_SCUEN;")),
                  "v2.76：H7 写 D3CR 前须 SCUEN 解锁供电配置");
         QVERIFY2(code.contains(QStringLiteral("PWR->D3CR = (PWR->D3CR & ~PWR_D3CR_VOS);")),
@@ -1337,7 +1413,8 @@ void TestLayering::v276H7GuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/src/domain/cm7_h7_uart.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm7_h7_uart.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("%1->ISR & USART_ISR_TXFE")),
                  "v2.76：H7 USART 无 TXE，发送轮询须用 FIFO 版 TXFE");
         QVERIFY2(code.contains(QStringLiteral("(RCC->D1CFGR >> 0) & 0xFu")),
@@ -1349,14 +1426,16 @@ void TestLayering::v276H7GuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/src/domain/core_profile.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 core_profile.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("CM7H7Profile")),
                  "v2.76：CoreProfileCatalog 须注册 CM7H7Profile");
     }
     {
         QFile f(repoRoot() + QStringLiteral("/src/app/template_catalog.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 template_catalog.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("startsWith(QLatin1String(\"STM32H7\"), Qt::CaseInsensitive)")),
                  "v2.76：familyTraitsFor 须把 STM32H7 归 h7 分支（防落回 F1 默认）");
         QVERIFY2(code.contains(QStringLiteral("STM32H743ZGTx")),
@@ -1370,7 +1449,8 @@ void TestLayering::v277F0GuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/src/domain/cm0_f0_clock.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm0_f0_clock.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("RCC->CFGR = (RCC->CFGR & ~(RCC_CFGR_PLLSRC | RCC_CFGR_PLLMUL)) | RCC_CFGR_PLLMUL12;")),
                  "v2.77：F0 的 PLL 是 CFGR 老结构（PLLSRC=0 HSI/2 + PLLMUL12 ×12 = 48M）");
         QVERIFY2(code.contains(QStringLiteral("FLASH->ACR = FLASH_ACR_PRFTBE | FLASH_ACR_LATENCY;")),
@@ -1387,7 +1467,8 @@ void TestLayering::v277F0GuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/src/domain/cm0_f0_uart.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm0_f0_uart.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("%1->ISR & USART_ISR_TXE"))
                      && code.contains(QStringLiteral("%1->TDR = (uint8_t)ptr[i];")),
                  "v2.77：F0 USART 是新式 ISR/TDR（不是 Air001/F1 的 SR/DR）");
@@ -1400,14 +1481,16 @@ void TestLayering::v277F0GuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/src/domain/core_profile.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 core_profile.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("CM0F0Profile")),
                  "v2.77：CoreProfileCatalog 须注册 CM0F0Profile");
     }
     {
         QFile f(repoRoot() + QStringLiteral("/src/app/template_catalog.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 template_catalog.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("startsWith(QLatin1String(\"STM32F0\"), Qt::CaseInsensitive)")),
                  "v2.77：familyTraitsFor 须把 STM32F0 归 f0 分支（防落回 F1 默认）");
         QVERIFY2(code.contains(QStringLiteral("STM32F030R8Tx")),
@@ -1421,7 +1504,8 @@ void TestLayering::v278G0GuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/src/domain/cm0_g0_clock.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm0_g0_clock.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("RCC->PLLCFGR = RCC_PLLCFGR_PLLSRC_HSI")),
                  "v2.78：G0 的 PLL 在 RCC_PLLCFGR（不是 F0 的 CFGR 一把梭、不是 H7 的 PLLCKSELR/PLL1DIVR）");
         QVERIFY2(code.contains(QStringLiteral("(8u << RCC_PLLCFGR_PLLN_Pos)   /* N=8 → 写直接值 */")),
@@ -1431,7 +1515,7 @@ void TestLayering::v278G0GuardSourcePatterns()
                  "v2.78：G0 的 PLLM/PLLR 是值-1 编码（HAL 读回 +1U）");
         QVERIFY2(code.contains(QStringLiteral("FLASH->ACR = FLASH_ACR_PRFTEN | FLASH_ACR_LATENCY_2;")),
                  "v2.78：G0 的 64MHz = 2WS（LATENCY 3 位）+ PRFTEN");
-        QVERIFY2(code.contains(QStringLiteral("SCB->VTOR = 0x08000000u;")),
+        QVERIFY2(code.contains(QStringLiteral("SCB->VTOR = (uint32_t)&__MCUPACK_ACTIVE_BASE;")),
                  "v2.78：G0 是 M0+（core_cm0plus.h 有 VTOR 字段）——SystemInit 写 VTOR，与 F0 的 M0 相反");
         QVERIFY2(code.contains(QStringLiteral("DBG->APBFZ1 |= DBG_APB_FZ1_DBG_WWDG_STOP | DBG_APB_FZ1_DBG_IWDG_STOP;")),
                  "v2.78：G0 的调试外设叫 DBG（器件头里 DBGMCU_TypeDef 不存在），成员 APBFZ1 + 位宏带下划线");
@@ -1442,7 +1526,8 @@ void TestLayering::v278G0GuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/src/domain/cm0_g0_uart.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm0_g0_uart.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("%1->ISR & USART_ISR_TXE_TXFNF")),
                  "v2.78：G0 无裸 TXE 位宏——发送轮询位是合并位 TXE_TXFNF");
         QVERIFY2(code.contains(QStringLiteral("RCC->%1 |= %2;"))
@@ -1457,14 +1542,16 @@ void TestLayering::v278G0GuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/src/domain/core_profile.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 core_profile.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("CM0G0Profile")),
                  "v2.78：CoreProfileCatalog 须注册 CM0G0Profile");
     }
     {
         QFile f(repoRoot() + QStringLiteral("/src/app/template_catalog.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 template_catalog.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("startsWith(QLatin1String(\"STM32G0\"), Qt::CaseInsensitive)")),
                  "v2.78：familyTraitsFor 须把 STM32G0 归 g0 分支（防落回 F1 默认）");
         QVERIFY2(code.contains(QStringLiteral("STM32G071RBTx")),
@@ -1479,12 +1566,13 @@ void TestLayering::v279Gd32e23GuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/src/domain/cm23_gd32e23_clock.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm23_gd32e23_clock.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("RCU_CFG0 |= RCU_PLLSRC_HXTAL | RCU_PLL_MUL9;")),
                  "v2.79：GD32E23x 的 PLL 在 RCU_CFG0（PLLMF 编码 = 倍频-2，MUL9=7 = 8M×9=72M）");
         QVERIFY2(code.contains(QStringLiteral("FMC_WS = (FMC_WS & (~FMC_WS_WSCNT)) | FMC_WS_PFEN | 0x2u;")),
                  "v2.79：GD32E23x 的 FLASH 等待寄存器叫 FMC_WS（WSCNT=2 + PFEN 预取，非 ST 的 FLASH_ACR）");
-        QVERIFY2(code.contains(QStringLiteral("SCB->VTOR = 0x08000000u;")),
+        QVERIFY2(code.contains(QStringLiteral("SCB->VTOR = (uint32_t)&__MCUPACK_ACTIVE_BASE;")),
                  "v2.79：M23 有 VTOR（core_cm23.h 有该字段）——SystemInit 写 VTOR，与 F0 的 M0 相反");
         QVERIFY2(code.contains(QStringLiteral("DBG_CTL0 |= DBG_CTL0_WWDGT_HOLD | DBG_CTL0_FWDGT_HOLD;")),
                  "v2.79：GD32E23x 调试外设是宏式 DBG_CTL0（位宏带下划线 _HOLD，无结构体）");
@@ -1498,7 +1586,8 @@ void TestLayering::v279Gd32e23GuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/src/domain/cm23_gd32e23_uart.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm23_gd32e23_uart.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("USART_STAT(%1) & USART_STAT_TBE")),
                  "v2.79：GD32E23x 发送轮询位是 USART_STAT_TBE@7（经典 SR 风格，非 F0/G0 的 ISR/TXE_TXFNF）");
         QVERIFY2(code.contains(QStringLiteral("USART_TDATA(%1) = (uint8_t)ptr[i];")),
@@ -1516,14 +1605,16 @@ void TestLayering::v279Gd32e23GuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/src/domain/core_profile.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 core_profile.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("CM23Gd32e23Profile")),
                  "v2.79：CoreProfileCatalog 须注册 CM23Gd32e23Profile");
     }
     {
         QFile f(repoRoot() + QStringLiteral("/src/app/template_catalog.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 template_catalog.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("startsWith(QLatin1String(\"GD32E23\"), Qt::CaseInsensitive)")),
                  "v2.79：familyTraitsFor 须把 GD32E23 归 gd32e23 分支（防落回 F1 默认）");
         QVERIFY2(code.contains(QStringLiteral("GD32E230C8T6")),
@@ -1536,7 +1627,8 @@ void TestLayering::v279Gd32e23GuardSourcePatterns()
     {
         QFile f(repoRoot() + QStringLiteral("/src/app/project_renderer.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 project_renderer.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("cpu == QStringLiteral(\"cortex-m23\")")),
                  "v2.79：coreVectorLayoutFor 须把 cortex-m23 并入 m0Like 16 项布局（M23 布局与 M0+ 相同）");
         QVERIFY2(code.contains(QStringLiteral("GPIO_TG(LED_PORT) = (1u << LED_PIN);")),
@@ -1556,7 +1648,8 @@ void TestLayering::v280L5GuardSourcePatterns()
     {
         QFile f(repo + QStringLiteral("/src/domain/cm33_l5_clock.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm33_l5_clock.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("(55u << RCC_PLLCFGR_PLLN_Pos)")),
                  "v2.80：L5 的 PLLN 写直接值（与 H7 的 N-1 相反，与 G0 同）");
         QVERIFY2(code.contains(QStringLiteral("(0u << RCC_PLLCFGR_PLLR_Pos)")),
@@ -1579,7 +1672,8 @@ void TestLayering::v280L5GuardSourcePatterns()
     {
         QFile f(repo + QStringLiteral("/src/domain/cm33_l5_uart.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm33_l5_uart.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("RCC->AHB2ENR |= %1;")),
                  "v2.80：L5 端口时钟在 AHB2ENR（非 F4 的 AHB1ENR / G0 的 IOPENR）");
         QVERIFY2(code.contains(QStringLiteral("USART_ISR_TXE")),
@@ -1591,14 +1685,16 @@ void TestLayering::v280L5GuardSourcePatterns()
     {
         QFile f(repo + QStringLiteral("/src/domain/core_profile.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 core_profile.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("CM33L5Profile")),
                  "v2.80：CoreProfileCatalog 须注册 CM33L5Profile");
     }
     {
         QFile f(repo + QStringLiteral("/src/app/template_catalog.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 template_catalog.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("startsWith(QLatin1String(\"STM32L5\"), Qt::CaseInsensitive)")),
                  "v2.80：familyTraitsFor 须把 STM32L5 归 l5 分支");
         QVERIFY2(code.contains(QStringLiteral("STM32L552ZETxQ")),
@@ -1608,7 +1704,8 @@ void TestLayering::v280L5GuardSourcePatterns()
     {
         QFile f(repo + QStringLiteral("/src/app/project_generator.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 project_generator.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("mpu_armv8.h")),
                  "v2.80：CMSIS 核心头拷贝列表须含 mpu_armv8.h（core_cm33.h 无条件 include）");
     }
@@ -1616,7 +1713,8 @@ void TestLayering::v280L5GuardSourcePatterns()
     {
         QFile f(repo + QStringLiteral("/src/app/project_renderer.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 project_renderer.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("cpu == QStringLiteral(\"cortex-m33\")")),
                  "v2.80：coreVectorLayoutFor 须给 M33 专属分支（SecureFault@槽7）");
         QVERIFY2(code.contains(QStringLiteral("SecureFault_Handler,          /* M33 专有：槽7 */")),
@@ -1634,7 +1732,8 @@ void TestLayering::v281U5GuardSourcePatterns()
     {
         QFile f(repo + QStringLiteral("/src/domain/cm33_u5_clock.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm33_u5_clock.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("(0u << RCC_PLL1CFGR_PLL1M_Pos)")),
                  "v2.81：U5 的 PLL1M 写 M-1=0（H7 家族式；非 L5 的单 PLLCFGR）");
         QVERIFY2(code.contains(QStringLiteral("(9u << RCC_PLL1DIVR_PLL1N_Pos)")),
@@ -1663,7 +1762,8 @@ void TestLayering::v281U5GuardSourcePatterns()
     {
         QFile f(repo + QStringLiteral("/src/domain/cm33_u5_uart.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm33_u5_uart.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("RCC->AHB2ENR1 |= %1;")),
                  "v2.81：U5 端口时钟在 AHB2ENR1（非 L5 的 AHB2ENR）");
         QVERIFY2(code.contains(QStringLiteral("USART_ISR_TXE")),
@@ -1675,14 +1775,16 @@ void TestLayering::v281U5GuardSourcePatterns()
     {
         QFile f(repo + QStringLiteral("/src/domain/core_profile.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 core_profile.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("CM33U5Profile")),
                  "v2.81：CoreProfileCatalog 须注册 CM33U5Profile");
     }
     {
         QFile f(repo + QStringLiteral("/src/app/template_catalog.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 template_catalog.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("startsWith(QLatin1String(\"STM32U5\"), Qt::CaseInsensitive)")),
                  "v2.81：familyTraitsFor 须把 STM32U5 归 u5 分支");
         QVERIFY2(code.contains(QStringLiteral("STM32U575ZITxQ")),
@@ -1692,7 +1794,8 @@ void TestLayering::v281U5GuardSourcePatterns()
     {
         QFile f(repo + QStringLiteral("/build.ps1"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 build.ps1");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("Keil.STM32U5xx_DFP.2.2.1.pack")),
                  "v2.81：真编译门须用 DFP 2.2.1（3.0.0+ 移除 compile device header）");
         QVERIFY2(code.contains(QStringLiteral("id = 'reg-u5'")),
@@ -1711,7 +1814,8 @@ void TestLayering::v282H5GuardSourcePatterns()
     {
         QFile f(repo + QStringLiteral("/src/domain/cm33_h5_clock.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm33_h5_clock.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("(5u << RCC_PLL1CFGR_PLL1M_Pos)")),
                  "v2.82：H5 的 PLL1M 直接写 5（非 U5 的 M-1=0）");
         QVERIFY2(code.contains(QStringLiteral("(99u << RCC_PLL1DIVR_PLL1N_Pos)")),
@@ -1747,7 +1851,8 @@ void TestLayering::v282H5GuardSourcePatterns()
     {
         QFile f(repo + QStringLiteral("/src/domain/cm33_h5_uart.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm33_h5_uart.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("RCC->AHB2ENR |= %1;")),
                  "v2.82：H5 端口时钟在 AHB2ENR（非 U5 的 AHB2ENR1）");
         QVERIFY2(code.contains(QStringLiteral("USART_ISR_TXE")),
@@ -1758,7 +1863,8 @@ void TestLayering::v282H5GuardSourcePatterns()
     {
         QFile f(repo + QStringLiteral("/src/domain/cm33_h5_profile.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm33_h5_profile.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("APB1LENR_USART2EN")),
                  "v2.82：H5 USART2 时钟在 APB1LENR（非 U5 的 APB1ENR1）");
         QVERIFY2(code.contains(QStringLiteral("250000000u")),
@@ -1768,14 +1874,16 @@ void TestLayering::v282H5GuardSourcePatterns()
     {
         QFile f(repo + QStringLiteral("/src/domain/core_profile.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 core_profile.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("CM33H5Profile")),
                  "v2.82：CoreProfileCatalog 须注册 CM33H5Profile");
     }
     {
         QFile f(repo + QStringLiteral("/src/app/template_catalog.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 template_catalog.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("startsWith(QLatin1String(\"STM32H5\"), Qt::CaseInsensitive)")),
                  "v2.82：familyTraitsFor 须把 STM32H5 归 h5 分支");
         QVERIFY2(code.contains(QStringLiteral("STM32H563ZITxQ")),
@@ -1785,7 +1893,8 @@ void TestLayering::v282H5GuardSourcePatterns()
     {
         QFile f(repo + QStringLiteral("/build.ps1"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 build.ps1");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("Keil.STM32H5xx_DFP.1.3.0.pack")),
                  "v2.82：真编译门须用 DFP 1.3.0（2.0.0+ 移除 compile device header）");
         QVERIFY2(code.contains(QStringLiteral("id = 'reg-h5'")),
@@ -1803,7 +1912,8 @@ void TestLayering::v283C0GuardSourcePatterns()
     {
         QFile f(repo + QStringLiteral("/src/domain/cm0_c0_clock.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm0_c0_clock.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(!code.contains(QStringLiteral("RCC->PLLCFGR")),
                  "v2.83：C0 无 PLL，不得出现 PLLCFGR（G0 才有）");
         QVERIFY2(!code.contains(QStringLiteral("RCC_CR_PLLON")),
@@ -1816,7 +1926,7 @@ void TestLayering::v283C0GuardSourcePatterns()
                  "v2.83：C0 时钟源 HSI 48MHz（非 HSE）");
         QVERIFY2(!code.contains(QStringLiteral("RCC_CR_HSEON")),
                  "v2.83：C0 REG 固定档不碰 HSE");
-        QVERIFY2(code.contains(QStringLiteral("SCB->VTOR = 0x08000000u;")),
+        QVERIFY2(code.contains(QStringLiteral("SCB->VTOR = (uint32_t)&__MCUPACK_ACTIVE_BASE;")),
                  "v2.83：C0 是 M0+ 有 VTOR（F0 的 M0 无该字段不能写）");
         QVERIFY2(code.contains(QStringLiteral("DBG->APBFZ1 |= DBG_APB_FZ1_DBG_WWDG_STOP")),
                  "v2.83：C0 调试外设叫 DBG，冻结看门狗走 APBFZ1");
@@ -1825,7 +1935,8 @@ void TestLayering::v283C0GuardSourcePatterns()
     {
         QFile f(repo + QStringLiteral("/src/domain/cm0_c0_profile.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm0_c0_profile.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("QStringLiteral(\"cm0-c0\")")),
                  "v2.83：档案 id 须为 cm0-c0");
         QVERIFY2(code.contains(QStringLiteral("STM32C0"), Qt::CaseInsensitive),
@@ -1842,7 +1953,8 @@ void TestLayering::v283C0GuardSourcePatterns()
     {
         QFile f(repo + QStringLiteral("/src/domain/cm0_c0_uart.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm0_c0_uart.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("const unsigned af = plan.af;")),
                  "v2.83：C0 须直接用 plan.af（AF0 合法），不能像 G0 用 !=0 兜底");
         QVERIFY2(!code.contains(QStringLiteral("plan.af != 0u")),
@@ -1858,7 +1970,8 @@ void TestLayering::v283C0GuardSourcePatterns()
     {
         QFile f(repo + QStringLiteral("/src/domain/core_profile.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 core_profile.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("CM0C0Profile cm0c0;")),
                  "v2.83：core_profile 须构造 cm0c0 档案");
         QVERIFY2(code.contains(QStringLiteral("&cm0c0,")),
@@ -1867,14 +1980,16 @@ void TestLayering::v283C0GuardSourcePatterns()
     {
         QFile f(repo + QStringLiteral("/src/CMakeLists.txt"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 src/CMakeLists.txt");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("domain/cm0_c0_clock.cpp")),
                  "v2.83：CMakeLists 须含 C0 三件套（首跑漏加致链接未定义符号）");
     }
     {
         QFile f(repo + QStringLiteral("/src/app/template_catalog.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 template_catalog.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("STM32C0"), Qt::CaseInsensitive),
                  "v2.83：FamilyTraits 须认 STM32C0");
         QVERIFY2(code.contains(QStringLiteral("STM32C031C6Tx")),
@@ -1883,7 +1998,8 @@ void TestLayering::v283C0GuardSourcePatterns()
     {
         QFile f(repo + QStringLiteral("/build.ps1"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 build.ps1");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("Keil.STM32C0xx_DFP.1.0.0.pack")),
                  "v2.83：真编译门须用 DFP 1.0.0（2.0.0+ 移除 compile device header）");
         QVERIFY2(code.contains(QStringLiteral("id = 'reg-c0'")),
@@ -1904,7 +2020,8 @@ void TestLayering::v284L0GuardSourcePatterns()
     {
         QFile f(repo + QStringLiteral("/src/domain/cm0_l0_clock.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm0_l0_clock.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("uint32_t SystemCoreClock = 2097152u;")),
                  "v2.84：L0 复位默认 MSI 2.097MHz（不是 G0/C0 的 HSI）");
         QVERIFY2(code.contains(QStringLiteral("(1u << RCC_CFGR_PLLMUL_Pos)")),
@@ -1919,7 +2036,7 @@ void TestLayering::v284L0GuardSourcePatterns()
                  "v2.84：L0 双 APB PPRE1@8/PPRE2@11（非 G0/C0 单 PPRE@12）");
         QVERIFY2(!code.contains(QStringLiteral("RCC_CR_HSEON")),
                  "v2.84：L0 REG 固定档走内部 HSI，不碰 HSE");
-        QVERIFY2(code.contains(QStringLiteral("SCB->VTOR = 0x08000000u;")),
+        QVERIFY2(code.contains(QStringLiteral("SCB->VTOR = (uint32_t)&__MCUPACK_ACTIVE_BASE;")),
                  "v2.84：L0 是 M0+ 有 VTOR");
         QVERIFY2(code.contains(QStringLiteral("DBGMCU->APB1FZ |= DBGMCU_APB1_FZ_DBG_WWDG_STOP")),
                  "v2.84：L0 调试外设叫 DBGMCU（非 G0/C0 的 DBG）");
@@ -1928,7 +2045,8 @@ void TestLayering::v284L0GuardSourcePatterns()
     {
         QFile f(repo + QStringLiteral("/src/domain/cm0_l0_profile.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm0_l0_profile.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("QStringLiteral(\"cm0-l0\")")),
                  "v2.84：档案 id 须为 cm0-l0");
         QVERIFY2(code.contains(QStringLiteral("STM32L0"), Qt::CaseInsensitive),
@@ -1944,7 +2062,8 @@ void TestLayering::v284L0GuardSourcePatterns()
     {
         QFile f(repo + QStringLiteral("/src/domain/cm0_l0_uart.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm0_l0_uart.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("RCC->%1 |= %2;")),
                  "v2.84：外设时钟寄存器由方案行给（APB1ENR/APB2ENR）");
         QVERIFY2(code.contains(QStringLiteral("USART_ISR_TXE)")),
@@ -1960,7 +2079,8 @@ void TestLayering::v284L0GuardSourcePatterns()
     {
         QFile f(repo + QStringLiteral("/src/domain/core_profile.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 core_profile.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("CM0L0Profile cm0l0;")),
                  "v2.84：core_profile 须构造 cm0l0 档案");
         QVERIFY2(code.contains(QStringLiteral("&cm0l0,")),
@@ -1969,14 +2089,16 @@ void TestLayering::v284L0GuardSourcePatterns()
     {
         QFile f(repo + QStringLiteral("/src/CMakeLists.txt"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 src/CMakeLists.txt");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("domain/cm0_l0_clock.cpp")),
                  "v2.84：CMakeLists 须含 L0 三件套");
     }
     {
         QFile f(repo + QStringLiteral("/src/app/template_catalog.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 template_catalog.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("STM32L0"), Qt::CaseInsensitive),
                  "v2.84：FamilyTraits 须认 STM32L0");
         QVERIFY2(code.contains(QStringLiteral("STM32L072CZTx")),
@@ -1985,7 +2107,8 @@ void TestLayering::v284L0GuardSourcePatterns()
     {
         QFile f(repo + QStringLiteral("/build.ps1"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 build.ps1");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("Keil.STM32L0xx_DFP.2.3.0.pack")),
                  "v2.84：真编译门须用 DFP 2.3.0（3.0.0+ 移除 compile device header）");
         QVERIFY2(code.contains(QStringLiteral("id = 'reg-l0'")),
@@ -2004,7 +2127,8 @@ void TestLayering::v285Gd32f4GuardSourcePatterns()
     {
         QFile f(repo + QStringLiteral("/src/domain/cm4_gd32f4_clock.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm4_gd32f4_clock.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("uint32_t SystemCoreClock = 16000000u;")),
                  "v2.85：GD32F4 复位默认 IRC16M 16MHz");
         QVERIFY2(code.contains(QStringLiteral("RCU_PLL = (25u | (400u << 6u)")),
@@ -2023,7 +2147,7 @@ void TestLayering::v285Gd32f4GuardSourcePatterns()
                  "v2.85：GD32F4 官方 system 不配 FMC 等待（E23x 有 FMC_WS= 赋值）");
         QVERIFY2(!code.contains(QStringLiteral("FMC_WS_PFEN")),
                  "v2.85：GD32F4 FMC 无 PFEN 预取位宏");
-        QVERIFY2(code.contains(QStringLiteral("SCB->VTOR = 0x08000000u;")),
+        QVERIFY2(code.contains(QStringLiteral("SCB->VTOR = (uint32_t)&__MCUPACK_ACTIVE_BASE;")),
                  "v2.85：M4 有 VTOR");
         QVERIFY2(code.contains(QStringLiteral("DBG_CTL1 |= DBG_CTL1_WWDGT_HOLD | DBG_CTL1_FWDGT_HOLD")),
                  "v2.85：看门狗冻结在 DBG_CTL1（E23x 在 CTL0，冻结位分裂）");
@@ -2032,7 +2156,8 @@ void TestLayering::v285Gd32f4GuardSourcePatterns()
     {
         QFile f(repo + QStringLiteral("/src/domain/cm4_gd32f4_profile.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm4_gd32f4_profile.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("QStringLiteral(\"cm4-gd32f4\")")),
                  "v2.85：档案 id 须为 cm4-gd32f4");
         QVERIFY2(code.contains(QStringLiteral("GD32F4"), Qt::CaseInsensitive),
@@ -2050,7 +2175,8 @@ void TestLayering::v285Gd32f4GuardSourcePatterns()
     {
         QFile f(repo + QStringLiteral("/src/domain/cm4_gd32f4_uart.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm4_gd32f4_uart.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("USART_STAT0(%1) & USART_STAT0_TBE")),
                  "v2.85：状态寄存器 USART_STAT0（非 E23x 的 USART_STAT）");
         QVERIFY2(code.contains(QStringLiteral("USART_DATA(%1) = (uint8_t)ptr[i];")),
@@ -2070,7 +2196,8 @@ void TestLayering::v285Gd32f4GuardSourcePatterns()
     {
         QFile f(repo + QStringLiteral("/src/app/template_catalog.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 template_catalog.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("GD32F4"), Qt::CaseInsensitive),
                  "v2.85：FamilyTraits 须认 GD32F4");
         QVERIFY2(code.contains(QStringLiteral("GD32F407ZG")),
@@ -2079,7 +2206,8 @@ void TestLayering::v285Gd32f4GuardSourcePatterns()
     {
         QFile f(repo + QStringLiteral("/build.ps1"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 build.ps1");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("GigaDevice.GD32F4xx_DFP.3.5.0.pack")),
                  "v2.85：真编译门须用 DFP 3.5.0");
         QVERIFY2(code.contains(QStringLiteral("id = 'reg-gd32f4'")),
@@ -2104,7 +2232,8 @@ void TestLayering::v286ErrorCodesGuardSourcePatterns()
     {
         QFile f(repo + QStringLiteral("/src/domain/error_codes.h"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 domain/error_codes.h");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("inline QVector<ErrorEntry> allErrorEntries()")),
                  "v2.86：码表入口 allErrorEntries（header-only 同 D18/D22 先例）");
         QVERIFY2(code.contains(QStringLiteral("MCU-E001")),
@@ -2124,7 +2253,8 @@ void TestLayering::v286ErrorCodesGuardSourcePatterns()
     {
         QFile f(repo + QStringLiteral("/src/ide/menu_actions.cpp"));
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 menu_actions.cpp");
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("diagnostics/error_codes.txt")),
                  "v2.86：诊断包须恒导出 error_codes.txt");
         QVERIFY2(code.contains(QStringLiteral("McuPack::Domain::errorCodesDocument()")),
@@ -2361,7 +2491,8 @@ void TestLayering::v291ErrorCodesFlashSegment()
     const QString repo = repoRoot();
     QFile f(repo + QStringLiteral("/src/tools/debug_probe/main.cpp"));
     QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 tools/debug_probe/main.cpp");
-    const QString code = QString::fromUtf8(f.readAll());
+    const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
 
     // 码表本体：4 条新 ID 全在 domain/error_codes.h 内
     {
@@ -2470,7 +2601,8 @@ void TestLayering::c1InfraStringsI18n()
         QFile f(fi.absoluteFilePath());
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
                  qPrintable(QStringLiteral("读不到 %1").arg(fi.fileName())));
-        const QString code = QString::fromUtf8(f.readAll());
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QString stripped;
         stripped.reserve(code.size());
         for (const QString &line : code.split(QLatin1Char('\n'))) {

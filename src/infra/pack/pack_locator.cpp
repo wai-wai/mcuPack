@@ -19,14 +19,14 @@ namespace McuPack::Infra {
 QString PackEntry::displayName() const
 {
     if (!error.isEmpty())
-        return fileName + QStringLiteral("（") + error + QStringLiteral("）");
+        return Tr::tr("%1（%2）").arg(fileName, error);
     return Tr::tr("%1 %2（%3 器件）").arg(packName, version).arg(deviceCount);
 }
 
 QString PackEntry::summary() const
 {
     if (!error.isEmpty())
-        return QStringLiteral("%1：%2").arg(fileName, error);
+        return Tr::tr("%1：%2").arg(fileName, error);
     return Tr::tr("%1 %2  vendor=%3  器件=%4  %5%6")
         .arg(packName, version, vendor)
         .arg(deviceCount)

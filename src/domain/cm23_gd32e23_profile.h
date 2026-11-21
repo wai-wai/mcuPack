@@ -12,7 +12,7 @@
 //   * 内核 M23：core_cm23.h（CMSIS 5.9 独立头）、armv8-m.base、无 FPU 无 MPU
 //     无 TrustZone（pdsc Dfpu=0/Dmpu=0/Dtz=NO_TZ）；multilib thumb/v8-m.base/nofp；
 //   * M23 有 VTOR（core_cm23.h SCB_Type 有该字段，设备头 __VTOR_PRESENT=1）——
-//     SystemInit 写 SCB->VTOR = 0x08000000（与 Air001/G0 同口径）；
+//     SystemInit 写 SCB->VTOR = &__MCUPACK_ACTIVE_BASE（ld 锚点）；
 //   * startup 核心异常 16 项 = M0+ 布局（官方 startup_gd32e23x.s 实锤：
 //     HardFault 与 SVC 间 7 保留、SVC 后 2 保留）；
 //   * 时钟 72 MHz = HXTAL(8M) ×9（RCU_CFG0：PLLMF 5 位编码 = 倍频-2，

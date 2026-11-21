@@ -840,7 +840,10 @@ bool DebugServerSupervisor::start(const DebugServerPlan &plan)
             });
 
     m_process->start();
-    // 只等"进程起来了"，不等它 listen：listen 由输出驱动，超时由定时器兜
+    // R1：Windows 上 FailedToStart 的 errorOccurred 是 start() 内同步发的，
+    // 上面的错误槽可能已把 m_process 置空并 emit failed——先脱钩再等启动
+    if (!m_process)
+        return false;
     if (!m_process->waitForStarted(3000)) {
         finishFailure(Tr::tr("%1调试服务器没能启动")
                           .arg(Domain::errorTag(QStringLiteral("MCU-E033"))));
@@ -919,9 +922,9 @@ void DebugServerSupervisor::pumpOutput()
     // v2.69（评审 A4）：字节层攒到完整行再整行解码，别把跨块的 UTF-8 字符切坏。
     // 旧的 QString 层行缓冲先解码再切行，一个汉字被切成两半就永久变成 U+FFFD。
     m_outBytes += m_process->readAllStandardOutput();
-    // D40：无换行输出流（server 卡在某处持续吐进度点等）不能把尾巴攒到内存耗尽。
+    // D40 + R11：先切出完整行再对无换行尾巴做 8KB 帽——先帽后切会把一次突发里
+    // 已完整可处理的行整行丢掉，还可能把行劈成两半（切行会消费 buffer 里的整行）。
     constexpr qsizetype kMaxPendingOutputBytes = 8 * 1024;  // 与 v2.69 前 QString 版 8KB 帽同口径
-    capPendingOutputBytes(m_outBytes, kMaxPendingOutputBytes);
     for (const QByteArray &raw : splitCompleteByteLines(m_outBytes)) {
         const DecodedServerLine decoded = decodeServerLine(raw);
         appendLog(decoded.text);
@@ -932,6 +935,7 @@ void DebugServerSupervisor::pumpOutput()
         }
         handleReadyLine(decoded.text);
     }
+    capPendingOutputBytes(m_outBytes, kMaxPendingOutputBytes);
 }
 
 void DebugServerSupervisor::appendLog(const QString &line)

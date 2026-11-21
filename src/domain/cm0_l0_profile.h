@@ -26,7 +26,7 @@
 //   * 引脚实盘（pack 内 HAL AF 表 L082/L072 段）：USART1=PA9/PA10 AF4、
 //     USART2=PA2/PA3 AF4（G0/C0 是 AF1，F0 是 AF1）；
 //   * M0+ 有 VTOR（__VTOR_PRESENT=1、core_cm0plus.h 有该字段）——SystemInit 写
-//     SCB->VTOR = 0x08000000（与 Air001/G0/C0 同口径；F0 的 M0 无该字段不能写）。
+//     SCB->VTOR = &__MCUPACK_ACTIVE_BASE（ld 锚点；F0 的 M0 无该字段不能写）。
 // L0 只做 REG——pack 2.3.0 虽带 HAL 源但 LL/HAL 模板未扩，deviceSupportError 自动拒绝。
 
 #pragma once

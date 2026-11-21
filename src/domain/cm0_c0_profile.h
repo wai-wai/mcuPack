@@ -24,7 +24,7 @@
 //   * 引脚实盘（ST 官方 STM32C0316-DK STCubeGenerated main.c）：USART1 TX=PB6/RX=PB7
 //     **AF0**（不是 G0/F0 的 PA9/PA10 AF1！）、USART2 TX=PA2/RX=PA3 AF1；
 //   * M0+ 有 VTOR（__VTOR_PRESENT=1、core_cm0plus.h 有该字段）——SystemInit 写
-//     SCB->VTOR = 0x08000000（与 Air001/G0 同口径；F0 的 M0 无该字段不能写）。
+//     SCB->VTOR = &__MCUPACK_ACTIVE_BASE（ld 锚点；F0 的 M0 无该字段不能写）。
 // C0 只做 REG——pack 1.0.0 虽带 HAL 源（FW_C0 V1.0.0）但 LL/HAL 模板未扩，
 // deviceSupportError 自动拒绝。
 

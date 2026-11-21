@@ -173,7 +173,7 @@ QWidget *PathsTab::createWidget(QWidget *parent)
         QObject::connect(detect, &QToolButton::clicked, page, [this] {
             const QString found = EnvironmentSettings::guessToolsRoot();
             if (found.isEmpty()) {
-                m_report->setHtml(QStringLiteral(
+                m_report->setHtml(Tr::tr(
                     "<span style=\"color:#9a6700\">[警告]</span> 没探测到工具根："
                     "请手动选择包含 <b>sdk/gcc-*/bin/arm-none-eabi-gcc.exe</b> 的目录"));
                 return;

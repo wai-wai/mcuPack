@@ -112,7 +112,9 @@ void McuBreakpointArmer::onBreakpointsInserted(const QModelIndex &parent, int fi
         // 为 context，会话结束自动取消，不会悬空。
         QPointer<Debugger::Internal::DebuggerEngine> guard = m_engine;
         QTimer::singleShot(500, guard.data(), [guard] {
-            if (guard)
+            // R7：500ms 窗口内用户可能自己下了暂停/停在了别处——目标已停时再
+            // continue 会把刚武装好的断点当场放跑。
+            if (guard && guard->state() == Debugger::InferiorRunOk)
                 guard->handleExecContinue();
         });
     }

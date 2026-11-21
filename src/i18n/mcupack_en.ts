@@ -1,5 +1,4 @@
 <?xml version='1.0' encoding='utf-8'?>
-<!DOCTYPE TS>
 <TS version="2.1" language="en_US">
     <context>
         <name>QtC::McuPack</name>
@@ -766,7 +765,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ui/wizard/pack_device_page.cpp" line="171" />
+            <location filename="../ui/wizard/pack_device_page.cpp" line="178" />
             <source>%1（%2 款）</source>
             <translation>%1 (%2 devices)</translation>
         </message>
@@ -870,7 +869,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="162" />
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="165" />
             <source>探测全失败</source>
             <translation>Probe detection failed</translation>
         </message>
@@ -878,7 +877,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="162" />
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="165" />
             <source>探测通过</source>
             <translation>Probe detection passed</translation>
         </message>
@@ -886,7 +885,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="173" />
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="189" />
             <source>[envFixes] ninja 不存在或为空：%1</source>
             <translation>[envFixes] ninja missing or empty: %1</translation>
         </message>
@@ -894,7 +893,6 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="175" />
             <source>[envFixes] 写入 kit 环境改动 %1 条</source>
             <translation>[envFixes] wrote %1 kit environment changes</translation>
         </message>
@@ -902,7 +900,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="221" />
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="237" />
             <source>[presets] 打不开 CMakePresets.json，跳过接管</source>
             <translation>[presets] cannot open CMakePresets.json, skipping adoption</translation>
         </message>
@@ -910,7 +908,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="227" />
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="243" />
             <source>[presets] CMakePresets.json 里没有 configurePresets</source>
             <translation>[presets] no configurePresets in CMakePresets.json</translation>
         </message>
@@ -918,7 +916,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="230" />
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="246" />
             <source>[presets] 发现 %1 个 preset，准备重建构建配置</source>
             <translation>[presets] found %1 presets, rebuilding build configurations</translation>
         </message>
@@ -926,7 +924,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="251" />
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="267" />
             <source>[presets] 移除旧接管构建配置 %1</source>
             <translation>[presets] removed stale adopted build configuration %1</translation>
         </message>
@@ -934,7 +932,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="312" />
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="328" />
             <source>[presets] 接管 %1 → %2（初始参数 %3 条，环境改动 %4 条，构建步骤 %5 个）</source>
             <translation>[presets] adopted %1 → %2 (%3 initial params, %4 env changes, %5 build steps)</translation>
         </message>
@@ -942,7 +940,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="342" />
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="358" />
             <source>[kit] Debugger aspect 修到 %1</source>
             <translation>[kit] debugger aspect healed to %1</translation>
         </message>
@@ -950,7 +948,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="362" />
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="378" />
             <source>[kit] 复用已有 kit：%1</source>
             <translation>[kit] reusing existing kit: %1</translation>
         </message>
@@ -958,7 +956,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="371" />
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="387" />
             <source>[kit] 新建 kit 失败：cc 存在=%1 cmake='%2'</source>
             <translation>[kit] failed to create kit: cc exists=%1 cmake='%2'</translation>
         </message>
@@ -966,7 +964,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="381" />
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="397" />
             <source>[kit] 工具链注册被拒（rejected list），新建 kit 失败</source>
             <translation>[kit] toolchain registration rejected (rejected list); kit creation failed</translation>
         </message>
@@ -974,7 +972,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="406" />
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="422" />
             <source>[kit] registerKit 异常：%1</source>
             <translation>[kit] registerKit exception: %1</translation>
         </message>
@@ -982,7 +980,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="409" />
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="425" />
             <source>[kit] registerKit 未知异常</source>
             <translation>[kit] registerKit unknown exception</translation>
         </message>
@@ -990,7 +988,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="412" />
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="428" />
             <source>[kit] 新建 kit 成功：%1</source>
             <translation>[kit] kit created: %1</translation>
         </message>
@@ -998,7 +996,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="432" />
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="448" />
             <source>[attach] 活动 RC 已钉到 McuPack.RunConfig</source>
             <translation>[attach] active run configuration pinned to McuPack.RunConfig</translation>
         </message>
@@ -1006,7 +1004,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="465" />
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="481" />
             <source>[attach] 工程解析中，延后接管</source>
             <translation>[attach] project still parsing, adoption deferred</translation>
         </message>
@@ -1014,7 +1012,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="476" />
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="492" />
             <source>[attach] 工程已打开，target=%1，开始接管构建配置</source>
             <translation>[attach] project open, target=%1, adopting build configurations</translation>
         </message>
@@ -1022,7 +1020,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="477" />
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="493" />
             <source>&lt;空&gt;</source>
             <translation>&lt;empty&gt;</translation>
         </message>
@@ -1030,7 +1028,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="481" />
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="497" />
             <source>[attach] 接管完成，耗时 %1 ms</source>
             <translation>[attach] adoption finished in %1 ms</translation>
         </message>
@@ -1038,7 +1036,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="540" />
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="556" />
             <source>[openFix] 活动 BC 无构建步骤，重新接管修复</source>
             <translation>[openFix] active build configuration has no build steps, re-adopting to repair</translation>
         </message>
@@ -1588,7 +1586,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="845" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="848" />
             <source>%1调试服务器没能启动</source>
             <translation>%1Debug server did not start</translation>
         </message>
@@ -1596,7 +1594,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="856" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="859" />
             <source>%1调试服务器 %2 ms 内没有报 listening 端口</source>
             <translation>%1Debug server reported no listening port within %2 ms</translation>
         </message>
@@ -2212,7 +2210,6 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/pack/pack_archive.cpp" line="275" />
             <source>读取失败：%1</source>
             <translation>Read failed: %1</translation>
         </message>
@@ -2220,7 +2217,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/pack/pack_archive.cpp" line="280" />
+            <location filename="../infra/pack/pack_archive.cpp" line="283" />
             <source>写文件失败：%1（%2）</source>
             <translation>Failed to write the file: %1 (%2)</translation>
         </message>
@@ -2228,7 +2225,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/pack/pack_archive.cpp" line="282" />
+            <location filename="../infra/pack/pack_archive.cpp" line="285" />
             <source>写入不完整：%1</source>
             <translation>Write incomplete: %1</translation>
         </message>
@@ -2774,7 +2771,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="930" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="933" />
             <source>[log] 调试服务器输出不是 UTF-8，本会话按本地代码页解码</source>
             <translation>[log] Debug server output is not UTF-8; decoding with the local code page for this session</translation>
         </message>
@@ -2817,6 +2814,54 @@ Review before sending (sensitive settings are redacted).</translation>
             <location filename="../infra/toolchain_probe.cpp" line="140" />
             <source>无 objcopy：生成不了 .hex/.bin</source>
             <translation>no objcopy: cannot generate .hex/.bin</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../ui/settings_page/settings_tabs.cpp" line="176" />
+            <source>&lt;span style="color:#9a6700"&gt;[警告]&lt;/span&gt; 没探测到工具根：请手动选择包含 &lt;b&gt;sdk/gcc-*/bin/arm-none-eabi-gcc.exe&lt;/b&gt; 的目录</source>
+            <translation>&lt;span style="color:#9a6700"&gt;[warning]&lt;/span&gt; No tools root detected: manually select the directory containing &lt;b&gt;sdk/gcc-*/bin/arm-none-eabi-gcc.exe&lt;/b&gt;</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../ide/kit_setup/mcu_kit_setup.cpp" line="191" />
+            <source>[envFixes] 合并后 kit 环境改动 %1 条</source>
+            <translation>[envFixes] merged kit environment changes: %1 item(s)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../infra/fs/file_writer.cpp" line="140" />
+            <source>；</source>
+            <translation>; </translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../infra/pack/pack_archive.cpp" line="35" />
+            <source>%1：%2</source>
+            <translation>%1: %2</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../infra/pack/pack_locator.cpp" line="22" />
+            <source>%1（%2）</source>
+            <translation>%1 (%2)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../infra/probe/probe_detector.cpp" line="331" />
+            <source>（%1）</source>
+            <translation> (%1)</translation>
         </message>
     </context>
     <context>
@@ -4606,7 +4651,7 @@ Next: rebuild the project (boot / app_a / app_b targets) and reflash all three; 
     <context>
         <name>McuPack::Ui::PackDevicePage</name>
         <message>
-            <location filename="../ui/wizard/pack_device_page.cpp" line="110" />
+            <location filename="../ui/wizard/pack_device_page.cpp" line="115" />
             <source>正在扫描 %1 个目录…</source>
             <translation>Scanning %1 directories…</translation>
         </message>
@@ -4614,7 +4659,7 @@ Next: rebuild the project (boot / app_a / app_b targets) and reflash all three; 
     <context>
         <name>McuPack::Ui::PackDevicePage</name>
         <message>
-            <location filename="../ui/wizard/pack_device_page.cpp" line="129" />
+            <location filename="../ui/wizard/pack_device_page.cpp" line="134" />
             <source>扫到 %1 个 .pack，但没有一个能解析出器件。</source>
             <translation>Found %1 .pack files, but none yielded devices.</translation>
         </message>
@@ -4622,7 +4667,7 @@ Next: rebuild the project (boot / app_a / app_b targets) and reflash all three; 
     <context>
         <name>McuPack::Ui::PackDevicePage</name>
         <message>
-            <location filename="../ui/wizard/pack_device_page.cpp" line="140" />
+            <location filename="../ui/wizard/pack_device_page.cpp" line="146" />
             <source>正在解析 %1 个芯片包…</source>
             <translation>Parsing %1 chip packs…</translation>
         </message>
@@ -4630,7 +4675,7 @@ Next: rebuild the project (boot / app_a / app_b targets) and reflash all three; 
     <context>
         <name>McuPack::Ui::PackDevicePage</name>
         <message>
-            <location filename="../ui/wizard/pack_device_page.cpp" line="154" />
+            <location filename="../ui/wizard/pack_device_page.cpp" line="160" />
             <source>已过滤非芯片包：%1</source>
             <translation>Filtered out non-chip packs: %1</translation>
         </message>
@@ -4638,7 +4683,7 @@ Next: rebuild the project (boot / app_a / app_b targets) and reflash all three; 
     <context>
         <name>McuPack::Ui::PackDevicePage</name>
         <message>
-            <location filename="../ui/wizard/pack_device_page.cpp" line="154" />
+            <location filename="../ui/wizard/pack_device_page.cpp" line="160" />
             <source>、</source>
             <translation>, </translation>
         </message>
@@ -4646,7 +4691,7 @@ Next: rebuild the project (boot / app_a / app_b targets) and reflash all three; 
     <context>
         <name>McuPack::Ui::PackDevicePage</name>
         <message>
-            <location filename="../ui/wizard/pack_device_page.cpp" line="156" />
+            <location filename="../ui/wizard/pack_device_page.cpp" line="162" />
             <source>%1 个包解析失败</source>
             <translation>%1 packs failed to parse</translation>
         </message>
@@ -4654,7 +4699,7 @@ Next: rebuild the project (boot / app_a / app_b targets) and reflash all three; 
     <context>
         <name>McuPack::Ui::PackDevicePage</name>
         <message>
-            <location filename="../ui/wizard/pack_device_page.cpp" line="157" />
+            <location filename="../ui/wizard/pack_device_page.cpp" line="163" />
             <source>扫到 %1 个芯片包，聚合为 %2 系列 / %3 款器件。%4</source>
             <translation>Found %1 chip packs, aggregated into %2 series / %3 devices. %4</translation>
         </message>
@@ -4662,7 +4707,7 @@ Next: rebuild the project (boot / app_a / app_b targets) and reflash all three; 
     <context>
         <name>McuPack::Ui::PackDevicePage</name>
         <message>
-            <location filename="../ui/wizard/pack_device_page.cpp" line="161" />
+            <location filename="../ui/wizard/pack_device_page.cpp" line="167" />
             <source>；</source>
             <translation>; </translation>
         </message>
@@ -4670,7 +4715,7 @@ Next: rebuild the project (boot / app_a / app_b targets) and reflash all three; 
     <context>
         <name>McuPack::Ui::PackDevicePage</name>
         <message>
-            <location filename="../ui/wizard/pack_device_page.cpp" line="178" />
+            <location filename="../ui/wizard/pack_device_page.cpp" line="185" />
             <source>没有可用的芯片包：见上方过滤/失败说明。</source>
             <translation>No usable chip packs: see the filter/failure notes above.</translation>
         </message>
@@ -4678,7 +4723,7 @@ Next: rebuild the project (boot / app_a / app_b targets) and reflash all three; 
     <context>
         <name>McuPack::Ui::PackDevicePage</name>
         <message>
-            <location filename="../ui/wizard/pack_device_page.cpp" line="213" />
+            <location filename="../ui/wizard/pack_device_page.cpp" line="220" />
             <source>订购型号：%1</source>
             <translation>Order code: %1</translation>
         </message>
@@ -4686,7 +4731,7 @@ Next: rebuild the project (boot / app_a / app_b targets) and reflash all three; 
     <context>
         <name>McuPack::Ui::PackDevicePage</name>
         <message>
-            <location filename="../ui/wizard/pack_device_page.cpp" line="247" />
+            <location filename="../ui/wizard/pack_device_page.cpp" line="254" />
             <source>当前系列无匹配，已跨系列搜索（可输入厂家名如 stm32 / apm32）</source>
             <translation>No match in the current series; searched across series (enter a vendor name like stm32 / apm32)</translation>
         </message>
@@ -4694,7 +4739,7 @@ Next: rebuild the project (boot / app_a / app_b targets) and reflash all three; 
     <context>
         <name>McuPack::Ui::PackDevicePage</name>
         <message>
-            <location filename="../ui/wizard/pack_device_page.cpp" line="253" />
+            <location filename="../ui/wizard/pack_device_page.cpp" line="260" />
             <source>没有匹配的器件：%1</source>
             <translation>No matching devices: %1</translation>
         </message>
@@ -4702,7 +4747,7 @@ Next: rebuild the project (boot / app_a / app_b targets) and reflash all three; 
     <context>
         <name>McuPack::Ui::PackDevicePage</name>
         <message>
-            <location filename="../ui/wizard/pack_device_page.cpp" line="285" />
+            <location filename="../ui/wizard/pack_device_page.cpp" line="292" />
             <source>来源：%1 %2</source>
             <translation>Source: %1 %2</translation>
         </message>
@@ -4710,7 +4755,7 @@ Next: rebuild the project (boot / app_a / app_b targets) and reflash all three; 
     <context>
         <name>McuPack::Ui::PackDevicePage</name>
         <message>
-            <location filename="../ui/wizard/pack_device_page.cpp" line="291" />
+            <location filename="../ui/wizard/pack_device_page.cpp" line="298" />
             <source>%1（按系列档案 %2）</source>
             <translation>%1 (per series profile %2)</translation>
         </message>
@@ -4718,7 +4763,7 @@ Next: rebuild the project (boot / app_a / app_b targets) and reflash all three; 
     <context>
         <name>McuPack::Ui::PackDevicePage</name>
         <message>
-            <location filename="../ui/wizard/pack_device_page.cpp" line="293" />
+            <location filename="../ui/wizard/pack_device_page.cpp" line="300" />
             <source>(pack 未写，默认 cortex-m3)</source>
             <translation>(pack missing; default cortex-m3)</translation>
         </message>
@@ -4726,7 +4771,7 @@ Next: rebuild the project (boot / app_a / app_b targets) and reflash all three; 
     <context>
         <name>McuPack::Ui::PackDevicePage</name>
         <message>
-            <location filename="../ui/wizard/pack_device_page.cpp" line="295" />
+            <location filename="../ui/wizard/pack_device_page.cpp" line="302" />
             <source>内核：%1</source>
             <translation>Core: %1</translation>
         </message>
@@ -4734,7 +4779,7 @@ Next: rebuild the project (boot / app_a / app_b targets) and reflash all three; 
     <context>
         <name>McuPack::Ui::PackDevicePage</name>
         <message>
-            <location filename="../ui/wizard/pack_device_page.cpp" line="296" />
+            <location filename="../ui/wizard/pack_device_page.cpp" line="303" />
             <source>Flash：%1 KB @ 0x%2</source>
             <translation>Flash: %1 KB @ 0x%2</translation>
         </message>
@@ -4742,7 +4787,7 @@ Next: rebuild the project (boot / app_a / app_b targets) and reflash all three; 
     <context>
         <name>McuPack::Ui::PackDevicePage</name>
         <message>
-            <location filename="../ui/wizard/pack_device_page.cpp" line="298" />
+            <location filename="../ui/wizard/pack_device_page.cpp" line="305" />
             <source>RAM：%1 KB</source>
             <translation>RAM: %1 KB</translation>
         </message>
@@ -4750,7 +4795,7 @@ Next: rebuild the project (boot / app_a / app_b targets) and reflash all three; 
     <context>
         <name>McuPack::Ui::PackDevicePage</name>
         <message>
-            <location filename="../ui/wizard/pack_device_page.cpp" line="299" />
+            <location filename="../ui/wizard/pack_device_page.cpp" line="306" />
             <source>编译宏：%1</source>
             <translation>Compile defines: %1</translation>
         </message>
@@ -4758,7 +4803,7 @@ Next: rebuild the project (boot / app_a / app_b targets) and reflash all three; 
     <context>
         <name>McuPack::Ui::PackDevicePage</name>
         <message>
-            <location filename="../ui/wizard/pack_device_page.cpp" line="300" />
+            <location filename="../ui/wizard/pack_device_page.cpp" line="307" />
             <source>core 头：%1</source>
             <translation>Core headers: %1</translation>
         </message>
@@ -4766,7 +4811,7 @@ Next: rebuild the project (boot / app_a / app_b targets) and reflash all three; 
     <context>
         <name>McuPack::Ui::PackDevicePage</name>
         <message>
-            <location filename="../ui/wizard/pack_device_page.cpp" line="301" />
+            <location filename="../ui/wizard/pack_device_page.cpp" line="308" />
             <source>SVD：%1</source>
             <translation>SVD: %1</translation>
         </message>
@@ -4774,7 +4819,7 @@ Next: rebuild the project (boot / app_a / app_b targets) and reflash all three; 
     <context>
         <name>McuPack::Ui::PackDevicePage</name>
         <message>
-            <location filename="../ui/wizard/pack_device_page.cpp" line="301" />
+            <location filename="../ui/wizard/pack_device_page.cpp" line="308" />
             <source>(无)</source>
             <translation>(none)</translation>
         </message>
@@ -4782,7 +4827,7 @@ Next: rebuild the project (boot / app_a / app_b targets) and reflash all three; 
     <context>
         <name>McuPack::Ui::PackDevicePage</name>
         <message>
-            <location filename="../ui/wizard/pack_device_page.cpp" line="302" />
+            <location filename="../ui/wizard/pack_device_page.cpp" line="309" />
             <source>Flash 算法：%1 个</source>
             <translation>Flash algorithms: %1</translation>
         </message>
@@ -5547,6 +5592,16 @@ Shrink a partition first, then click "Add Partition"; for a param partition you 
             <location filename="../ui/wizard/partition_page.cpp" line="1175" />
             <source>🟢 %1 个分区共 %2 KB / 代码区 %3 KB；启动镜像 %4。生成时链接脚本按分区改写，并额外产出 src/partitions.h。</source>
             <translation>🟢 %1 partitions totaling %2 KB / code region %3 KB; boot image %4. The linker script is rewritten per partition and src/partitions.h is generated.</translation>
+        </message>
+    </context>
+    <context>
+        <name>McuPack::Ui::PartitionPage</name>
+        <message>
+            <location filename="../ui/wizard/partition_page.cpp" line="1185" />
+            <source>
+⚠ 分区 %1 载入时大小不足整 KB，已按 KB 取整显示——保存将缩界。</source>
+            <translation>
+⚠ Partition %1 loaded with a size under 1 KB and was rounded up for display; saving will shrink boundaries.</translation>
         </message>
     </context>
     <context>

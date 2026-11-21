@@ -107,6 +107,11 @@ PackDevicePage::~PackDevicePage()
 
 void PackDevicePage::startScan()
 {
+    // R8：商店装完 pack 触发的重扫可能与首次扫描重叠（上轮 m_task 还没
+    // finished 就再 new 一个会把指针覆盖、旧线程失控）。扫完再开商店即可。
+    if (m_task || m_catalogTask)
+        return;
+    m_storeBtn->setEnabled(false);
     m_status->setText(tr("正在扫描 %1 个目录…").arg(m_roots.size()));
     m_seriesCombo->setEnabled(false);
 
@@ -127,6 +132,7 @@ void PackDevicePage::startScan()
             // v2.89 M28：pack 全解析失败挂 MCU-E003
             m_status->setText(Domain::errorTag(QStringLiteral("MCU-E003"))
                               + tr("扫到 %1 个 .pack，但没有一个能解析出器件。").arg(m_packs.size()));
+            m_storeBtn->setEnabled(true);
             refreshState();
             return;
         }
@@ -159,6 +165,7 @@ void PackDevicePage::startCatalog(const QStringList &packPaths)
                               .arg(m_catalog.series.size())
                               .arg(m_catalog.deviceCount())
                               .arg(notes.isEmpty() ? QString() : notes.join(tr("；"))));
+        m_storeBtn->setEnabled(true);
     });
     m_catalogTask->start();
 }

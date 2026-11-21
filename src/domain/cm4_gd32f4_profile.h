@@ -9,7 +9,7 @@
 // 与 GD32E23x 同 API 体系但内核/时钟/外设差异大，离线真编译验证（tools/gd32f4_exp，
 // 三源 0 警告 + 1408B hard-float ELF，-mcpu=cortex-m4 -mfpu=fpv4-sp-d16）：
 //   * 内核 M4F：core_cm4.h、armv7e-m + FPv4-SP FPU、multilib thumb/v7e-m+fp/hard、
-//     hard-float ABI（与 ST F4 档案同档）；有 VTOR（写 0x08000000）；
+//     hard-float ABI（与 ST F4 档案同档）；有 VTOR（写 &__MCUPACK_ACTIVE_BASE，ld 锚点）；
 //   * startup 核心异常 16 项 = v7-M 布局（同 F4/F7），设备向量 GD32F407 82 项；
 //   * 时钟 200 MHz = HXTAL 25 MHz / PSC25 × N400 / P2 —— 独立 RCU_PLL 寄存器
 //     （F4 家族式：PSC 低 6 位直写、N<<6、P 写 (P>>1)-1<<16、Q<<24、PLLSEL@22），

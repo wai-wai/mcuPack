@@ -156,14 +156,30 @@ void applyBuildEnvFixes(Kit *kit, const QString &ninjaExe)
 {
     if (!kit)
         return;
-    Utils::EnvironmentChanges changes;
+    // R6：在 kit 已有环境改动之上合并，而不是整体替换——整体替换会把用户在
+    // Projects → Build → Environment 里自己加的条目清掉。TEMP/TMP/TMPDIR 同名键
+    // 以我们的为准（M62 修复必须生效）；PATH 只前插不覆盖用户条目。
+    Utils::EnvironmentChanges changes = EnvironmentKitAspect::buildEnvChanges(kit);
     const QString tmp = writableTempDir();
     SetupLog::write(QStringLiteral("[envFixes] tempDir='%1' (%2)").arg(
         tmp, tmp.isEmpty() ? Tr::tr("探测全失败") : Tr::tr("探测通过")));
     if (!tmp.isEmpty()) {
-        changes.appendUserItem({QStringLiteral("TEMP"), tmp});
-        changes.appendUserItem({QStringLiteral("TMP"), tmp});
-        changes.appendUserItem({QStringLiteral("TMPDIR"), tmp});
+        const Utils::EnvironmentItems tempItems = {
+            Utils::EnvironmentItem(QStringLiteral("TEMP"), tmp),
+            Utils::EnvironmentItem(QStringLiteral("TMP"), tmp),
+            Utils::EnvironmentItem(QStringLiteral("TMPDIR"), tmp),
+        };
+        const Utils::EnvironmentItems existing = changes.itemsFromUser();
+        for (int i = existing.size() - 1; i >= 0; --i) {
+            if (std::any_of(tempItems.cbegin(), tempItems.cend(),
+                            [key = existing.at(i).name](const Utils::EnvironmentItem &it) {
+                                return it.name == key;
+                            })) {
+                changes.removeUserItemAt(i);
+            }
+        }
+        for (const auto &item : tempItems)
+            changes.appendUserItem(item);
     }
     if (!ninjaExe.isEmpty() && QFileInfo::exists(ninjaExe)) {
         changes.appendUserItem(Utils::EnvironmentItem(
@@ -172,7 +188,7 @@ void applyBuildEnvFixes(Kit *kit, const QString &ninjaExe)
     } else {
         SetupLog::write(Tr::tr("[envFixes] ninja 不存在或为空：%1").arg(ninjaExe));
     }
-    SetupLog::write(Tr::tr("[envFixes] 写入 kit 环境改动 %1 条")
+    SetupLog::write(Tr::tr("[envFixes] 合并后 kit 环境改动 %1 条")
                         .arg(changes.itemsFromUser().size()));
     EnvironmentKitAspect::setBuildEnvChanges(kit, changes);
 }

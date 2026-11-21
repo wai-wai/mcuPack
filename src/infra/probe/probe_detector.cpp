@@ -328,7 +328,7 @@ QString ProbeScanResult::summary() const
     else
         s = Tr::tr("%1: %2 个探针").arg(k).arg(probes.size());
     if (!toolNote.isEmpty())
-        s += QStringLiteral("（%1）").arg(toolNote);
+        s += Tr::tr("（%1）").arg(toolNote);
     return s;
 }
 

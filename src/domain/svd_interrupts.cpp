@@ -34,7 +34,9 @@ QVector<InterruptEntry> SvdInterrupts::parse(const QByteArray &svd, QString *err
             else if (depthInInterrupt > 0 && n == QLatin1String("value")) {
                 bool ok = false;
                 pendingNumber = xml.readElementText().trimmed().toInt(&ok);
-                if (!ok)
+                // 与 header_irqs.cpp 同口径：超出合理范围的中断号不采信，
+                // 否则 vectorNames 会被一条记录撑到巨大 resize
+                if (!ok || pendingNumber >= 1024)
                     pendingNumber = -1;
             }
         } else if (xml.isEndElement() && xml.name() == QLatin1String("interrupt")) {
@@ -81,7 +83,7 @@ QVector<QString> SvdInterrupts::vectorNames(const QVector<InterruptEntry> &entri
 {
     QVector<QString> names;
     for (const auto &e : entries) {
-        if (e.number < 0)
+        if (e.number < 0 || e.number >= 1024)
             continue;
         if (e.number >= names.size())
             names.resize(e.number + 1);

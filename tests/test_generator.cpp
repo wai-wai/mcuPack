@@ -1662,7 +1662,8 @@ void GeneratorTests::updateDebugRewritesOnlyDebugSection()
     const QString jsonPath = tmp.path() + QStringLiteral("/mcupack/mcu_project.json");
     const App::McuProject before = App::McuProject::read(jsonPath);
     QVERIFY2(before.valid, qPrintable(before.error));
-    QVERIFY(before.debug.flashVerify == false || before.debug.flashVerify == true);
+    // R13：req 未显式设置，flashVerify 走默认 true——生成落盘后再读回应一致
+    QVERIFY(before.debug.flashVerify == true);
 
     App::McuProjectDebug next = before.debug;
     next.backend = QStringLiteral("openocd");

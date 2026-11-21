@@ -477,6 +477,24 @@
 - tests/构建：test_layering C1 正则盲区（`")` 结尾才匹配漏链式 .arg 与跨行、只扫 infra 一级子目录、剥注释不处理字符字面量）；build.ps1 真编译资产缺失静默降级无「最少跑过一套」兜底、-NoCompile/-NoSim CI 无防呆、%TEMP% 临时目录累积；i18n_update.py lupdate 路径硬编码、变体拒绝时磁盘留脏态、location 逐轮丢失。
 - partitions.cpp activeImage 匹配大小写敏感（与查重/保留名 CaseInsensitive 口径不一致，报错让人摸不着头脑）；pdsc_reader toNumber base 0 八进制陷阱；DeviceIndex::find 返回内部指针值语义悬空契约；rt_table 非 Latin1 静默 '?'（建议 decode 侧钉行为测试）；toolchain_profile JSON 值类型不对静默空串。
 
+### R 清单处置（v2.93 修复轮，2026-11-21 全部关闭）
+R1-R14 十四条全部修复并验证：
+- **R1**：start() 后补 `if (!m_process) return false;`，同步 FailedToStart 崩溃路径关闭。
+- **R2**：install_pack 落库前对 vendor/pack/version 过白名单正则 `^[A-Za-z0-9][A-Za-z0-9_. +()-]{0,63}$`（分隔符/冒号/反斜杠不在集合内，".." 天然拒绝）。
+- **R3**：svd_interrupts 解析时 `pendingNumber >= 1024` 拒收（与 header_irqs.cpp 同口径）+ vectorNames 双守卫，OOM 路径关闭。
+- **R4**：8 档案（c0/g0/l0/gd32e23/h5/l5/u5/gd32f4）VTOR 从硬编码 `0x08000000u` 统一到 `(uint32_t)&__MCUPACK_ACTIVE_BASE`（ld 脚本两条路径均无条件定义该符号，已核实），11 处档案头文档注释同步更新；口径分裂关闭。14 处测试断言同步改锚。
+- **R5**：15 档案 SystemCoreClockUpdate 全部尊重 g_mcupack_clock_failed——降级时报告复位默认源频率（每档案各自口径：F1/F0/E23=8M、G0/F2/F4/F7/GD32F4=16M、C0=48M、L0=2097152、L5/U5=4M、H5/H7=64M），标志声明提前到函数前；!reachable 档案仍报常量（时钟确实永远 HSI）。
+- **R6**：applyBuildEnvFixes 改为读 `EnvironmentKitAspect::buildEnvChanges(kit)` 合并——TEMP/TMP/TMPDIR 同名键以我们的为准，PATH 只前插不覆盖用户条目；用户自加项不再被清。
+- **R7**：armer 500ms 回调加 `guard->state() == InferiorRunOk` 复核，窗口内用户手动暂停不再被 continue 放跑断点。
+- **R8**：pack_device_page startScan 加 `m_task || m_catalogTask` 重入守卫 + 扫描期间禁用 m_storeBtn、收尾恢复；商店重扫与首扫重叠路径关闭。
+- **R9**：10 处漏网串转 tr（partition_page/settings_tabs 成员 tr；infra 8 处 Tr::tr，含 join 分隔符与（%1）包裹），i18n 管线重跑后 805 条 0 unfinished。
+- **R10**：extractEntry 改判 `m_error` 而非空数据（read() 失败一律走 m_error、D77 空文件成功路径显式清错，先 clear 再读防陈旧），0 字节条目正常解包。
+- **R11**：pumpOutput 先切行后 cap——cap 只作用无换行残尾，突发块里的完整行不再被整行丢弃。
+- **R12**：i18n_update.py 主循环跳过 vanished（type not in (unfinished, vanished)），死串不再复活；回退池只救活串的行为不变。
+- **R13**：永真断言改 `QVERIFY(before.debug.flashVerify == true)`（req 默认 true 落盘再读回，真正可红）。
+- **R14**：4 处守卫改锚代码语句；test_layering 126 处源码读取统一 CRLF→LF 归一（多行锚在 CRLF 源上否则必失败，教训：contains 多行锚必须归一行尾）。
+验证：Ninja 全量编译过 + ctest 24/24（手动跑挂 probedetector 系缺 MCUPACK_REPO env，非回归）+ 真编译门禁/host_sim 过（SIM clockFailed=0）；部署 McuPack.dll + mcupack_debug.exe 到 IDE（qtcreator 未运行时复制）。R-P2 仍开放待后续顺路批次。
+
 ### 本轮核过无问题的关键面
 domain 溢出安全/RT 真值表/分区校验、infra zip 三层防护闭合与 zip-slip 大小写无绕过、file_writer 回滚状态机、aria2 cancel 跨线程、诊断包 D75 白名单、winpid 回收链、ide 环境注入不污染进程级、Debugger 私有符号编译期依赖失败模式安全、rowsInserted 无递归、ui 对话框栈与 worker 析构纪律、24 add_test 一一对应、错误码表 22 条硬钉。
 

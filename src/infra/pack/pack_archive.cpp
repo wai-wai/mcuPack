@@ -32,7 +32,7 @@ PackArchive::PackArchive(const QString &packPath, const Limits &limits)
     // M40：条目数与声明的解压总量在打开时就判，别等到解析器逐条读到一半才发现
     QString why;
     if (!checkCatalog(filePaths(), &why)) {
-        m_error = QStringLiteral("%1：%2").arg(packPath, why);
+        m_error = Tr::tr("%1：%2").arg(packPath, why);
         m_zip.reset();
     }
 }
@@ -270,9 +270,12 @@ bool PackArchive::extractEntry(const QString &entry, const QString &destDir, QSt
     if (!cleaned.startsWith(targetRoot.absolutePath() + QLatin1Char('/')))
         return fail(Tr::tr("目标路径越界：%1").arg(cleaned));
 
+    // R10：read() 失败一律走 m_error（D77 空文件成功路径会显式清掉），
+    // 判空数据会把合法的 0 字节条目（占位符 .gitkeep / 空配置）误判成失败。
+    m_error.clear();
     const QByteArray data = read(entry);
-    if (data.isEmpty())
-        return fail(m_error.isEmpty() ? Tr::tr("读取失败：%1").arg(entry) : m_error);
+    if (!m_error.isEmpty())
+        return fail(m_error);
 
     QFile out(cleaned);
     QDir().mkpath(QFileInfo(cleaned).absolutePath());

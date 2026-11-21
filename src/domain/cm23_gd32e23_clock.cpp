@@ -18,7 +18,7 @@
 //   * FLASH 等待：FMC_WS WSCNT 3 位@0..2（72M=2）+ PFEN@4 预取（寄存器名
 //     FMC_WS，非 ST 的 FLASH_ACR）；
 //   * M23 有 VTOR（core_cm23.h SCB_Type 有该字段）——SystemInit 写 SCB->VTOR =
-//     0x08000000（与 Air001/G0 同口径）；
+//     &__MCUPACK_ACTIVE_BASE（ld 锚点）；
 //   * 调试外设宏叫 DBG_CTL0（无结构体），位宏带下划线 DBG_CTL0_WWDGT_HOLD；
 //   * 软复位工况按官方 SystemInit：SCSS=PLL 时先降速再切回 IRC8M、关 PLL/HXTAL、
 //     清 CFG0——复位后从确定态重配时钟。
@@ -53,11 +53,14 @@ QString CM23Gd32e23Profile::systemClockSource(const QString &deviceHeader, quint
     out << QString();
     out << QStringLiteral("uint32_t SystemCoreClock = 8000000u;   /* 复位默认 IRC8M 8 MHz */");
     out << QString();
+    // M65：VTOR 锚点由 ld 提供（__MCUPACK_ACTIVE_BASE）。单镜像 = FLASH_BASE；
+    // 分区工程的 APP 链接在非零地址，向量表必须指到自己的基址。
+    out << QStringLiteral("extern uint32_t __MCUPACK_ACTIVE_BASE; /* 链接脚本符号，非变量 */");
+    out << QString();
     out << QStringLiteral("void SystemInit(void)");
     out << QStringLiteral("{");
-    out << QStringLiteral("    /* M23 有 VTOR（core_cm23.h 该字段存在；F0 的 M0 没有）：");
-    out << QStringLiteral("       单镜像钉到 FLASH 基址，与 Air001/G0（__VTOR_PRESENT=1）同口径。 */");
-    out << QStringLiteral("    SCB->VTOR = 0x08000000u;");
+    out << QStringLiteral("    /* M23 有 VTOR（core_cm23.h 该字段存在；F0 的 M0 没有）：分区 APP 也正确 */");
+    out << QStringLiteral("    SCB->VTOR = (uint32_t)&__MCUPACK_ACTIVE_BASE;");
     out << QString();
     out << QStringLiteral("    /* 软复位工况（官方 SystemInit）：上个镜像已把系统跑在 PLL 上时，");
     out << QStringLiteral("       先降速再切回 IRC8M，从确定态重配时钟。 */");
@@ -75,13 +78,19 @@ QString CM23Gd32e23Profile::systemClockSource(const QString &deviceHeader, quint
     out << QStringLiteral("    DBG_CTL0 |= DBG_CTL0_WWDGT_HOLD | DBG_CTL0_FWDGT_HOLD;");
     out << QStringLiteral("}");
     out << QString();
-    out << QStringLiteral("void SystemCoreClockUpdate(void)");
-    out << QStringLiteral("{");
-    out << QStringLiteral("    SystemCoreClock = %1u;").arg(kTargetHz);
-    out << QStringLiteral("}");
-    out << QString();
     out << QStringLiteral("/* 时钟降级标志：1 = HXTAL 没稳或 PLL 没锁上，SystemCoreClock 停在 IRC8M（M56） */");
     out << QStringLiteral("volatile unsigned char g_mcupack_clock_failed = 0u;");
+    out << QString();
+    // R5：SystemCoreClockUpdate 尊重降级标志——降级时真实时钟是复位默认源，
+    // 报目标频率会让上层按错的主频算波特率/延时。
+    out << QStringLiteral("void SystemCoreClockUpdate(void)");
+    out << QStringLiteral("{");
+    out << QStringLiteral("    if (g_mcupack_clock_failed != 0u) {");
+    out << QStringLiteral("        SystemCoreClock = 8000000u;   /* 降级：时钟停在复位默认 IRC8M */");
+    out << QStringLiteral("    } else {");
+    out << QStringLiteral("        SystemCoreClock = %1u;").arg(kTargetHz);
+    out << QStringLiteral("    }");
+    out << QStringLiteral("}");
     out << QString();
     out << QStringLiteral("void SystemClock_Config(void)");
     out << QStringLiteral("{");

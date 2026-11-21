@@ -13,6 +13,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QRegularExpression>
 
 namespace McuPack::App {
 
@@ -73,6 +74,19 @@ InstallPackOutcome installPackFromFile(const QString &packFile, const QString &p
     out.vendor = index.vendor;
     out.pack = index.packName;
     out.version = index.packVersion;
+
+    // R2：三个落库目录组件都来自外部 pdsc 原文——不做白名单就等于把
+    // packsRoot 的出口交给包作者（../ 越界解包 + 失败分支越界删树）。
+    // 白名单口径：字母数字开头、可见 ASCII 限定集，长度 ≤64；
+    // 分隔符/冒号/反斜杠全不在集合内，".." 首字符非字母数字天然拒绝。
+    const QRegularExpression pathComponentRe(
+        QStringLiteral("^[A-Za-z0-9][A-Za-z0-9_. +()-]{0,63}$"));
+    for (const QString &comp : { index.vendor, index.packName, index.packVersion }) {
+        if (!pathComponentRe.match(comp).hasMatch()) {
+            return fail(QStringLiteral("pdsc 的 vendor/pack/version 含非法字符，拒绝落库：\"%1\"")
+                            .arg(comp));
+        }
+    }
 
     // v2.53：无 <device> 的 pdsc 是合法的驱动/中间件包（mdwpack 类，商店里存在）。
     // 照常落库，但带 warning 让调用方提示——不静默。

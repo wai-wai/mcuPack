@@ -10,7 +10,7 @@
 // 验证（tools/h5_exp，三源 C 形态 startup -Wall -Wextra 0 警告 + 11KB hard-float
 // ELF，armv8-m.main + FPv5/FP-D16 + VFP hard-float ABI 实锤），与 U5 的差异：
 //   * 内核 M33：同 U5/L5（core_cm33.h + armv8-m.main + FPv5-SP FPU fpv5-sp-d16 hard、
-//     有 VTOR 写 0x08000000、CPACR 开 CP10/CP11、TrustZone 关闭态外设全 _NS 别名、
+//     有 VTOR 写 &__MCUPACK_ACTIVE_BASE（ld 锚点）、CPACR 开 CP10/CP11、TrustZone 关闭态外设全 _NS 别名、
 //     向量 16 项 + SecureFault@槽7）；设备异常名 PVD_AVD（U5 是 PVD_PVM）、有 RAMCFG；
 //   * **时钟 250 MHz**（H5 上限，U5 是 160 MHz）：HSE25 ÷M(5) ×N(100) ÷P(2) = 250M
 //     （VCO=500MHz WIDE。官方 system_stm32h5xx_s.c 的 SystemCoreClockUpdate 实锤编码：

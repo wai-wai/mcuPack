@@ -99,13 +99,23 @@ QString CM7H7Profile::systemClockSource(const QString &deviceHeader, quint32 hse
     out << QStringLiteral("    DBGMCU->CR |= DBGMCU_CR_DBG_STOPD1 | DBGMCU_CR_DBG_STANDBYD1;");
     out << QStringLiteral("}");
     out << QString();
-    out << QStringLiteral("void SystemCoreClockUpdate(void)");
-    out << QStringLiteral("{");
-    out << QStringLiteral("    SystemCoreClock = %1u;").arg(reachable ? kTargetHz : 64000000u);
-    out << QStringLiteral("}");
-    out << QString();
     out << QStringLiteral("/* 时钟降级标志：1 = PLL 没锁上或没切过去，SystemCoreClock 停在 HSI（M56） */");
     out << QStringLiteral("volatile unsigned char g_mcupack_clock_failed = 0u;");
+    out << QString();
+    // R5：SystemCoreClockUpdate 尊重降级标志——降级时真实时钟是 HSI，报目标频率
+    // 会让上层按错的主频算波特率/延时。晶振拉不到目标时时钟永远是复位默认源，直接报常量。
+    out << QStringLiteral("void SystemCoreClockUpdate(void)");
+    out << QStringLiteral("{");
+    if (reachable) {
+        out << QStringLiteral("    if (g_mcupack_clock_failed != 0u) {");
+        out << QStringLiteral("        SystemCoreClock = 64000000u;   /* 降级：时钟停在复位默认 HSI */");
+        out << QStringLiteral("    } else {");
+        out << QStringLiteral("        SystemCoreClock = %1u;").arg(kTargetHz);
+        out << QStringLiteral("    }");
+    } else {
+        out << QStringLiteral("    SystemCoreClock = 64000000u;");
+    }
+    out << QStringLiteral("}");
     out << QString();
     out << QStringLiteral("void SystemClock_Config(void)");
     out << QStringLiteral("{");

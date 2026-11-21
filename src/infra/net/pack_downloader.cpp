@@ -280,7 +280,7 @@ bool PackDownloader::tryNextSource(const QString &reason)
         return true;
     }
     // 全角分号不是 Latin-1 字符，不能用 QLatin1String 包（会变成三个 Latin-1 字节）
-    settle(m_sourceErrors.join(QStringLiteral("；")));
+    settle(m_sourceErrors.join(Tr::tr("；")));
     return false;
 }
 

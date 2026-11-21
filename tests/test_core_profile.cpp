@@ -1196,7 +1196,7 @@ void TestCoreProfile::cm0g0ClockPll64M()
     QVERIFY(!c.contains(QStringLiteral("RCC_CR_HSEON")));
     QVERIFY(!c.contains(QStringLiteral("PWR->")));
     // M0+ 有 VTOR（core_cm0plus.h 有该字段）——写 SCB->VTOR（F0 的 M0 不能写）
-    QVERIFY(c.contains(QStringLiteral("SCB->VTOR = 0x08000000u;")));
+    QVERIFY(c.contains(QStringLiteral("SCB->VTOR = (uint32_t)&__MCUPACK_ACTIVE_BASE;")));
     // M48：G0 的调试外设叫 DBG（不叫 DBGMCU），成员 APBFZ1、位宏带下划线、CR 有 DBG_STANDBY
     QVERIFY(c.contains(QStringLiteral("DBG->APBFZ1 |= DBG_APB_FZ1_DBG_WWDG_STOP | DBG_APB_FZ1_DBG_IWDG_STOP;")));
     QVERIFY(c.contains(QStringLiteral("DBG->CR |= DBG_CR_DBG_STOP | DBG_CR_DBG_STANDBY;")));
@@ -1341,7 +1341,7 @@ void TestCoreProfile::cm0c0ClockHsi48M()
     QVERIFY(!c.contains(QStringLiteral("RCC_CR_HSEON")));
     QVERIFY(!c.contains(QStringLiteral("PWR->")));
     // M0+ 有 VTOR——写 SCB->VTOR（F0 的 M0 不能写）
-    QVERIFY(c.contains(QStringLiteral("SCB->VTOR = 0x08000000u;")));
+    QVERIFY(c.contains(QStringLiteral("SCB->VTOR = (uint32_t)&__MCUPACK_ACTIVE_BASE;")));
     // M48：调试外设叫 DBG（同 G0），成员 APBFZ1、CR 有 DBG_STANDBY
     QVERIFY(c.contains(QStringLiteral("DBG->APBFZ1 |= DBG_APB_FZ1_DBG_WWDG_STOP | DBG_APB_FZ1_DBG_IWDG_STOP;")));
     QVERIFY(c.contains(QStringLiteral("DBG->CR |= DBG_CR_DBG_STOP | DBG_CR_DBG_STANDBY;")));
@@ -1482,7 +1482,7 @@ void TestCoreProfile::cm0l0ClockPll32M()
     // 不碰 HSE（固定档走内部 HSI）
     QVERIFY(!c.contains(QStringLiteral("RCC_CR_HSEON")));
     // M0+ 有 VTOR
-    QVERIFY(c.contains(QStringLiteral("SCB->VTOR = 0x08000000u;")));
+    QVERIFY(c.contains(QStringLiteral("SCB->VTOR = (uint32_t)&__MCUPACK_ACTIVE_BASE;")));
     // M48：调试外设叫 DBGMCU（不是 G0/C0 的 DBG）
     QVERIFY(c.contains(QStringLiteral("DBGMCU->APB1FZ |= DBGMCU_APB1_FZ_DBG_WWDG_STOP")));
     QVERIFY(c.contains(QStringLiteral("DBGMCU->CR |= DBGMCU_CR_DBG_STOP;")));
@@ -1634,7 +1634,7 @@ void TestCoreProfile::cm23gd32e23ClockPll72M()
     QVERIFY(c.contains(QStringLiteral("g_mcupack_clock_failed = 1u;")));
     QVERIFY(c.contains(QStringLiteral("SystemCoreClock = 8000000u;")));
     // M23 有 VTOR（core_cm23.h 有该字段）——写 SCB->VTOR
-    QVERIFY(c.contains(QStringLiteral("SCB->VTOR = 0x08000000u;")));
+    QVERIFY(c.contains(QStringLiteral("SCB->VTOR = (uint32_t)&__MCUPACK_ACTIVE_BASE;")));
     // M48：GD 宏式 DBG_CTL0，位宏带下划线 _HOLD
     QVERIFY(c.contains(QStringLiteral("DBG_CTL0 |= DBG_CTL0_WWDGT_HOLD | DBG_CTL0_FWDGT_HOLD;")));
     // GD32E230 无 PWR 门槛操作（官方 72M 序列不碰 PMU）
@@ -1794,7 +1794,7 @@ void TestCoreProfile::cm4gd32f4ClockPll200M()
     // 降级：HXTAL/PLL 没锁 → 保持 IRC16M
     QVERIFY(c.contains(QStringLiteral("g_mcupack_clock_failed = 1u;")));
     // M4 有 VTOR + GD 宏式 DBG_CTL0（位宏带 _HOLD）
-    QVERIFY(c.contains(QStringLiteral("SCB->VTOR = 0x08000000u;")));
+    QVERIFY(c.contains(QStringLiteral("SCB->VTOR = (uint32_t)&__MCUPACK_ACTIVE_BASE;")));
     // 看门狗冻结在 DBG_CTL1（E23x 在 CTL0——GD32F4 冻结位分裂）
     QVERIFY(c.contains(QStringLiteral("DBG_CTL1 |= DBG_CTL1_WWDGT_HOLD | DBG_CTL1_FWDGT_HOLD;")));
 }
@@ -1926,7 +1926,7 @@ void TestCoreProfile::cm33l5ClockPll110M()
     QVERIFY(c.contains(QStringLiteral("非安全区")));
     // M33 FPU：CPACR CP10/CP11 全访问 + VTOR
     QVERIFY(c.contains(QStringLiteral("SCB->CPACR |= ((3UL << 20U) | (3UL << 22U));")));
-    QVERIFY(c.contains(QStringLiteral("SCB->VTOR = 0x08000000u;")));
+    QVERIFY(c.contains(QStringLiteral("SCB->VTOR = (uint32_t)&__MCUPACK_ACTIVE_BASE;")));
     // VOS Range 0：PWR 时钟 APB1ENR1@28 + VOS 清零 + VOSF 等待
     QVERIFY(c.contains(QStringLiteral("RCC->APB1ENR1 |= RCC_APB1ENR1_PWREN;")));
     QVERIFY(c.contains(QStringLiteral("PWR->CR1 &= ~PWR_CR1_VOS;")));
@@ -2082,7 +2082,7 @@ void TestCoreProfile::cm33u5ClockPll160M()
     QVERIFY(c.contains(QStringLiteral("非安全区")));
     // M33 FPU：CPACR CP10/CP11 全访问 + VTOR
     QVERIFY(c.contains(QStringLiteral("SCB->CPACR |= ((3UL << 20U) | (3UL << 22U));")));
-    QVERIFY(c.contains(QStringLiteral("SCB->VTOR = 0x08000000u;")));
+    QVERIFY(c.contains(QStringLiteral("SCB->VTOR = (uint32_t)&__MCUPACK_ACTIVE_BASE;")));
     // 电压 SCALE1：PWR 时钟 AHB3ENR + VOSR.VOS=SCALE1 + SVMSR ACTVOSRDY
     QVERIFY(c.contains(QStringLiteral("RCC->AHB3ENR |= RCC_AHB3ENR_PWREN;")));
     QVERIFY(c.contains(QStringLiteral("PWR->VOSR = (PWR->VOSR & ~PWR_VOSR_VOS)")));
@@ -2242,7 +2242,7 @@ void TestCoreProfile::cm33h5ClockPll250M()
     QVERIFY(c.contains(QStringLiteral("非安全区")));
     // M33 FPU：CPACR CP10/CP11 全访问 + VTOR
     QVERIFY(c.contains(QStringLiteral("SCB->CPACR |= ((3UL << 20U) | (3UL << 22U));")));
-    QVERIFY(c.contains(QStringLiteral("SCB->VTOR = 0x08000000u;")));
+    QVERIFY(c.contains(QStringLiteral("SCB->VTOR = (uint32_t)&__MCUPACK_ACTIVE_BASE;")));
     // 电压 SCALE0：H5 无 PWR 时钟使能（无 AHB3ENR），直接写 VOSCR.VOS + VOSSR ACTVOSRDY
     QVERIFY(!c.contains(QStringLiteral("RCC->AHB3ENR")));
     QVERIFY(c.contains(QStringLiteral("PWR->VOSCR = (PWR->VOSCR & ~PWR_VOSCR_VOS)")));
