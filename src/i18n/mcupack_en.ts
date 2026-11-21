@@ -749,7 +749,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ui/wizard/debug_page.cpp" line="43" />
+            <location filename="../ui/debugger_settings_dialog.cpp" line="39" />
             <source>pyOCD（默认）</source>
             <translation>pyOCD (default)</translation>
         </message>
@@ -757,7 +757,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ui/wizard/debug_page.cpp" line="45" />
+            <location filename="../ui/debugger_settings_dialog.cpp" line="41" />
             <source>OpenOCD（兜底）</source>
             <translation>OpenOCD (fallback)</translation>
         </message>
@@ -837,7 +837,6 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/debug_toolbar.cpp" line="211" />
             <source>%1（显示/隐藏，关掉后点这里找回）</source>
             <translation>%1 (show/hide; click here to bring back after closing)</translation>
         </message>
@@ -845,7 +844,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/debug_toolbar.cpp" line="275" />
+            <location filename="../ide/debug_toolbar.cpp" line="304" />
             <source>工具条还原：geo=%1 结果=%2 pos=%3,%4</source>
             <translation>Toolbar restore: geo=%1 result=%2 pos=%3,%4</translation>
         </message>
@@ -853,7 +852,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/debug_toolbar.cpp" line="282" />
+            <location filename="../ide/debug_toolbar.cpp" line="311" />
             <source>McuPack：调试工具条已还原上次位置</source>
             <translation>McuPack: debug toolbar restored to last position</translation>
         </message>
@@ -861,7 +860,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/debug_toolbar.cpp" line="287" />
+            <location filename="../ide/debug_toolbar.cpp" line="316" />
             <source>McuPack：调试工具条上次位置还原失败，已用默认位置</source>
             <translation>McuPack: failed to restore the debug toolbar last position; default used</translation>
         </message>
@@ -1052,7 +1051,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="83" />
+            <location filename="../ide/menu_actions.cpp" line="87" />
             <source>&amp;MCU Pack</source>
             <translation>&amp;MCU Pack</translation>
         </message>
@@ -1060,7 +1059,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="89" />
+            <location filename="../ide/menu_actions.cpp" line="93" />
             <source>新建 MCU Pack 工程…</source>
             <translation>New MCU Pack Project…</translation>
         </message>
@@ -1068,7 +1067,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="100" />
+            <location filename="../ide/menu_actions.cpp" line="104" />
             <source>环境诊断（P0-2）</source>
             <translation>Environment Diagnosis (P0-2)</translation>
         </message>
@@ -1076,7 +1075,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="106" />
+            <location filename="../ide/menu_actions.cpp" line="110" />
             <source>设置…（P0-2）</source>
             <translation>Settings… (P0-2)</translation>
         </message>
@@ -1084,7 +1083,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="115" />
+            <location filename="../ide/menu_actions.cpp" line="148" />
             <source>解析 Pack（P0-1 实测）</source>
             <translation>Parse Pack (P0-1 check)</translation>
         </message>
@@ -1092,7 +1091,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="122" />
+            <location filename="../ide/menu_actions.cpp" line="155" />
             <source>工具链下载中心…</source>
             <translation>Toolchain Download Center…</translation>
         </message>
@@ -1100,7 +1099,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="132" />
+            <location filename="../ide/menu_actions.cpp" line="165" />
             <source>检查 Pack 更新…</source>
             <translation>Check Pack Updates…</translation>
         </message>
@@ -1108,7 +1107,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="139" />
+            <location filename="../ide/menu_actions.cpp" line="172" />
             <source>OTA：更新备用槽…</source>
             <translation>OTA: Update Standby Slot…</translation>
         </message>
@@ -1116,7 +1115,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="154" />
+            <location filename="../ide/menu_actions.cpp" line="187" />
             <source>调整分区…</source>
             <translation>Adjust Partitions…</translation>
         </message>
@@ -1124,7 +1123,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="160" />
+            <location filename="../ide/menu_actions.cpp" line="193" />
             <source>调整分区</source>
             <translation>Adjust Partitions</translation>
         </message>
@@ -1132,7 +1131,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="161" />
+            <location filename="../ide/menu_actions.cpp" line="194" />
             <source>先打开一个 McuPack 工程（生成过的工程目录里有 mcupack/mcu_project.json）。</source>
             <translation>Open an McuPack project first (generated project dirs contain mcupack/mcu_project.json).</translation>
         </message>
@@ -1140,7 +1139,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="172" />
+            <location filename="../ide/menu_actions.cpp" line="205" />
             <source>升级为 Boot + 双 App…</source>
             <translation>Upgrade to Boot + Dual App…</translation>
         </message>
@@ -1148,7 +1147,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="178" />
+            <location filename="../ide/menu_actions.cpp" line="211" />
             <source>结构升级</source>
             <translation>Structure Upgrade</translation>
         </message>
@@ -1156,7 +1155,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="179" />
+            <location filename="../ide/menu_actions.cpp" line="212" />
             <source>先打开一个 McuPack 生成的单 App 工程（工程目录里有 mcupack/mcu_project.json）。</source>
             <translation>Open a single-App project generated by McuPack first (the project dir contains mcupack/mcu_project.json).</translation>
         </message>
@@ -1164,7 +1163,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="190" />
+            <location filename="../ide/menu_actions.cpp" line="223" />
             <source>导出诊断包…</source>
             <translation>Export Diagnostic Bundle…</translation>
         </message>
@@ -1172,7 +1171,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="202" />
+            <location filename="../ide/menu_actions.cpp" line="235" />
             <source>导出诊断包</source>
             <translation>Export Diagnostic Bundle</translation>
         </message>
@@ -1180,7 +1179,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="204" />
+            <location filename="../ide/menu_actions.cpp" line="237" />
             <source>Zip 压缩包 (*.zip)</source>
             <translation>Zip archive (*.zip)</translation>
         </message>
@@ -1188,7 +1187,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="265" />
+            <location filename="../ide/menu_actions.cpp" line="298" />
             <source>写入失败：%1</source>
             <translation>Write failed: %1</translation>
         </message>
@@ -1196,7 +1195,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="270" />
+            <location filename="../ide/menu_actions.cpp" line="303" />
             <source>已导出 %1 个文件到：
 %2
 
@@ -1210,7 +1209,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="280" />
+            <location filename="../ide/menu_actions.cpp" line="313" />
             <source>MCU Pack</source>
             <translation>MCU Pack</translation>
         </message>
@@ -1218,7 +1217,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="281" />
+            <location filename="../ide/menu_actions.cpp" line="314" />
             <source>上一次环境诊断还在进行，请稍等。</source>
             <translation>Previous environment diagnosis still running, please wait.</translation>
         </message>
@@ -1226,7 +1225,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="297" />
+            <location filename="../ide/menu_actions.cpp" line="330" />
             <source>MCU Pack 环境诊断</source>
             <translation>MCU Pack Environment Diagnosis</translation>
         </message>
@@ -1234,7 +1233,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="316" />
+            <location filename="../ide/menu_actions.cpp" line="349" />
             <source>上一次 Pack 解析还在进行，请稍等。</source>
             <translation>Previous pack parsing still running, please wait.</translation>
         </message>
@@ -1242,7 +1241,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="321" />
+            <location filename="../ide/menu_actions.cpp" line="354" />
             <source>选择 CMSIS-Pack</source>
             <translation>Select CMSIS-Pack</translation>
         </message>
@@ -1250,7 +1249,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="322" />
+            <location filename="../ide/menu_actions.cpp" line="355" />
             <source>CMSIS-Pack (*.pack);;所有文件 (*)</source>
             <translation>CMSIS-Pack (*.pack);;All files (*)</translation>
         </message>
@@ -1258,7 +1257,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="359" />
+            <location filename="../ide/menu_actions.cpp" line="392" />
             <source>检查 Pack 更新</source>
             <translation>Check Pack Updates</translation>
         </message>
@@ -1266,7 +1265,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="364" />
+            <location filename="../ide/menu_actions.cpp" line="397" />
             <source>尚未安装任何 pack。可在向导的 Pack 页或 Pack 商店里安装。</source>
             <translation>No packs installed yet. Install from the wizard Pack page or the Pack Store.</translation>
         </message>
@@ -1274,7 +1273,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/menu_actions.cpp" line="365" />
+            <location filename="../ide/menu_actions.cpp" line="398" />
             <source>已安装 %1 个 pack，商店索引里没有更新的版本。</source>
             <translation>%1 packs installed; no newer versions in the store index.</translation>
         </message>
@@ -2401,7 +2400,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="25" />
+            <location filename="../infra/probe/probe_detector.cpp" line="26" />
             <source>
 ... (截断)</source>
             <translation>
@@ -2411,7 +2410,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="145" />
+            <location filename="../infra/probe/probe_detector.cpp" line="156" />
             <source>pyocd list 退出码 %1</source>
             <translation>pyocd list exit code %1</translation>
         </message>
@@ -2419,7 +2418,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="164" />
+            <location filename="../infra/probe/probe_detector.cpp" line="175" />
             <source>认不出 pyocd list 的输出（既没有表头也没有「无探针」提示）</source>
             <translation>Unrecognized pyocd list output (neither a table header nor a "no probes" hint)</translation>
         </message>
@@ -2427,7 +2426,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="180" />
+            <location filename="../infra/probe/probe_detector.cpp" line="191" />
             <source>J-Link Commander 退出码 %1：%2</source>
             <translation>J-Link Commander exit code %1: %2</translation>
         </message>
@@ -2435,7 +2434,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="355" />
+            <location filename="../infra/probe/probe_detector.cpp" line="375" />
             <source>%1: 失败 —— %2</source>
             <translation>%1: failed — %2</translation>
         </message>
@@ -2443,7 +2442,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="357" />
+            <location filename="../infra/probe/probe_detector.cpp" line="377" />
             <source>%1: 没有可用探针%2</source>
             <translation>%1: no probes available%2</translation>
         </message>
@@ -2451,7 +2450,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="358" />
+            <location filename="../infra/probe/probe_detector.cpp" line="378" />
             <source>（工具明确报告 0 个）</source>
             <translation> (the tool explicitly reported 0)</translation>
         </message>
@@ -2459,7 +2458,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="360" />
+            <location filename="../infra/probe/probe_detector.cpp" line="380" />
             <source>%1: %2 个探针</source>
             <translation>%1: %2 probes</translation>
         </message>
@@ -2467,7 +2466,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="604" />
+            <location filename="../infra/probe/probe_detector.cpp" line="624" />
             <source>无法创建 J-Link 命令脚本（临时目录不可写）</source>
             <translation>Cannot create the J-Link command script (temp directory not writable)</translation>
         </message>
@@ -2475,7 +2474,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="615" />
+            <location filename="../infra/probe/probe_detector.cpp" line="635" />
             <source>未配置可执行文件</source>
             <translation>No executable configured</translation>
         </message>
@@ -2483,7 +2482,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="627" />
+            <location filename="../infra/probe/probe_detector.cpp" line="647" />
             <source>未找到 %1</source>
             <translation>%1 not found</translation>
         </message>
@@ -2491,7 +2490,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="639" />
+            <location filename="../infra/probe/probe_detector.cpp" line="659" />
             <source>%1 没能跑起来（未安装 / 不在 PATH / 超时）</source>
             <translation>%1 could not run (not installed / not on PATH / timed out)</translation>
         </message>
@@ -2499,7 +2498,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="667" />
+            <location filename="../infra/probe/probe_detector.cpp" line="687" />
             <source>合计: %1 个探针</source>
             <translation>Total: %1 probes</translation>
         </message>
@@ -2787,7 +2786,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="137" />
+            <location filename="../infra/probe/probe_detector.cpp" line="148" />
             <source>pyocd list 异常退出（退出码 %1），输出被截断；探针按已收到的内容识别</source>
             <translation>pyocd list exited abnormally (exit code %1); output truncated — probes identified from what was received</translation>
         </message>
@@ -2859,7 +2858,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="362" />
+            <location filename="../infra/probe/probe_detector.cpp" line="382" />
             <source>（%1）</source>
             <translation> (%1)</translation>
         </message>
@@ -4989,7 +4988,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="423" />
+            <location filename="../infra/probe/probe_detector.cpp" line="443" />
             <source>未配置探针 uid，自动选定唯一在线探针 %1（%2）</source>
             <translation>No probe uid configured; auto-selected the only online probe %1 (%2)</translation>
         </message>
@@ -4997,7 +4996,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="427" />
+            <location filename="../infra/probe/probe_detector.cpp" line="447" />
             <source>在线探针有 %1 个而未配置 uid，无法自动选定，请在设置里选一个：
 %2</source>
             <translation>%1 probes are online but no uid is configured; cannot auto-select. Pick one in Settings:
@@ -5007,7 +5006,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="455" />
+            <location filename="../infra/probe/probe_detector.cpp" line="475" />
             <source>配置的探针 uid %1 不在线，也没有其他 pyOCD 探针在线。确认探针已接 USB 后重试</source>
             <translation>Configured probe uid %1 is offline and no other pyOCD probe is online. Reconnect the probe USB and retry</translation>
         </message>
@@ -5015,7 +5014,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="461" />
+            <location filename="../infra/probe/probe_detector.cpp" line="481" />
             <source>配置的探针 uid %1 没匹配上（探针重插后序列号可能变化），已自动切到唯一在线探针 %2（%3）</source>
             <translation>Configured probe uid %1 did not match (serial may change after re-plugging); auto-switched to the only online probe %2 (%3)</translation>
         </message>
@@ -5023,7 +5022,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="475" />
+            <location filename="../infra/probe/probe_detector.cpp" line="495" />
             <source>配置的探针 uid %1 没匹配上，按公共前缀唯一匹配到 %2（%3）</source>
             <translation>Configured probe uid %1 did not match; uniquely matched %2 (%3) by common prefix</translation>
         </message>
@@ -5031,7 +5030,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="479" />
+            <location filename="../infra/probe/probe_detector.cpp" line="499" />
             <source>配置的探针 uid %1 不在线，且在线探针有 %2 个、无法唯一区分，请在设置里重新选择：
 %3</source>
             <translation>Configured probe uid %1 is offline and the %2 online probes cannot be told apart. Re-select in Settings:
@@ -5041,15 +5040,231 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="504" />
+            <location filename="../infra/probe/probe_detector.cpp" line="524" />
             <source>pyOCD 探针枚举失败（%1），无法核对配置的 uid %2</source>
             <translation>pyOCD probe enumeration failed (%1); cannot verify configured uid %2</translation>
         </message>
     </context>
     <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../ui/debugger_settings_dialog.cpp" line="32" />
+            <source>调试器设置</source>
+            <translation>Debugger Settings</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../ui/debugger_settings_dialog.cpp" line="44" />
+            <source>CMSIS-DAP（默认）</source>
+            <translation>CMSIS-DAP (default)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../ui/debugger_settings_dialog.cpp" line="49" />
+            <source>正常连接</source>
+            <translation>Normal connect</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../ui/debugger_settings_dialog.cpp" line="50" />
+            <source>连接期间保持复位（under-reset，老 ST-Link 适用）</source>
+            <translation>Hold reset while connecting (under-reset; suits older ST-Links)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../ui/debugger_settings_dialog.cpp" line="52" />
+            <source>连接前先复位一次（pre-reset，固件改过调试脚时用）</source>
+            <translation>Reset once before connecting (pre-reset; suits firmware that retargets debug pins)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../ui/debugger_settings_dialog.cpp" line="56" />
+            <source>探针序列号；留空 = 自动选（多探针时要求唯一或前缀匹配）</source>
+            <translation>Probe serial; empty = auto-select (multiple probes require a unique or prefix match)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../ui/debugger_settings_dialog.cpp" line="60" />
+            <source>还没探测——点右边的按钮</source>
+            <translation>Not scanned yet — click the button</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../ui/debugger_settings_dialog.cpp" line="62" />
+            <source>探测探针</source>
+            <translation>Scan probes</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../ui/debugger_settings_dialog.cpp" line="70" />
+            <source>调试后端：</source>
+            <translation>Debug backend:</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../ui/debugger_settings_dialog.cpp" line="71" />
+            <source>探针序列号：</source>
+            <translation>Probe serial:</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../ui/debugger_settings_dialog.cpp" line="76" />
+            <source>探针类型（仅 OpenOCD）：</source>
+            <translation>Probe kind (OpenOCD only):</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../ui/debugger_settings_dialog.cpp" line="77" />
+            <source>连接模式：</source>
+            <translation>Connect mode:</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../ui/debugger_settings_dialog.cpp" line="92" />
+            <source>🔴 读不到 mcupack/mcu_project.json：%1</source>
+            <translation>Cannot read mcupack/mcu_project.json: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../ui/debugger_settings_dialog.cpp" line="131" />
+            <source>OpenOCD 靠「探针类型」选 interface 配置，pyOCD/J-Link 不用这一项。</source>
+            <translation>OpenOCD picks its interface config from the probe kind; pyOCD/J-Link ignore this field.</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../ui/debugger_settings_dialog.cpp" line="135" />
+            <source>pyOCD：探针序列号留空自动选；填前缀（≥8 位）可容忍重插后序列号尾段漂移。</source>
+            <translation>pyOCD: leave the serial empty to auto-select; a prefix (8+ chars) tolerates tail drift after re-plugging.</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../ui/debugger_settings_dialog.cpp" line="137" />
+            <source>J-Link：序列号来自 J-Link Commander；留空 = 自动选唯一探针。</source>
+            <translation>J-Link: serial comes from J-Link Commander; empty = auto-select the only probe.</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../ui/debugger_settings_dialog.cpp" line="146" />
+            <source>正在探测探针（pyOCD / J-Link，几秒钟）…</source>
+            <translation>Scanning probes (pyOCD / J-Link, a few seconds)…</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../ui/debugger_settings_dialog.cpp" line="178" />
+            <source>没有可选的探针</source>
+            <translation>No probes to pick</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../ui/debugger_settings_dialog.cpp" line="193" />
+            <source>✅ 探测到 %1 个可用探针；点选后自动填进序列号框。</source>
+            <translation>Found %1 usable probe(s); picking one fills the serial field.</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../ui/debugger_settings_dialog.cpp" line="197" />
+            <source>未探测到可用探针（检查 USB 与驱动）</source>
+            <translation>No usable probe found (check USB and drivers)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../ui/debugger_settings_dialog.cpp" line="198" />
+            <source>🔴 探测失败：%1</source>
+            <translation>Scan failed: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../ui/debugger_settings_dialog.cpp" line="225" />
+            <source>🔴 保存失败：%1</source>
+            <translation>Save failed: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../ide/debug_toolbar.cpp" line="237" />
+            <source>%1窗口（显示/隐藏；关掉后点这里找回）</source>
+            <translation>%1 window (show/hide; click here to reopen after closing)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../ide/debug_toolbar.cpp" line="253" />
+            <source>十六进制/十进制显示切换（作用于局部变量与观察窗口的值）</source>
+            <translation>Hex/decimal value toggle (applies to Locals and Watch windows)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../ide/debug_toolbar.cpp" line="263" />
+            <source>外设寄存器面板（显示/隐藏；勾选外设即挂进观察）</source>
+            <translation>Peripheral register panel (show/hide; checking a peripheral attaches it to Watch)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../ide/menu_actions.cpp" line="122" />
+            <source>调试器设置…（后端/探针）</source>
+            <translation>Debugger Settings… (backend/probe)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../ide/menu_actions.cpp" line="129" />
+            <source>先打开一个 McuPack 工程（工程目录里有 mcupack/mcu_project.json）。</source>
+            <translation>Open an McuPack project first (its directory contains mcupack/mcu_project.json).</translation>
+        </message>
+    </context>
+    <context>
         <name>McuPack::Ide::DebugFloatingToolbar</name>
         <message>
-            <location filename="../ide/debug_toolbar.cpp" line="166" />
+            <location filename="../ide/debug_toolbar.cpp" line="198" />
             <source>MCU 调试工具条</source>
             <translation>MCU Debug Toolbar</translation>
         </message>

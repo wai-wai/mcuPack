@@ -11,6 +11,8 @@
 #include "adjust_partitions_dialog.h"
 #include "upgrade_partitions_dialog.h"
 #include "ota_update_dialog.h"
+#include "debugger_settings_dialog.h"
+#include "mcurunconfiguration.h"
 #include "pack_parse_task.h"
 #include "settings_store.h"
 #include "thread_stop.h"
@@ -31,6 +33,8 @@
 
 #include <projectexplorer/project.h>
 #include <projectexplorer/projecttree.h>
+#include <projectexplorer/target.h>
+#include <projectexplorer/buildconfiguration.h>
 
 #include <utils/id.h>
 
@@ -109,6 +113,35 @@ void MenuActions::registerActions()
     openSettings.addOnTriggered(this, [] {
         Core::ICore::showSettings(Utils::Id::fromString(QStringLiteral("McuPack.Environment")),
                                   Utils::Id::fromString(QStringLiteral("McuPack.Settings")));
+    });
+
+    // v2.99 用户口径：「在工程中以后我怎么改调试器？这个需要有明确的设置入口」——
+    // Run 页的 aspect 表单入口太隐蔽，给一个菜单直达的对话框；写 json 后
+    // 让会话里已打开的 McuRunConfiguration 重读，F5 立即生效
+    Core::ActionBuilder debuggerSettings(this, "McuPack.DebuggerSettings");
+    debuggerSettings.setText(Tr::tr("调试器设置…（后端/探针）"));
+    debuggerSettings.setContext(Core::Context(Core::Constants::C_GLOBAL));
+    debuggerSettings.addToContainer(menuId);
+    debuggerSettings.addOnTriggered(this, [this] {
+        const ProjectExplorer::Project *project = ProjectExplorer::ProjectTree::currentProject();
+        if (!project) {
+            QMessageBox::information(Core::ICore::dialogParent(), Tr::tr("调试器设置"),
+                                     Tr::tr("先打开一个 McuPack 工程（工程目录里有 mcupack/mcu_project.json）。"));
+            return;
+        }
+        Ui::DebuggerSettingsDialog dialog(*m_settings,
+                                      project->projectDirectory().toFSPathString(),
+                                      Core::ICore::dialogParent());
+        if (dialog.exec() != QDialog::Accepted)
+            return;
+        for (const ProjectExplorer::Target *target : project->targets()) {
+            for (const ProjectExplorer::BuildConfiguration *bc : target->buildConfigurations()) {
+                for (ProjectExplorer::RunConfiguration *rc : bc->runConfigurations()) {
+                    if (auto *mrc = qobject_cast<McuRunConfiguration *>(rc))
+                        mrc->refresh();
+                }
+            }
+        }
     });
 
     Core::ActionBuilder parsePack(this, "McuPack.ParsePack");

@@ -19,6 +19,7 @@
 #include <utils/fancymainwindow.h>
 
 #include <QGuiApplication>
+#include <QHelpEvent>
 #include <QHBoxLayout>
 #include <QMouseEvent>
 #include <QMoveEvent>
@@ -28,6 +29,7 @@
 #include <QResizeEvent>
 #include <QShowEvent>
 #include <QTimer>
+#include <QToolTip>
 #include <QToolButton>
 #include <QVBoxLayout>
 #include <utils/qtcsettings.h>
@@ -47,14 +49,14 @@ struct CommandEntry
 };
 
 const CommandEntry kCommands[] = {
-    {Debugger::Constants::CONTINUE,  "继续运行"},
-    {Debugger::Constants::INTERRUPT, "暂停"},
-    {Debugger::Constants::STOP,      "停止调试"},
-    {Debugger::Constants::RESET,     "重启调试"},
+    {Debugger::Constants::CONTINUE,  "继续运行（F5）"},
+    {Debugger::Constants::INTERRUPT, "暂停（中断全速运行）"},
+    {Debugger::Constants::STOP,      "停止调试（结束会话）"},
+    {Debugger::Constants::RESET,     "重启调试（复位重跑）"},
     {nullptr, nullptr},
-    {Debugger::Constants::NEXT,      "单步跳过"},
-    {Debugger::Constants::STEP,      "单步进入"},
-    {Debugger::Constants::STEPOUT,   "单步跳出"},
+    {Debugger::Constants::NEXT,      "单步跳过（F10，不进入函数内部）"},
+    {Debugger::Constants::STEP,      "单步进入（F11，跟进函数内部）"},
+    {Debugger::Constants::STEPOUT,   "单步跳出（Shift+F11，跑完当前函数）"},
 };
 
 // 视图开关按钮：自制调试视图窗口（debug_views），不再挂 QtC 原生 dock
@@ -154,6 +156,36 @@ QIcon makeGlyphIcon(Glyph glyph)
 
 // 自制调试视图窗口的开关动作即按钮：勾选态由 debugViewAction 自身维护
 // （关窗口自动弹起），工具条不用轮询同步
+//
+// v2.99 用户反馈「悬停看不出按钮是干什么的」：QToolButton 挂 defaultAction 后
+// tooltip 跟着 action 走（QtC 的 action 一变就重同步覆盖我们的中文提示，
+// 十六进制/外设两个动作压根没设 tip）。这里拦截 ToolTip 事件强制显示自己的
+// 文案，禁用态也能看提示。
+
+class TipToolButton final : public QToolButton
+{
+public:
+    explicit TipToolButton(const QString &tip, QWidget *parent = nullptr)
+        : QToolButton(parent)
+        , m_tip(tip)
+    {
+        setFocusPolicy(Qt::NoFocus);
+    }
+
+protected:
+    bool event(QEvent *event) override
+    {
+        if (event->type() == QEvent::ToolTip && !m_tip.isEmpty()) {
+            const auto *help = static_cast<QHelpEvent *>(event);
+            QToolTip::showText(help->globalPos(), m_tip, this);
+            return true;
+        }
+        return QToolButton::event(event);
+    }
+
+private:
+    QString m_tip;
+};
 
 class DebugFloatingToolbar final : public QWidget
 {
@@ -188,12 +220,10 @@ public:
             }
             if (const Core::Command *cmd = Core::ActionManager::command(
                         Utils::Id::fromString(QString::fromLatin1(entry.id)))) {
-                auto *button = new QToolButton(this);
+                auto *button = new TipToolButton(QString::fromUtf8(entry.tip), this);
                 button->setDefaultAction(cmd->action());
-                button->setFocusPolicy(Qt::NoFocus);
                 button->setCursor(Qt::ArrowCursor);
                 button->setIconSize(QSize(20, 20));
-                button->setToolTip(QString::fromUtf8(entry.tip));
                 if (cmd->action()->icon().isNull()) {
                     button->setToolButtonStyle(Qt::ToolButtonTextOnly);
                     button->setText(QString::fromUtf8(entry.tip));
@@ -203,41 +233,40 @@ public:
         }
 
         for (const ViewEntry &view : kViews) {
-            auto *button = new QToolButton(this);
+            auto *button = new TipToolButton(
+                Tr::tr("%1窗口（显示/隐藏；关掉后点这里找回）")
+                    .arg(QString::fromUtf8(view.label)), this);
             QAction *action = Ide::debugViewAction(QLatin1String(view.name));
             if (!action)
                 continue;
             button->setDefaultAction(action);
-            action->setToolTip(Tr::tr("%1（显示/隐藏，关掉后点这里找回）")
-                                   .arg(QString::fromUtf8(view.label)));
             action->setIcon(makeGlyphIcon(view.glyph));
             button->setIconSize(QSize(20, 20));
             button->setToolButtonStyle(Qt::ToolButtonIconOnly);
-            button->setFocusPolicy(Qt::NoFocus);
             button->setCursor(Qt::ArrowCursor);
             viewRow->addWidget(button);
         }
 
         // 十六进制/十进制：与外设面板同一个全局动作（局部变量+观察一起切）
         viewRow->addWidget(makeSeparator());
-        auto *hexButton = new QToolButton(this);
+        auto *hexButton = new TipToolButton(
+            Tr::tr("十六进制/十进制显示切换（作用于局部变量与观察窗口的值）"), this);
         hexButton->setDefaultAction(Ide::hexDecValueAction());
         Ide::hexDecValueAction()->setIcon(makeGlyphIcon(Glyph::Hex));
         hexButton->setIconSize(QSize(20, 20));
         hexButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
-        hexButton->setFocusPolicy(Qt::NoFocus);
         hexButton->setCursor(Qt::ArrowCursor);
         viewRow->addWidget(hexButton);
 
         // 外设面板开关：面板不再随会话自动弹出，这里按需显隐
-        auto *panelButton = new QToolButton(this);
+        auto *panelButton = new TipToolButton(
+            Tr::tr("外设寄存器面板（显示/隐藏；勾选外设即挂进观察）"), this);
         QAction *periphAction = Ide::peripheralsPanelAction();
         if (periphAction) {
             panelButton->setDefaultAction(periphAction);
             periphAction->setIcon(makeGlyphIcon(Glyph::Peripheral));
             panelButton->setIconSize(QSize(20, 20));
             panelButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
-            panelButton->setFocusPolicy(Qt::NoFocus);
             panelButton->setCursor(Qt::ArrowCursor);
             viewRow->addWidget(panelButton);
         }

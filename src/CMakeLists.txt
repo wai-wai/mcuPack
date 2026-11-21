@@ -268,6 +268,9 @@ add_library(mcupack_ui STATIC
   # v2.56 M70-③：OTA 第一期（更新备用槽）对话框
   ui/ota_update_dialog.h
   ui/ota_update_dialog.cpp
+
+  ui/debugger_settings_dialog.h
+  ui/debugger_settings_dialog.cpp
   # v2.61 M70-⑤ 收尾：已有工程「调整分区」对话框（复用 PartitionPage，结构锁死）
   ui/adjust_partitions_dialog.h
   ui/adjust_partitions_dialog.cpp
