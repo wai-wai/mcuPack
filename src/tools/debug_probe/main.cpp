@@ -240,12 +240,14 @@ int runFlashImageMode(DebugBackend backend, const QString &targetName, const QSt
     return 0;
 }
 
-} // namespace
+// ---------------------------------------------------------------- M2 main 分相（v2.106）
+// main 原来 492 行。按自然分相拆：parseArguments（参数解析）/ runFlashImageEntry
+//（OTA 烧镜像分诊）/ buildServerPlan（server 计划构建）/ waitServerReady（等就绪，
+// 原 lambda 提升）/ runReadMemoryFlow（读内存流）/ prepareGdbOptions（gdb 选项 +
+// 全芯片擦除）/ runGdbFlashSession（gdb 会话与判据）。正文逐字保持原实现。
 
-int main(int argc, char **argv)
+struct ProbeOptions
 {
-    QCoreApplication app(argc, argv);
-
     QString elfPath;
     QString gdbPath;
     QString targetName;
@@ -271,8 +273,35 @@ int main(int argc, char **argv)
     QString readMemoryText;
     QString readOut;
     int readLength = 0;
+};
 
-    const QStringList args = app.arguments().mid(1);
+static int parseArguments(const QStringList &args, ProbeOptions *o)
+{
+    QString& elfPath = o->elfPath;
+    QString& gdbPath = o->gdbPath;
+    QString& targetName = o->targetName;
+    QString& packPath = o->packPath;
+    QString& serverExe = o->serverExe;
+    QString& serverArgs = o->serverArgs;
+    QString& backendName = o->backendName;
+    QString& probeKind = o->probeKind;
+    QString& uidOption = o->uidOption;
+    int& port = o->port;
+    int& timeoutSec = o->timeoutSec;
+    int& warmupMs = o->warmupMs;
+    bool& noMonitor = o->noMonitor;
+    bool& noLoad = o->noLoad;
+    bool& verify = o->verify;
+    bool& eraseChip = o->eraseChip;
+    bool& runAfterFlash = o->runAfterFlash;
+    QString& resetType = o->resetType;
+    bool& dryRun = o->dryRun;
+    QString& flashImage = o->flashImage;
+    QString& flashAddressText = o->flashAddressText;
+    QString& readMemoryText = o->readMemoryText;
+    QString& readOut = o->readOut;
+    int& readLength = o->readLength;
+
     for (int i = 0; i < args.size(); ++i) {
         const QString &a = args.at(i);
         const auto next = [&]() -> QString { return (i + 1 < args.size()) ? args.at(++i) : QString(); };
@@ -344,73 +373,58 @@ int main(int argc, char **argv)
         }
     }
 
-    // ── v2.56 M70-③：OTA 模式分诊（与烧录调试主流程互斥）────────────────────────
-    const bool flashMode = !flashImage.isEmpty();
-    const bool readMode = !readMemoryText.isEmpty();
-    if (flashMode && readMode) {
-        out() << "--flash-image 与 --read-memory 不能同时使用" << Qt::endl;
+    return 0;
+}
+
+
+static int runFlashImageEntry(const ProbeOptions &o, DebugBackend backend)
+{
+    const QString &flashImage = o.flashImage;
+    const QString &flashAddressText = o.flashAddressText;
+    const QString &targetName = o.targetName;
+    const QString &gdbPath = o.gdbPath;
+    const QString &packPath = o.packPath;
+    const QString &probeKind = o.probeKind;
+    const QString &uidOption = o.uidOption;
+    const int timeoutSec = o.timeoutSec;
+
+    quint32 address = 0;
+    if (!parseAddressHex(flashAddressText, &address)) {
+        out() << "--flash-image 必须配一个合法的 --address 0xADDR（槽基址），收到："
+              << flashAddressText << Qt::endl;
         return 5;
     }
-    const DebugBackend backend = debugBackendFromName(backendName);
-
-    if (flashMode) {
-        quint32 address = 0;
-        if (!parseAddressHex(flashAddressText, &address)) {
-            out() << "--flash-image 必须配一个合法的 --address 0xADDR（槽基址），收到："
-                  << flashAddressText << Qt::endl;
-            return 5;
-        }
-        if (targetName.isEmpty()) {
-            out() << "--target 必填（器件名，mcu_project.json 的 device.name）" << Qt::endl;
-            return 5;
-        }
-        if (!QFileInfo::exists(flashImage)) {
-            out() << "镜像不存在：" << flashImage << Qt::endl;
-            return 5;
-        }
-        if (!gdbPath.isEmpty() && !QFileInfo::exists(gdbPath)) {
-            out() << "gdb 不存在：" << gdbPath << Qt::endl;
-            return 5;
-        }
-        return runFlashImageMode(backend, targetName, packPath, probeKind, uidOption, gdbPath,
-                                 flashImage, address, timeoutSec);
-    }
-
-    if (gdbPath.isEmpty()) {
-        out() << "--gdb 必填" << Qt::endl;
-        usage();
+    if (targetName.isEmpty()) {
+        out() << "--target 必填（器件名，mcu_project.json 的 device.name）" << Qt::endl;
         return 5;
     }
-    if (!QFileInfo::exists(gdbPath)) {
+    if (!QFileInfo::exists(flashImage)) {
+        out() << "镜像不存在：" << flashImage << Qt::endl;
+        return 5;
+    }
+    if (!gdbPath.isEmpty() && !QFileInfo::exists(gdbPath)) {
         out() << "gdb 不存在：" << gdbPath << Qt::endl;
         return 5;
     }
-    if (readMode) {
-        if (readOut.isEmpty() || readLength <= 0) {
-            out() << "--read-memory 必须配 --out <file> 与 --length <字节数>" << Qt::endl;
-            return 5;
-        }
-        if (!serverExe.isEmpty()) {
-            out() << "--read-memory 不支持 --server（读运行期表走常规三后端）" << Qt::endl;
-            return 5;
-        }
-        if (targetName.isEmpty()) {
-            out() << "--target 必填（器件名，mcu_project.json 的 device.name）" << Qt::endl;
-            return 5;
-        }
-    } else {
-        if (elfPath.isEmpty()) {
-            out() << "--elf 必填（--read-memory 模式不需要）" << Qt::endl;
-            usage();
-            return 5;
-        }
-        if (!QFileInfo::exists(elfPath)) {
-            out() << "elf 不存在：" << elfPath << Qt::endl;
-            return 5;
-        }
-    }
+    return runFlashImageMode(backend, targetName, packPath, probeKind, uidOption, gdbPath,
+                             flashImage, address, timeoutSec);
+}
+
+
+static int buildServerPlan(const ProbeOptions &o, DebugBackend backend, DebugServerPlan *planOut)
+{
+    const QString &serverExe = o.serverExe;
+    const QString &serverArgs = o.serverArgs;
+    const QString &gdbPath = o.gdbPath;
+    const QString &uidOption = o.uidOption;
+    const QString &targetName = o.targetName;
+    const QString &packPath = o.packPath;
+    const QString &probeKind = o.probeKind;
+    const int port = o.port;
+    const int timeoutSec = o.timeoutSec;
 
     DebugServerPlan plan;
+
     if (!serverExe.isEmpty()) {
         // 自定义 server（QEMU 冒烟）：命令行原样传，不让 buildDebugServerPlan 插手
         plan.backend = backend;
@@ -453,136 +467,158 @@ int main(int argc, char **argv)
         req.probeUid = uid;
         plan = buildDebugServerPlan(req);
     }
-    if (!plan.isValid()) {
-        out() << "参数不成立：" << plan.error << Qt::endl;
-        return 5;
-    }
+    *planOut = plan;
+    return 0;
+}
 
-    // server 起来并等到 listening（读内存模式与烧录调试主流程共用这一段，v2.56 收拢）。
-    // 返回 0 = 没等到（原因经 err 带出）；sup 的 stop 由析构兜底（不留进程）。
-    DebugServerSupervisor sup;
-    auto waitServerReady = [&](QString *err) -> int {
-        QString serverError;
-        int readyPort = 0;
-        QEventLoop loop;
-        QObject::connect(&sup, &DebugServerSupervisor::ready, &loop, [&](int p) {
-            readyPort = p;
-            loop.quit();
-        });
-        QObject::connect(&sup, &DebugServerSupervisor::failed, &loop, [&](const QString &r) {
-            serverError = r;
-            loop.quit();
-        });
-        QTimer::singleShot(plan.readyTimeoutMs + 2000, &loop, &QEventLoop::quit);
 
-        out() << "[server] " << plan.executable << ' ' << plan.arguments.join(QLatin1Char(' '))
-              << Qt::endl;
-        if (!sup.start(plan)) {
-            out() << "[server] 起不来：" << sup.lastError() << Qt::endl;
-            if (err)
-                *err = sup.lastError();
-            return 0;
-        }
-        if (plan.customCommandLine) {
-            // QEMU 之类不打印 "listening on port"，所以改成真的去连一次：
-            // 连上才算 ready。进程中途死了就连不上，会走下面的失败分支 ——
-            // 原来这里是无条件 sleep 完就报 ready，进程崩了照样"就绪"（v2.27 修掉）。
-            // 窗口不能只有 warmup：QEMU 这类进程从 exec 到 listen 常要 1~2 s。
-            // 探测是"真去连一次"，所以给足窗口也不会假装就绪 —— 连不上就诚实报失败。
-            // 下限 10 s：JLinkGDBServerCL 从启动到开端口实测要 5~8 s（USB 初始化慢），
-            // 3 s 下限会让 jlink 后端一律误报"端口连不上"。
-            const int probeMs = qMax(10000, warmupMs);
-            out() << "[server] 自定义命令行：端口探测（最多 " << probeMs << " ms）" << Qt::endl;
-            if (!portAcceptsConnections(plan.gdbPort, probeMs)) {
-                serverError = QStringLiteral("自定义 server 的端口 %1 在 %2 ms 内连不上")
-                                  .arg(plan.gdbPort)
-                                  .arg(probeMs);
-                readyPort = 0;
-            } else {
-                readyPort = plan.gdbPort;
-            }
-        } else {
-            loop.exec();
-        }
-        if (readyPort <= 0) {
-            // v2.91 M28：server 未就绪复用已登记的 MCU-E033（调试服务器未能就绪）
-            out() << "[server] " << McuPack::Domain::errorTag(QStringLiteral("MCU-E033"))
-                  << "没等到 listening："
-                  << (serverError.isEmpty() ? QStringLiteral("超时") : serverError) << Qt::endl;
-            for (const QString &line : sup.recentLog())
-                out() << "  | " << line << Qt::endl;
-            if (err)
-                *err = serverError;
-            return 0;
-        }
-        out() << "[server] ready on " << readyPort << Qt::endl;
-        return readyPort;
-    };
+// server 起来并等到 listening（读内存模式与烧录调试主流程共用，v2.56 收拢）。
+// 返回 readyPort（0 = 没等到，原因经 err 带出）；sup 的 stop 由析构兜底。
+static int waitServerReady(DebugServerSupervisor &sup, const DebugServerPlan &plan,
+                           int warmupMs, QString *err)
+{
+    QString serverError;
+    int readyPort = 0;
+    QEventLoop loop;
+    QObject::connect(&sup, &DebugServerSupervisor::ready, &loop, [&](int p) {
+        readyPort = p;
+        loop.quit();
+    });
+    QObject::connect(&sup, &DebugServerSupervisor::failed, &loop, [&](const QString &r) {
+        serverError = r;
+        loop.quit();
+    });
+    QTimer::singleShot(plan.readyTimeoutMs + 2000, &loop, &QEventLoop::quit);
 
-    // ── v2.56 M70-③：读内存模式（读运行期表用）──────────────────────────────────
-    if (readMode) {
-        QString serverError;
-        const int readyPort = waitServerReady(&serverError);
-        if (readyPort <= 0)
-            return 2;
-        // gdb batch：连接后 dump binary memory 落文件，退出码 + 文件尺寸双关把守
-        quint32 address = 0;
-        if (!parseAddressHex(readMemoryText, &address)) {
-            out() << "--read-memory 不是合法地址：" << readMemoryText << Qt::endl;
-            sup.stop();
-            return 5;
-        }
-        const QStringList gdbArgs{
-            QStringLiteral("-batch"), QStringLiteral("-nx"),
-            QStringLiteral("-ex"), QStringLiteral("set confirm off"),
-            QStringLiteral("-ex"), QStringLiteral("set pagination off"),
-            QStringLiteral("-ex"),
-            QStringLiteral("target extended-remote localhost:%1").arg(readyPort),
-            QStringLiteral("-ex"),
-            QStringLiteral("dump binary memory %1 0x%2 0x%3")
-                .arg(QDir::toNativeSeparators(readOut))
-                .arg(address, 8, 16, QLatin1Char('0'))
-                .arg(quint64(address) + quint64(readLength), 8, 16, QLatin1Char('0'))};
-        QProcess gdb;
-        gdb.setProcessChannelMode(QProcess::MergedChannels);
-        gdb.setProgram(gdbPath);
-        gdb.setArguments(gdbArgs);
-        const int timeoutMs = qMax(5, timeoutSec) * 1000;
-        gdb.start();
-        if (!gdb.waitForStarted(5000)) {
-            out() << "[gdb] 起不来：" << gdb.errorString() << Qt::endl;
-            sup.stop();
-            return 2;
-        }
-        const bool finished = gdb.waitForFinished(timeoutMs);
-        const QString gdbOut = decodeProcessOutput(gdb.readAllStandardOutput());
-        for (const QString &line : gdbOut.split(QLatin1Char('\n'))) {
-            if (!line.trimmed().isEmpty())
-                out() << "[gdb] " << line << Qt::endl;
-        }
-        if (!finished) {
-            gdb.kill();
-            gdb.waitForFinished(2000);
-            out() << "[gdb] " << timeoutMs << " ms 内没结束（目标没连上？）" << Qt::endl;
-            sup.stop();
-            return 3;
-        }
-        sup.stop();
-        const QFileInfo dumped(readOut);
-        if (gdb.exitCode() != 0 || !dumped.exists()
-            || dumped.size() != quint64(readLength)) {
-            out() << "[read] 读内存失败（退出码 " << gdb.exitCode() << "，落盘 "
-                  << (dumped.exists() ? QString::number(dumped.size()) : QStringLiteral("无"))
-                  << " / 期望 " << readLength << " 字节）" << Qt::endl;
-            return 2;
-        }
-        out() << "[read] 已读出 " << readLength << " 字节 → " << readOut << Qt::endl;
+    out() << "[server] " << plan.executable << ' ' << plan.arguments.join(QLatin1Char(' '))
+          << Qt::endl;
+    if (!sup.start(plan)) {
+        out() << "[server] 起不来：" << sup.lastError() << Qt::endl;
+        if (err)
+            *err = sup.lastError();
         return 0;
     }
+    if (plan.customCommandLine) {
+        // QEMU 之类不打印 "listening on port"，所以改成真的去连一次：
+        // 连上才算 ready。进程中途死了就连不上，会走下面的失败分支 ——
+        // 原来这里是无条件 sleep 完就报 ready，进程崩了照样"就绪"（v2.27 修掉）。
+        // 窗口不能只有 warmup：QEMU 这类进程从 exec 到 listen 常要 1~2 s。
+        // 探测是"真去连一次"，所以给足窗口也不会假装就绪 —— 连不上就诚实报失败。
+        // 下限 10 s：JLinkGDBServerCL 从启动到开端口实测要 5~8 s（USB 初始化慢），
+        // 3 s 下限会让 jlink 后端一律误报"端口连不上"。
+        const int probeMs = qMax(10000, warmupMs);
+        out() << "[server] 自定义命令行：端口探测（最多 " << probeMs << " ms）" << Qt::endl;
+        if (!portAcceptsConnections(plan.gdbPort, probeMs)) {
+            serverError = QStringLiteral("自定义 server 的端口 %1 在 %2 ms 内连不上")
+                              .arg(plan.gdbPort)
+                              .arg(probeMs);
+            readyPort = 0;
+        } else {
+            readyPort = plan.gdbPort;
+        }
+    } else {
+        loop.exec();
+    }
+    if (readyPort <= 0) {
+        // v2.91 M28：server 未就绪复用已登记的 MCU-E033（调试服务器未能就绪）
+        out() << "[server] " << McuPack::Domain::errorTag(QStringLiteral("MCU-E033"))
+              << "没等到 listening："
+              << (serverError.isEmpty() ? QStringLiteral("超时") : serverError) << Qt::endl;
+        for (const QString &line : sup.recentLog())
+            out() << "  | " << line << Qt::endl;
+        if (err)
+            *err = serverError;
+        return 0;
+    }
+    out() << "[server] ready on " << readyPort << Qt::endl;
+    return readyPort;
+}
 
-    // 注意：这里只能用"希望端口"做 dry-run；真正跑的时候必须换成 server 实际 listen 的端口，
-    // 见 waitServerReady 返回的 readyPort（v2.27 修的就是这条：原来 port 从头到尾没被
-    // ready 覆盖过）。
+
+static int runReadMemoryFlow(DebugServerSupervisor &sup, const DebugServerPlan &plan,
+                             const ProbeOptions &o)
+{
+    const QString &gdbPath = o.gdbPath;
+    const QString &readMemoryText = o.readMemoryText;
+    const QString &readOut = o.readOut;
+    const int readLength = o.readLength;
+    const int timeoutSec = o.timeoutSec;
+
+    QString serverError;
+    const int readyPort = waitServerReady(sup, plan, o.warmupMs, &serverError);
+    if (readyPort <= 0)
+        return 2;
+    // gdb batch：连接后 dump binary memory 落文件，退出码 + 文件尺寸双关把守
+    quint32 address = 0;
+    if (!parseAddressHex(readMemoryText, &address)) {
+        out() << "--read-memory 不是合法地址：" << readMemoryText << Qt::endl;
+        sup.stop();
+        return 5;
+    }
+    const QStringList gdbArgs{
+        QStringLiteral("-batch"), QStringLiteral("-nx"),
+        QStringLiteral("-ex"), QStringLiteral("set confirm off"),
+        QStringLiteral("-ex"), QStringLiteral("set pagination off"),
+        QStringLiteral("-ex"),
+        QStringLiteral("target extended-remote localhost:%1").arg(readyPort),
+        QStringLiteral("-ex"),
+        QStringLiteral("dump binary memory %1 0x%2 0x%3")
+            .arg(QDir::toNativeSeparators(readOut))
+            .arg(address, 8, 16, QLatin1Char('0'))
+            .arg(quint64(address) + quint64(readLength), 8, 16, QLatin1Char('0'))};
+    QProcess gdb;
+    gdb.setProcessChannelMode(QProcess::MergedChannels);
+    gdb.setProgram(gdbPath);
+    gdb.setArguments(gdbArgs);
+    const int timeoutMs = qMax(5, timeoutSec) * 1000;
+    gdb.start();
+    if (!gdb.waitForStarted(5000)) {
+        out() << "[gdb] 起不来：" << gdb.errorString() << Qt::endl;
+        sup.stop();
+        return 2;
+    }
+    const bool finished = gdb.waitForFinished(timeoutMs);
+    const QString gdbOut = decodeProcessOutput(gdb.readAllStandardOutput());
+    for (const QString &line : gdbOut.split(QLatin1Char('\n'))) {
+        if (!line.trimmed().isEmpty())
+            out() << "[gdb] " << line << Qt::endl;
+    }
+    if (!finished) {
+        gdb.kill();
+        gdb.waitForFinished(2000);
+        out() << "[gdb] " << timeoutMs << " ms 内没结束（目标没连上？）" << Qt::endl;
+        sup.stop();
+        return 3;
+    }
+    sup.stop();
+    const QFileInfo dumped(readOut);
+    if (gdb.exitCode() != 0 || !dumped.exists()
+        || dumped.size() != quint64(readLength)) {
+        out() << "[read] 读内存失败（退出码 " << gdb.exitCode() << "，落盘 "
+              << (dumped.exists() ? QString::number(dumped.size()) : QStringLiteral("无"))
+              << " / 期望 " << readLength << " 字节）" << Qt::endl;
+        return 2;
+    }
+    out() << "[read] 已读出 " << readLength << " 字节 → " << readOut << Qt::endl;
+    return 0;
+}
+
+
+static int prepareGdbOptions(const ProbeOptions &o, DebugBackend backend,
+                            const DebugServerPlan &plan, GdbSessionOptions *result)
+{
+    const QString &elfPath = o.elfPath;
+    const QString &backendName = o.backendName;
+    const QString &resetType = o.resetType;
+    const QString &targetName = o.targetName;
+    const QString &packPath = o.packPath;
+    const bool noMonitor = o.noMonitor;
+    const bool noLoad = o.noLoad;
+    const bool verify = o.verify;
+    const bool runAfterFlash = o.runAfterFlash;
+    const bool eraseChip = o.eraseChip;
+    const int port = o.port;
+
     GdbSessionOptions gdbOptions;
     gdbOptions.elfPath = elfPath;
     gdbOptions.gdbPort = port;
@@ -654,19 +690,17 @@ int main(int argc, char **argv)
         }
         out() << "[erase] 全芯片擦除完成" << Qt::endl;
     }
+    *result = gdbOptions;
+    return 0;
+}
 
-    if (dryRun) {
-        out() << "[server] " << plan.executable << ' ' << plan.arguments.join(QLatin1Char(' ')) << Qt::endl;
-        if (!eraseCommands.isEmpty())
-            out() << "[erase] " << eraseCommands.join(QLatin1Char(' ')) << Qt::endl;
-        out() << "[gdb] " << gdbPath << ' ' << buildGdbArguments(gdbOptions).join(QLatin1Char(' ')) << Qt::endl;
-        return 0;
-    }
 
-    QString serverError;
-    const int readyPort = waitServerReady(&serverError);
-    if (readyPort <= 0)
-        return 2;
+static int runGdbFlashSession(DebugServerSupervisor &sup, const ProbeOptions &o,
+                              GdbSessionOptions gdbOptions, int readyPort)
+{
+    const QString &gdbPath = o.gdbPath;
+    const bool runAfterFlash = o.runAfterFlash;
+    const int timeoutSec = o.timeoutSec;
 
     QProcess gdb;
     gdb.setProcessChannelMode(QProcess::MergedChannels);
@@ -733,4 +767,98 @@ int main(int argc, char **argv)
     }
     out() << "[result] 命中断点 main，server 已回收" << Qt::endl;
     return 0;
+}
+
+} // namespace
+
+int main(int argc, char **argv)
+{
+    QCoreApplication app(argc, argv);
+
+    ProbeOptions opts;
+    const QStringList args = app.arguments().mid(1);
+    const int parsed = parseArguments(args, &opts);
+    if (parsed != 0)
+        return parsed;
+
+    // ── v2.56 M70-③：OTA 模式分诊（与烧录调试主流程互斥）────────────────────────
+    const bool flashMode = !opts.flashImage.isEmpty();
+    const bool readMode = !opts.readMemoryText.isEmpty();
+    if (flashMode && readMode) {
+        out() << "--flash-image 与 --read-memory 不能同时使用" << Qt::endl;
+        return 5;
+    }
+    const DebugBackend backend = debugBackendFromName(opts.backendName);
+    if (flashMode)
+        return runFlashImageEntry(opts, backend);
+
+    if (opts.gdbPath.isEmpty()) {
+        out() << "--gdb 必填" << Qt::endl;
+        usage();
+        return 5;
+    }
+    if (!QFileInfo::exists(opts.gdbPath)) {
+        out() << "gdb 不存在：" << opts.gdbPath << Qt::endl;
+        return 5;
+    }
+    if (readMode) {
+        if (opts.readOut.isEmpty() || opts.readLength <= 0) {
+            out() << "--read-memory 必须配 --out <file> 与 --length <字节数>" << Qt::endl;
+            return 5;
+        }
+        if (!opts.serverExe.isEmpty()) {
+            out() << "--read-memory 不支持 --server（读运行期表走常规三后端）" << Qt::endl;
+            return 5;
+        }
+        if (opts.targetName.isEmpty()) {
+            out() << "--target 必填（器件名，mcu_project.json 的 device.name）" << Qt::endl;
+            return 5;
+        }
+    } else {
+        if (opts.elfPath.isEmpty()) {
+            out() << "--elf 必填（--read-memory 模式不需要）" << Qt::endl;
+            usage();
+            return 5;
+        }
+        if (!QFileInfo::exists(opts.elfPath)) {
+            out() << "elf 不存在：" << opts.elfPath << Qt::endl;
+            return 5;
+        }
+    }
+
+    DebugServerPlan plan;
+    const int planRc = buildServerPlan(opts, backend, &plan);
+    if (planRc != 0)
+        return planRc;
+    if (!plan.isValid()) {
+        out() << "参数不成立：" << plan.error << Qt::endl;
+        return 5;
+    }
+
+    DebugServerSupervisor sup;
+    if (readMode)
+        return runReadMemoryFlow(sup, plan, opts);
+
+    // 注意：这里只能用"希望端口"做 dry-run；真正跑的时候必须换成 server 实际 listen 的端口，
+    // 见 waitServerReady 返回的 readyPort（v2.27 修的就是这条：原来 port 从头到尾没被
+    // ready 覆盖过）。
+    GdbSessionOptions gdbOptions;
+    const int prep = prepareGdbOptions(opts, backend, plan, &gdbOptions);
+    if (prep != 0)
+        return prep;
+
+    if (opts.dryRun) {
+        out() << "[server] " << plan.executable << ' ' << plan.arguments.join(QLatin1Char(' ')) << Qt::endl;
+        if (!gdbOptions.eraseCommands.isEmpty())
+            out() << "[erase] " << gdbOptions.eraseCommands.join(QLatin1Char(' ')) << Qt::endl;
+        out() << "[gdb] " << opts.gdbPath << ' ' << buildGdbArguments(gdbOptions).join(QLatin1Char(' '))
+              << Qt::endl;
+        return 0;
+    }
+
+    QString serverError;
+    const int readyPort = waitServerReady(sup, plan, opts.warmupMs, &serverError);
+    if (readyPort <= 0)
+        return 2;
+    return runGdbFlashSession(sup, opts, gdbOptions, readyPort);
 }
