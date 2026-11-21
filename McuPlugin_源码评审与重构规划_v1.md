@@ -495,6 +495,15 @@ R1-R14 十四条全部修复并验证：
 - **R14**：4 处守卫改锚代码语句；test_layering 126 处源码读取统一 CRLF→LF 归一（多行锚在 CRLF 源上否则必失败，教训：contains 多行锚必须归一行尾）。
 验证：Ninja 全量编译过 + ctest 24/24（手动跑挂 probedetector 系缺 MCUPACK_REPO env，非回归）+ 真编译门禁/host_sim 过（SIM clockFailed=0）；部署 McuPack.dll + mcupack_debug.exe 到 IDE（qtcreator 未运行时复制）。R-P2 仍开放待后续顺路批次。
 
+### R-P2 首批处置（v2.94 修复轮，2026-11-21）
+R-P2 清单中挑出 1 大项 + 4 小项关闭，其余 R-P2 条目仍开放：
+- **app 层 Tr::tr 收口**（台账标注"单独一批"的最大项）：src/app 下 26 个文件约 292 处用户可见中文 QStringLiteral 全转 Tr::tr（生成器组 93 处 / 诊断组 112 处 / use_cases 组 64 处 / build_upgrade_artifacts 补转 22 处 + template_catalog requiredAssets 2 处）。豁免落盘内容：project_renderer.cpp 整文件（生成的固件/工程文件里的中文注释）与 project_generator.cpp 的 main.c 示例注释块（10 处 out << 内容）。每个 .cpp 补 `#include "mcupacktr.h"`（22 处；mcupack_app 根 include 接线 src/CMakeLists.txt:249 早已在位，零 CMake 改动）。i18n 管线重跑：616 新串，同文启发 + 人工补译 261 条，最终 1066 条 0 unfinished。新增护栏 `c1AppStringsI18n`（test_layering，C1 同口径递归扫 src/app，豁免 project_renderer.cpp 与含 /* 或 * 注释标记的字面量行）。
+- **environment_check pyocdDir 不认 pip Scripts 布局**：三处解析点统一——infra `resolveExecutableByNames` 签名改收子目录列表并在 sdkDir 下加 `/Scripts/<exe>` 候选（xpack /bin 之外补 pip venv 布局）；`resolveDebugServerExecutable` 对 PyOcd 传 `{"pyocd","python311"}` 双子目录；probe_detector `defaultBackends` 候选补 `<toolRoot>/sdk/python311/Scripts/pyocd.exe`；environment_check 探针覆盖分支 pyocdDir 指 venv 根时回落 `Scripts/pyocd.exe`。v2.92 换 pip 版 pyocd 后环境自检/探针枚举的误报关闭。
+- **gen 落盘 packPath 绝对化**：render() 校验通过后 `QFileInfo(req.packPath).absoluteFilePath()` 归一，PackArchive 打开与 mcu_project.json `device.packPath` 落盘都用绝对路径——pyOCD --pack 按自身 cwd 解析相对路径已在 CLI 冒烟踩坑（MCU-E033）。
+- **scan_devices E003 挂码口径矛盾**：`!archive.isOpen()` 分支统一恒挂 E003——errorString 非空时原文带上（`%1无法打开 pack：%2`），空时补"不是有效的 zip 包？"；旧口径非空只回原文不挂码，向导按挂码分流的 E003 行为时有时无。
+- **partitions activeImage 大小写统一**：五处匹配点全部 `compare(..., Qt::CaseInsensitive)`——domain/partitions.cpp 校验器、domain/ld_script_builder.cpp 活动区标记、app/project_renderer.cpp parts.h 生成、app/project_generator.cpp bootActive 判定（project_layout_record.cpp 一致性校验原本就是 CaseInsensitive），与分区名查重/保留名口径对齐。
+验证：Ninja 全量编译过 + ctest 全绿（24/24）+ 真编译门禁（reg-cpp/hal-cpp）+ host_sim 过（SIM samples=0101 bad=0 clockFailed=0，SystemCoreClock 72000000）；部署待 qtcreator 空闲后复制。
+
 ### 本轮核过无问题的关键面
 domain 溢出安全/RT 真值表/分区校验、infra zip 三层防护闭合与 zip-slip 大小写无绕过、file_writer 回滚状态机、aria2 cancel 跨线程、诊断包 D75 白名单、winpid 回收链、ide 环境注入不污染进程级、Debugger 私有符号编译期依赖失败模式安全、rowsInserted 无递归、ui 对话框栈与 worker 析构纪律、24 add_test 一一对应、错误码表 22 条硬钉。
 

@@ -4,6 +4,7 @@
 #include "check_pack_updates.h"
 
 #include "installed_packs.h"
+#include "mcupacktr.h"
 #include "pack/pack_index.h"
 #include "settings_store.h"
 
@@ -79,7 +80,7 @@ PackUpdatesOutcome checkPackUpdates(const QString &packsRoot)
     QString error;
     Infra::PackIndexCache cache(packsRoot);
     if (!cache.load(&entries, &error)) {
-        out.error = QStringLiteral("本地没有可用的商店索引缓存（%1）。请先打开 Pack 商店刷新一次。")
+        out.error = Tr::tr("本地没有可用的商店索引缓存（%1）。请先打开 Pack 商店刷新一次。")
                         .arg(error);
         return out;
     }

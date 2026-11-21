@@ -3,6 +3,8 @@
 
 #include "mcu_project_file.h"
 
+#include "mcupacktr.h"
+
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonParseError>
@@ -54,7 +56,7 @@ U32FieldResult readU32Field(const QJsonObject &object, const U32FieldSpec &spec,
     const auto fail = [&](const QString &what) {
         r.ok = false;
         r.value = spec.defaultValue;
-        r.error = QStringLiteral("%1 非法：%2；期望 %3..%4 的整数（缺该键时用默认 %5）")
+        r.error = Tr::tr("%1 非法：%2；期望 %3..%4 的整数（缺该键时用默认 %5）")
                       .arg(where, what)
                       .arg(spec.minValue)
                       .arg(spec.maxValue)
@@ -62,12 +64,12 @@ U32FieldResult readU32Field(const QJsonObject &object, const U32FieldSpec &spec,
         return r;
     };
     if (!v.isDouble())              // 字符串 / bool / 数组 / 对象 / 显式 null
-        return fail(QStringLiteral("不是数字（读到 \"%1\"）").arg(v.toVariant().toString()));
+        return fail(Tr::tr("不是数字（读到 \"%1\"）").arg(v.toVariant().toString()));
     const double d = v.toDouble();
     if (d < 0.0 || d > static_cast<double>(spec.maxValue) || d != std::floor(d))
-        return fail(QStringLiteral("读到 %1").arg(QString::number(d, 'g', 15)));
+        return fail(Tr::tr("读到 %1").arg(QString::number(d, 'g', 15)));
     if (d < static_cast<double>(spec.minValue))
-        return fail(QStringLiteral("读到 %1，小于下限").arg(QString::number(d, 'g', 15)));
+        return fail(Tr::tr("读到 %1，小于下限").arg(QString::number(d, 'g', 15)));
     r.value = static_cast<quint32>(d);
     return r;
 }
@@ -77,7 +79,7 @@ McuProject McuProject::read(const QString &path)
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
         McuProject p;
-        p.error = QStringLiteral("打不开 %1").arg(path);
+        p.error = Tr::tr("打不开 %1").arg(path);
         return p;
     }
     return parse(file.readAll());
@@ -89,13 +91,13 @@ McuProject McuProject::parse(const QByteArray &json)
     QJsonParseError err{};
     const QJsonDocument doc = QJsonDocument::fromJson(json, &err);
     if (err.error != QJsonParseError::NoError) {
-        p.error = QStringLiteral("JSON 解析失败（偏移 %1）：%2")
+        p.error = Tr::tr("JSON 解析失败（偏移 %1）：%2")
                       .arg(err.offset)
                       .arg(err.errorString());
         return p;
     }
     if (!doc.isObject()) {
-        p.error = QStringLiteral("顶层不是对象");
+        p.error = Tr::tr("顶层不是对象");
         return p;
     }
 
@@ -106,7 +108,7 @@ McuProject McuProject::parse(const QByteArray &json)
     // 将来真要升 /2 时老读取端不会被自己写出的文件挡在门外。
     const QString schema = root.value(QStringLiteral("schema")).toString();
     if (schema != QLatin1String("mcupack/1") && schema != QLatin1String("mcupack/2")) {
-        p.error = QStringLiteral("不是 mcupack/1 或 mcupack/2（读到 \"%1\"）").arg(schema);
+        p.error = Tr::tr("不是 mcupack/1 或 mcupack/2（读到 \"%1\"）").arg(schema);
         return p;
     }
 
@@ -120,13 +122,13 @@ McuProject McuProject::parse(const QByteArray &json)
     p.coreHeader = dev.value(QStringLiteral("coreHeader")).toString();
     p.svdPath = dev.value(QStringLiteral("svd")).toString();
     if (p.deviceName.isEmpty()) {
-        p.error = QStringLiteral("device.name 为空（生成的 json 不完整）");
+        p.error = Tr::tr("device.name 为空（生成的 json 不完整）");
         return p;
     }
     if (p.projectName.isEmpty()) {
         // v2.22 之前的生成器只在 device 段写字号，顶层没有 projectName。
         // 这里不能"容忍"：Run 配置要靠它拼 <构建目录>/<projectName> 找产物。
-        p.error = QStringLiteral("顶层 projectName 为空（v2.22 之前生成的旧工程，用当前生成器重生成一次）");
+        p.error = Tr::tr("顶层 projectName 为空（v2.22 之前生成的旧工程，用当前生成器重生成一次）");
         return p;
     }
 
@@ -222,12 +224,12 @@ bool McuProject::updateDebug(const QString &path, const McuProjectDebug &debug, 
 
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly))
-        return fail(QStringLiteral("打不开 %1").arg(path));
+        return fail(Tr::tr("打不开 %1").arg(path));
     QJsonParseError err{};
     QJsonDocument doc = QJsonDocument::fromJson(file.readAll(), &err);
     file.close();
     if (err.error != QJsonParseError::NoError || !doc.isObject())
-        return fail(QStringLiteral("JSON 解析失败（偏移 %1）：%2").arg(err.offset).arg(err.errorString()));
+        return fail(Tr::tr("JSON 解析失败（偏移 %1）：%2").arg(err.offset).arg(err.errorString()));
 
     QJsonObject root = doc.object();
     root.insert(QStringLiteral("debug"), debugSectionToJson(debug));
@@ -236,10 +238,10 @@ bool McuProject::updateDebug(const QString &path, const McuProjectDebug &debug, 
     // QSaveFile 原子写：写一半崩了也不会留半截 json 给下次读
     QSaveFile out(path);
     if (!out.open(QIODevice::WriteOnly))
-        return fail(QStringLiteral("写不开 %1").arg(path));
+        return fail(Tr::tr("写不开 %1").arg(path));
     out.write(doc.toJson(QJsonDocument::Indented).replace("\n", "\r\n"));
     if (!out.commit())
-        return fail(QStringLiteral("提交 %1 失败").arg(path));
+        return fail(Tr::tr("提交 %1 失败").arg(path));
     return true;
 }
 

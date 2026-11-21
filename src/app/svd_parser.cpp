@@ -3,6 +3,7 @@
 
 #include "svd_parser.h"
 
+#include "mcupacktr.h"
 #include "numeric_decode.h"
 
 #include <QFile>
@@ -157,7 +158,7 @@ QList<SvdPeripheral> parseSvdPeripherals(const QString &srcSvd, QString *error)
     QFile f(srcSvd);
     if (!f.open(QIODevice::ReadOnly)) {
         if (error)
-            *error = QStringLiteral("无法打开 SVD：%1").arg(srcSvd);
+            *error = Tr::tr("无法打开 SVD：%1").arg(srcSvd);
         return {};
     }
     QXmlStreamReader in(&f);
@@ -205,7 +206,7 @@ QList<SvdPeripheral> parseSvdPeripherals(const QString &srcSvd, QString *error)
         result.push_back(periph);
     }
     if (result.isEmpty() && error)
-        *error = QStringLiteral("SVD 中解析不到任何寄存器：%1").arg(srcSvd);
+        *error = Tr::tr("SVD 中解析不到任何寄存器：%1").arg(srcSvd);
     return result;
 }
 

@@ -3,6 +3,8 @@
 
 #include "installed_packs.h"
 
+#include "mcupacktr.h"
+
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
@@ -53,13 +55,13 @@ QVector<InstalledPackRecord> InstalledPacks::load(const QString &packsRoot, QStr
         return {};                                  // 首次安装：不算错
     if (!f.open(QIODevice::ReadOnly)) {
         if (error)
-            *error = QStringLiteral("无法读取已装索引：%1").arg(f.fileName());
+            *error = Tr::tr("无法读取已装索引：%1").arg(f.fileName());
         return {};
     }
     const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
     if (!doc.isArray()) {
         if (error)
-            *error = QStringLiteral("已装索引格式损坏：%1").arg(f.fileName());
+            *error = Tr::tr("已装索引格式损坏：%1").arg(f.fileName());
         return {};
     }
     QVector<InstalledPackRecord> out;
@@ -82,13 +84,13 @@ bool InstalledPacks::save(const QString &packsRoot, const QVector<InstalledPackR
     QSaveFile f(installedJsonPath(packsRoot));
     if (!f.open(QIODevice::WriteOnly)) {
         if (error)
-            *error = QStringLiteral("无法写入已装索引：%1").arg(f.fileName());
+            *error = Tr::tr("无法写入已装索引：%1").arg(f.fileName());
         return false;
     }
     f.write(QJsonDocument(arr).toJson(QJsonDocument::Indented));
     if (!f.commit()) {
         if (error)
-            *error = QStringLiteral("已装索引写入失败：%1").arg(f.errorString());
+            *error = Tr::tr("已装索引写入失败：%1").arg(f.errorString());
         return false;
     }
     return true;
@@ -105,7 +107,7 @@ bool InstalledPacks::upsert(const QString &packsRoot, const InstalledPackRecord 
     QLockFile lock(installedJsonPath(packsRoot) + QStringLiteral(".lock"));
     if (!lock.lock()) {
         if (error)
-            *error = QStringLiteral("无法锁定已装索引（另一个安装正在进行？）");
+            *error = Tr::tr("无法锁定已装索引（另一个安装正在进行？）");
         return false;
     }
     QVector<InstalledPackRecord> records = load(packsRoot, error);

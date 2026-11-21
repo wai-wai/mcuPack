@@ -3,6 +3,7 @@
 
 #include "render_project.h"
 
+#include "mcupacktr.h"
 #include "project_generator.h"
 #include "project_renderer.h"
 
@@ -15,11 +16,11 @@ RenderedProjectOutcome renderProject(const GenerationRequest &request)
     RenderedProjectOutcome out;
 
     if (request.outputDir.isEmpty()) {
-        out.error = QStringLiteral("输出目录为空");
+        out.error = Tr::tr("输出目录为空");
         return out;
     }
     if (request.packPath.isEmpty() || request.deviceName.isEmpty()) {
-        out.error = QStringLiteral("还没选 pack / 器件");
+        out.error = Tr::tr("还没选 pack / 器件");
         return out;
     }
 
@@ -27,7 +28,7 @@ RenderedProjectOutcome renderProject(const GenerationRequest &request)
 
     out.warnings = rendered.warnings;
     if (!rendered.ok) {
-        out.error = rendered.message.isEmpty() ? QStringLiteral("生成失败（生成器未给出原因）")
+        out.error = rendered.message.isEmpty() ? Tr::tr("生成失败（生成器未给出原因）")
                                                : rendered.message;
         return out;
     }

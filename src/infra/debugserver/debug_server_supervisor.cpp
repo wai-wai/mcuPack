@@ -300,11 +300,11 @@ QStringList debugServerExecutableNames(DebugBackend backend)
     return {QStringLiteral("pyocd.exe"), QStringLiteral("pyocd")};
 }
 
-// 显式目录 → <toolRoot>/sdk/<subdir>[→ /bin] → SEGGER 根 → PATH 的通用位置解析。
+// 显式目录 → <toolRoot>/sdk/<subdir>[→ /Scripts → /bin] → SEGGER 根 → PATH 的通用位置解析。
 // resolveDebugServerExecutable 与 resolveJlinkCommanderExecutable（M70-③）共用，
 // 保证"GDB server 找得到、commander 找不到"这类口径漂移不会发生。
 static QString resolveExecutableByNames(const QStringList &names, const QString &explicitDir,
-                                        const QString &toolRoot, const QString &sdkSubdir)
+                                        const QString &toolRoot, const QStringList &sdkSubdirs)
 {
     if (!explicitDir.isEmpty()) {
         for (const QString &name : names) {
@@ -314,15 +314,21 @@ static QString resolveExecutableByNames(const QStringList &names, const QString 
         }
     }
     if (!toolRoot.isEmpty()) {
-        const QString sdkDir = toolRoot + QStringLiteral("/sdk/") + sdkSubdir;
-        for (const QString &name : names) {
-            QString path = sdkDir + QLatin1Char('/') + name;
-            if (QFileInfo::exists(path))
-                return path;
-            // xpack 布局是 <tool>/bin/<exe>（openocd），pyOCD 则直接平铺
-            path = sdkDir + QStringLiteral("/bin/") + name;
-            if (QFileInfo::exists(path))
-                return path;
+        for (const QString &sdkSubdir : sdkSubdirs) {
+            const QString sdkDir = toolRoot + QStringLiteral("/sdk/") + sdkSubdir;
+            for (const QString &name : names) {
+                QString path = sdkDir + QLatin1Char('/') + name;
+                if (QFileInfo::exists(path))
+                    return path;
+                // xpack 布局是 <tool>/bin/<exe>（openocd）；pip venv 布局是
+                // <tool>/Scripts/<exe>（v2.92 起 pyOCD 装进 sdk/python311）
+                path = sdkDir + QStringLiteral("/Scripts/") + name;
+                if (QFileInfo::exists(path))
+                    return path;
+                path = sdkDir + QStringLiteral("/bin/") + name;
+                if (QFileInfo::exists(path))
+                    return path;
+            }
         }
     }
     // SEGGER 安装包不往 PATH 里加（默认 C:\Program Files\SEGGER\JLink_Vxxx），
@@ -353,8 +359,12 @@ static QString resolveExecutableByNames(const QStringList &names, const QString 
 QString resolveDebugServerExecutable(DebugBackend backend, const QString &explicitDir,
                                      const QString &toolRoot)
 {
+    // pyOCD 平铺目录（sdk/pyocd）与新 pip venv 目录（sdk/python311）都认
+    const QStringList subdirs = backend == DebugBackend::PyOcd
+            ? QStringList{QStringLiteral("pyocd"), QStringLiteral("python311")}
+            : QStringList{debugBackendName(backend)};
     return resolveExecutableByNames(debugServerExecutableNames(backend), explicitDir,
-                                    toolRoot, debugBackendName(backend));
+                                    toolRoot, subdirs);
 }
 
 // ── v2.56 M70-③：OTA 烧镜像方言（§6.4.5 尾定盘）──────────────────────────────────
@@ -430,7 +440,7 @@ QStringList jlinkCommanderExecutableNames()
 QString resolveJlinkCommanderExecutable(const QString &explicitDir, const QString &toolRoot)
 {
     return resolveExecutableByNames(jlinkCommanderExecutableNames(), explicitDir, toolRoot,
-                                    QStringLiteral("jlink"));
+                                    QStringList{QStringLiteral("jlink")});
 }
 
 QString normalizeConnectMode(const QString &mode)

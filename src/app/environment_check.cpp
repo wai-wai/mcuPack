@@ -5,6 +5,7 @@
 
 #include "error_codes.h"
 #include "generation_defaults.h"
+#include "mcupacktr.h"
 #include "settings_store.h"
 
 #include "toolchain_profile.h"
@@ -43,16 +44,16 @@ QString CheckItem::levelText() const
     case CheckLevel::Ok:
         return QStringLiteral("OK");
     case CheckLevel::Warn:
-        return QStringLiteral("警告");
+        return Tr::tr("警告");
     case CheckLevel::Error:
-        return QStringLiteral("错误");
+        return Tr::tr("错误");
     }
     return QStringLiteral("?");
 }
 
 QString CheckItem::oneLine() const
 {
-    return QStringLiteral("[%1] %2：%3").arg(levelText(), label, detail);
+    return Tr::tr("[%1] %2：%3").arg(levelText(), label, detail);
 }
 
 int EnvironmentReport::errors() const
@@ -81,11 +82,11 @@ QString EnvironmentReport::toPlainText() const
     for (const CheckItem &i : items)
         lines << i.oneLine();
     lines << QString();
-    lines << QStringLiteral("结论：%1 个错误，%2 个警告。%3")
+    lines << Tr::tr("结论：%1 个错误，%2 个警告。%3")
                  .arg(errors())
                  .arg(warnings())
-                 .arg(ok() ? QStringLiteral("可以生成工程。")
-                           : QStringLiteral("先修掉错误项再生成。"));
+                 .arg(ok() ? Tr::tr("可以生成工程。")
+                           : Tr::tr("先修掉错误项再生成。"));
     return lines.join(QLatin1Char('\n'));
 }
 
@@ -123,22 +124,22 @@ EnvironmentReport EnvironmentCheck::run(const EnvironmentRequest &request)
     // ---- tools 根目录 ----
     const QString toolsRoot = request.toolsRoot;
     if (toolsRoot.isEmpty()) {
-        report.items << make("toolsRoot", QStringLiteral("工具根目录"), CheckLevel::Warn,
-                             QStringLiteral("未设置（设置项 McuPack/paths/toolsRoot 或环境变量 "
+        report.items << make("toolsRoot", Tr::tr("工具根目录"), CheckLevel::Warn,
+                             Tr::tr("未设置（设置项 McuPack/paths/toolsRoot 或环境变量 "
                                             "MCUPACK_TOOLS_ROOT）；pack/gcc/cmsis 的默认值无从推导"));
     } else if (!QFileInfo(toolsRoot).isDir()) {
-        report.items << make("toolsRoot", QStringLiteral("工具根目录"), CheckLevel::Error,
-                             QStringLiteral("%1目录不存在：%2")
+        report.items << make("toolsRoot", Tr::tr("工具根目录"), CheckLevel::Error,
+                             Tr::tr("%1目录不存在：%2")
                                  .arg(Domain::errorTag(QStringLiteral("MCU-E010")), toolsRoot));
     } else {
-        report.items << make("toolsRoot", QStringLiteral("工具根目录"), CheckLevel::Ok, toolsRoot);
+        report.items << make("toolsRoot", Tr::tr("工具根目录"), CheckLevel::Ok, toolsRoot);
     }
 
     // ---- pack 根目录 ----
     const QStringList roots = request.packRoots;
     if (roots.isEmpty()) {
-        report.items << make("packRoots", QStringLiteral("Pack 根目录"), CheckLevel::Error,
-                             QStringLiteral("%1没有任何 pack 根目录；生成器拿不到器件事实")
+        report.items << make("packRoots", Tr::tr("Pack 根目录"), CheckLevel::Error,
+                             Tr::tr("%1没有任何 pack 根目录；生成器拿不到器件事实")
                                  .arg(Domain::errorTag(QStringLiteral("MCU-E011"))));
     } else {
         QStringList missing;
@@ -153,17 +154,17 @@ EnvironmentReport EnvironmentCheck::run(const EnvironmentRequest &request)
             packCount += dir.entryList({QStringLiteral("*.pack")}, QDir::Files).size();
         }
         if (!missing.isEmpty()) {
-            report.items << make("packRoots", QStringLiteral("Pack 根目录"), CheckLevel::Error,
-                                 QStringLiteral("%1不存在：%2")
+            report.items << make("packRoots", Tr::tr("Pack 根目录"), CheckLevel::Error,
+                                 Tr::tr("%1不存在：%2")
                                      .arg(Domain::errorTag(QStringLiteral("MCU-E011")),
-                                          missing.join(QStringLiteral("；"))));
+                                          missing.join(Tr::tr("；"))));
         } else if (packCount == 0) {
-            report.items << make("packRoots", QStringLiteral("Pack 根目录"), CheckLevel::Warn,
-                                 QStringLiteral("目录可访问，但没找到 *.pack：%1")
-                                     .arg(roots.join(QStringLiteral("；"))));
+            report.items << make("packRoots", Tr::tr("Pack 根目录"), CheckLevel::Warn,
+                                 Tr::tr("目录可访问，但没找到 *.pack：%1")
+                                     .arg(roots.join(Tr::tr("；"))));
         } else {
-            report.items << make("packRoots", QStringLiteral("Pack 根目录"), CheckLevel::Ok,
-                                 QStringLiteral("%1 个目录，%2 个 .pack").arg(roots.size()).arg(packCount));
+            report.items << make("packRoots", Tr::tr("Pack 根目录"), CheckLevel::Ok,
+                                 Tr::tr("%1 个目录，%2 个 .pack").arg(roots.size()).arg(packCount));
         }
     }
 
@@ -181,57 +182,57 @@ EnvironmentReport EnvironmentCheck::run(const EnvironmentRequest &request)
         tc = Infra::ToolchainProbe::probe(gccDir, profile);
 
     if (gccDir.isEmpty()) {
-        report.items << make("gccDir", QStringLiteral("arm-none-eabi 工具链"), CheckLevel::Error,
-                             QStringLiteral("%1未探测到；请指定 gcc 根目录（其下有 bin/ 与 arm-none-eabi/）")
+        report.items << make("gccDir", Tr::tr("arm-none-eabi 工具链"), CheckLevel::Error,
+                             Tr::tr("%1未探测到；请指定 gcc 根目录（其下有 bin/ 与 arm-none-eabi/）")
                                  .arg(Domain::errorTag(QStringLiteral("MCU-E002"))));
     } else if (!gccPresent) {
-        report.items << make("gccDir", QStringLiteral("arm-none-eabi 工具链"), CheckLevel::Error,
-                             QStringLiteral("%1缺少 bin/arm-none-eabi-gcc.exe：%2")
+        report.items << make("gccDir", Tr::tr("arm-none-eabi 工具链"), CheckLevel::Error,
+                             Tr::tr("%1缺少 bin/arm-none-eabi-gcc.exe：%2")
                                  .arg(Domain::errorTag(QStringLiteral("MCU-E002")), gccDir));
     } else {
         const QString ver = tc.compilerVersion.isEmpty()
-                                ? QStringLiteral("版本未取到")
+                                ? Tr::tr("版本未取到")
                                 : QStringLiteral("gcc %1").arg(tc.compilerVersion);
         const QString triple = tc.targetTriple.isEmpty()
                                    ? QString()
-                                   : QStringLiteral(" · %1").arg(tc.targetTriple);
-        report.items << make("gccDir", QStringLiteral("arm-none-eabi 工具链"),
+                                   : Tr::tr(" · %1").arg(tc.targetTriple);
+        report.items << make("gccDir", Tr::tr("arm-none-eabi 工具链"),
                              tc.compilerVersion.isEmpty() ? CheckLevel::Warn : CheckLevel::Ok,
-                             QStringLiteral("%1%2（%3）").arg(ver, triple, gccDir));
+                             Tr::tr("%1%2（%3）").arg(ver, triple, gccDir));
     }
 
     if (gccPresent) {
-        report.items << make("gccPrograms", QStringLiteral("工具链程序完整性"),
+        report.items << make("gccPrograms", Tr::tr("工具链程序完整性"),
                              tc.missingPrograms.isEmpty() ? CheckLevel::Ok : CheckLevel::Error,
                              tc.missingPrograms.isEmpty()
-                                 ? QStringLiteral("必需程序齐全（%1 个：cc/cxx/ar/ld/objcopy/size）")
+                                 ? Tr::tr("必需程序齐全（%1 个：cc/cxx/ar/ld/objcopy/size）")
                                        .arg(profile.requiredPrograms().size())
-                                 : QStringLiteral("缺少：%1")
+                                 : Tr::tr("缺少：%1")
                                        .arg(tc.missingPrograms.join(QStringLiteral(", "))));
 
         const bool nano = tc.capabilities.contains(QStringLiteral("nanoSpecs"));
         const bool nosys = tc.capabilities.contains(QStringLiteral("nosysSpecs"));
         QStringList caps;
-        caps << (nano ? QStringLiteral("nano.specs 有") : QStringLiteral("nano.specs 缺"));
-        caps << (nosys ? QStringLiteral("nosys.specs 有") : QStringLiteral("nosys.specs 缺"));
+        caps << (nano ? Tr::tr("nano.specs 有") : Tr::tr("nano.specs 缺"));
+        caps << (nosys ? Tr::tr("nosys.specs 有") : Tr::tr("nosys.specs 缺"));
         for (const QString &d : tc.degradations)
             caps << d;
-        report.items << make("gccCaps", QStringLiteral("newlib 能力（生成器据此开关）"),
+        report.items << make("gccCaps", Tr::tr("newlib 能力（生成器据此开关）"),
                              (nano && nosys) ? CheckLevel::Ok : CheckLevel::Warn,
-                             caps.join(QStringLiteral("；")));
+                             caps.join(Tr::tr("；")));
     }
 
     // ---- CMSIS Core ----
     const QString cmsis = request.cmsisIncludeDir;
     const QString coreHeader = QDir(cmsis).filePath(QStringLiteral("core_cm3.h"));
     if (cmsis.isEmpty()) {
-        report.items << make("cmsis", QStringLiteral("CMSIS Core 头"), CheckLevel::Warn,
-                             QStringLiteral("未设置（M4 内核的工程会用到 core_cm4.h）"));
+        report.items << make("cmsis", Tr::tr("CMSIS Core 头"), CheckLevel::Warn,
+                             Tr::tr("未设置（M4 内核的工程会用到 core_cm4.h）"));
     } else if (!QFileInfo(coreHeader).isFile()) {
-        report.items << make("cmsis", QStringLiteral("CMSIS Core 头"), CheckLevel::Warn,
-                             QStringLiteral("目录里没有 core_cm3.h：%1").arg(cmsis));
+        report.items << make("cmsis", Tr::tr("CMSIS Core 头"), CheckLevel::Warn,
+                             Tr::tr("目录里没有 core_cm3.h：%1").arg(cmsis));
     } else {
-        report.items << make("cmsis", QStringLiteral("CMSIS Core 头"), CheckLevel::Ok, cmsis);
+        report.items << make("cmsis", Tr::tr("CMSIS Core 头"), CheckLevel::Ok, cmsis);
     }
 
     // ---- 构建工具（presets 要 Ninja；configure 要 cmake）----
@@ -241,13 +242,13 @@ EnvironmentReport EnvironmentCheck::run(const EnvironmentRequest &request)
         report.items << make("ninja", QStringLiteral("Ninja"), CheckLevel::Ok, ninja);
     } else {
         report.items << make("ninja", QStringLiteral("Ninja"), CheckLevel::Warn,
-                             QStringLiteral("PATH、工具目录与插件资源里都没有 ninja.exe；generator 为 Ninja 时会失败"));
+                             Tr::tr("PATH、工具目录与插件资源里都没有 ninja.exe；generator 为 Ninja 时会失败"));
     }
 
     const QString cmake = QStandardPaths::findExecutable(QStringLiteral("cmake"));
     report.items << make("cmake", QStringLiteral("CMake"),
                          cmake.isEmpty() ? CheckLevel::Warn : CheckLevel::Ok,
-                         cmake.isEmpty() ? QStringLiteral("PATH 里没有 cmake；生成后无法一键构建")
+                         cmake.isEmpty() ? Tr::tr("PATH 里没有 cmake；生成后无法一键构建")
                                          : cmake);
 
     // ---- 下载/烧录工具（可选，缺了只是对应功能不可用）----
@@ -277,13 +278,13 @@ EnvironmentReport EnvironmentCheck::run(const EnvironmentRequest &request)
                              path.isEmpty() ? hint : path);
     };
     backendTool("pyocd", QStringLiteral("pyOCD"), Infra::DebugBackend::PyOcd, request.pyocdDir,
-                QStringLiteral("未找到（默认烧录后端）；可用 pip 安装或指定目录"));
+                Tr::tr("未找到（默认烧录后端）；可用 pip 安装或指定目录"));
     backendTool("jlink", QStringLiteral("J-Link GDB Server"), Infra::DebugBackend::JLink,
-                request.jlinkDir, QStringLiteral("未找到（J-Link 探针需要它；只影响该后端）"));
+                request.jlinkDir, Tr::tr("未找到（J-Link 探针需要它；只影响该后端）"));
     backendTool("openocd", QStringLiteral("OpenOCD"), Infra::DebugBackend::OpenOcd,
-                request.openocdDir, QStringLiteral("未找到（兜底后端）"));
+                request.openocdDir, Tr::tr("未找到（兜底后端）"));
     optionalTool("aria2", QStringLiteral("aria2"), QString(), QStringLiteral("aria2c.exe"),
-                 QStringLiteral("未找到（下载器；缺了走 Qt 原生下载）"));
+                 Tr::tr("未找到（下载器；缺了走 Qt 原生下载）"));
 
     // ---- 探针（M35）：文件在不在是一回事，"真能枚举到探针"是另一回事 ----
     // 只读、只跑一次 list。没有探针按 Q11 判 Warn（界面标黄、用预填默认值），
@@ -292,8 +293,13 @@ EnvironmentReport EnvironmentCheck::run(const EnvironmentRequest &request)
         QList<ProbeBackend> backends = ProbeDetector::defaultBackends(request.toolsRoot);
         if (!request.pyocdDir.isEmpty()) {
             for (ProbeBackend &b : backends) {
-                if (b.kind == ProbeKind::PyOcd)
-                    b.exe = QDir(request.pyocdDir).filePath(QStringLiteral("pyocd.exe"));
+                if (b.kind != ProbeKind::PyOcd)
+                    continue;
+                // pyocdDir 可能指 venv 根（pip 布局 exe 在 Scripts/ 下）
+                const QString flat = QDir(request.pyocdDir).filePath(QStringLiteral("pyocd.exe"));
+                b.exe = QFileInfo::exists(flat)
+                            ? flat
+                            : QDir(request.pyocdDir).filePath(QStringLiteral("Scripts/pyocd.exe"));
             }
         }
 
@@ -319,13 +325,13 @@ EnvironmentReport EnvironmentCheck::run(const EnvironmentRequest &request)
         for (const ProbeScanResult &r : results)
             detailParts << r.summary();
         const QString detail = detailParts.isEmpty()
-                ? QStringLiteral("没有可用的枚举工具（pyOCD / J-Link 都没装）")
-                : detailParts.join(QStringLiteral("；"));
+                ? Tr::tr("没有可用的枚举工具（pyOCD / J-Link 都没装）")
+                : detailParts.join(Tr::tr("；"));
 
-        report.items << make("probes", QStringLiteral("调试探针（真枚举）"),
+        report.items << make("probes", Tr::tr("调试探针（真枚举）"),
                              total > 0 ? CheckLevel::Ok : CheckLevel::Warn,
-                             total > 0 ? QStringLiteral("%1 个：%2").arg(total).arg(detail)
-                                       : detail + QStringLiteral("（上电并接好 SWD 后再试）"));
+                             total > 0 ? Tr::tr("%1 个：%2").arg(total).arg(detail)
+                                       : detail + Tr::tr("（上电并接好 SWD 后再试）"));
     }
 
     return report;

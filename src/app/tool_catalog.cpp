@@ -4,6 +4,7 @@
 #include "tool_catalog.h"
 
 #include "debugserver/debug_server_supervisor.h"
+#include "mcupacktr.h"
 #include "net/aria2_downloader.h"
 #include "toolchain_probe.h"
 
@@ -25,13 +26,13 @@ QVector<ToolDef> toolCatalog()
 {
     return {
         {QStringLiteral("gcc"),
-         QStringLiteral("arm-none-eabi-gcc（xPack）"),
+         Tr::tr("arm-none-eabi-gcc（xPack）"),
          QStringLiteral("xpack-dev-tools/arm-none-eabi-gcc-xpack"),
          QStringLiteral("https://xpack-dev-tools.github.io/arm-none-eabi-gcc-xpack/"),
          false,
          QLatin1String(kXpackAsset)},
         {QStringLiteral("openocd"),
-         QStringLiteral("OpenOCD（xPack）"),
+         Tr::tr("OpenOCD（xPack）"),
          QStringLiteral("xpack-dev-tools/openocd-xpack"),
          QStringLiteral("https://xpack-dev-tools.github.io/openocd-xpack/"),
          false,
@@ -43,7 +44,7 @@ QVector<ToolDef> toolCatalog()
          false,
          QStringLiteral("windows")},
         {QStringLiteral("jlink"),
-         QStringLiteral("J-Link 工具包"),
+         Tr::tr("J-Link 工具包"),
          QString(),
          QStringLiteral("https://www.segger.com/downloads/jlink/"),
          true,          // 官网要过许可页，禁止机器人直下（§6.8.4）
@@ -61,7 +62,7 @@ QVector<ToolDef> toolCatalog()
          false,
          QStringLiteral("win")},
         {QStringLiteral("aria2"),
-         QStringLiteral("aria2（可选下载器）"),
+         Tr::tr("aria2（可选下载器）"),
          QStringLiteral("aria2/aria2"),
          QStringLiteral("https://github.com/aria2/aria2/releases"),
          false,
@@ -74,18 +75,18 @@ ReleaseInfo parseReleaseJson(const QByteArray &json, const ToolDef &def)
     ReleaseInfo info;
     const QJsonObject root = QJsonDocument::fromJson(json).object();
     if (root.isEmpty()) {
-        info.error = QStringLiteral("Releases 响应不是有效 JSON");
+        info.error = Tr::tr("Releases 响应不是有效 JSON");
         return info;
     }
     if (root.contains(QStringLiteral("message"))) {
         // GitHub 限流/Not Found 都走 message
-        info.error = QStringLiteral("GitHub：%1").arg(root.value(QStringLiteral("message")).toString());
+        info.error = Tr::tr("GitHub：%1").arg(root.value(QStringLiteral("message")).toString());
         return info;
     }
 
     info.version = root.value(QStringLiteral("tag_name")).toString();
     if (info.version.isEmpty()) {
-        info.error = QStringLiteral("Releases 响应缺 tag_name");
+        info.error = Tr::tr("Releases 响应缺 tag_name");
         return info;
     }
 
@@ -110,7 +111,7 @@ ReleaseInfo parseReleaseJson(const QByteArray &json, const ToolDef &def)
         break;
     }
     if (info.assetUrl.isEmpty()) {
-        info.error = QStringLiteral("最新版本 %1 没有 Windows x64 zip 资产").arg(info.version);
+        info.error = Tr::tr("最新版本 %1 没有 Windows x64 zip 资产").arg(info.version);
         info.version.clear();
     }
     return info;

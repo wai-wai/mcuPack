@@ -3,6 +3,7 @@
 
 #include "ota_slots.h"
 
+#include "mcupacktr.h"
 #include "rt_table.h"
 
 #include <QRegularExpression>
@@ -32,8 +33,8 @@ QVector<OtaPartition> parseGeneratedPartitionTable(const QString &partitionsC, Q
         out.append(p);
     }
     if (out.isEmpty() && error)
-        *error = QStringLiteral("src/partitions.c 里没有认出分区表——该文件应由 McuPack 生成，"
-                                "请确认选的是工程源码目录");
+        *error = Tr::tr("src/partitions.c 里没有认出分区表——该文件应由 McuPack 生成，"
+                        "请确认选的是工程源码目录");
     return out;
 }
 
@@ -58,11 +59,11 @@ std::optional<OtaSlotPlan> resolveOtaSlots(const QVector<OtaPartition> &partitio
             apps.append(&p);
     }
     if (!param)
-        return fail(QStringLiteral("该工程没有参数分区（PARAM），无处保存运行期表——"
-                                   "请在向导分区页加一个 PARAM 分区后重新生成"));
+        return fail(Tr::tr("该工程没有参数分区（PARAM），无处保存运行期表——"
+                           "请在向导分区页加一个 PARAM 分区后重新生成"));
     if (apps.size() < 2)
-        return fail(QStringLiteral("该工程未启用双分区，无备用槽可更新"
-                                   "（分区表里 App 分区不足两个）"));
+        return fail(Tr::tr("该工程未启用双分区，无备用槽可更新"
+                           "（分区表里 App 分区不足两个）"));
 
     // 双槽记录解码 + 仲裁（防断电不变量在 domain/rt_table）
     const auto v0 = Domain::decodeRtRecord(slot0Bytes);
@@ -100,7 +101,7 @@ std::optional<OtaSlotPlan> resolveOtaSlots(const QVector<OtaPartition> &partitio
         }
     }
     if (backup == active)
-        return fail(QStringLiteral("分区表里只认出一个 App 分区，无法确定备用槽"));
+        return fail(Tr::tr("分区表里只认出一个 App 分区，无法确定备用槽"));
 
     plan.activeName = active->name;
     plan.activeBase = active->start;

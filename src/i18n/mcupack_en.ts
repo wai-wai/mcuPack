@@ -1450,7 +1450,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="387" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="397" />
             <source>%1认不出的探针类型（%2），无法选 OpenOCD interface 配置</source>
             <translation>%1Unrecognized probe type (%2); cannot pick an OpenOCD interface config</translation>
         </message>
@@ -1458,7 +1458,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="391" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="401" />
             <source>%1认不出的器件家族（%2），没有对应的 OpenOCD target 配置</source>
             <translation>%1Unrecognized device family (%2); no matching OpenOCD target config</translation>
         </message>
@@ -1466,7 +1466,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="462" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="472" />
             <source>%1没找到调试服务器可执行文件（%2）</source>
             <translation>%1Debug server executable not found (%2)</translation>
         </message>
@@ -1474,7 +1474,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="469" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="479" />
             <source>器件名为空，无法推导调试目标（mcu_project.json 的 device.name）</source>
             <translation>Device name is empty; cannot derive the debug target (device.name in mcu_project.json)</translation>
         </message>
@@ -1482,7 +1482,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="492" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="502" />
             <source>看门狗冻结：pyOCD 侧要靠 target 的 SVD/device 描述，本版未接线</source>
             <translation>Watchdog freeze: on the pyOCD side this needs the target SVD/device description; not wired up in this version</translation>
         </message>
@@ -1490,7 +1490,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="503" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="513" />
             <source>J-Link 不认 .pack：flash 算法走 SEGGER 自家库</source>
             <translation>J-Link does not read .pack files: flash algorithms come from the SEGGER library</translation>
         </message>
@@ -1498,7 +1498,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="505" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="515" />
             <source>J-Link GDB Server 没有 --connect 等价参数，连接模式 %1 仅对 pyOCD 生效</source>
             <translation>J-Link GDB Server has no --connect equivalent; connect mode %1 only applies to pyOCD</translation>
         </message>
@@ -1506,7 +1506,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="514" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="524" />
             <source>OpenOCD 认不出探针类型 "%1"（可用：cmsis-dap / stlink / jlink）</source>
             <translation>OpenOCD does not recognize probe type "%1" (available: cmsis-dap / stlink / jlink)</translation>
         </message>
@@ -1514,7 +1514,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="520" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="530" />
             <source>%1OpenOCD 暂不支持器件 "%2"（家族→target cfg 映射没有这条）</source>
             <translation>%1OpenOCD does not support device "%2" yet (no family→target cfg mapping for it)</translation>
         </message>
@@ -1522,7 +1522,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="534" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="544" />
             <source>OpenOCD 不吃 .pack：target cfg 按器件家族映射（%1）</source>
             <translation>OpenOCD does not consume .pack files: target cfg mapped from the device family (%1)</translation>
         </message>
@@ -1530,7 +1530,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="537" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="547" />
             <source>OpenOCD 没有 pyOCD --connect 等价参数，连接模式 %1 仅对 pyOCD 生效</source>
             <translation>OpenOCD has no pyOCD --connect equivalent; connect mode %1 only applies to pyOCD</translation>
         </message>
@@ -1538,7 +1538,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="765" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="775" />
             <source>调试服务器参数不完整</source>
             <translation>Debug server parameters incomplete</translation>
         </message>
@@ -1546,7 +1546,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="783" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="793" />
             <source>%1端口 %2 被占用，自定义命令行里无法替换端口；请换一个 --port 再试</source>
             <translation>%1Port %2 is occupied and cannot be replaced inside a custom command line; pick another --port and retry</translation>
         </message>
@@ -1554,7 +1554,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="801" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="811" />
             <source>GDB 端口 %1 被占用，顺延到 %2</source>
             <translation>GDB port %1 occupied, falling back to %2</translation>
         </message>
@@ -1562,7 +1562,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="824" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="834" />
             <source>%1调试服务器启动失败：%2</source>
             <translation>%1Failed to start the debug server: %2</translation>
         </message>
@@ -1570,7 +1570,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="834" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="844" />
             <source>%1调试服务器异常退出</source>
             <translation>%1Debug server exited abnormally</translation>
         </message>
@@ -1578,7 +1578,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="836" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="846" />
             <source>%1调试服务器退出（code %2）</source>
             <translation>%1Debug server exited (code %2)</translation>
         </message>
@@ -1586,7 +1586,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="848" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="858" />
             <source>%1调试服务器没能启动</source>
             <translation>%1Debug server did not start</translation>
         </message>
@@ -1594,7 +1594,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="859" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="869" />
             <source>%1调试服务器 %2 ms 内没有报 listening 端口</source>
             <translation>%1Debug server reported no listening port within %2 ms</translation>
         </message>
@@ -1722,7 +1722,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/fs/file_writer.cpp" line="153" />
+            <location filename="../app/project_generator.cpp" line="137" />
             <source>未指定输出目录</source>
             <translation>No output directory specified</translation>
         </message>
@@ -1730,7 +1730,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/fs/file_writer.cpp" line="160" />
+            <location filename="../app/project_generator.cpp" line="1219" />
             <source>输出目录非空，未指定 force：%1</source>
             <translation>Output directory not empty and force not specified: %1</translation>
         </message>
@@ -2385,7 +2385,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/pack/pack_locator.cpp" line="148" />
+            <location filename="../app/project_generator.cpp" line="130" />
             <source>pack 不存在：%1</source>
             <translation>Pack does not exist: %1</translation>
         </message>
@@ -2467,7 +2467,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="437" />
+            <location filename="../infra/probe/probe_detector.cpp" line="440" />
             <source>无法创建 J-Link 命令脚本（临时目录不可写）</source>
             <translation>Cannot create the J-Link command script (temp directory not writable)</translation>
         </message>
@@ -2475,7 +2475,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="448" />
+            <location filename="../infra/probe/probe_detector.cpp" line="451" />
             <source>未配置可执行文件</source>
             <translation>No executable configured</translation>
         </message>
@@ -2483,7 +2483,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="460" />
+            <location filename="../infra/probe/probe_detector.cpp" line="463" />
             <source>未找到 %1</source>
             <translation>%1 not found</translation>
         </message>
@@ -2491,7 +2491,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="472" />
+            <location filename="../infra/probe/probe_detector.cpp" line="475" />
             <source>%1 没能跑起来（未安装 / 不在 PATH / 超时）</source>
             <translation>%1 could not run (not installed / not on PATH / timed out)</translation>
         </message>
@@ -2499,7 +2499,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="496" />
+            <location filename="../infra/probe/probe_detector.cpp" line="499" />
             <source>合计: %1 个探针</source>
             <translation>Total: %1 probes</translation>
         </message>
@@ -2771,7 +2771,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="933" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="943" />
             <source>[log] 调试服务器输出不是 UTF-8，本会话按本地代码页解码</source>
             <translation>[log] Debug server output is not UTF-8; decoding with the local code page for this session</translation>
         </message>
@@ -2835,7 +2835,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/fs/file_writer.cpp" line="140" />
+            <location filename="../app/environment_check.cpp" line="160" />
             <source>；</source>
             <translation>; </translation>
         </message>
@@ -2862,6 +2862,2096 @@ Review before sending (sensitive settings are redacted).</translation>
             <location filename="../infra/probe/probe_detector.cpp" line="331" />
             <source>（%1）</source>
             <translation> (%1)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/environment_check.cpp" line="47" />
+            <source>警告</source>
+            <translation>Warning</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/environment_check.cpp" line="49" />
+            <source>错误</source>
+            <translation>Error</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/environment_check.cpp" line="56" />
+            <source>[%1] %2：%3</source>
+            <translation>[%1] %2: %3</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/environment_check.cpp" line="85" />
+            <source>结论：%1 个错误，%2 个警告。%3</source>
+            <translation>Conclusion: %1 error(s), %2 warning(s). %3</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/environment_check.cpp" line="88" />
+            <source>可以生成工程。</source>
+            <translation>Ready to generate the project.</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/environment_check.cpp" line="89" />
+            <source>先修掉错误项再生成。</source>
+            <translation>Fix the error items first, then generate.</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/environment_check.cpp" line="128" />
+            <source>未设置（设置项 McuPack/paths/toolsRoot 或环境变量 MCUPACK_TOOLS_ROOT）；pack/gcc/cmsis 的默认值无从推导</source>
+            <translation>Not set (setting McuPack/paths/toolsRoot or environment variable MCUPACK_TOOLS_ROOT); defaults for pack/gcc/cmsis cannot be derived</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/environment_check.cpp" line="132" />
+            <source>%1目录不存在：%2</source>
+            <translation>%1Directory does not exist: %2</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/environment_check.cpp" line="142" />
+            <source>%1没有任何 pack 根目录；生成器拿不到器件事实</source>
+            <translation>%1No pack root directories; the generator cannot obtain device facts</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/environment_check.cpp" line="158" />
+            <source>%1不存在：%2</source>
+            <translation>%1Does not exist: %2</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/environment_check.cpp" line="163" />
+            <source>目录可访问，但没找到 *.pack：%1</source>
+            <translation>Directory is accessible but contains no *.pack: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/environment_check.cpp" line="167" />
+            <source>%1 个目录，%2 个 .pack</source>
+            <translation>%1 director(y/ies), %2 .pack file(s)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/environment_check.cpp" line="186" />
+            <source>%1未探测到；请指定 gcc 根目录（其下有 bin/ 与 arm-none-eabi/）</source>
+            <translation>%1Not detected; specify the gcc root directory (containing bin/ and arm-none-eabi/)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/environment_check.cpp" line="190" />
+            <source>%1缺少 bin/arm-none-eabi-gcc.exe：%2</source>
+            <translation>%1Missing bin/arm-none-eabi-gcc.exe: %2</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/environment_check.cpp" line="194" />
+            <source>版本未取到</source>
+            <translation>Version not obtained</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/environment_check.cpp" line="198" />
+            <source> · %1</source>
+            <translation> · %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/environment_check.cpp" line="201" />
+            <source>%1%2（%3）</source>
+            <translation>%1%2 (%3)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/environment_check.cpp" line="205" />
+            <source>工具链程序完整性</source>
+            <translation>Toolchain program completeness</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/environment_check.cpp" line="208" />
+            <source>必需程序齐全（%1 个：cc/cxx/ar/ld/objcopy/size）</source>
+            <translation>All required programs present (%1: cc/cxx/ar/ld/objcopy/size)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/environment_check.cpp" line="210" />
+            <source>缺少：%1</source>
+            <translation>Missing: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/environment_check.cpp" line="216" />
+            <source>nano.specs 有</source>
+            <translation>nano.specs present</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/environment_check.cpp" line="216" />
+            <source>nano.specs 缺</source>
+            <translation>nano.specs missing</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/environment_check.cpp" line="217" />
+            <source>nosys.specs 有</source>
+            <translation>nosys.specs present</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/environment_check.cpp" line="217" />
+            <source>nosys.specs 缺</source>
+            <translation>nosys.specs missing</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/environment_check.cpp" line="220" />
+            <source>newlib 能力（生成器据此开关）</source>
+            <translation>newlib capabilities (the generator switches on these)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/environment_check.cpp" line="230" />
+            <source>未设置（M4 内核的工程会用到 core_cm4.h）</source>
+            <translation>Not set (core_cm4.h is needed by M4-core projects)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/environment_check.cpp" line="233" />
+            <source>目录里没有 core_cm3.h：%1</source>
+            <translation>No core_cm3.h in the directory: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/environment_check.cpp" line="245" />
+            <source>PATH、工具目录与插件资源里都没有 ninja.exe；generator 为 Ninja 时会失败</source>
+            <translation>ninja.exe not found in PATH, tool directories or plugin resources; generation fails when the generator is Ninja</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/environment_check.cpp" line="251" />
+            <source>PATH 里没有 cmake；生成后无法一键构建</source>
+            <translation>cmake not in PATH; one-click build after generation is unavailable</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/environment_check.cpp" line="281" />
+            <source>未找到（默认烧录后端）；可用 pip 安装或指定目录</source>
+            <translation>Not found (default flashing backend); install via pip or specify a directory</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/environment_check.cpp" line="283" />
+            <source>未找到（J-Link 探针需要它；只影响该后端）</source>
+            <translation>Not found (required by J-Link probes; only affects that backend)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/environment_check.cpp" line="285" />
+            <source>未找到（兜底后端）</source>
+            <translation>Not found (fallback backend)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/environment_check.cpp" line="287" />
+            <source>未找到（下载器；缺了走 Qt 原生下载）</source>
+            <translation>Not found (downloader; without it Qt native download is used)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/environment_check.cpp" line="328" />
+            <source>没有可用的枚举工具（pyOCD / J-Link 都没装）</source>
+            <translation>No enumeration tool available (neither pyOCD nor J-Link installed)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/environment_check.cpp" line="331" />
+            <source>调试探针（真枚举）</source>
+            <translation>Debug probes (real enumeration)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/environment_check.cpp" line="333" />
+            <source>%1 个：%2</source>
+            <translation>%1: %2</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/environment_check.cpp" line="334" />
+            <source>（上电并接好 SWD 后再试）</source>
+            <translation>(power the board and connect SWD, then retry)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/executable_locator.cpp" line="31" />
+            <source>构建目标产物：%1</source>
+            <translation>Build target artifact: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/executable_locator.cpp" line="32" />
+            <source>构建产物：%1</source>
+            <translation>Build artifact: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/executable_locator.cpp" line="34" />
+            <source>还没构建产物（%1）；先 Build 一次</source>
+            <translation>No build artifact yet (%1); run Build first</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/installed_packs.cpp" line="58" />
+            <source>无法读取已装索引：%1</source>
+            <translation>Cannot read the installed index: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/installed_packs.cpp" line="64" />
+            <source>已装索引格式损坏：%1</source>
+            <translation>Installed index is corrupted: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/installed_packs.cpp" line="87" />
+            <source>无法写入已装索引：%1</source>
+            <translation>Cannot write the installed index: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/installed_packs.cpp" line="93" />
+            <source>已装索引写入失败：%1</source>
+            <translation>Failed to write the installed index: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/installed_packs.cpp" line="110" />
+            <source>无法锁定已装索引（另一个安装正在进行？）</source>
+            <translation>Cannot lock the installed index (another installation in progress?)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/mcu_project_file.cpp" line="59" />
+            <source>%1 非法：%2；期望 %3..%4 的整数（缺该键时用默认 %5）</source>
+            <translation>%1 is invalid: %2; expected an integer in %3..%4 (default %5 when the key is absent)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/mcu_project_file.cpp" line="67" />
+            <source>不是数字（读到 "%1"）</source>
+            <translation>Not a number (read "%1")</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/mcu_project_file.cpp" line="70" />
+            <source>读到 %1</source>
+            <translation>Read %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/mcu_project_file.cpp" line="72" />
+            <source>读到 %1，小于下限</source>
+            <translation>Read %1, below the lower bound</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/mcu_project_file.cpp" line="82" />
+            <source>打不开 %1</source>
+            <translation>Cannot open %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/mcu_project_file.cpp" line="94" />
+            <source>JSON 解析失败（偏移 %1）：%2</source>
+            <translation>JSON parse failed (offset %1): %2</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/mcu_project_file.cpp" line="100" />
+            <source>顶层不是对象</source>
+            <translation>Top level is not an object</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/mcu_project_file.cpp" line="111" />
+            <source>不是 mcupack/1 或 mcupack/2（读到 "%1"）</source>
+            <translation>Not mcupack/1 or mcupack/2 (read "%1")</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/mcu_project_file.cpp" line="125" />
+            <source>device.name 为空（生成的 json 不完整）</source>
+            <translation>device.name is empty (generated json is incomplete)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/mcu_project_file.cpp" line="131" />
+            <source>顶层 projectName 为空（v2.22 之前生成的旧工程，用当前生成器重生成一次）</source>
+            <translation>Top-level projectName is empty (a legacy project generated before v2.22; regenerate it with the current generator)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/mcu_project_file.cpp" line="241" />
+            <source>写不开 %1</source>
+            <translation>Cannot open %1 for writing</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/mcu_project_file.cpp" line="244" />
+            <source>提交 %1 失败</source>
+            <translation>Failed to commit %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/pack_store_task.cpp" line="112" />
+            <source>安装已取消</source>
+            <translation>Installation cancelled</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/pack_store_task.cpp" line="142" />
+            <source>正在下载 %1…</source>
+            <translation>Downloading %1…</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/pack_store_task.cpp" line="163" />
+            <source>没有指定下载地址或本地 pack 文件</source>
+            <translation>Neither a download URL nor a local pack file was specified</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="142" />
+            <source>未知模板</source>
+            <translation>Unknown template</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="146" />
+            <source>%1 模板本期未实现：%2</source>
+            <translation>%1 template is not implemented in this release: %2</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="153" />
+            <source>打不开 pack：%1</source>
+            <translation>Cannot open the pack: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="158" />
+            <source>pack 里没有 .pdsc：%1</source>
+            <translation>No .pdsc in the pack: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="165" />
+            <source>该 pack 不含器件描述（驱动/中间件包），无法生成工程</source>
+            <translation>This pack contains no device descriptions (driver/middleware pack); a project cannot be generated</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="166" />
+            <source>pdsc 解析失败：%1</source>
+            <translation>pdsc parse failed: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="171" />
+            <source>pack 里没有器件 %1（已按器件名/订购型号/前缀三级匹配）</source>
+            <translation>Device %1 not found in the pack (matched by device name / ordering part number / prefix)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="178" />
+            <source>订购型号 %1 按前缀匹配到器件 %2</source>
+            <translation>Ordering part number %1 matched device %2 by prefix</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="197" />
+            <source>%1 模板不支持该器件：%2</source>
+            <translation>%1 template does not support this device: %2</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="209" />
+            <source>器件 %1 没有匹配的内核档案，无法生成</source>
+            <translation>Device %1 has no matching core profile; cannot generate</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="218" />
+            <source>%1%2 模板的必需资产缺失，拒绝生成：
+  - %3</source>
+            <translation>%1required assets of the %2 template are missing; generation refused:
+  - %3</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="230" />
+            <source>pdsc 的 compile define 含非法字符，拒绝生成：%1</source>
+            <translation>The pdsc compile define contains illegal characters; generation refused: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="236" />
+            <source>设备头文件名含非法字符，拒绝生成：%1</source>
+            <translation>The device header file name contains illegal characters; generation refused: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="242" />
+            <source>ledPort 只支持 %1（当前内核档案的 GPIO），留空或“-”表示不点灯；当前：%2</source>
+            <translation>ledPort supports only %1 (GPIOs of the current core profile); leave empty or "-" to disable the LED; current: %2</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="247" />
+            <source>ledPin 必须在 0~15（当前：%1）</source>
+            <translation>ledPin must be 0~15 (current: %1)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="255" />
+            <source>非法工程名：%1。只允许英文字母、数字、下划线、连字符和点，不能以点开头或结尾，也不能使用系统保留名。</source>
+            <translation>Invalid project name: %1. Only letters, digits, underscores, hyphens and dots are allowed; it must not start or end with a dot and must not be a reserved system name.</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="316" />
+            <source>设备头里抽不出 IRQn_Type（%1），中断向量退回 SVD。</source>
+            <translation>Cannot extract IRQn_Type from the device header (%1); interrupt vectors fall back to SVD.</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="317" />
+            <source>枚举缺失</source>
+            <translation>Missing enum</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="320" />
+            <source>pack 内找不到设备头 %1，中断向量退回 SVD。</source>
+            <translation>Device header %1 not found in the pack; interrupt vectors fall back to SVD.</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="329" />
+            <source>SVD 没抽到中断（%1）：%2</source>
+            <translation>SVD yielded no interrupts (%1): %2</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="332" />
+            <source>pdsc 未给出 SVD，startup 只有 16 个系统异常</source>
+            <translation>The pdsc provides no SVD; startup keeps only the 16 system exceptions</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="351" />
+            <source>RAM 覆写 0x%1 不小于器件 RAM 0x%2，已按 pack 默认走（只允许缩小）</source>
+            <translation>RAM override 0x%1 is not smaller than the device RAM 0x%2; the pack default is used (only shrinking is allowed)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="368" />
+            <source>器件 %1 没有第二块 RAM（IRAM2/CCM），RAM2 勾选被忽略</source>
+            <translation>Device %1 has no second RAM (IRAM2/CCM); the RAM2 option is ignored</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="380" />
+            <source>分区布局不合法：%1</source>
+            <translation>Invalid partition layout: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="388" />
+            <source>生成链接脚本失败：%1</source>
+            <translation>Failed to generate the linker script: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="407" />
+            <source>工具链没有 nano.specs：preset 里 MCU_USE_NANO=OFF（退回全量 newlib）</source>
+            <translation>Toolchain has no nano.specs: MCU_USE_NANO=OFF in the preset (falls back to full newlib)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="409" />
+            <source>工具链没有 nosys.specs：preset 里 MCU_USE_NOSYS=OFF（靠模板自带 syscalls.c）</source>
+            <translation>Toolchain has no nosys.specs: MCU_USE_NOSYS=OFF in the preset (relies on the template's syscalls.c)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="411" />
+            <source>工具链缺程序：%1</source>
+            <translation>Toolchain is missing programs: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="456" />
+            <source>用户宏 %1 含非法字符，已忽略（只允许 NAME 或 NAME=VALUE）</source>
+            <translation>User define %1 contains illegal characters and was ignored (only NAME or NAME=VALUE allowed)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="467" />
+            <source>用户宏 %1 与器件/模板宏重复，已合并为一</source>
+            <translation>User define %1 duplicates a device/template define; merged into one</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="478" />
+            <source>警告等级 %1 认不出（可用 none/normal/all/werror），已回落 all</source>
+            <translation>Warning level %1 unrecognized (available: none/normal/all/werror); fell back to all</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="497" />
+            <source>头目录 %1 含非法字符，已忽略</source>
+            <translation>Include directory %1 contains illegal characters and was ignored</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="523" />
+            <source>勾选的外设 %1 不在外设目录里，已跳过</source>
+            <translation>Selected peripheral %1 is not in the peripheral catalog and was skipped</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="527" />
+            <source>SPL 模板没有 %1（%2），已跳过</source>
+            <translation>SPL template lacks %1 (%2); skipped</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="542" />
+            <source>pack 条目 %1 文件名不合法，已忽略</source>
+            <translation>Pack entry %1 has an invalid file name and was ignored</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="550" />
+            <source>SPL 源读取失败：%1（%2）</source>
+            <translation>Failed to read the SPL source: %1 (%2)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="576" />
+            <source>读 Cube 头失败：%1</source>
+            <translation>Failed to read the Cube header: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="586" />
+            <source>读 Cube Legacy 头失败：%1</source>
+            <translation>Failed to read the Cube Legacy header: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="601" />
+            <source>读 Cube 器件头失败：%1</source>
+            <translation>Failed to read the Cube device header: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="612" />
+            <source>读 Cube 源失败：%1</source>
+            <translation>Failed to read the Cube source: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="636" />
+            <source>LL 模板没有 %1（%2），已跳过</source>
+            <translation>LL template lacks %1 (%2); skipped</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="669" />
+            <source>HAL 模板没有 %1（%2），已跳过</source>
+            <translation>HAL template lacks %1 (%2); skipped</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="689" />
+            <source>读 Cube conf 模板失败：%1</source>
+            <translation>Failed to read the Cube conf template: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="957" />
+            <source>pack 的 Device/Include 下没有头文件，REG 模板没有可编译的设备头</source>
+            <translation>No headers under the pack's Device/Include; the REG template has no compilable device header</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="966" />
+            <source>设备头为空或读取失败：%1（%2）</source>
+            <translation>Device header is empty or unreadable: %1 (%2)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="999" />
+            <source>设备头读取失败：%1（%2）</source>
+            <translation>Failed to read the device header: %1 (%2)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="1009" />
+            <source>pack 的 Device/Include 里没有 %1，已按 src/system_clock.c 的实现合成一份声明头</source>
+            <translation>%1 not found under the pack's Device/Include; a declaration header was synthesized to match src/system_clock.c</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="1053" />
+            <source>%1CMSIS Core 必需头缺失：%2（目录 %3）</source>
+            <translation>%1Required CMSIS Core headers missing: %2 (directory %3)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="1066" />
+            <source>CMSIS Core 头缺失（按需手动补）：%1</source>
+            <translation>CMSIS Core headers missing (add manually as needed): %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="1071" />
+            <source>读 CMSIS 头失败：%1</source>
+            <translation>Failed to read the CMSIS header: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="1076" />
+            <source>读 CMSIS 头失败：%1（%2）</source>
+            <translation>Failed to read the CMSIS header: %1 (%2)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="1088" />
+            <source>读工具链文件失败：%1（%2）</source>
+            <translation>Failed to read the toolchain file: %1 (%2)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="1098" />
+            <source>%1工具链文件缺失（%2）：没有它生成的工程无法交叉编译</source>
+            <translation>%1Toolchain file missing (%2); generated projects cannot cross-compile without it</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_generator.cpp" line="1240" />
+            <source>已生成 %1（%2，%3 个外设中断，%4 个文件）</source>
+            <translation>Generated %1 (%2, %3 peripheral interrupts, %4 files)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_layout_record.cpp" line="44" />
+            <source>layout.%1 缺 %2 或不是整数</source>
+            <translation>layout.%1 lacks %2 or it is not an integer</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_layout_record.cpp" line="50" />
+            <source>layout.%1 的 %2 不是 32 位无符号整数（读到 %3）</source>
+            <translation>layout.%1's %2 is not a 32-bit unsigned integer (read %3)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_layout_record.cpp" line="97" />
+            <source>mcu_project.json 的 layout 段不是对象</source>
+            <translation>The layout section of mcu_project.json is not an object</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_layout_record.cpp" line="106" />
+            <source>layout.schema 是「%1」，本版本只认 %2</source>
+            <translation>layout.schema is "%1"; this version only accepts %2</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_layout_record.cpp" line="107" />
+            <source>(空)</source>
+            <translation>(empty)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_layout_record.cpp" line="115" />
+            <source>layout.multiTarget 缺失或不是布尔值</source>
+            <translation>layout.multiTarget is missing or not a boolean</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_layout_record.cpp" line="122" />
+            <source>layout.activeImage 缺失或为空</source>
+            <translation>layout.activeImage is missing or empty</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_layout_record.cpp" line="128" />
+            <source>layout.partitions 缺失或不是数组</source>
+            <translation>layout.partitions is missing or not an array</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_layout_record.cpp" line="139" />
+            <source>layout.%1 缺 name</source>
+            <translation>layout.%1 lacks name</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_layout_record.cpp" line="145" />
+            <source>layout.%1 的 kind 只认 boot/app/param（读到「%2」）</source>
+            <translation>layout.%1's kind accepts only boot/app/param (read "%2")</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_layout_record.cpp" line="171" />
+            <source>mcu_project.json 缺 layout 段（结构升级必须回写布局）</source>
+            <translation>mcu_project.json lacks the layout section (the structure upgrade must write the layout back)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_layout_record.cpp" line="173" />
+            <source>layout.schema 是「%1」，应为 %2</source>
+            <translation>layout.schema is "%1"; expected %2</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_layout_record.cpp" line="176" />
+            <source>layout.multiTarget 与结构升级结果不一致</source>
+            <translation>layout.multiTarget disagrees with the structure upgrade result</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_layout_record.cpp" line="178" />
+            <source>layout.activeImage「%1」与实际启动镜像「%2」不一致</source>
+            <translation>layout.activeImage "%1" disagrees with the actual boot image "%2"</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_layout_record.cpp" line="181" />
+            <source>layout.partitions 有 %1 项，实际布局有 %2 项</source>
+            <translation>layout.partitions has %1 entries; the actual layout has %2</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_layout_record.cpp" line="188" />
+            <source>layout.partitions[%1] 与实际布局不一致（JSON：%2/%3/0x%4/0x%5；实际：%6/%7/0x%8/0x%9）</source>
+            <translation>layout.partitions[%1] disagrees with the actual layout (JSON: %2/%3/0x%4/0x%5; actual: %6/%7/0x%8/0x%9)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/svd_cache.cpp" line="41" />
+            <source>拒绝可疑的 SVD 路径：%1</source>
+            <translation>Rejected a suspicious SVD path: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/svd_parser.cpp" line="161" />
+            <source>无法打开 SVD：%1</source>
+            <translation>Cannot open the SVD: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/svd_parser.cpp" line="209" />
+            <source>SVD 中解析不到任何寄存器：%1</source>
+            <translation>No registers parsed from the SVD: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/template_catalog.cpp" line="226" />
+            <source>寄存器（REG）</source>
+            <translation>Register (REG)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/template_catalog.cpp" line="230" />
+            <source>设备头（pdsc 的 header 字段）</source>
+            <translation>Device header (pdsc header field)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/template_catalog.cpp" line="231" />
+            <source>CMSIS Core 头（core_cm3.h）</source>
+            <translation>CMSIS Core header (core_cm3.h)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/template_catalog.cpp" line="241" />
+            <source>标准外设库（SPL）</source>
+            <translation>Standard Peripheral Library (SPL)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/template_catalog.cpp" line="256" />
+            <source>%1 系列没有标准外设库（ST 只给 F1 发布了 StdPeriph_Driver，%2 的 pack 不带），请用 LL 或 HAL 模板</source>
+            <translation>The %1 series has no Standard Peripheral Library (ST shipped StdPeriph_Driver only for F1; the pack for %2 does not include it); use the LL or HAL template</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/template_catalog.cpp" line="366" />
+            <source>ADC 模数转换</source>
+            <translation>ADC analog-to-digital conversion</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/template_catalog.cpp" line="378" />
+            <source>DAC 数模转换</source>
+            <translation>DAC digital-to-analog conversion</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/template_catalog.cpp" line="390" />
+            <source>CAN 总线</source>
+            <translation>CAN bus</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/template_catalog.cpp" line="426" />
+            <source>TIM 定时器</source>
+            <translation>TIM timer</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/template_catalog.cpp" line="439" />
+            <source>EXTI 外部中断</source>
+            <translation>EXTI external interrupt</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/template_catalog.cpp" line="463" />
+            <source>RTC 实时时钟</source>
+            <translation>RTC real-time clock</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/template_catalog.cpp" line="489" />
+            <source>PWR 电源管理</source>
+            <translation>PWR power management</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/template_catalog.cpp" line="500" />
+            <source>IWDG 独立看门狗</source>
+            <translation>IWDG independent watchdog</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/template_catalog.cpp" line="510" />
+            <source>WWDG 窗口看门狗</source>
+            <translation>WWDG window watchdog</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/template_catalog.cpp" line="520" />
+            <source>FSMC/FMC 外部存储</source>
+            <translation>FSMC/FMC external memory</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/template_catalog.cpp" line="533" />
+            <source>BKP 备份寄存器</source>
+            <translation>BKP backup registers</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/template_catalog.cpp" line="546" />
+            <source>FLASH 闪存编程</source>
+            <translation>FLASH programming</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/template_catalog.cpp" line="555" />
+            <source>DBGMCU 调试支持</source>
+            <translation>DBGMCU debug support</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/template_catalog.cpp" line="564" />
+            <source>SDIO 存储卡</source>
+            <translation>SDIO memory card</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/template_catalog.cpp" line="803" />
+            <source>pdsc 未给出设备头（header 字段为空）。所选 pack %1 %2 可能是纯 Flash 算法包（不带头文件），请改用带设备头的版本</source>
+            <translation>The pdsc provides no device header (header field empty). The selected pack %1 %2 may be a pure flash-algorithm pack (no headers); use a version that ships device headers</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/template_catalog.cpp" line="806" />
+            <source>pack 内找不到设备头：%1</source>
+            <translation>Device header not found in the pack: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/template_catalog.cpp" line="819" />
+            <source>pack 内找不到 %1（所选 pack %2 %3 可能不含标准外设库）</source>
+            <translation>%1 not found in the pack (the selected pack %2 %3 may not include the Standard Peripheral Library)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/template_catalog.cpp" line="828" />
+            <source>找不到 Cube HAL 驱动目录：需要 &lt;Cube 目录&gt;/%1（拆分仓库）或 &lt;Cube 目录&gt;/Drivers/STM32F%2xx_HAL_Driver（整包），当前 Cube 目录：%3</source>
+            <translation>Cube HAL driver directory not found: need &lt;Cube dir&gt;/%1 (split repo) or &lt;Cube dir&gt;/Drivers/STM32F%2xx_HAL_Driver (full package); current Cube dir: %3</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/template_catalog.cpp" line="833" />
+            <source>（未配置）</source>
+            <translation>(not configured)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/template_catalog.cpp" line="835" />
+            <source>找不到 Cube %1 器件头目录：需要 &lt;Cube 目录&gt;/%2（拆分仓库）或 &lt;Cube 目录&gt;/Drivers/CMSIS/Device/ST/STM32F%3xx（整包）</source>
+            <translation>Cube %1 device header directory not found: need &lt;Cube dir&gt;/%2 (split repo) or &lt;Cube dir&gt;/Drivers/CMSIS/Device/ST/STM32F%3xx (full package)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/template_catalog.cpp" line="858" />
+            <source>Cube 资产缺失：%1（%2）</source>
+            <translation>Cube assets missing: %1 (%2)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/template_catalog.cpp" line="872" />
+            <source>%1 模板需要匹配的内核档案；器件 %2 没有可用档案（已注册：%3），生成也不会可运行。</source>
+            <translation>The %1 template requires a matching core profile; device %2 has none (registered: %3). Generation would not be runnable anyway.</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/template_catalog.cpp" line="879" />
+            <source>器件 %1 推不出 Cube 器件 define（STM32F103xE / STM32F407xx 形态），LL/HAL 模板无法为它选器件头。</source>
+            <translation>Cannot derive the Cube device define for device %1 (STM32F103xE / STM32F407xx shapes); the LL/HAL templates cannot pick a device header for it.</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/tool_catalog.cpp" line="29" />
+            <source>arm-none-eabi-gcc（xPack）</source>
+            <translation>arm-none-eabi-gcc (xPack)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/tool_catalog.cpp" line="35" />
+            <source>OpenOCD（xPack）</source>
+            <translation>OpenOCD (xPack)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/tool_catalog.cpp" line="47" />
+            <source>J-Link 工具包</source>
+            <translation>J-Link toolkit</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/tool_catalog.cpp" line="65" />
+            <source>aria2（可选下载器）</source>
+            <translation>aria2 (optional downloader)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/tool_catalog.cpp" line="78" />
+            <source>Releases 响应不是有效 JSON</source>
+            <translation>Releases response is not valid JSON</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/tool_catalog.cpp" line="83" />
+            <source>GitHub：%1</source>
+            <translation>GitHub: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/tool_catalog.cpp" line="89" />
+            <source>Releases 响应缺 tag_name</source>
+            <translation>Releases response lacks tag_name</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/tool_catalog.cpp" line="114" />
+            <source>最新版本 %1 没有 Windows x64 zip 资产</source>
+            <translation>Latest version %1 has no Windows x64 zip asset</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/adjust_partitions.cpp" line="34" />
+            <source>读 %1 失败：%2</source>
+            <translation>Failed to read %1: %2</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/adjust_partitions.cpp" line="90" />
+            <source>CMakeLists.txt 为空或读不到</source>
+            <translation>CMakeLists.txt is empty or unreadable</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/adjust_partitions.cpp" line="102" />
+            <source>确定不了工程名（CMakeLists.txt 缺 project()，mcu_project.json 也没有 projectName）</source>
+            <translation>Cannot determine the project name (CMakeLists.txt lacks project(), and mcu_project.json has no projectName)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/adjust_partitions.cpp" line="327" />
+            <source>这不是 McuPack 生成的工程（%1：%2）</source>
+            <translation>This is not a McuPack-generated project (%1: %2)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/adjust_partitions.cpp" line="329" />
+            <source>读不到</source>
+            <translation>Unreadable</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/adjust_partitions.cpp" line="336" />
+            <source>该工程未启用分区（src/partitions.c 不存在），无可调整项</source>
+            <translation>This project has no partitions enabled (src/partitions.c does not exist); nothing to adjust</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/adjust_partitions.cpp" line="342" />
+            <source>解析 src/partitions.c 失败：%1</source>
+            <translation>Failed to parse src/partitions.c: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/adjust_partitions.cpp" line="391" />
+            <source>分区 %1 的类型变了：类型变化要重新生成工程</source>
+            <translation>Partition %1 changed kind: kind changes require regenerating the project</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/adjust_partitions.cpp" line="405" />
+            <source>至少要保留 1 个 BOOT 分区与 1 个 App 分区（多 target 工程的最小形态）</source>
+            <translation>Keep at least 1 BOOT partition and 1 App partition (the minimum shape of a multi-target project)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/adjust_partitions.cpp" line="420" />
+            <source>还原不出发起镜像（src/partitions.h 缺 MCUPACK_ACTIVE_IMAGE 行）</source>
+            <translation>Cannot restore the boot image (src/partitions.h lacks the MCUPACK_ACTIVE_IMAGE line)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/adjust_partitions.cpp" line="484" />
+            <source>CMakeLists.txt 为空（损坏？），拒绝自动调整分区</source>
+            <translation>CMakeLists.txt is empty (corrupted?); refusing to auto-adjust partitions</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/adjust_partitions.cpp" line="485" />
+            <source>读 CMakeLists.txt 失败：%1</source>
+            <translation>Failed to read CMakeLists.txt: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/adjust_partitions.cpp" line="511" />
+            <source>多 target 工程必须至少一个 BOOT 与一个 App 分区（工程现状与布局不符）</source>
+            <translation>A multi-target project needs at least one BOOT and one App partition (project state disagrees with the layout)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/adjust_partitions.cpp" line="561" />
+            <source>mcupack/mcu_project.json 为空</source>
+            <translation>mcupack/mcu_project.json is empty</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/adjust_partitions.cpp" line="566" />
+            <source>mcupack/mcu_project.json 不是合法 JSON：%1</source>
+            <translation>mcupack/mcu_project.json is not valid JSON: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/adjust_partitions.cpp" line="588" />
+            <source>mcu_project.json 的 link.script 为空，无法重挂链接脚本</source>
+            <translation>mcu_project.json's link.script is empty; cannot reattach the linker script</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/adjust_partitions.cpp" line="604" />
+            <source>CMakeLists.txt 里找不到 add_executable(${PROJECT_NAME} 块，无法补运行期表源；请重新生成工程</source>
+            <translation>No add_executable(${PROJECT_NAME} block in CMakeLists.txt; cannot add the runtime table source; regenerate the project</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/adjust_partitions.cpp" line="614" />
+            <source>CMakeLists.txt 里定位不到运行期表源行，无法摘除；请重新生成工程</source>
+            <translation>Cannot locate the runtime table source line in CMakeLists.txt; cannot remove it; regenerate the project</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/build_upgrade_artifacts.cpp" line="93" />
+            <source>%1 不是合法 JSON 对象（偏移 %2）：%3</source>
+            <translation>%1 is not a valid JSON object (offset %2): %3</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/build_upgrade_artifacts.cpp" line="152" />
+            <source>工程 JSON 读不回来：%1</source>
+            <translation>Cannot read the project JSON back: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/build_upgrade_artifacts.cpp" line="159" />
+            <source>CMakeLists.txt 为空</source>
+            <translation>CMakeLists.txt is empty</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/build_upgrade_artifacts.cpp" line="162" />
+            <source>CMakePresets.json 为空</source>
+            <translation>CMakePresets.json is empty</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/build_upgrade_artifacts.cpp" line="165" />
+            <source>mcu_project.json 为空</source>
+            <translation>mcu_project.json is empty</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/build_upgrade_artifacts.cpp" line="185" />
+            <source>解析不出单 target 的 add_executable(${PROJECT_NAME} ...) 块；CMakeLists.txt 可能被手工改过，为避免丢失配置，本次升级放弃</source>
+            <translation>Cannot parse the single-target add_executable(${PROJECT_NAME} ...) block; CMakeLists.txt may have been hand-edited. To avoid losing configuration, the upgrade is aborted</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/build_upgrade_artifacts.cpp" line="206" />
+            <source>CMakeLists.txt 的 include / defines 块是单行写法，升级解析不出芯片配置，为避免丢失器件宏与头目录，本次升级放弃</source>
+            <translation>The include / defines blocks in CMakeLists.txt use single-line form; the chip configuration cannot be parsed. To avoid losing device defines and include directories, the upgrade is aborted</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/build_upgrade_artifacts.cpp" line="243" />
+            <source>CMakePresets.json 里没有 configurePresets，无法确定哪些 preset 挂了全局链接脚本</source>
+            <translation>No configurePresets in CMakePresets.json; cannot determine which presets carry the global linker script</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/build_upgrade_artifacts.cpp" line="268" />
+            <source>mcupack/mcu_project.json 缺 link.script，无法判定旧链接脚本路径</source>
+            <translation>mcupack/mcu_project.json lacks link.script; cannot determine the old linker script path</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/build_upgrade_artifacts.cpp" line="283" />
+            <source>器件描述里没有 compileHeader，无法确定 src/boot/main 要包含哪个器件头</source>
+            <translation>The device description has no compileHeader; cannot determine which device header src/boot/main includes</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/build_upgrade_artifacts.cpp" line="321" />
+            <source>目标结构：1 BOOT + 2 App%1，启动镜像 = %2</source>
+            <translation>Target structure: 1 BOOT + 2 App%1, boot image = %2</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/build_upgrade_artifacts.cpp" line="322" />
+            <source> + 参数区 %1（运行期活动镜像表）</source>
+            <translation> + param area %1 (runtime active-image table)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/build_upgrade_artifacts.cpp" line="323" />
+            <source>（无参数区）</source>
+            <translation> (no param area)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/build_upgrade_artifacts.cpp" line="326" />
+            <source>参数区 %1：boot 与 app 目标都挂 src/partition_store.c%2（M70-⑤：app 侧可调 mcupack_rt_confirm/switch_to 写表）</source>
+            <translation>Param area %1: both boot and app targets link src/partition_store.c%2 (M70-⑤: the app side can write the table via mcupack_rt_confirm/switch_to)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/build_upgrade_artifacts.cpp" line="329" />
+            <source> + src/partition_flash_f1.c（F1 Flash 驱动）</source>
+            <translation> + src/partition_flash_f1.c (F1 flash driver)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/build_upgrade_artifacts.cpp" line="332" />
+            <source>从现有 CMakeLists.txt 复原：%1 条器件宏、%2 条头目录、%3 个附加源文件</source>
+            <translation>Recovered from the existing CMakeLists.txt: %1 device define(s), %2 include dir(s), %3 extra source file(s)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/build_upgrade_artifacts.cpp" line="334" />
+            <source>CMakePresets.json：移除 %1 处 MCU_LD_SCRIPT（多 target 三份 ld 各挂各的），其余原样</source>
+            <translation>CMakePresets.json: removed %1 MCU_LD_SCRIPT entries (multi-target ships one ld per target); the rest kept as-is</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/build_upgrade_artifacts.cpp" line="336" />
+            <source>mcu_project.json：link.script %1 → ld/boot.ld；新增 layout 段回写布局/启动镜像/多 target 标记（%2），其余字段原样</source>
+            <translation>mcu_project.json: link.script %1 → ld/boot.ld; a new layout section writes back the layout/boot image/multi-target flag (%2); other fields kept as-is</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/build_upgrade_artifacts.cpp" line="339" />
+            <source>顶层 schema 保持 mcupack/1：layout 段带自己的子版本，现有读取端忽略未知段，不会因升版拒绝工程</source>
+            <translation>Top-level schema stays mcupack/1: the layout section carries its own sub-version, existing readers ignore unknown sections, and the upgrade will not reject the project</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/build_upgrade_artifacts.cpp" line="341" />
+            <source>用户代码 src/user/ → src/app/ 只搬不改；旧链接脚本 %1 将被删除（若存在）</source>
+            <translation>User code src/user/ → src/app/ moved as-is; the old linker script %1 will be deleted (if present)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/check_pack_updates.cpp" line="83" />
+            <source>本地没有可用的商店索引缓存（%1）。请先打开 Pack 商店刷新一次。</source>
+            <translation>No local store-index cache available (%1). Open the Pack Store once to refresh it.</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/chip_catalog.cpp" line="71" />
+            <source>(无系列)</source>
+            <translation>(no series)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/create_project.cpp" line="32" />
+            <source>输出目录为空</source>
+            <translation>Output directory is empty</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/create_project.cpp" line="36" />
+            <source>还没选 pack / 器件</source>
+            <translation>No pack/device selected yet</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/create_project.cpp" line="49" />
+            <source>生成失败（生成器未给出原因）</source>
+            <translation>Generation failed (the generator gave no reason)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/install_pack.cpp" line="37" />
+            <source>pack 文件不存在：%1</source>
+            <translation>Pack file does not exist: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/install_pack.cpp" line="42" />
+            <source>文件大小不符：实际 %1 字节，索引声明 %2 字节（下载可能不完整）</source>
+            <translation>File size mismatch: actual %1 bytes, index declares %2 bytes (download may be incomplete)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/install_pack.cpp" line="49" />
+            <source>正在打开 pack…</source>
+            <translation>Opening the pack…</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/install_pack.cpp" line="52" />
+            <source>%1无法打开 pack（不是有效的 zip 包？）：%2</source>
+            <translation>%1Cannot open the pack (not a valid zip?): %2</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/install_pack.cpp" line="58" />
+            <source>%1pack 里没有找到 .pdsc 描述文件，无法入库</source>
+            <translation>%1No .pdsc descriptor found in the pack; cannot install it</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/install_pack.cpp" line="63" />
+            <source>正在解析 %1…</source>
+            <translation>Parsing %1…</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/install_pack.cpp" line="67" />
+            <source>读取 %1 失败：%2</source>
+            <translation>Failed to read %1: %2</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/install_pack.cpp" line="72" />
+            <source>pdsc 缺少 vendor/pack/version，无法确定落库位置</source>
+            <translation>The pdsc lacks vendor/pack/version; the install location cannot be determined</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/install_pack.cpp" line="87" />
+            <source>pdsc 的 vendor/pack/version 含非法字符，拒绝落库："%1"</source>
+            <translation>The pdsc's vendor/pack/version contains illegal characters; installation refused: "%1"</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/install_pack.cpp" line="95" />
+            <source>该包不含器件描述（驱动/中间件包），已安装但不会出现在器件向导的器件列表里</source>
+            <translation>This pack contains no device descriptions (driver/middleware pack); it is installed but will not appear in the wizard's device list</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/install_pack.cpp" line="102" />
+            <source>该版本已安装：%1</source>
+            <translation>This version is already installed: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/install_pack.cpp" line="106" />
+            <source>正在解压到 %1…</source>
+            <translation>Extracting to %1…</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/install_pack.cpp" line="115" />
+            <source>解压 %1 失败：%2</source>
+            <translation>Failed to extract %1: %2</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/install_pack.cpp" line="121" />
+            <source>正在计算 sha256…</source>
+            <translation>Computing sha256…</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/install_pack.cpp" line="124" />
+            <source>无法读回 pack 计算 sha256：%1</source>
+            <translation>Cannot read the pack back to compute sha256: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/ota_slots.cpp" line="36" />
+            <source>src/partitions.c 里没有认出分区表——该文件应由 McuPack 生成，请确认选的是工程源码目录</source>
+            <translation>No partition table recognized in src/partitions.c — this file is generated by McuPack; make sure the project source directory is selected</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/ota_slots.cpp" line="62" />
+            <source>该工程没有参数分区（PARAM），无处保存运行期表——请在向导分区页加一个 PARAM 分区后重新生成</source>
+            <translation>This project has no param partition (PARAM) to store the runtime table — add a PARAM partition on the wizard's partition page and regenerate</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/ota_slots.cpp" line="65" />
+            <source>该工程未启用双分区，无备用槽可更新（分区表里 App 分区不足两个）</source>
+            <translation>This project has no dual-partition layout enabled; no spare slot to update (fewer than two App partitions)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/ota_slots.cpp" line="104" />
+            <source>分区表里只认出一个 App 分区，无法确定备用槽</source>
+            <translation>Only one App partition recognized; the spare slot cannot be determined</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/run_selfcheck.cpp" line="21" />
+            <source>先修掉 %1 个错误项再生成（另有 %2 个警告）</source>
+            <translation>Fix %1 error item(s) first, then generate (and %2 warning(s))</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/run_selfcheck.cpp" line="25" />
+            <source>可以生成工程，但有 %1 个警告项值得先看一眼</source>
+            <translation>Ready to generate, but %1 warning item(s) deserve a look first</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/run_selfcheck.cpp" line="28" />
+            <source>可以生成工程</source>
+            <translation>Ready to generate</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/scan_devices.cpp" line="28" />
+            <source>%1 不是目录</source>
+            <translation>%1 is not a directory</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/scan_devices.cpp" line="46" />
+            <source>pack 路径为空</source>
+            <translation>Pack path is empty</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/scan_devices.cpp" line="55" />
+            <source>不是有效的 zip 包？</source>
+            <translation>not a valid zip?</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/scan_devices.cpp" line="57" />
+            <source>%1无法打开 pack：%2</source>
+            <translation>%1Cannot open the pack: %2</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/scan_devices.cpp" line="64" />
+            <source>%1包内找不到 .pdsc：%2</source>
+            <translation>%1No .pdsc found in the pack: %2</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/scan_devices.cpp" line="88" />
+            <source>该包不含器件描述（驱动/中间件包），无法选择器件</source>
+            <translation>This pack contains no device descriptions (driver/middleware pack); no device can be selected</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/upgrade_project_structure.cpp" line="76" />
+            <source>这不是可读的 McuPack 工程（%1：%2）</source>
+            <translation>This is not a readable McuPack project (%1: %2)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/upgrade_project_structure.cpp" line="100" />
+            <source>分区表 %1 不可读（%2）——升级前提证据不全，请先重新生成分区工程或手动检查该文件</source>
+            <translation>Partition table %1 is unreadable (%2) — the upgrade's prerequisite evidence is incomplete; regenerate the partitioned project first or inspect the file manually</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/upgrade_project_structure.cpp" line="117" />
+            <source>工程已经是 Boot + 双 App 多 target 结构，无需升级；只改容量/基址请用「调整分区…」</source>
+            <translation>The project already has the Boot + dual-App multi-target structure; no upgrade needed. To change sizes/addresses only, use "Adjust Partitions…"</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/upgrade_project_structure.cpp" line="122" />
+            <source>工程现状自相矛盾（分区表与 ld/boot.ld 对不上），不能自动升级；请先重新生成工程</source>
+            <translation>The project state is self-contradictory (the partition table disagrees with ld/boot.ld); cannot auto-upgrade. Regenerate the project first</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/upgrade_project_structure.cpp" line="129" />
+            <source>找不到可迁移的用户代码（%1 为空或不存在）；工程可能被手工改过，不能判定用户代码边界</source>
+            <translation>No user code found to migrate (%1 is empty or missing); the project may have been hand-edited and the user-code boundary cannot be determined</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/upgrade_project_structure.cpp" line="136" />
+            <source>src/app/ 下已有 %1 个文件，为避免覆盖用户代码，本次升级整体放弃</source>
+            <translation>%1 file(s) already exist under src/app/; to avoid overwriting user code, the upgrade is aborted</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/upgrade_project_structure.cpp" line="141" />
+            <source>src/boot/ 下已有 %1 个文件，为避免覆盖用户代码，本次升级整体放弃</source>
+            <translation>%1 file(s) already exist under src/boot/; to avoid overwriting user code, the upgrade is aborted</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/upgrade_project_structure.cpp" line="177" />
+            <source>目标布局在 %1 上放不下：%2</source>
+            <translation>The target layout does not fit in %1: %2</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/upgrade_project_structure.cpp" line="190" />
+            <source>缺少生成物 mcupack/mcu_project.json（需要把 link.script 改为 ld/boot.ld）</source>
+            <translation>Missing the generated mcupack/mcu_project.json (link.script must be changed to ld/boot.ld)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/upgrade_project_structure.cpp" line="193" />
+            <source>待写入的 mcupack/mcu_project.json 解析失败：%1</source>
+            <translation>Failed to parse the mcupack/mcu_project.json to be written: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/upgrade_project_structure.cpp" line="196" />
+            <source>待写入的 mcupack/mcu_project.json 的 link.script 是「%1」，多 target 工程必须是 ld/boot.ld</source>
+            <translation>The mcupack/mcu_project.json to be written has link.script "%1"; a multi-target project must use ld/boot.ld</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/upgrade_project_structure.cpp" line="204" />
+            <source>待写入的 mcu_project.json 的 layout 段非法：%1</source>
+            <translation>The layout section of the mcu_project.json to be written is invalid: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/upgrade_project_structure.cpp" line="208" />
+            <source>待写入的 mcu_project.json 的布局与实际升级布局不一致：%1</source>
+            <translation>The layout of the mcu_project.json to be written disagrees with the actual upgrade layout: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/upgrade_project_structure.cpp" line="212" />
+            <source>缺少生成物 CMakeLists.txt（必须是 boot/app_a/app_b 三目标版本）</source>
+            <translation>Missing the generated CMakeLists.txt (must be the boot/app_a/app_b three-target version)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/upgrade_project_structure.cpp" line="215" />
+            <source>缺少生成物 CMakePresets.json（多 target 不能挂全局 MCU_LD_SCRIPT）</source>
+            <translation>Missing the generated CMakePresets.json (multi-target must not carry a global MCU_LD_SCRIPT)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/upgrade_project_structure.cpp" line="217" />
+            <source>缺少器件头文件名，无法生成 src/boot/main</source>
+            <translation>Missing the device header file name; src/boot/main cannot be generated</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/upgrade_project_structure.cpp" line="227" />
+            <source>生成物 %1 由编排层生成/由用户代码迁移产生，不要在 artifacts 里重复提供</source>
+            <translation>Generated artifact %1 is produced by the orchestration layer / user-code migration; do not provide it in artifacts again</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/upgrade_project_structure.cpp" line="247" />
+            <source>生成三份链接脚本失败：%1</source>
+            <translation>Failed to generate the three linker scripts: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/upgrade_project_structure.cpp" line="264" />
+            <source>原工程 link.script「%1」不在 ld/ 下，拒绝删除</source>
+            <translation>The original project's link.script "%1" is not under ld/; refusing to delete it</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/upgrade_project_structure.cpp" line="270" />
+            <source>未找到旧链接脚本 %1，跳过删除</source>
+            <translation>Old linker script %1 not found; deletion skipped</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/upgrade_project_structure.cpp" line="307" />
+            <source>已重置构建缓存 %1（链接脚本体系变了，下次构建全量重编）</source>
+            <translation>Build cache %1 reset (the linker script scheme changed; the next build recompiles everything)</translation>
         </message>
     </context>
     <context>

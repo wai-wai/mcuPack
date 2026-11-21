@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "build_upgrade_artifacts.h"
+#include "mcupacktr.h"
 
 #include "project_layout_record.h"
 #include "project_renderer.h"
@@ -30,7 +31,7 @@ QString readText(const QString &path, QString *error)
     QFile in(path);
     if (!in.open(QIODevice::ReadOnly)) {
         if (error)
-            *error = QStringLiteral("读 %1 失败：%2").arg(QDir::toNativeSeparators(path),
+            *error = Tr::tr("读 %1 失败：%2").arg(QDir::toNativeSeparators(path),
                                                           in.errorString());
         return {};
     }
@@ -89,7 +90,7 @@ QJsonDocument parseJson(const QString &text, const QString &path, QString *error
     const QJsonDocument doc = QJsonDocument::fromJson(text.toUtf8(), &err);
     if (err.error != QJsonParseError::NoError || !doc.isObject()) {
         if (error)
-            *error = QStringLiteral("%1 不是合法 JSON 对象（偏移 %2）：%3")
+            *error = Tr::tr("%1 不是合法 JSON 对象（偏移 %2）：%3")
                          .arg(path).arg(err.offset).arg(err.errorString());
         return {};
     }
@@ -148,20 +149,20 @@ UpgradeArtifactsResult buildUpgradeArtifacts(const QString &projectDir,
     const QString jsonPath = projectDir + QStringLiteral("/mcupack/mcu_project.json");
     const McuProject project = McuProject::read(jsonPath);
     if (!project.valid)
-        return fail(QStringLiteral("工程 JSON 读不回来：%1").arg(project.error));
+        return fail(Tr::tr("工程 JSON 读不回来：%1").arg(project.error));
 
     const QString cmakePath = projectDir + QStringLiteral("/CMakeLists.txt");
     const QString presetsPath = projectDir + QStringLiteral("/CMakePresets.json");
     QString readError;
     const QString cmakeText = readText(cmakePath, &readError);
     if (cmakeText.isEmpty())
-        return fail(readError.isEmpty() ? QStringLiteral("CMakeLists.txt 为空") : readError);
+        return fail(readError.isEmpty() ? Tr::tr("CMakeLists.txt 为空") : readError);
     const QString presetsText = readText(presetsPath, &readError);
     if (presetsText.isEmpty())
-        return fail(readError.isEmpty() ? QStringLiteral("CMakePresets.json 为空") : readError);
+        return fail(readError.isEmpty() ? Tr::tr("CMakePresets.json 为空") : readError);
     const QString jsonText = readText(jsonPath, &readError);
     if (jsonText.isEmpty())
-        return fail(readError.isEmpty() ? QStringLiteral("mcu_project.json 为空") : readError);
+        return fail(readError.isEmpty() ? Tr::tr("mcu_project.json 为空") : readError);
 
     // ---- 工程名：project() 是权威；旧工程缺这一行时退回 JSON 的 projectName ----
     QString projectName;
@@ -174,14 +175,14 @@ UpgradeArtifactsResult buildUpgradeArtifacts(const QString &projectDir,
     if (projectName.isEmpty())
         projectName = project.projectName;
     if (projectName.isEmpty())
-        return fail(QStringLiteral("确定不了工程名（CMakeLists.txt 缺 project()，"
+        return fail(Tr::tr("确定不了工程名（CMakeLists.txt 缺 project()，"
                                    "mcu_project.json 也没有 projectName）"));
 
     // ---- 从现有单 target CMakeLists 抽出三份上下文，交给多 target 渲染器 ----
     const QStringList exeBlock = blockLines(
         cmakeText, QStringLiteral("add_executable(${PROJECT_NAME}"));
     if (exeBlock.isEmpty())
-        return fail(QStringLiteral("解析不出单 target 的 add_executable(${PROJECT_NAME} ...) 块；"
+        return fail(Tr::tr("解析不出单 target 的 add_executable(${PROJECT_NAME} ...) 块；"
                                    "CMakeLists.txt 可能被手工改过，为避免丢失配置，本次升级放弃"));
     QStringList appExtraSources;
     for (const QString &line : exeBlock) {
@@ -202,7 +203,7 @@ UpgradeArtifactsResult buildUpgradeArtifacts(const QString &projectDir,
                            QStringLiteral("target_include_directories(${PROJECT_NAME} PRIVATE"))
         || hasSingleLineBlock(cmakeText,
                               QStringLiteral("target_compile_definitions(${PROJECT_NAME} PRIVATE")))
-        return fail(QStringLiteral("CMakeLists.txt 的 include / defines 块是单行写法，"
+        return fail(Tr::tr("CMakeLists.txt 的 include / defines 块是单行写法，"
                                    "升级解析不出芯片配置，为避免丢失器件宏与头目录，本次升级放弃"));
 
     const QString prefix = QStringLiteral("${CMAKE_CURRENT_SOURCE_DIR}/");
@@ -239,7 +240,7 @@ UpgradeArtifactsResult buildUpgradeArtifacts(const QString &projectDir,
     QJsonObject presetsRoot = presetsDoc.object();
     QJsonArray presets = presetsRoot.value(QStringLiteral("configurePresets")).toArray();
     if (presets.isEmpty())
-        return fail(QStringLiteral("CMakePresets.json 里没有 configurePresets，"
+        return fail(Tr::tr("CMakePresets.json 里没有 configurePresets，"
                                    "无法确定哪些 preset 挂了全局链接脚本"));
     int removedLdKeys = 0;
     QJsonArray newPresets;
@@ -264,7 +265,7 @@ UpgradeArtifactsResult buildUpgradeArtifacts(const QString &projectDir,
     QJsonObject jsonRoot = jsonDoc.object();
     QJsonObject link = jsonRoot.value(QStringLiteral("link")).toObject();
     if (!link.contains(QStringLiteral("script")))
-        return fail(QStringLiteral("mcupack/mcu_project.json 缺 link.script，"
+        return fail(Tr::tr("mcupack/mcu_project.json 缺 link.script，"
                                    "无法判定旧链接脚本路径"));
     link.insert(QStringLiteral("script"), QStringLiteral("ld/boot.ld"));
     jsonRoot.insert(QStringLiteral("link"), link);
@@ -279,7 +280,7 @@ UpgradeArtifactsResult buildUpgradeArtifacts(const QString &projectDir,
     // ---- 器件头文件名：bootMainSource 的 #include 要用 ----
     const QString deviceHeader = QFileInfo(device.compileHeader).fileName();
     if (deviceHeader.isEmpty())
-        return fail(QStringLiteral("器件描述里没有 compileHeader，"
+        return fail(Tr::tr("器件描述里没有 compileHeader，"
                                    "无法确定 src/boot/main 要包含哪个器件头"));
 
     // v2.66 泛化：target 列表由布局现状动态推导（升级目标固定 1 boot + 2 app，
@@ -317,27 +318,27 @@ UpgradeArtifactsResult buildUpgradeArtifacts(const QString &projectDir,
         Infra::TextFile{QStringLiteral("mcupack/mcu_project.json"), crlf(jsonDoc)},
     };
     out.artifacts.deviceHeader = deviceHeader;
-    out.notes << QStringLiteral("目标结构：1 BOOT + 2 App%1，启动镜像 = %2")
-                     .arg(hasParam ? QStringLiteral(" + 参数区 %1（运行期活动镜像表）").arg(paramName)
-                                   : QStringLiteral("（无参数区）"),
+    out.notes << Tr::tr("目标结构：1 BOOT + 2 App%1，启动镜像 = %2")
+                     .arg(hasParam ? Tr::tr(" + 参数区 %1（运行期活动镜像表）").arg(paramName)
+                                   : Tr::tr("（无参数区）"),
                           structure.bootName);
     if (hasParam) {
-        out.notes << QStringLiteral("参数区 %1：boot 与 app 目标都挂 src/partition_store.c%2"
+        out.notes << Tr::tr("参数区 %1：boot 与 app 目标都挂 src/partition_store.c%2"
                                     "（M70-⑤：app 侧可调 mcupack_rt_confirm/switch_to 写表）")
                          .arg(paramName,
-                              isF1 ? QStringLiteral(" + src/partition_flash_f1.c（F1 Flash 驱动）")
+                              isF1 ? Tr::tr(" + src/partition_flash_f1.c（F1 Flash 驱动）")
                                    : QString());
     }
-    out.notes << QStringLiteral("从现有 CMakeLists.txt 复原：%1 条器件宏、%2 条头目录、%3 个附加源文件")
+    out.notes << Tr::tr("从现有 CMakeLists.txt 复原：%1 条器件宏、%2 条头目录、%3 个附加源文件")
                      .arg(defines.size()).arg(includeDirs.size()).arg(appExtraSources.size());
-    out.notes << QStringLiteral("CMakePresets.json：移除 %1 处 MCU_LD_SCRIPT（多 target 三份 ld 各挂各的），其余原样")
+    out.notes << Tr::tr("CMakePresets.json：移除 %1 处 MCU_LD_SCRIPT（多 target 三份 ld 各挂各的），其余原样")
                      .arg(removedLdKeys);
-    out.notes << QStringLiteral("mcu_project.json：link.script %1 → ld/boot.ld；"
+    out.notes << Tr::tr("mcu_project.json：link.script %1 → ld/boot.ld；"
                                 "新增 layout 段回写布局/启动镜像/多 target 标记（%2），其余字段原样")
                      .arg(project.ldScript, layoutSchemaId());
-    out.notes << QStringLiteral("顶层 schema 保持 mcupack/1：layout 段带自己的子版本，"
+    out.notes << Tr::tr("顶层 schema 保持 mcupack/1：layout 段带自己的子版本，"
                                 "现有读取端忽略未知段，不会因升版拒绝工程");
-    out.notes << QStringLiteral("用户代码 src/user/ → src/app/ 只搬不改；旧链接脚本 %1 将被删除（若存在）")
+    out.notes << Tr::tr("用户代码 src/user/ → src/app/ 只搬不改；旧链接脚本 %1 将被删除（若存在）")
                      .arg(project.ldScript);
     out.ok = true;
     return out;

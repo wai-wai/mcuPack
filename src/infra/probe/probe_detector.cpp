@@ -349,7 +349,8 @@ QList<ProbeBackend> ProbeDetector::defaultBackends(const QString &toolRoot)
     QList<ProbeBackend> list;
 
     // pyOCD 优先：它直接吃 .pack，与包同源（Q4）。
-    // 查找顺序：环境变量 → <toolRoot>/sdk/pyocd/pyocd.exe → PATH 上的裸名。
+    // 查找顺序：环境变量 → <toolRoot>/sdk/pyocd/pyocd.exe →
+    // <toolRoot>/sdk/python311/Scripts/pyocd.exe（pip venv 布局）→ PATH 上的裸名。
     auto pickExe = [](const QString &envName, const QStringList &candidates,
                       const QString &bareName) -> QString {
         const QString fromEnv = qEnvironmentVariable(envName.toLatin1().constData());
@@ -369,7 +370,9 @@ QList<ProbeBackend> ProbeDetector::defaultBackends(const QString &toolRoot)
     pyocd.exe = pickExe(
         QStringLiteral("MCUPACK_PYOCD"),
         {toolRoot.isEmpty() ? QString()
-                            : toolRoot + QStringLiteral("/sdk/pyocd/pyocd.exe")},
+                            : toolRoot + QStringLiteral("/sdk/pyocd/pyocd.exe"),
+         toolRoot.isEmpty() ? QString()
+                            : toolRoot + QStringLiteral("/sdk/python311/Scripts/pyocd.exe")},
         QStringLiteral("pyocd.exe"));
     list.append(pyocd);
 

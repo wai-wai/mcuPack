@@ -336,7 +336,8 @@ QString LdScriptBuilder::buildForLayout(const DeviceDescriptor &dev, const Parti
         symbols << QStringLiteral("__%1_BASE = 0x%2;").arg(upper, hexAddr(p.start));
         symbols << QStringLiteral("__%1_SIZE = 0x%2;").arg(upper, hexAddr(p.size));
         names << upper;
-        if (p.name == layout.activeImage)
+        // 与校验器同口径：activeImage 匹配不区分大小写（partitions.cpp 查重已不区分）
+        if (p.name.compare(layout.activeImage, Qt::CaseInsensitive) == 0)
             active = upper;
     }
     regionLines << QStringLiteral("  RAM   (rwx) : ORIGIN = __RAM_BASE, LENGTH = __RAM_SIZE");

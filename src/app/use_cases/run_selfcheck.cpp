@@ -3,6 +3,8 @@
 
 #include "run_selfcheck.h"
 
+#include "mcupacktr.h"
+
 #include <QStringList>
 
 namespace McuPack::App {
@@ -16,14 +18,14 @@ SelfCheckOutcome runSelfCheck(const EnvironmentRequest &request)
 
     // 结论措辞只在这里定：UI 不再自己拼 "3 个错误，8 个警告" 这种句式
     if (out.errors > 0) {
-        out.headline = QStringLiteral("先修掉 %1 个错误项再生成（另有 %2 个警告）")
+        out.headline = Tr::tr("先修掉 %1 个错误项再生成（另有 %2 个警告）")
                            .arg(out.errors)
                            .arg(out.warnings);
     } else if (out.warnings > 0) {
-        out.headline = QStringLiteral("可以生成工程，但有 %1 个警告项值得先看一眼")
+        out.headline = Tr::tr("可以生成工程，但有 %1 个警告项值得先看一眼")
                            .arg(out.warnings);
     } else {
-        out.headline = QStringLiteral("可以生成工程");
+        out.headline = Tr::tr("可以生成工程");
     }
 
     QStringList lines;

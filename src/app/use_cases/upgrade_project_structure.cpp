@@ -3,6 +3,7 @@
 
 #include "upgrade_project_structure.h"
 
+#include "mcupacktr.h"
 #include "project_layout_record.h"
 #include "project_renderer.h"
 #include "template_catalog.h"
@@ -41,7 +42,7 @@ QString readText(const QString &path, QString *error)
     QFile in(path);
     if (!in.open(QIODevice::ReadOnly | QIODevice::Text)) {
         if (error)
-            *error = QStringLiteral("读 %1 失败：%2").arg(path, in.errorString());
+            *error = Tr::tr("读 %1 失败：%2").arg(path, in.errorString());
         return {};
     }
     return QString::fromUtf8(in.readAll());
@@ -72,9 +73,9 @@ UpgradeFacts readUpgradeFacts(const QString &projectDir)
     const QString jsonPath = projectDir + QStringLiteral("/mcupack/mcu_project.json");
     f.project = McuProject::read(jsonPath);
     if (!f.project.valid) {
-        f.error = QStringLiteral("这不是可读的 McuPack 工程（%1：%2）")
+        f.error = Tr::tr("这不是可读的 McuPack 工程（%1：%2）")
                       .arg(jsonPath,
-                           f.project.error.isEmpty() ? QStringLiteral("读不到") : f.project.error);
+                           f.project.error.isEmpty() ? Tr::tr("读不到") : f.project.error);
         return f;
     }
     f.oldLdFile = f.project.ldScript;
@@ -96,8 +97,8 @@ UpgradeFacts readUpgradeFacts(const QString &projectDir)
         const QVector<OtaPartition> parts =
             text.isEmpty() ? QVector<OtaPartition>{} : parseGeneratedPartitionTable(text, &err);
         if (!err.isEmpty()) {
-            f.error = QStringLiteral("分区表 %1 不可读（%2）——升级前提证据不全，"
-                                     "请先重新生成分区工程或手动检查该文件")
+            f.error = Tr::tr("分区表 %1 不可读（%2）——升级前提证据不全，"
+                             "请先重新生成分区工程或手动检查该文件")
                           .arg(partitionsC, err);
             return f;
         }
@@ -113,32 +114,32 @@ UpgradeFacts readUpgradeFacts(const QString &projectDir)
 
     const Domain::ProjectStructure current = Domain::classifyStructure(f.structure);
     if (current == Domain::ProjectStructure::BootDualApp) {
-        f.error = QStringLiteral("工程已经是 Boot + 双 App 多 target 结构，无需升级；"
-                                 "只改容量/基址请用「调整分区…」");
+        f.error = Tr::tr("工程已经是 Boot + 双 App 多 target 结构，无需升级；"
+                         "只改容量/基址请用「调整分区…」");
         return f;
     }
     if (current == Domain::ProjectStructure::Unknown) {
-        f.error = QStringLiteral("工程现状自相矛盾（分区表与 ld/boot.ld 对不上），"
-                                 "不能自动升级；请先重新生成工程");
+        f.error = Tr::tr("工程现状自相矛盾（分区表与 ld/boot.ld 对不上），"
+                         "不能自动升级；请先重新生成工程");
         return f;
     }
 
     // 走到这里是 SingleApp / PartitionedSingle：迁移前提才是 src/user 必须存在。
     if (f.userFiles.isEmpty()) {
-        f.error = QStringLiteral("找不到可迁移的用户代码（%1 为空或不存在）；"
-                                 "工程可能被手工改过，不能判定用户代码边界")
+        f.error = Tr::tr("找不到可迁移的用户代码（%1 为空或不存在）；"
+                         "工程可能被手工改过，不能判定用户代码边界")
                       .arg(QDir::toNativeSeparators(projectDir + QStringLiteral("/src/user")));
         return f;
     }
     // 结构升级只认「干净的目标目录」：已有的 src/app、src/boot 文件一律不覆盖。
     if (!f.appFiles.isEmpty()) {
-        f.error = QStringLiteral("src/app/ 下已有 %1 个文件，为避免覆盖用户代码，"
-                                 "本次升级整体放弃").arg(f.appFiles.size());
+        f.error = Tr::tr("src/app/ 下已有 %1 个文件，为避免覆盖用户代码，"
+                         "本次升级整体放弃").arg(f.appFiles.size());
         return f;
     }
     if (!bootFiles.isEmpty()) {
-        f.error = QStringLiteral("src/boot/ 下已有 %1 个文件，为避免覆盖用户代码，"
-                                 "本次升级整体放弃").arg(bootFiles.size());
+        f.error = Tr::tr("src/boot/ 下已有 %1 个文件，为避免覆盖用户代码，"
+                         "本次升级整体放弃").arg(bootFiles.size());
         return f;
     }
 
@@ -173,7 +174,7 @@ UpgradeOutcome planProjectUpgrade(const QString &projectDir,
     layout.activeImage = structure.activeImage;
     QString validatorError;
     if (!Domain::PartitionLayoutValidator::validate(layout, device, &validatorError))
-        return fail(QStringLiteral("目标布局在 %1 上放不下：%2").arg(device.name, validatorError));
+        return fail(Tr::tr("目标布局在 %1 上放不下：%2").arg(device.name, validatorError));
 
     const Domain::MigrationPlan migration =
         Domain::planUserCodeMigration(facts.userFiles, facts.appFiles);
@@ -186,34 +187,34 @@ UpgradeOutcome planProjectUpgrade(const QString &projectDir,
     const QString projectJson = artifactText(
         artifacts, QStringLiteral("mcupack/mcu_project.json"), &found);
     if (!found)
-        return fail(QStringLiteral("缺少生成物 mcupack/mcu_project.json（需要把 link.script 改为 ld/boot.ld）"));
+        return fail(Tr::tr("缺少生成物 mcupack/mcu_project.json（需要把 link.script 改为 ld/boot.ld）"));
     const McuProject newProject = McuProject::parse(projectJson.toUtf8());
     if (!newProject.valid)
-        return fail(QStringLiteral("待写入的 mcupack/mcu_project.json 解析失败：%1")
+        return fail(Tr::tr("待写入的 mcupack/mcu_project.json 解析失败：%1")
                         .arg(newProject.error));
     if (newProject.ldScript != QStringLiteral("ld/boot.ld"))
-        return fail(QStringLiteral("待写入的 mcupack/mcu_project.json 的 link.script 是「%1」，"
-                                   "多 target 工程必须是 ld/boot.ld")
+        return fail(Tr::tr("待写入的 mcupack/mcu_project.json 的 link.script 是「%1」，"
+                           "多 target 工程必须是 ld/boot.ld")
                         .arg(newProject.ldScript));
     // 第 4 项：布局回写闭环。待写入 JSON 的 layout 段必须存在、合法，且与实际
     // 要落盘的 ld/partitions/CMake 逐项一致——否则「JSON 说一套、编译期事实是另一套」。
     const QJsonObject newJsonRoot = QJsonDocument::fromJson(projectJson.toUtf8()).object();
     const LayoutRecordResult record = readLayoutSection(newJsonRoot);
     if (!record.ok)
-        return fail(QStringLiteral("待写入的 mcu_project.json 的 layout 段非法：%1")
+        return fail(Tr::tr("待写入的 mcu_project.json 的 layout 段非法：%1")
                         .arg(record.error));
     QString mismatch;
     if (!layoutRecordMatches(record.record, layout, true, &mismatch))
-        return fail(QStringLiteral("待写入的 mcu_project.json 的布局与实际升级布局不一致：%1")
+        return fail(Tr::tr("待写入的 mcu_project.json 的布局与实际升级布局不一致：%1")
                         .arg(mismatch));
     artifactText(artifacts, QStringLiteral("CMakeLists.txt"), &found);
     if (!found)
-        return fail(QStringLiteral("缺少生成物 CMakeLists.txt（必须是 boot/app_a/app_b 三目标版本）"));
+        return fail(Tr::tr("缺少生成物 CMakeLists.txt（必须是 boot/app_a/app_b 三目标版本）"));
     artifactText(artifacts, QStringLiteral("CMakePresets.json"), &found);
     if (!found)
-        return fail(QStringLiteral("缺少生成物 CMakePresets.json（多 target 不能挂全局 MCU_LD_SCRIPT）"));
+        return fail(Tr::tr("缺少生成物 CMakePresets.json（多 target 不能挂全局 MCU_LD_SCRIPT）"));
     if (artifacts.deviceHeader.isEmpty())
-        return fail(QStringLiteral("缺少器件头文件名，无法生成 src/boot/main"));
+        return fail(Tr::tr("缺少器件头文件名，无法生成 src/boot/main"));
 
     // 调用方不得越界供给编排层自己生成的文件，也不得写进用户代码目录。
     for (const Infra::TextFile &file : artifacts.files) {
@@ -223,8 +224,8 @@ UpgradeOutcome planProjectUpgrade(const QString &projectDir,
             || p == QStringLiteral("src/partitions.h") || p == QStringLiteral("src/partitions.c")
             || p == QStringLiteral("src/partition_store.c")
             || p == QStringLiteral("src/partition_flash_f1.c"))
-            return fail(QStringLiteral("生成物 %1 由编排层生成/由用户代码迁移产生，"
-                                       "不要在 artifacts 里重复提供").arg(p));
+            return fail(Tr::tr("生成物 %1 由编排层生成/由用户代码迁移产生，"
+                               "不要在 artifacts 里重复提供").arg(p));
     }
 
     // 三份 ld：每 target 各挂各的 active 锚点，与 project_generator.cpp 同源。
@@ -243,7 +244,7 @@ UpgradeOutcome planProjectUpgrade(const QString &projectDir,
     const QString appALd = makeLd(structure.appAName);
     const QString appBLd = makeLd(structure.appBName);
     if (bootLd.isEmpty() || appALd.isEmpty() || appBLd.isEmpty())
-        return fail(QStringLiteral("生成三份链接脚本失败：%1").arg(ldError));
+        return fail(Tr::tr("生成三份链接脚本失败：%1").arg(ldError));
 
     const QString mainExt = facts.project.cpp ? QStringLiteral("cpp") : QStringLiteral("c");
 
@@ -260,13 +261,13 @@ UpgradeOutcome planProjectUpgrade(const QString &projectDir,
     // 顺序：先删旧生成物 → 搬用户代码 → 写新生成物。任一步失败由 applyFileOps 整体回滚。
     if (!facts.oldLdFile.isEmpty()) {
         if (!facts.oldLdFile.startsWith(QStringLiteral("ld/")))
-            return fail(QStringLiteral("原工程 link.script「%1」不在 ld/ 下，拒绝删除")
+            return fail(Tr::tr("原工程 link.script「%1」不在 ld/ 下，拒绝删除")
                             .arg(facts.oldLdFile));
         if (QFileInfo::exists(QDir(projectDir).filePath(facts.oldLdFile))) {
             out.ops.append({Infra::FileOpKind::Delete, facts.oldLdFile, {}, {}});
             ++out.deletes;
         } else {
-            out.warnings.append(QStringLiteral("未找到旧链接脚本 %1，跳过删除")
+            out.warnings.append(Tr::tr("未找到旧链接脚本 %1，跳过删除")
                                     .arg(facts.oldLdFile));
         }
     }
@@ -303,8 +304,8 @@ UpgradeOutcome planProjectUpgrade(const QString &projectDir,
                     continue;   // 只认 build/ 下（QDirIterator 不会越界，防御性兜底）
                 out.ops.append({Infra::FileOpKind::Delete, rel, {}, {}});
                 ++out.deletes;
-                out.warnings.append(QStringLiteral("已重置构建缓存 %1（链接脚本体系变了，"
-                                                    "下次构建全量重编）").arg(rel));
+                out.warnings.append(Tr::tr("已重置构建缓存 %1（链接脚本体系变了，"
+                                           "下次构建全量重编）").arg(rel));
             }
         }
     }

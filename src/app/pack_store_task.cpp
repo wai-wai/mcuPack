@@ -3,6 +3,7 @@
 
 #include "pack_store_task.h"
 
+#include "mcupacktr.h"
 #include "net/aria2_downloader.h"
 #include "net/download_engine.h"
 #include "net/pack_downloader.h"
@@ -108,7 +109,7 @@ void PackStoreTask::run()
                 // 永不投递；进程回收靠 aria2 析构里的 stopProcess()。
                 m_cancelled = true;   // D28：让对话框区分「用户取消」与「安装失败」
                 QFile::remove(packFile);
-                m_error = QStringLiteral("安装已取消");
+                m_error = Tr::tr("安装已取消");
                 return;
             }
             if (aria2Error.isEmpty()) {
@@ -138,7 +139,7 @@ void PackStoreTask::run()
                          },
                          Qt::QueuedConnection);
 
-        emit statusText(QStringLiteral("正在下载 %1…").arg(m_request.url));
+        emit statusText(Tr::tr("正在下载 %1…").arg(m_request.url));
         // §6.8.2 降级链候选已由引擎选择入口一并改写（官方 + 加速前缀）
         downloader.downloadUrls(engine.urls, packFile);
         loop.exec();
@@ -148,7 +149,7 @@ void PackStoreTask::run()
             // （QNAM 销毁中断在途请求），排队 cancel() 在 run() 返回后不投递。
             m_cancelled = true;   // D28
             QFile::remove(packFile);
-            m_error = QStringLiteral("安装已取消");
+            m_error = Tr::tr("安装已取消");
             return;
         }
         if (!downloadError.isEmpty()) {
@@ -159,14 +160,14 @@ void PackStoreTask::run()
     }
 
     if (packFile.isEmpty()) {
-        m_error = QStringLiteral("没有指定下载地址或本地 pack 文件");
+        m_error = Tr::tr("没有指定下载地址或本地 pack 文件");
         return;
     }
 
     // D23：取消请求在下载后、重安装前也生效（本地大包安装前的最后出口）
     if (QThread::currentThread()->isInterruptionRequested()) {
         m_cancelled = true;   // D28
-        m_error = QStringLiteral("安装已取消");
+        m_error = Tr::tr("安装已取消");
         return;
     }
 

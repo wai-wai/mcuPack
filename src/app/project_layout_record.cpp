@@ -3,6 +3,8 @@
 
 #include "project_layout_record.h"
 
+#include "mcupacktr.h"
+
 #include <QJsonArray>
 #include <QJsonValue>
 
@@ -39,13 +41,13 @@ bool readU32(const QJsonObject &obj, const QString &key, const QString &where,
     const QJsonValue v = obj.value(key);
     if (!v.isDouble()) {
         if (error)
-            *error = QStringLiteral("layout.%1 缺 %2 或不是整数").arg(where, key);
+            *error = Tr::tr("layout.%1 缺 %2 或不是整数").arg(where, key);
         return false;
     }
     const double d = v.toDouble();
     if (d < 0.0 || d > 4294967295.0 || d != std::floor(d)) {
         if (error)
-            *error = QStringLiteral("layout.%1 的 %2 不是 32 位无符号整数（读到 %3）")
+            *error = Tr::tr("layout.%1 的 %2 不是 32 位无符号整数（读到 %3）")
                          .arg(where, key, QString::number(d, 'g', 15));
         return false;
     }
@@ -92,7 +94,7 @@ LayoutRecordResult readLayoutSection(const QJsonObject &root)
         return out;
     if (!value.isObject()) {
         out.ok = false;
-        out.error = QStringLiteral("mcu_project.json 的 layout 段不是对象");
+        out.error = Tr::tr("mcu_project.json 的 layout 段不是对象");
         return out;
     }
 
@@ -101,8 +103,8 @@ LayoutRecordResult readLayoutSection(const QJsonObject &root)
     out.record.schema = section.value(QStringLiteral("schema")).toString();
     if (out.record.schema != layoutSchemaId()) {
         out.ok = false;
-        out.error = QStringLiteral("layout.schema 是「%1」，本版本只认 %2")
-                        .arg(out.record.schema.isEmpty() ? QStringLiteral("(空)")
+        out.error = Tr::tr("layout.schema 是「%1」，本版本只认 %2")
+                        .arg(out.record.schema.isEmpty() ? Tr::tr("(空)")
                                                          : out.record.schema,
                              layoutSchemaId());
         return out;
@@ -110,20 +112,20 @@ LayoutRecordResult readLayoutSection(const QJsonObject &root)
     const QJsonValue mt = section.value(QStringLiteral("multiTarget"));
     if (!mt.isBool()) {
         out.ok = false;
-        out.error = QStringLiteral("layout.multiTarget 缺失或不是布尔值");
+        out.error = Tr::tr("layout.multiTarget 缺失或不是布尔值");
         return out;
     }
     out.record.multiTarget = mt.toBool();
     out.record.activeImage = section.value(QStringLiteral("activeImage")).toString();
     if (out.record.activeImage.isEmpty()) {
         out.ok = false;
-        out.error = QStringLiteral("layout.activeImage 缺失或为空");
+        out.error = Tr::tr("layout.activeImage 缺失或为空");
         return out;
     }
     const QJsonValue partsValue = section.value(QStringLiteral("partitions"));
     if (!partsValue.isArray()) {
         out.ok = false;
-        out.error = QStringLiteral("layout.partitions 缺失或不是数组");
+        out.error = Tr::tr("layout.partitions 缺失或不是数组");
         return out;
     }
 
@@ -134,13 +136,13 @@ LayoutRecordResult readLayoutSection(const QJsonObject &root)
         const QString name = item.value(QStringLiteral("name")).toString();
         if (name.isEmpty()) {
             out.ok = false;
-            out.error = QStringLiteral("layout.%1 缺 name").arg(where);
+            out.error = Tr::tr("layout.%1 缺 name").arg(where);
             return out;
         }
         Domain::PartitionKind kind = Domain::PartitionKind::App;
         if (!kindFromJson(item.value(QStringLiteral("kind")).toString(), &kind)) {
             out.ok = false;
-            out.error = QStringLiteral("layout.%1 的 kind 只认 boot/app/param（读到「%2」）")
+            out.error = Tr::tr("layout.%1 的 kind 只认 boot/app/param（读到「%2」）")
                             .arg(where, item.value(QStringLiteral("kind")).toString());
             return out;
         }
@@ -166,24 +168,24 @@ bool layoutRecordMatches(const ProjectLayoutRecord &record,
         return false;
     };
     if (!record.present)
-        return fail(QStringLiteral("mcu_project.json 缺 layout 段（结构升级必须回写布局）"));
+        return fail(Tr::tr("mcu_project.json 缺 layout 段（结构升级必须回写布局）"));
     if (record.schema != layoutSchemaId())
-        return fail(QStringLiteral("layout.schema 是「%1」，应为 %2").arg(record.schema,
+        return fail(Tr::tr("layout.schema 是「%1」，应为 %2").arg(record.schema,
                                                                         layoutSchemaId()));
     if (record.multiTarget != multiTarget)
-        return fail(QStringLiteral("layout.multiTarget 与结构升级结果不一致"));
+        return fail(Tr::tr("layout.multiTarget 与结构升级结果不一致"));
     if (record.activeImage.compare(layout.activeImage, Qt::CaseInsensitive) != 0)
-        return fail(QStringLiteral("layout.activeImage「%1」与实际启动镜像「%2」不一致")
+        return fail(Tr::tr("layout.activeImage「%1」与实际启动镜像「%2」不一致")
                         .arg(record.activeImage, layout.activeImage));
     if (record.partitions.size() != layout.partitions.size())
-        return fail(QStringLiteral("layout.partitions 有 %1 项，实际布局有 %2 项")
+        return fail(Tr::tr("layout.partitions 有 %1 项，实际布局有 %2 项")
                         .arg(record.partitions.size()).arg(layout.partitions.size()));
     for (qsizetype i = 0; i < layout.partitions.size(); ++i) {
         const Domain::MemoryPartition &want = layout.partitions.at(i);
         const Domain::MemoryPartition &got = record.partitions.at(i);
         if (got.name.compare(want.name, Qt::CaseInsensitive) != 0
             || got.kind != want.kind || got.start != want.start || got.size != want.size) {
-            return fail(QStringLiteral("layout.partitions[%1] 与实际布局不一致"
+            return fail(Tr::tr("layout.partitions[%1] 与实际布局不一致"
                                        "（JSON：%2/%3/0x%4/0x%5；实际：%6/%7/0x%8/0x%9）")
                             .arg(i)
                             .arg(got.name, kindDisplay(got.kind))

@@ -19,6 +19,7 @@
 #include "header_irqs.h"
 #include "ld_script_builder.h"
 #include "mcu_project_file.h"
+#include "mcupacktr.h"
 #include "partitions.h"
 #include "pdsc_reader.h"
 #include "project_renderer.h"
@@ -126,52 +127,55 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
     RenderedProject res;
 
     if (req.packPath.isEmpty() || !QFileInfo::exists(req.packPath)) {
-        res.message = QStringLiteral("pack 不存在：%1").arg(req.packPath);
+        res.message = Tr::tr("pack 不存在：%1").arg(req.packPath);
         return res;
     }
+    // 落盘的 packPath 必须是绝对路径：mcu_project.json 的 --pack 消费端（pyOCD CLI/
+    // IDE Run 配置）按各自 cwd 解析相对路径，相对路径已在 CLI 冒烟里真实踩坑。
+    const QString packPath = QFileInfo(req.packPath).absoluteFilePath();
     if (req.outputDir.isEmpty()) {
-        res.message = QStringLiteral("未指定输出目录");
+        res.message = Tr::tr("未指定输出目录");
         return res;
     }
     TemplateSpec spec;
     if (!TemplateCatalog::find(req.kind, &spec)) {
-        res.message = QStringLiteral("未知模板");
+        res.message = Tr::tr("未知模板");
         return res;
     }
     if (!spec.implemented) {
-        res.message = QStringLiteral("%1 模板本期未实现：%2").arg(spec.displayName, spec.implementedNote);
+        res.message = Tr::tr("%1 模板本期未实现：%2").arg(spec.displayName, spec.implementedNote);
         return res;
     }
 
     // ---- 1. 读 pack → 器件事实 ----
-    Infra::PackArchive pack(req.packPath);
+    Infra::PackArchive pack(packPath);
     if (!pack.isOpen()) {
-        res.message = QStringLiteral("打不开 pack：%1").arg(pack.errorString());
+        res.message = Tr::tr("打不开 pack：%1").arg(pack.errorString());
         return res;
     }
     const QString pdscEntry = pack.findPdsc();
     if (pdscEntry.isEmpty()) {
-        res.message = QStringLiteral("pack 里没有 .pdsc：%1").arg(req.packPath);
+        res.message = Tr::tr("pack 里没有 .pdsc：%1").arg(packPath);
         return res;
     }
     QString parseError;
     const Domain::DeviceIndex idx = Domain::PdscReader::parse(pack.read(pdscEntry), &parseError);
     if (idx.count() == 0) {
         res.message = parseError.isEmpty()
-            ? QStringLiteral("该 pack 不含器件描述（驱动/中间件包），无法生成工程")   // v2.53 人话
-            : QStringLiteral("pdsc 解析失败：%1").arg(parseError);
+            ? Tr::tr("该 pack 不含器件描述（驱动/中间件包），无法生成工程")   // v2.53 人话
+            : Tr::tr("pdsc 解析失败：%1").arg(parseError);
         return res;
     }
     const ResolvedDevice resolved = DeviceResolver::resolve(idx, req.deviceName);
     if (!resolved.device) {
-        res.message = QStringLiteral("pack 里没有器件 %1（已按器件名/订购型号/前缀三级匹配）")
+        res.message = Tr::tr("pack 里没有器件 %1（已按器件名/订购型号/前缀三级匹配）")
                           .arg(req.deviceName);
         return res;
     }
     const Domain::DeviceDescriptor *dev = resolved.device;
     res.device = dev->name;
     if (resolved.strategy.startsWith(QLatin1String("order-code")))
-        res.warnings << QStringLiteral("订购型号 %1 按前缀匹配到器件 %2")
+        res.warnings << Tr::tr("订购型号 %1 按前缀匹配到器件 %2")
                             .arg(req.deviceName, dev->name);
 
     // ---- 1.5 适配与资产门槛（审核问题 6/8）：能解析 ≠ 能生成、更 ≠ 编得过 ----
@@ -186,11 +190,11 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
         ? headerName
         : family.regDeviceHeader;
     if (!TemplateCatalog::find(req.kind, &spec, family.key)) {
-        res.message = QStringLiteral("未知模板");
+        res.message = Tr::tr("未知模板");
         return res;
     }
     if (!spec.implemented) {
-        res.message = QStringLiteral("%1 模板不支持该器件：%2").arg(spec.displayName, spec.implementedNote);
+        res.message = Tr::tr("%1 模板不支持该器件：%2").arg(spec.displayName, spec.implementedNote);
         return res;
     }
     const QString supportError = TemplateCatalog::deviceSupportError(spec, *dev);
@@ -202,7 +206,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
     // 门槛已过 ⇒ 必有匹配档案；这里再取一次供渲染用（注册表是无状态策略对象，开销可忽略）。
     const Domain::ICoreProfile *coreProfile = Domain::CoreProfileCatalog::forDevice(*dev);
     if (!coreProfile) {
-        res.message = QStringLiteral("器件 %1 没有匹配的内核档案，无法生成").arg(dev->name);
+        res.message = Tr::tr("器件 %1 没有匹配的内核档案，无法生成").arg(dev->name);
         return res;
     }
     // 内核开关以档案为准（M58）：req.cpu/device 的 Pname 只是提示，F4 pack 不写
@@ -211,7 +215,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
     const QStringList missing =
         TemplateCatalog::missingAssets(spec, *dev, pack.filePaths(), req.cubeDir);
     if (!missing.isEmpty()) {
-        res.message = QStringLiteral("%1%2 模板的必需资产缺失，拒绝生成：\n  - %3")
+        res.message = Tr::tr("%1%2 模板的必需资产缺失，拒绝生成：\n  - %3")
                           .arg(Domain::errorTag(QStringLiteral("MCU-E004")),
                                spec.displayName,
                                missing.join(QStringLiteral("\n  - ")));
@@ -223,24 +227,24 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
         static const QRegularExpression defineAllowed(
             QStringLiteral("^[A-Za-z0-9_][A-Za-z0-9_.+=-]*$"));
         if (!defineAllowed.match(define).hasMatch()) {
-            res.message = QStringLiteral("pdsc 的 compile define 含非法字符，拒绝生成：%1").arg(define);
+            res.message = Tr::tr("pdsc 的 compile define 含非法字符，拒绝生成：%1").arg(define);
             return res;
         }
     }
     if (!headerName.isEmpty()
         && !QRegularExpression(QStringLiteral("^[A-Za-z0-9_.+-]+$")).match(headerName).hasMatch()) {
-        res.message = QStringLiteral("设备头文件名含非法字符，拒绝生成：%1").arg(headerName);
+        res.message = Tr::tr("设备头文件名含非法字符，拒绝生成：%1").arg(headerName);
         return res;
     }
     const QString gpioPorts = coreProfile->gpioPortRange();
     if (!req.ledPort.isEmpty() && req.ledPort != QLatin1String("-")
         && (req.ledPort.size() != 1 || !gpioPorts.contains(req.ledPort.toUpper()))) {
-        res.message = QStringLiteral("ledPort 只支持 %1（当前内核档案的 GPIO），留空或“-”表示不点灯；当前：%2")
+        res.message = Tr::tr("ledPort 只支持 %1（当前内核档案的 GPIO），留空或“-”表示不点灯；当前：%2")
                           .arg(gpioPorts, req.ledPort);
         return res;
     }
     if (req.ledPin < 0 || req.ledPin > 15) {
-        res.message = QStringLiteral("ledPin 必须在 0~15（当前：%1）").arg(req.ledPin);
+        res.message = Tr::tr("ledPin 必须在 0~15（当前：%1）").arg(req.ledPin);
         return res;
     }
 
@@ -248,7 +252,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
         req.projectName.isEmpty() ? dev->name.toLower() : req.projectName;
     res.projectName = projectName;
     if (!validProjectName(projectName)) {
-        res.message = QStringLiteral("非法工程名：%1。只允许英文字母、数字、下划线、连字符和点，"
+        res.message = Tr::tr("非法工程名：%1。只允许英文字母、数字、下划线、连字符和点，"
                                      "不能以点开头或结尾，也不能使用系统保留名。")
                           .arg(projectName);
         return res;
@@ -309,11 +313,11 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
                 vectors = names;
                 vectorsFromHeader = true;
             } else {
-                res.warnings << QStringLiteral("设备头里抽不出 IRQn_Type（%1），中断向量退回 SVD。")
-                                    .arg(irqError.isEmpty() ? QStringLiteral("枚举缺失") : irqError);
+                res.warnings << Tr::tr("设备头里抽不出 IRQn_Type（%1），中断向量退回 SVD。")
+                                    .arg(irqError.isEmpty() ? Tr::tr("枚举缺失") : irqError);
             }
         } else {
-            res.warnings << QStringLiteral("pack 内找不到设备头 %1，中断向量退回 SVD。").arg(headerName);
+            res.warnings << Tr::tr("pack 内找不到设备头 %1，中断向量退回 SVD。").arg(headerName);
         }
     }
     if (vectors.isEmpty()) {
@@ -322,10 +326,10 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
             QString svdError;
             ints = Domain::SvdInterrupts::parse(pack.read(dev->svdPath), &svdError);
             if (ints.isEmpty())
-                res.warnings << QStringLiteral("SVD 没抽到中断（%1）：%2")
+                res.warnings << Tr::tr("SVD 没抽到中断（%1）：%2")
                                     .arg(dev->svdPath, svdError);
         } else {
-            res.warnings << QStringLiteral("pdsc 未给出 SVD，startup 只有 16 个系统异常");
+            res.warnings << Tr::tr("pdsc 未给出 SVD，startup 只有 16 个系统异常");
         }
         vectors = Domain::SvdInterrupts::vectorNames(ints, &peripheralCount);
     } else {
@@ -344,7 +348,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
     const Domain::MemoryRegion *devData = dev->dataMemory();
     if (devData) {
         if (ramSizeOverride > 0 && ramSizeOverride >= devData->size) {
-            res.warnings << QStringLiteral("RAM 覆写 0x%1 不小于器件 RAM 0x%2，已按 pack 默认走（只允许缩小）")
+            res.warnings << Tr::tr("RAM 覆写 0x%1 不小于器件 RAM 0x%2，已按 pack 默认走（只允许缩小）")
                                     .arg(ramSizeOverride, 8, 16, QLatin1Char('0'))
                                     .arg(devData->size, 8, 16, QLatin1Char('0'));
             ramSizeOverride = 0;
@@ -361,7 +365,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
                 }
             }
             if (!hasRam2) {
-                res.warnings << QStringLiteral("器件 %1 没有第二块 RAM（IRAM2/CCM），RAM2 勾选被忽略")
+                res.warnings << Tr::tr("器件 %1 没有第二块 RAM（IRAM2/CCM），RAM2 勾选被忽略")
                                     .arg(dev->name);
                 useRam2 = false;
             }
@@ -373,7 +377,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
         ld = Domain::LdScriptBuilder::buildFor(*dev, &ldError, req.stackSize, req.heapSize,
                                                ramSizeOverride, useRam2);
     } else if (!Domain::PartitionLayoutValidator::validate(req.partitions, *dev, &ldError)) {
-        res.message = QStringLiteral("分区布局不合法：%1").arg(ldError);
+        res.message = Tr::tr("分区布局不合法：%1").arg(ldError);
         return res;
     } else {
         ld = Domain::LdScriptBuilder::buildForLayout(*dev, req.partitions, &ldError,
@@ -381,7 +385,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
                                                      ramSizeOverride, useRam2);
     }
     if (ld.isEmpty()) {
-        res.message = QStringLiteral("生成链接脚本失败：%1").arg(ldError);
+        res.message = Tr::tr("生成链接脚本失败：%1").arg(ldError);
         return res;
     }
 
@@ -400,11 +404,11 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
                               : true;
     if (tcProbed) {
         if (!useNano)
-            res.warnings << QStringLiteral("工具链没有 nano.specs：preset 里 MCU_USE_NANO=OFF（退回全量 newlib）");
+            res.warnings << Tr::tr("工具链没有 nano.specs：preset 里 MCU_USE_NANO=OFF（退回全量 newlib）");
         if (!useNosys)
-            res.warnings << QStringLiteral("工具链没有 nosys.specs：preset 里 MCU_USE_NOSYS=OFF（靠模板自带 syscalls.c）");
+            res.warnings << Tr::tr("工具链没有 nosys.specs：preset 里 MCU_USE_NOSYS=OFF（靠模板自带 syscalls.c）");
         if (!tcReport.missingPrograms.isEmpty())
-            res.warnings << QStringLiteral("工具链缺程序：%1")
+            res.warnings << Tr::tr("工具链缺程序：%1")
                                 .arg(tcReport.missingPrograms.join(QStringLiteral(", ")));
     }
 
@@ -449,7 +453,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
             // A10：这里是 CLI / JSON 导入的入口，恶意宏 token 必须在此拒绝并留痕，
             // 不能只靠渲染层静默丢弃（用户需要知道为什么没生效）。
             if (!ProjectRenderer::isSafeCMakeDefine(d)) {
-                res.warnings << QStringLiteral("用户宏 %1 含非法字符，已忽略（只允许 NAME 或 NAME=VALUE）")
+                res.warnings << Tr::tr("用户宏 %1 含非法字符，已忽略（只允许 NAME 或 NAME=VALUE）")
                                     .arg(d.left(80));
                 continue;
             }
@@ -460,7 +464,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
             if (!defines.contains(d))
                 defines << d;
             else
-                res.warnings << QStringLiteral("用户宏 %1 与器件/模板宏重复，已合并为一").arg(d);
+                res.warnings << Tr::tr("用户宏 %1 与器件/模板宏重复，已合并为一").arg(d);
         }
         safeUserDefines = cleaned;
     }
@@ -471,7 +475,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
         warnLevel = QStringLiteral("all");
     if (warnLevel != QLatin1String("none") && warnLevel != QLatin1String("normal")
         && warnLevel != QLatin1String("all") && warnLevel != QLatin1String("werror")) {
-        res.warnings << QStringLiteral("警告等级 %1 认不出（可用 none/normal/all/werror），已回落 all")
+        res.warnings << Tr::tr("警告等级 %1 认不出（可用 none/normal/all/werror），已回落 all")
                             .arg(req.warnLevel);
         warnLevel = QStringLiteral("all");
     }
@@ -490,7 +494,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
             continue;
         // A10：换行 / 引号 / $ / 分号会断句或展开，直接拒绝并记 warning。
         if (!ProjectRenderer::isSafeCMakeDir(dir)) {
-            res.warnings << QStringLiteral("头目录 %1 含非法字符，已忽略").arg(dir.left(80));
+            res.warnings << Tr::tr("头目录 %1 含非法字符，已忽略").arg(dir.left(80));
             continue;
         }
         while (dir.endsWith(QLatin1Char('/')) && dir.size() > 1)
@@ -516,11 +520,11 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
             const App::PeripheralModule *m =
                 App::TemplateCatalog::peripheralFor(key, family.key);
             if (!m) {
-                res.warnings << QStringLiteral("勾选的外设 %1 不在外设目录里，已跳过").arg(key);
+                res.warnings << Tr::tr("勾选的外设 %1 不在外设目录里，已跳过").arg(key);
                 continue;
             }
             if (m->splSource.isEmpty()) {
-                res.warnings << QStringLiteral("SPL 模板没有 %1（%2），已跳过").arg(m->displayName, key);
+                res.warnings << Tr::tr("SPL 模板没有 %1（%2），已跳过").arg(m->displayName, key);
                 continue;
             }
             splSources << QFileInfo(m->splSource).fileName();
@@ -535,7 +539,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
             // D3：pack 条目名不可信——文件名会拼进 add_executable/落盘路径，
             // 非法名（路径穿越 / CMake 元字符）直接跳过并记 warning，不进生成物。
             if (!ProjectRenderer::isSafeVendorFileName(name)) {
-                res.warnings << QStringLiteral("pack 条目 %1 文件名不合法，已忽略")
+                res.warnings << Tr::tr("pack 条目 %1 文件名不合法，已忽略")
                                     .arg(entry.left(120));
                 continue;
             }
@@ -543,7 +547,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
                 && splSources.contains(name, Qt::CaseInsensitive)) {
                 const QByteArray data = pack.read(entry);
                 if (data.isEmpty()) {
-                    res.message = QStringLiteral("SPL 源读取失败：%1（%2）").arg(entry, pack.lastError());
+                    res.message = Tr::tr("SPL 源读取失败：%1（%2）").arg(entry, pack.lastError());
                     return res;
                 }
                 vendorFiles.append({QStringLiteral("src/spl/") + name, Domain::decodeVendorText(data)});
@@ -569,7 +573,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
         for (const QFileInfo &fi : incDir.entryInfoList({QStringLiteral("*.h")}, QDir::Files)) {
             QFile in(fi.absoluteFilePath());
             if (!in.open(QIODevice::ReadOnly)) {
-                res.message = QStringLiteral("读 Cube 头失败：%1").arg(fi.absoluteFilePath());
+                res.message = Tr::tr("读 Cube 头失败：%1").arg(fi.absoluteFilePath());
                 return res;
             }
             vendorFiles.append({QStringLiteral("include/vendor/") + fi.fileName(),
@@ -579,7 +583,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
         for (const QFileInfo &fi : legacyDir.entryInfoList({QStringLiteral("*.h")}, QDir::Files)) {
             QFile in(fi.absoluteFilePath());
             if (!in.open(QIODevice::ReadOnly)) {
-                res.message = QStringLiteral("读 Cube Legacy 头失败：%1").arg(fi.absoluteFilePath());
+                res.message = Tr::tr("读 Cube Legacy 头失败：%1").arg(fi.absoluteFilePath());
                 return res;
             }
             vendorFiles.append({QStringLiteral("include/vendor/Legacy/") + fi.fileName(),
@@ -594,7 +598,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
         for (const QString &h : deviceHeaders) {
             QFile in(QDir(cube.deviceRoot).filePath(QStringLiteral("Include/") + h));
             if (!in.open(QIODevice::ReadOnly)) {
-                res.message = QStringLiteral("读 Cube 器件头失败：%1").arg(in.fileName());
+                res.message = Tr::tr("读 Cube 器件头失败：%1").arg(in.fileName());
                 return res;
             }
             vendorFiles.append({QStringLiteral("include/vendor/") + h, Domain::decodeVendorText(in.readAll())});
@@ -605,7 +609,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
                                         const QString &relPrefix) -> bool {
             QFile in(QDir(cube.halRoot).filePath(dir + QLatin1Char('/') + name));
             if (!in.open(QIODevice::ReadOnly)) {
-                res.message = QStringLiteral("读 Cube 源失败：%1").arg(in.fileName());
+                res.message = Tr::tr("读 Cube 源失败：%1").arg(in.fileName());
                 return false;
             }
             vendorFiles.append({relPrefix + QLatin1Char('/') + name, Domain::decodeVendorText(in.readAll())});
@@ -625,11 +629,11 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
                 const App::PeripheralModule *m =
                     App::TemplateCatalog::peripheralFor(key, family.key);
                 if (!m) {
-                    res.warnings << QStringLiteral("勾选的外设 %1 不在外设目录里，已跳过").arg(key);
+                    res.warnings << Tr::tr("勾选的外设 %1 不在外设目录里，已跳过").arg(key);
                     continue;
                 }
                 if (m->llSource.isEmpty()) {
-                    res.warnings << QStringLiteral("LL 模板没有 %1（%2），已跳过")
+                    res.warnings << Tr::tr("LL 模板没有 %1（%2），已跳过")
                                     .arg(m->displayName, key);
                     continue;
                 }
@@ -658,11 +662,11 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
                 const App::PeripheralModule *m =
                     App::TemplateCatalog::peripheralFor(key, family.key);
                 if (!m) {
-                    res.warnings << QStringLiteral("勾选的外设 %1 不在外设目录里，已跳过").arg(key);
+                    res.warnings << Tr::tr("勾选的外设 %1 不在外设目录里，已跳过").arg(key);
                     continue;
                 }
                 if (m->halSource.isEmpty()) {
-                    res.warnings << QStringLiteral("HAL 模板没有 %1（%2），已跳过")
+                    res.warnings << Tr::tr("HAL 模板没有 %1（%2），已跳过")
                                     .arg(m->displayName, key);
                     continue;
                 }
@@ -682,7 +686,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
             const QString confTemplate = family.halPrefix + QStringLiteral("hal_conf_template.h");
             QFile confIn(QDir(cube.halRoot).filePath(QStringLiteral("Inc/") + confTemplate));
             if (!confIn.open(QIODevice::ReadOnly)) {
-                res.message = QStringLiteral("读 Cube conf 模板失败：%1").arg(confIn.fileName());
+                res.message = Tr::tr("读 Cube conf 模板失败：%1").arg(confIn.fileName());
                 return res;
             }
             vendorFiles.append({QStringLiteral("include/vendor/")
@@ -703,8 +707,9 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
     bool bootActive = false;
     if (!req.partitions.isEmpty()) {
         for (const auto &p : req.partitions.partitions) {
-            if (p.name == req.partitions.activeImage
-                && p.kind == Domain::PartitionKind::Boot) {
+            // 与校验器同口径：activeImage 匹配不区分大小写
+            if (p.kind == Domain::PartitionKind::Boot
+                && p.name.compare(req.partitions.activeImage, Qt::CaseInsensitive) == 0) {
                 bootActive = true;
                 break;
             }
@@ -823,7 +828,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
                 *dev, layoutFor(spec.partitionName), &ldError, req.stackSize, req.heapSize,
                 ramSizeOverride, useRam2);
             if (ld.isEmpty()) {
-                res.message = QStringLiteral("生成链接脚本失败：%1").arg(ldError);
+                res.message = Tr::tr("生成链接脚本失败：%1").arg(ldError);
                 return res;
             }
             files.append({QStringLiteral("ld/") + spec.target + QStringLiteral(".ld"), ld});
@@ -949,7 +954,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
     }
     // 审核问题 8：设备头是必需资产——没有它工程当场编不过，缺失必须拒绝而不是带病生成
     if (headerEntries.isEmpty()) {
-        res.message = QStringLiteral("pack 的 Device/Include 下没有头文件，REG 模板没有可编译的设备头");
+        res.message = Tr::tr("pack 的 Device/Include 下没有头文件，REG 模板没有可编译的设备头");
         return res;
     }
     bool copiedDeviceHeader = false;
@@ -958,7 +963,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
         const QString name = QFileInfo(entry).fileName();
         const QByteArray data = pack.read(entry);
         if (data.isEmpty()) {
-            res.message = QStringLiteral("设备头为空或读取失败：%1（%2）").arg(entry, pack.lastError());
+            res.message = Tr::tr("设备头为空或读取失败：%1（%2）").arg(entry, pack.lastError());
             return res;
         }
         files.append({QStringLiteral("include/") + name, QString::fromUtf8(data)});
@@ -991,7 +996,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
     if (!copiedDeviceHeader && !headerName.isEmpty()) {
         const QByteArray data = pack.read(dev->compileHeader);
         if (data.isEmpty()) {
-            res.message = QStringLiteral("设备头读取失败：%1（%2）").arg(dev->compileHeader, pack.lastError());
+            res.message = Tr::tr("设备头读取失败：%1（%2）").arg(dev->compileHeader, pack.lastError());
             return res;
         }
         files.append({QStringLiteral("include/") + headerName, QString::fromUtf8(data)});
@@ -1001,7 +1006,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
         const QString sysHeaderName = coreProfile->systemHeaderName();
         files.append({QStringLiteral("include/") + sysHeaderName,
                       coreProfile->systemHeaderSource(regDeviceHeader)});
-        res.warnings << QStringLiteral("pack 的 Device/Include 里没有 %1，"
+        res.warnings << Tr::tr("pack 的 Device/Include 里没有 %1，"
                                        "已按 src/system_clock.c 的实现合成一份声明头")
                             .arg(sysHeaderName);
     }
@@ -1045,7 +1050,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
                                            QStringLiteral("cmsis_version.h")};
     for (const QString &f : requiredCoreFiles) {
         if (!QFileInfo::exists(ProjectRenderer::toSlash(cmsisDir + QLatin1Char('/') + f))) {
-            res.message = QStringLiteral("%1CMSIS Core 必需头缺失：%2（目录 %3）")
+            res.message = Tr::tr("%1CMSIS Core 必需头缺失：%2（目录 %3）")
                               .arg(Domain::errorTag(QStringLiteral("MCU-E004")),
                                    f, ProjectRenderer::toSlash(cmsisDir));
             return res;
@@ -1058,17 +1063,17 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
     for (const QString &f : coreFiles) {
         const QString src = ProjectRenderer::toSlash(cmsisDir + QLatin1Char('/') + f);
         if (!QFileInfo::exists(src)) {
-            res.warnings << QStringLiteral("CMSIS Core 头缺失（按需手动补）：%1").arg(src);
+            res.warnings << Tr::tr("CMSIS Core 头缺失（按需手动补）：%1").arg(src);
             continue;
         }
         QFile in(src);
         if (!in.open(QIODevice::ReadOnly)) {
-            res.message = QStringLiteral("读 CMSIS 头失败：%1").arg(src);
+            res.message = Tr::tr("读 CMSIS 头失败：%1").arg(src);
             return res;
         }
         const QByteArray data = in.readAll();
         if (in.error() != QFileDevice::NoError) {
-            res.message = QStringLiteral("读 CMSIS 头失败：%1（%2）").arg(src, in.errorString());
+            res.message = Tr::tr("读 CMSIS 头失败：%1（%2）").arg(src, in.errorString());
             return res;
         }
         files.append({QStringLiteral("include/") + f, QString::fromUtf8(data)});
@@ -1080,17 +1085,17 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
     if (!req.toolchainFile.isEmpty() && QFileInfo::exists(req.toolchainFile)) {
         QFile in(req.toolchainFile);
         if (!in.open(QIODevice::ReadOnly)) {
-            res.message = QStringLiteral("读工具链文件失败：%1（%2）").arg(req.toolchainFile, in.errorString());
+            res.message = Tr::tr("读工具链文件失败：%1（%2）").arg(req.toolchainFile, in.errorString());
             return res;
         }
         const QByteArray data = in.readAll();
         if (in.error() != QFileDevice::NoError) {
-            res.message = QStringLiteral("读工具链文件失败：%1（%2）").arg(req.toolchainFile, in.errorString());
+            res.message = Tr::tr("读工具链文件失败：%1（%2）").arg(req.toolchainFile, in.errorString());
             return res;
         }
         files.append({QStringLiteral("cmake/arm-none-eabi.cmake"), QString::fromUtf8(data)});
     } else {
-        res.message = QStringLiteral("%1工具链文件缺失（%2）：没有它生成的工程无法交叉编译")
+        res.message = Tr::tr("%1工具链文件缺失（%2）：没有它生成的工程无法交叉编译")
                           .arg(Domain::errorTag(QStringLiteral("MCU-E002")), req.toolchainFile);
         return res;
     }
@@ -1113,7 +1118,7 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
     deviceObj[QStringLiteral("pack")] = dev->packName + QLatin1Char('@') + dev->packVersion;
     // pyOCD 不认没有 pack 支撑的目标名（F1 实测 "Target type not recognized"），
     // 把绝对路径落盘，Run 配置据此传 --pack，消灭第二份事实来源。
-    deviceObj[QStringLiteral("packPath")] = req.packPath;
+    deviceObj[QStringLiteral("packPath")] = packPath;
     deviceObj[QStringLiteral("svd")] = dev->svdPath;
     deviceObj[QStringLiteral("clockHz")] = static_cast<double>(dev->clockHz);
     root[QStringLiteral("device")] = deviceObj;
@@ -1204,14 +1209,14 @@ GenerationResult ProjectGenerator::generate(const GenerationRequest &req)
     GenerationResult res;
 
     if (req.outputDir.isEmpty()) {
-        res.message = QStringLiteral("未指定输出目录");
+        res.message = Tr::tr("未指定输出目录");
         return res;
     }
     const QString outDir = QDir(req.outputDir).absolutePath();
     const bool nonEmpty = !QDir(outDir).entryList(QDir::AllEntries | QDir::Hidden | QDir::System
                                                 | QDir::NoDotAndDotDot).isEmpty();
     if (nonEmpty && !req.force) {
-        res.message = QStringLiteral("输出目录非空，未指定 force：%1").arg(outDir);
+        res.message = Tr::tr("输出目录非空，未指定 force：%1").arg(outDir);
         return res;
     }
 
@@ -1232,7 +1237,7 @@ GenerationResult ProjectGenerator::generate(const GenerationRequest &req)
         res.files.append(ProjectRenderer::toSlash(QDir(outDir).filePath(file.relativePath)));
 
     res.ok = true;
-    res.message = QStringLiteral("已生成 %1（%2，%3 个外设中断，%4 个文件）")
+    res.message = Tr::tr("已生成 %1（%2，%3 个外设中断，%4 个文件）")
                       .arg(res.projectName, res.device)
                       .arg(res.interruptCount)
                       .arg(res.files.size());

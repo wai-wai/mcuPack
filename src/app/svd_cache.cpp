@@ -3,6 +3,7 @@
 
 #include "svd_cache.h"
 
+#include "mcupacktr.h"
 #include "pack/pack_archive.h"
 
 #include <QDir>
@@ -37,7 +38,7 @@ QString extractSvdToCache(const QString &packPath, const QString &svdEntry,
         error->clear();
     if (!saneEntry(svdEntry)) {
         if (error && !svdEntry.isEmpty())
-            *error = QStringLiteral("拒绝可疑的 SVD 路径：%1").arg(svdEntry);
+            *error = Tr::tr("拒绝可疑的 SVD 路径：%1").arg(svdEntry);
         return {};
     }
 

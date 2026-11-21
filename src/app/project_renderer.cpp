@@ -1272,7 +1272,8 @@ QString partitionsHeader(const Domain::PartitionLayout &layout)
         const QString size = QString::number(p.size, 16).toUpper().rightJustified(8, QLatin1Char('0'));
         out << QStringLiteral("#define MCUPACK_REGION_%1_BASE 0x%2u").arg(upper, base);
         out << QStringLiteral("#define MCUPACK_REGION_%1_SIZE 0x%2u").arg(upper, size);
-        if (p.name == layout.activeImage)
+        // 与校验器/ld 构建同口径：activeImage 匹配不区分大小写
+        if (p.name.compare(layout.activeImage, Qt::CaseInsensitive) == 0)
             active = upper;
     }
     out << QString();

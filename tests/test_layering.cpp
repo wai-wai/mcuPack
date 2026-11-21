@@ -260,6 +260,7 @@ private slots:
     void v291ErrorCodesFlashSegment();           // v2.91：M28 四期扩段——E060-E063 烧写与 Flash（mcupack_debug CLI 七站点挂码）
     void c2AutoResumeSettingGuard();             // C2：autoResumeAfterArm 设置页接线（键统一/复选框/实时读）
     void c1InfraStringsI18n();                   // C1：infra 用户可见文案走 Tr::tr（中文 QStringLiteral 清零）
+    void c1AppStringsI18n();                     // R-P2：app 层用户可见文案走 Tr::tr（豁免 renderer 落盘内容）
 
 private:
     QString repoRoot() const;
@@ -2626,6 +2627,59 @@ void TestLayering::c1InfraStringsI18n()
         QVERIFY2(!hit.hasMatch(),
                  qPrintable(QStringLiteral("C1：%1 代码区仍有中文 QStringLiteral（用户可见文案应走 Tr::tr）→ 命中：%2")
                                 .arg(fi.fileName(), hit.captured(0).left(120))));
+    }
+}
+
+// R-P2（2026-11-21）：app 层用户可见中文文案转 Tr::tr 后的护栏（C1 同口径，扫 src/app 递归）。
+// 豁免两类落盘内容：project_renderer.cpp（生成的固件/工程文件里的中文注释，翻译会破坏生成物）
+// 与 QStringLiteral 字面量内含 C 注释标记（/* 或 * ）的行（project_generator.cpp 写进 main.c
+// 的示例注释块）——用户可见诊断一律 Tr::tr。
+void TestLayering::c1AppStringsI18n()
+{
+    const QString repo = repoRoot();
+    const QDir appDir(repo + QStringLiteral("/src/app"));
+    QFileInfoList entries;
+    for (const QFileInfo &fi : appDir.entryInfoList(QDir::AllDirs | QDir::NoDotAndDotDot))
+        entries << QDir(fi.absoluteFilePath()).entryInfoList({QStringLiteral("*.cpp")}, QDir::Files);
+    entries << appDir.entryInfoList({QStringLiteral("*.cpp")}, QDir::Files);
+
+    QVERIFY2(!entries.isEmpty(), "R-P2：src/app 下没扫到任何 .cpp（目录约定变了？）");
+    for (const QFileInfo &fi : entries) {
+        if (fi.fileName() == QLatin1String("project_renderer.cpp"))
+            continue;   // 生成器输出本体：固件/工程文件内的中文注释是落盘内容
+        QFile f(fi.absoluteFilePath());
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
+                 qPrintable(QStringLiteral("读不到 %1").arg(fi.fileName())));
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
+        QString stripped;
+        stripped.reserve(code.size());
+        for (const QString &line : code.split(QLatin1Char('\n'))) {
+            bool inStr = false;
+            int cut = line.size();
+            for (int i = 0; i < line.size(); ++i) {
+                const QChar c = line.at(i);
+                if (c == QLatin1Char('"') && (i == 0 || line.at(i - 1) != QLatin1Char('\\')))
+                    inStr = !inStr;
+                if (!inStr && c == QLatin1Char('/') && i + 1 < line.size()
+                    && line.at(i + 1) == QLatin1Char('/')) {
+                    cut = i;
+                    break;
+                }
+            }
+            stripped += line.left(cut) + QLatin1Char('\n');
+        }
+        const QRegularExpression re(QStringLiteral(
+            "QStringLiteral\\(\"[^\"]*[\\x{4e00}-\\x{9fff}][^\"]*\"\\)"));
+        QRegularExpressionMatchIterator it = re.globalMatch(stripped);
+        while (it.hasNext()) {
+            const QRegularExpressionMatch m = it.next();
+            // 字面量本身是 C 注释（写进生成文件的注释内容）→ 豁免
+            if (m.captured(0).contains(QLatin1String("/*")) || m.captured(0).contains(QLatin1String(" * ")))
+                continue;
+            QVERIFY2(false, qPrintable(QStringLiteral("R-P2：%1 代码区仍有中文 QStringLiteral（用户可见文案应走 Tr::tr）→ 命中：%2")
+                                           .arg(fi.fileName(), m.captured(0).left(120))));
+        }
     }
 }
 

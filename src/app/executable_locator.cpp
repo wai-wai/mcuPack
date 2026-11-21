@@ -3,6 +3,8 @@
 
 #include "executable_locator.h"
 
+#include "mcupacktr.h"
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
@@ -26,10 +28,10 @@ QString ExecutableLocation::describe() const
 {
     if (exists) {
         if (source == QLatin1String("buildTargetInfo"))
-            return QStringLiteral("构建目标产物：%1").arg(path);
-        return QStringLiteral("构建产物：%1").arg(path);
+            return Tr::tr("构建目标产物：%1").arg(path);
+        return Tr::tr("构建产物：%1").arg(path);
     }
-    return QStringLiteral("还没构建产物（%1）；先 Build 一次").arg(path);
+    return Tr::tr("还没构建产物（%1）；先 Build 一次").arg(path);
 }
 
 ExecutableLocation locateExecutable(const QString &buildDir, const QString &projectName,

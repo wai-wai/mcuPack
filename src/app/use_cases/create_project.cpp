@@ -3,6 +3,8 @@
 
 #include "create_project.h"
 
+#include "mcupacktr.h"
+
 #include <QDir>
 #include <QFileInfo>
 
@@ -27,11 +29,11 @@ CreatedProject createProject(const GenerationRequest &request)
     CreatedProject out;
 
     if (request.outputDir.isEmpty()) {
-        out.error = QStringLiteral("输出目录为空");
+        out.error = Tr::tr("输出目录为空");
         return out;
     }
     if (request.packPath.isEmpty() || request.deviceName.isEmpty()) {
-        out.error = QStringLiteral("还没选 pack / 器件");
+        out.error = Tr::tr("还没选 pack / 器件");
         return out;
     }
 
@@ -44,7 +46,7 @@ CreatedProject createProject(const GenerationRequest &request)
     out.projectDirectory = QDir::cleanPath(request.outputDir);
 
     if (!result.ok) {
-        out.error = result.message.isEmpty() ? QStringLiteral("生成失败（生成器未给出原因）")
+        out.error = result.message.isEmpty() ? Tr::tr("生成失败（生成器未给出原因）")
                                              : result.message;
         return out;
     }

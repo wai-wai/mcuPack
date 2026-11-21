@@ -4,6 +4,7 @@
 #include "template_catalog.h"
 
 #include "core_profile.h"
+#include "mcupacktr.h"
 
 #include <QDir>
 #include <QFileInfo>
@@ -222,12 +223,12 @@ TemplateSpec makeReg()
     TemplateSpec s;
     s.kind = TemplateKind::Reg;
     s.id = QStringLiteral("reg");
-    s.displayName = QStringLiteral("寄存器（REG）");
+    s.displayName = Tr::tr("寄存器（REG）");
     s.sourceFiles = {QStringLiteral("main.c"), QStringLiteral("startup.c"),
                      QStringLiteral("system_clock.c"), QStringLiteral("syscalls.c")};
     s.extraHeaders = {QStringLiteral("stm32f10x.h"), QStringLiteral("core_cm3.h")};
-    s.requiredAssets = {QStringLiteral("设备头（pdsc 的 header 字段）"),
-                        QStringLiteral("CMSIS Core 头（core_cm3.h）")};
+    s.requiredAssets = {Tr::tr("设备头（pdsc 的 header 字段）"),
+                        Tr::tr("CMSIS Core 头（core_cm3.h）")};
     s.implemented = true;
     return s;
 }
@@ -237,7 +238,7 @@ TemplateSpec makeSpl(const FamilyTraits &f)
     TemplateSpec s = makeReg();
     s.kind = TemplateKind::Spl;
     s.id = QStringLiteral("spl");
-    s.displayName = QStringLiteral("标准外设库（SPL）");
+    s.displayName = Tr::tr("标准外设库（SPL）");
     s.extraHeaders = {f.splConfHeader,
                       QStringLiteral("StdPeriph_Driver/inc/*.h")};
     // 裁剪规则（§6.4.2 最小可编译集）：模板示例只用 RCC/GPIO/USART，
@@ -252,7 +253,7 @@ TemplateSpec makeSpl(const FamilyTraits &f)
                         inc + QStringLiteral("usart.h")};
     s.implemented = f.supportsSpl;
     if (!f.supportsSpl)
-        s.implementedNote = QStringLiteral("%1 系列没有标准外设库"
+        s.implementedNote = Tr::tr("%1 系列没有标准外设库"
             "（ST 只给 F1 发布了 StdPeriph_Driver，%2 的 pack 不带），请用 LL 或 HAL 模板")
                 .arg(f.key.toUpper(), f.key.toUpper());
     return s;
@@ -362,7 +363,7 @@ QVector<PeripheralModule> TemplateCatalog::peripheralCatalog(const QString &fami
 
     PeripheralModule m;
     m.key = QStringLiteral("adc");
-    m.displayName = QStringLiteral("ADC 模数转换");
+    m.displayName = Tr::tr("ADC 模数转换");
     QPair<QString, QString> p = splPair("adc");
     m.splSource = p.first;
     m.splHeader = p.second;
@@ -374,7 +375,7 @@ QVector<PeripheralModule> TemplateCatalog::peripheralCatalog(const QString &fami
 
     m = PeripheralModule{};
     m.key = QStringLiteral("dac");
-    m.displayName = QStringLiteral("DAC 数模转换");
+    m.displayName = Tr::tr("DAC 数模转换");
     p = splPair("dac");
     m.splSource = p.first;
     m.splHeader = p.second;
@@ -386,7 +387,7 @@ QVector<PeripheralModule> TemplateCatalog::peripheralCatalog(const QString &fami
 
     m = PeripheralModule{};
     m.key = QStringLiteral("can");
-    m.displayName = QStringLiteral("CAN 总线");
+    m.displayName = Tr::tr("CAN 总线");
     p = splPair("can");
     m.splSource = p.first;
     m.splHeader = p.second;
@@ -422,7 +423,7 @@ QVector<PeripheralModule> TemplateCatalog::peripheralCatalog(const QString &fami
 
     m = PeripheralModule{};
     m.key = QStringLiteral("tim");
-    m.displayName = QStringLiteral("TIM 定时器");
+    m.displayName = Tr::tr("TIM 定时器");
     p = splPair("tim");
     m.splSource = p.first;
     m.splHeader = p.second;
@@ -435,7 +436,7 @@ QVector<PeripheralModule> TemplateCatalog::peripheralCatalog(const QString &fami
 
     m = PeripheralModule{};
     m.key = QStringLiteral("exti");
-    m.displayName = QStringLiteral("EXTI 外部中断");
+    m.displayName = Tr::tr("EXTI 外部中断");
     p = splPair("exti");
     m.splSource = p.first;
     m.splHeader = p.second;
@@ -459,7 +460,7 @@ QVector<PeripheralModule> TemplateCatalog::peripheralCatalog(const QString &fami
 
     m = PeripheralModule{};
     m.key = QStringLiteral("rtc");
-    m.displayName = QStringLiteral("RTC 实时时钟");
+    m.displayName = Tr::tr("RTC 实时时钟");
     p = splPair("rtc");
     m.splSource = p.first;
     m.splHeader = p.second;
@@ -485,7 +486,7 @@ QVector<PeripheralModule> TemplateCatalog::peripheralCatalog(const QString &fami
 
     m = PeripheralModule{};
     m.key = QStringLiteral("pwr");
-    m.displayName = QStringLiteral("PWR 电源管理");
+    m.displayName = Tr::tr("PWR 电源管理");
     p = splPair("pwr");
     m.splSource = p.first;
     m.splHeader = p.second;
@@ -496,7 +497,7 @@ QVector<PeripheralModule> TemplateCatalog::peripheralCatalog(const QString &fami
 
     m = PeripheralModule{};
     m.key = QStringLiteral("iwdg");
-    m.displayName = QStringLiteral("IWDG 独立看门狗");
+    m.displayName = Tr::tr("IWDG 独立看门狗");
     p = splPair("iwdg");
     m.splSource = p.first;
     m.splHeader = p.second;
@@ -506,7 +507,7 @@ QVector<PeripheralModule> TemplateCatalog::peripheralCatalog(const QString &fami
 
     m = PeripheralModule{};
     m.key = QStringLiteral("wwdg");
-    m.displayName = QStringLiteral("WWDG 窗口看门狗");
+    m.displayName = Tr::tr("WWDG 窗口看门狗");
     p = splPair("wwdg");
     m.splSource = p.first;
     m.splHeader = p.second;
@@ -516,7 +517,7 @@ QVector<PeripheralModule> TemplateCatalog::peripheralCatalog(const QString &fami
 
     m = PeripheralModule{};
     m.key = QStringLiteral("fsmc");
-    m.displayName = QStringLiteral("FSMC/FMC 外部存储");
+    m.displayName = Tr::tr("FSMC/FMC 外部存储");
     p = splPair("fsmc");
     m.splSource = p.first;
     m.splHeader = p.second;
@@ -529,7 +530,7 @@ QVector<PeripheralModule> TemplateCatalog::peripheralCatalog(const QString &fami
         // ---- F1 专属行：bkp（F4 无此外设）----
         m = PeripheralModule{};
         m.key = QStringLiteral("bkp");
-        m.displayName = QStringLiteral("BKP 备份寄存器");
+        m.displayName = Tr::tr("BKP 备份寄存器");
         p = splPair("bkp");
         m.splSource = p.first;
         m.splHeader = p.second;
@@ -542,7 +543,7 @@ QVector<PeripheralModule> TemplateCatalog::peripheralCatalog(const QString &fami
         // F4 无 SPL，这四行不生成。----
         m = PeripheralModule{};
         m.key = QStringLiteral("flash");
-        m.displayName = QStringLiteral("FLASH 闪存编程");
+        m.displayName = Tr::tr("FLASH 闪存编程");
         p = splPair("flash");
         m.splSource = p.first;
         m.splHeader = p.second;
@@ -551,7 +552,7 @@ QVector<PeripheralModule> TemplateCatalog::peripheralCatalog(const QString &fami
 
         m = PeripheralModule{};
         m.key = QStringLiteral("dbgmcu");
-        m.displayName = QStringLiteral("DBGMCU 调试支持");
+        m.displayName = Tr::tr("DBGMCU 调试支持");
         p = splPair("dbgmcu");
         m.splSource = p.first;
         m.splHeader = p.second;
@@ -560,7 +561,7 @@ QVector<PeripheralModule> TemplateCatalog::peripheralCatalog(const QString &fami
 
         m = PeripheralModule{};
         m.key = QStringLiteral("sdio");
-        m.displayName = QStringLiteral("SDIO 存储卡");
+        m.displayName = Tr::tr("SDIO 存储卡");
         p = splPair("sdio");
         m.splSource = p.first;
         m.splHeader = p.second;
@@ -799,10 +800,10 @@ QStringList TemplateCatalog::missingAssets(const TemplateSpec &spec,
     }
     if (!headerInPack)
         missing << (dev.compileHeader.isEmpty()
-                        ? QStringLiteral("pdsc 未给出设备头（header 字段为空）。所选 pack %1 %2 "
+                        ? Tr::tr("pdsc 未给出设备头（header 字段为空）。所选 pack %1 %2 "
                                          "可能是纯 Flash 算法包（不带头文件），请改用带设备头的版本")
                               .arg(dev.packName, dev.packVersion)
-                        : QStringLiteral("pack 内找不到设备头：%1").arg(dev.compileHeader));
+                        : Tr::tr("pack 内找不到设备头：%1").arg(dev.compileHeader));
 
     if (spec.kind == TemplateKind::Spl) {
         // SPL 资产就在 pack 里：requiredAssets 写的是 pack 内精确路径，逐条比对
@@ -815,7 +816,7 @@ QStringList TemplateCatalog::missingAssets(const TemplateSpec &spec,
                 }
             }
             if (!found)
-                missing << QStringLiteral("pack 内找不到 %1（所选 pack %2 %3 可能不含标准外设库）")
+                missing << Tr::tr("pack 内找不到 %1（所选 pack %2 %3 可能不含标准外设库）")
                                .arg(asset, dev.packName, dev.packVersion);
         }
     }
@@ -824,14 +825,14 @@ QStringList TemplateCatalog::missingAssets(const TemplateSpec &spec,
         // LL/HAL 资产来自 Cube 目录（不在 pack 里），按真实文件校验
         const CubeDirs cube = resolveCubeDirs(cubeDir, f.key);
         if (cube.halRoot.isEmpty())
-            missing << QStringLiteral("找不到 Cube HAL 驱动目录：需要 <Cube 目录>/%1"
+            missing << Tr::tr("找不到 Cube HAL 驱动目录：需要 <Cube 目录>/%1"
                                       "（拆分仓库）或 <Cube 目录>/Drivers/STM32F%2xx_HAL_Driver（整包），"
                                       "当前 Cube 目录：%3")
                            .arg(f.halDriverRepo,
                                 f.key.mid(1),
-                                cubeDir.isEmpty() ? QStringLiteral("（未配置）") : cubeDir);
+                                cubeDir.isEmpty() ? Tr::tr("（未配置）") : cubeDir);
         if (cube.deviceRoot.isEmpty())
-            missing << QStringLiteral("找不到 Cube %1 器件头目录：需要 <Cube 目录>/%2"
+            missing << Tr::tr("找不到 Cube %1 器件头目录：需要 <Cube 目录>/%2"
                                       "（拆分仓库）或 <Cube 目录>/Drivers/CMSIS/Device/ST/STM32F%3xx（整包）")
                            .arg(f.key.toUpper(), f.deviceRepo, f.key.mid(1));
         if (cube.halRoot.isEmpty() || cube.deviceRoot.isEmpty())
@@ -854,7 +855,7 @@ QStringList TemplateCatalog::missingAssets(const TemplateSpec &spec,
                 }
             }
             if (!QFileInfo(QDir(root).filePath(rel)).isFile())
-                missing << QStringLiteral("Cube 资产缺失：%1（%2）").arg(rel, root);
+                missing << Tr::tr("Cube 资产缺失：%1（%2）").arg(rel, root);
         }
     }
     return missing;
@@ -868,14 +869,14 @@ QString TemplateCatalog::deviceSupportError(const TemplateSpec &spec,
     // 四套模板共用档案（system_clock/syscalls 都是档案出的），门槛对全体生效。
     const Domain::ICoreProfile *profile = Domain::CoreProfileCatalog::forDevice(dev);
     if (!profile) {
-        return QStringLiteral("%1 模板需要匹配的内核档案；器件 %2 没有可用档案"
+        return Tr::tr("%1 模板需要匹配的内核档案；器件 %2 没有可用档案"
                               "（已注册：%3），生成也不会可运行。")
             .arg(spec.displayName, dev.name, Domain::CoreProfileCatalog::ids().join(QStringLiteral(", ")));
     }
     if (spec.kind == TemplateKind::Ll || spec.kind == TemplateKind::Hal) {
         // Cube 器件头按 define 分派（F1 密度位 / F4 整线），器件名推不出 define 就没法编
         if (cubeDeviceDefine(dev).isEmpty())
-            return QStringLiteral("器件 %1 推不出 Cube 器件 define（STM32F103xE / STM32F407xx 形态），"
+            return Tr::tr("器件 %1 推不出 Cube 器件 define（STM32F103xE / STM32F407xx 形态），"
                                   "LL/HAL 模板无法为它选器件头。").arg(dev.name);
     }
     return profile->evaluate(dev).error;

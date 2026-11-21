@@ -110,7 +110,9 @@ bool PartitionLayoutValidator::validate(const PartitionLayout &layout,
                 return fail(QStringLiteral("分区 %1 与 %2 地址区间重叠").arg(p.name, q.name));
         }
 
-        if (p.kind != PartitionKind::Param && p.name == layout.activeImage)
+        // 与名称查重/保留名同口径：activeImage 匹配不区分大小写
+        if (p.kind != PartitionKind::Param
+            && p.name.compare(layout.activeImage, Qt::CaseInsensitive) == 0)
             activeValid = true;
     }
 

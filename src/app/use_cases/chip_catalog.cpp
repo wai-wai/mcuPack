@@ -3,6 +3,8 @@
 
 #include "chip_catalog.h"
 
+#include "mcupacktr.h"
+
 #include <QFileInfo>
 #include <QHash>
 #include <QVersionNumber>
@@ -66,7 +68,7 @@ ChipCatalog buildChipCatalog(const QVector<QPair<QString, Domain::DeviceIndex>> 
 
         for (const Domain::DeviceDescriptor *d : chips) {
             const GroupKey key{d->vendorDisplay(), d->family.isEmpty()
-                                                          ? QStringLiteral("(无系列)")
+                                                          ? Tr::tr("(无系列)")
                                                           : d->family};
             int si = seriesIndex.value(key, -1);
             if (si < 0) {

@@ -3,6 +3,7 @@
 
 #include "scan_devices.h"
 
+#include "mcupacktr.h"
 #include "error_codes.h"
 #include "pack/pack_archive.h"
 #include "pdsc_reader.h"
@@ -24,7 +25,7 @@ PackScanOutcome scanDevicePacks(const QStringList &roots)
         if (QFileInfo(root).isDir())
             existing << root;
         else
-            out.rootErrors << QStringLiteral("%1 不是目录").arg(root);
+            out.rootErrors << Tr::tr("%1 不是目录").arg(root);
     }
     if (existing.isEmpty())
         return out;
@@ -42,22 +43,25 @@ DeviceIndexOutcome loadDeviceIndex(const QString &packPath)
     DeviceIndexOutcome out;
 
     if (packPath.isEmpty()) {
-        out.error = QStringLiteral("pack 路径为空");
+        out.error = Tr::tr("pack 路径为空");
         return out;
     }
 
     Infra::PackArchive archive(packPath);
     if (!archive.isOpen()) {
-        out.error = archive.errorString().isEmpty()
-                        ? QStringLiteral("%1无法打开 pack")
-                              .arg(Domain::errorTag(QStringLiteral("MCU-E003")))
-                        : archive.errorString();
+        // 挂码口径统一：archive 有无 errorString 都带 E003（旧口径非空时只回原文，
+        // 向导按挂码分流的行为在"zip 打不开"分支上时有时无）。
+        const QString reason = archive.errorString().isEmpty()
+                ? Tr::tr("不是有效的 zip 包？")
+                : archive.errorString();
+        out.error = Tr::tr("%1无法打开 pack：%2")
+                        .arg(Domain::errorTag(QStringLiteral("MCU-E003")), reason);
         return out;
     }
 
     const QString pdsc = archive.findPdsc();
     if (pdsc.isEmpty()) {
-        out.error = QStringLiteral("%1包内找不到 .pdsc：%2")
+        out.error = Tr::tr("%1包内找不到 .pdsc：%2")
                         .arg(Domain::errorTag(QStringLiteral("MCU-E003")),
                              QFileInfo(packPath).fileName());
         return out;
@@ -81,7 +85,7 @@ DeviceIndexOutcome loadDeviceIndex(const QString &packPath)
     }
     if (out.index.devices.isEmpty()) {
         // v2.53：无 <device> 的 pdsc 是合法的驱动/中间件包，向导选到它要给人话
-        out.error = QStringLiteral("该包不含器件描述（驱动/中间件包），无法选择器件");
+        out.error = Tr::tr("该包不含器件描述（驱动/中间件包），无法选择器件");
         return out;
     }
 

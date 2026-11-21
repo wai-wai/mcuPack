@@ -3,6 +3,7 @@
 
 #include "adjust_partitions.h"
 
+#include "mcupacktr.h"
 #include "project_layout_record.h"
 #include "project_renderer.h"
 #include "template_catalog.h"
@@ -30,7 +31,7 @@ QString readTextFile(const QString &path, QString *error)
     QFile in(path);
     if (!in.open(QIODevice::ReadOnly | QIODevice::Text)) {
         if (error)
-            *error = QStringLiteral("读 %1 失败：%2").arg(QDir::toNativeSeparators(path),
+            *error = Tr::tr("读 %1 失败：%2").arg(QDir::toNativeSeparators(path),
                                                          in.errorString());
         return {};
     }
@@ -86,7 +87,7 @@ QString rerenderMultiTargetCMakeLists(const QString &projectDir,
     if (cmakeText.isEmpty())
         return fail(error && !error->isEmpty()
                         ? *error
-                        : QStringLiteral("CMakeLists.txt 为空或读不到"));
+                        : Tr::tr("CMakeLists.txt 为空或读不到"));
 
     QString projectName;
     const QRegularExpression projectRe(
@@ -98,8 +99,8 @@ QString rerenderMultiTargetCMakeLists(const QString &projectDir,
     if (projectName.isEmpty())
         projectName = facts.project.projectName;
     if (projectName.isEmpty())
-        return fail(QStringLiteral("确定不了工程名（CMakeLists.txt 缺 project()，"
-                                   "mcu_project.json 也没有 projectName）"));
+        return fail(Tr::tr("确定不了工程名（CMakeLists.txt 缺 project()，"
+                           "mcu_project.json 也没有 projectName）"));
 
     QStringList defines;
     for (const QString &line : blockLines(
@@ -323,22 +324,22 @@ AdjustPartitionsFacts readAdjustPartitionsFacts(const QString &projectDir)
     const QString jsonPath = projectDir + QStringLiteral("/mcupack/mcu_project.json");
     f.project = McuProject::read(jsonPath);
     if (!f.project.valid) {
-        f.error = QStringLiteral("这不是 McuPack 生成的工程（%1：%2）")
+        f.error = Tr::tr("这不是 McuPack 生成的工程（%1：%2）")
                       .arg(QDir::toNativeSeparators(jsonPath),
-                           f.project.error.isEmpty() ? QStringLiteral("读不到") : f.project.error);
+                           f.project.error.isEmpty() ? Tr::tr("读不到") : f.project.error);
         return f;
     }
 
     QString err;
     const QString partitionsC = readTextFile(projectDir + QStringLiteral("/src/partitions.c"), &err);
     if (partitionsC.isEmpty()) {
-        f.error = err.isEmpty() ? QStringLiteral("该工程未启用分区（src/partitions.c 不存在），无可调整项")
+        f.error = err.isEmpty() ? Tr::tr("该工程未启用分区（src/partitions.c 不存在），无可调整项")
                                 : err;
         return f;
     }
     f.partitions = parseGeneratedPartitionTable(partitionsC, &err);
     if (f.partitions.isEmpty()) {
-        f.error = QStringLiteral("解析 src/partitions.c 失败：%1").arg(err);
+        f.error = Tr::tr("解析 src/partitions.c 失败：%1").arg(err);
         return f;
     }
 
@@ -387,7 +388,7 @@ std::optional<AdjustPartitionsPlan> computeAdjustPartitionsFiles(
             }
         }
         if (now && now->kind != old.kind)
-            return fail(QStringLiteral("分区 %1 的类型变了：类型变化要重新生成工程")
+            return fail(Tr::tr("分区 %1 的类型变了：类型变化要重新生成工程")
                             .arg(old.name));
     }
     {
@@ -401,8 +402,8 @@ std::optional<AdjustPartitionsPlan> computeAdjustPartitionsFiles(
                 ++appCount;
         }
         if (bootCount == 0 || appCount == 0)
-            return fail(QStringLiteral("至少要保留 1 个 BOOT 分区与 1 个 App 分区"
-                                       "（多 target 工程的最小形态）"));
+            return fail(Tr::tr("至少要保留 1 个 BOOT 分区与 1 个 App 分区"
+                               "（多 target 工程的最小形态）"));
     }
     QString activeImage = facts.activeImage;
     if (activeImage.isEmpty()) {
@@ -416,7 +417,7 @@ std::optional<AdjustPartitionsPlan> computeAdjustPartitionsFiles(
         }
     }
     if (activeImage.isEmpty())
-        return fail(QStringLiteral("还原不出发起镜像（src/partitions.h 缺 MCUPACK_ACTIVE_IMAGE 行）"));
+        return fail(Tr::tr("还原不出发起镜像（src/partitions.h 缺 MCUPACK_ACTIVE_IMAGE 行）"));
 
     // 启动镜像分区被删除（v2.67 删除开放）：回落到第一个 BOOT，没有 BOOT 才
     // 回落第一个 App——再没有就是上面的删除守卫拦下来的形态
@@ -447,7 +448,7 @@ std::optional<AdjustPartitionsPlan> computeAdjustPartitionsFiles(
     const Domain::PartitionLayout layout = toLayout(newPartitions, activeImage);
     QString vError;
     if (!Domain::PartitionLayoutValidator::validate(layout, device, &vError))
-        return fail(QStringLiteral("分区布局不合法：%1").arg(vError));
+        return fail(Tr::tr("分区布局不合法：%1").arg(vError));
 
     AdjustPartitionsPlan plan;
 
@@ -480,8 +481,8 @@ std::optional<AdjustPartitionsPlan> computeAdjustPartitionsFiles(
         readTextFile(projectDir + QStringLiteral("/CMakeLists.txt"), &cmakeReadError);
     if (cmakeText.isEmpty()) {
         return fail(cmakeReadError.isEmpty()
-                        ? QStringLiteral("CMakeLists.txt 为空（损坏？），拒绝自动调整分区")
-                        : QStringLiteral("读 CMakeLists.txt 失败：%1").arg(cmakeReadError));
+                        ? Tr::tr("CMakeLists.txt 为空（损坏？），拒绝自动调整分区")
+                        : Tr::tr("读 CMakeLists.txt 失败：%1").arg(cmakeReadError));
     }
     const bool cmakeMissingRt = hasParamNew && !cmakeText.isEmpty()
                                 && !cmakeText.contains(QStringLiteral("src/partition_store.c"));
@@ -507,8 +508,8 @@ std::optional<AdjustPartitionsPlan> computeAdjustPartitionsFiles(
         const QVector<ProjectRenderer::MultiTargetSpec> specsOld =
             ProjectRenderer::multiTargetSpecs(toLayout(facts.partitions, activeImage));
         if (specsNew.isEmpty())
-            return fail(QStringLiteral("多 target 工程必须至少一个 BOOT 与一个 App 分区"
-                                       "（工程现状与布局不符）"));
+            return fail(Tr::tr("多 target 工程必须至少一个 BOOT 与一个 App 分区"
+                               "（工程现状与布局不符）"));
         for (const auto &spec : specsNew)
             expectedLds << QStringLiteral("ld/") + spec.target + QStringLiteral(".ld");
         QString ldError;
@@ -517,7 +518,7 @@ std::optional<AdjustPartitionsPlan> computeAdjustPartitionsFiles(
                 device, layoutFor(spec.partitionName), &ldError, facts.project.stackSize,
                 facts.project.heapSize, facts.project.ramSizeOverride, facts.project.useRam2);
             if (ld.isEmpty())
-                return fail(QStringLiteral("生成链接脚本失败：%1").arg(ldError));
+                return fail(Tr::tr("生成链接脚本失败：%1").arg(ldError));
             plan.files.append({QStringLiteral("ld/") + spec.target + QStringLiteral(".ld"), ld});
         }
 
@@ -557,12 +558,12 @@ std::optional<AdjustPartitionsPlan> computeAdjustPartitionsFiles(
             const QString jsonText =
                 readTextFile(projectDir + QLatin1Char('/') + jsonPath, &ldError);
             if (jsonText.isEmpty())
-                return fail(ldError.isEmpty() ? QStringLiteral("mcupack/mcu_project.json 为空")
+                return fail(ldError.isEmpty() ? Tr::tr("mcupack/mcu_project.json 为空")
                                               : ldError);
             QJsonParseError jErr{};
             QJsonDocument jsonDoc = QJsonDocument::fromJson(jsonText.toUtf8(), &jErr);
             if (jErr.error != QJsonParseError::NoError || !jsonDoc.isObject())
-                return fail(QStringLiteral("mcupack/mcu_project.json 不是合法 JSON：%1")
+                return fail(Tr::tr("mcupack/mcu_project.json 不是合法 JSON：%1")
                                 .arg(jErr.errorString()));
             QJsonObject jsonRoot = jsonDoc.object();
             QJsonObject link = jsonRoot.value(QStringLiteral("link")).toObject();
@@ -584,13 +585,13 @@ std::optional<AdjustPartitionsPlan> computeAdjustPartitionsFiles(
         // 单 target：ld 文件名跟 mcu_project.json 的 link.script（不改名 = preset/CMake 零变动）
         const QString ldFile = QFileInfo(facts.project.ldScript).fileName();
         if (ldFile.isEmpty())
-            return fail(QStringLiteral("mcu_project.json 的 link.script 为空，无法重挂链接脚本"));
+            return fail(Tr::tr("mcu_project.json 的 link.script 为空，无法重挂链接脚本"));
         QString ldError;
         const QString ld = Domain::LdScriptBuilder::buildForLayout(
             device, layout, &ldError, facts.project.stackSize, facts.project.heapSize,
             facts.project.ramSizeOverride, facts.project.useRam2);
         if (ld.isEmpty())
-            return fail(QStringLiteral("生成链接脚本失败：%1").arg(ldError));
+            return fail(Tr::tr("生成链接脚本失败：%1").arg(ldError));
         plan.files.append({QStringLiteral("ld/") + ldFile, ld});
         expectedLds << QStringLiteral("ld/") + ldFile;
         // 单 target 的参数区跃迁：CMakeLists 不重渲染（target 名不变），只定点
@@ -600,9 +601,9 @@ std::optional<AdjustPartitionsPlan> computeAdjustPartitionsFiles(
             const QString edited = insertMissingSourcesIntoSingleCMake(
                 cmakeText, rtTableSourceFiles(device), &changed);
             if (edited.isEmpty())
-                return fail(QStringLiteral("CMakeLists.txt 里找不到 "
-                                           "add_executable(${PROJECT_NAME} 块，"
-                                           "无法补运行期表源；请重新生成工程"));
+                return fail(Tr::tr("CMakeLists.txt 里找不到 "
+                                   "add_executable(${PROJECT_NAME} 块，"
+                                   "无法补运行期表源；请重新生成工程"));
             if (changed)
                 plan.files.append({QStringLiteral("CMakeLists.txt"), edited});
         } else if (cmakeStaleRt) {
@@ -610,8 +611,8 @@ std::optional<AdjustPartitionsPlan> computeAdjustPartitionsFiles(
             const QString edited = removeSourcesFromSingleCMake(
                 cmakeText, rtTableSourceFiles(device), &changed);
             if (edited.isEmpty())
-                return fail(QStringLiteral("CMakeLists.txt 里定位不到运行期表源行，"
-                                           "无法摘除；请重新生成工程"));
+                return fail(Tr::tr("CMakeLists.txt 里定位不到运行期表源行，"
+                                   "无法摘除；请重新生成工程"));
             if (changed)
                 plan.files.append({QStringLiteral("CMakeLists.txt"), edited});
         }
