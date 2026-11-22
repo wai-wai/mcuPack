@@ -130,10 +130,17 @@ void mirrorArrayChildItem(QTreeWidgetItem *parent, quint64 base,
 
 } // namespace
 
-class PeripheralsPanel;   // 正式定义在下方（非匿名命名空间，避免歧义）
-
 // 定义在类后面（要访问 PeripheralsPanel 的完整类型）
 QAction *peripheralsPanelAction();
+
+class PeripheralsPanel;   // 正式定义在下方（非匿名命名空间，避免歧义）
+
+QString windowLogPath()
+{
+    return Core::ICore::userResourcePath()
+        .stringAppended(QStringLiteral("/mcupack_windows.log"))
+        .toFSPathString();
+}
 
 void appendWindowLog(const QString &line)
 {
@@ -142,9 +149,7 @@ void appendWindowLog(const QString &line)
     // 第二实例写不进、文件无限增长没有轮转。改为每次 open-append-close：
     // 无常驻句柄，导出 / 第二实例 / 外部查看随时可读；写入前按 1 MiB 轮转
     // 一代（.1），日志体量有上限。
-    const QString path = Core::ICore::userResourcePath()
-                             .stringAppended(QStringLiteral("/mcupack_windows.log"))
-                             .toFSPathString();
+    const QString path = windowLogPath();
     constexpr qint64 kWindowLogMaxBytes = 1LL << 20;
     if (QFileInfo::exists(path)
         && QFileInfo(path).size() > kWindowLogMaxBytes) {

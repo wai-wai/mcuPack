@@ -5,6 +5,7 @@
 
 #include "mcupacktr.h"
 #include "pack_report.h"
+#include "peripherals_panel.h"
 
 #include "environment_check.h"
 #include "environment_check_task.h"
@@ -101,13 +102,13 @@ void MenuActions::registerActions()
     });
 
     Core::ActionBuilder selfCheck(this, "McuPack.SelfCheck");
-    selfCheck.setText(Tr::tr("环境诊断（P0-2）"));
+    selfCheck.setText(Tr::tr("环境诊断"));
     selfCheck.setContext(Core::Context(Core::Constants::C_GLOBAL));
     selfCheck.addToContainer(menuId);
     selfCheck.addOnTriggered(this, [this] { runSelfCheck(); });
 
     Core::ActionBuilder openSettings(this, "McuPack.OpenSettings");
-    openSettings.setText(Tr::tr("设置…（P0-2）"));
+    openSettings.setText(Tr::tr("设置…"));
     openSettings.setContext(Core::Context(Core::Constants::C_GLOBAL));
     openSettings.addToContainer(menuId);
     openSettings.addOnTriggered(this, [] {
@@ -145,7 +146,7 @@ void MenuActions::registerActions()
     });
 
     Core::ActionBuilder parsePack(this, "McuPack.ParsePack");
-    parsePack.setText(Tr::tr("解析 Pack（P0-1 实测）"));
+    parsePack.setText(Tr::tr("解析 Pack"));
     parsePack.setContext(Core::Context(Core::Constants::C_GLOBAL));
     parsePack.addToContainer(menuId);
     parsePack.addOnTriggered(this, [this] { parseSelectedPack(); });
@@ -259,9 +260,7 @@ void MenuActions::exportDiagnosticBundle()
         McuPack::Domain::errorCodesDocument().toUtf8()};
 
     // 窗口/调试 dock 诊断日志（userResourcePath 下，appendWindowLog 写）
-    const QString winLog = Core::ICore::userResourcePath()
-                               .stringAppended(QStringLiteral("/mcupack_windows.log"))
-                               .toFSPathString();
+    const QString winLog = McuPack::Ide::windowLogPath();
     {
         QFile f(winLog);
         if (f.open(QIODevice::ReadOnly))

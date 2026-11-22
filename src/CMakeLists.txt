@@ -252,6 +252,12 @@ target_include_directories(mcupack_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/app)
 # 不把它变成对外可见的搜索路径。
 target_include_directories(mcupack_app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(mcupack_app PUBLIC mcupack_infra)
+# 插件版本号唯一真源 = McuPack.json 的 Version（QtC 元数据同源）；
+# generatedBy 落盘元数据从它取（v2.109 D2-M2：此前硬编码 0.1.0 失真）
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/McuPack.json" _mcupack_meta)
+string(REGEX MATCH "\"Version\"[ \t]*:[ \t]*\"([^\"]+)\"" _mcupack_ver "${_mcupack_meta}")
+target_compile_definitions(mcupack_app PRIVATE
+  MCUPACK_PLUGIN_VERSION="${CMAKE_MATCH_1}")
 
 # ui 层：只摆控件 + 校验 + 写回 SettingsStore；不认识 cmake、不写工程文件
 add_library(mcupack_ui STATIC

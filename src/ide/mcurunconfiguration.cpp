@@ -6,8 +6,11 @@
 #include "executable_locator.h"
 #include "kit_setup/mcu_kit_setup.h"
 
+#include "mcu_project_file.h"
+
 #include <projectexplorer/buildconfiguration.h>
 #include <projectexplorer/buildtargetinfo.h>
+
 #include <projectexplorer/project.h>
 #include <projectexplorer/target.h>
 #include <utils/filepath.h>
@@ -34,17 +37,8 @@ QString projectJsonPath(const ProjectExplorer::BuildConfiguration *bc)
         return {};
     // toFSPathString：本地路径用这个，别用已废弃的 toString
     return bc->project()->projectDirectory()
-        .pathAppended(QStringLiteral("mcupack/mcu_project.json"))
+        .pathAppended(QLatin1String(McuPack::App::kMcuProjectJsonRelPath))
         .toFSPathString();
-}
-
-// mcupack_debug.exe 的三种来路，按"最不容易出错"的顺序：
-// ① 环境变量（自己指定，排障用）；② IDE bin（-Install 时会拷过去，正好是
-// applicationDirPath()）；③ PATH。都不在就让 disabledReason 说清楚，别等 F5 才炸。
-// v2.56：实现提成 App::locateDebugTool()（OTA 对话框共用同一份）。
-QString findDebugTool()
-{
-    return App::locateDebugTool();
 }
 
 } // namespace
@@ -83,6 +77,22 @@ McuRunConfiguration::McuRunConfiguration(ProjectExplorer::BuildConfiguration *bc
     });
     // v2.46-C：Run 页控件（后端/探针/连接模式/擦除/校验）——值变即写回 json
     registerDebugAspects();
+
+    // v2.109 D2-M：探针序列号是 StringAspect，逐键 changed；直接写盘每键一次 IO。
+    // 改 400ms 防抖，m_data/update() 仍即时生效，json 由 writeDebugBack 统一落。
+    m_writeDebounce = new QTimer(this);
+    m_writeDebounce->setSingleShot(true);
+    m_writeDebounce->setInterval(400);
+    connect(m_writeDebounce, &QTimer::timeout, this, &McuRunConfiguration::writeDebugBack);
+}
+
+McuRunConfiguration::~McuRunConfiguration()
+{
+    // json 是单一事实来源：销毁时若有未到期的防抖写回，强制刷一次
+    if (m_writeDebounce && m_writeDebounce->isActive()) {
+        m_writeDebounce->stop();
+        writeDebugBack();
+    }
 }
 
 void McuRunConfiguration::registerDebugAspects()
@@ -210,13 +220,17 @@ void McuRunConfiguration::syncDebugFromAspects()
         return; // 灌值触发的假变更不落盘
 
     m_data.debug = next;
-    App::McuProject::updateDebug(projectJsonPath(buildConfiguration()), next);
+    m_writeDebounce->start(); // 逐键防抖，停 400ms 再落盘（析构时强制刷）
     update(); // 让 F5 的命令行 getter 与 enabled 状态立即重算
+}
+
+void McuRunConfiguration::writeDebugBack()
+{
+    App::McuProject::updateDebug(projectJsonPath(buildConfiguration()), m_data.debug);
 }
 
 void McuRunConfiguration::ensureLoaded() const
 {
-    if (m_loaded)
         return;
     m_loaded = true;
     m_data = App::McuProject::read(projectJsonPath(buildConfiguration()));
@@ -231,6 +245,9 @@ App::McuProject McuRunConfiguration::projectData() const
 
 void McuRunConfiguration::refresh()
 {
+    // 未落盘的旧值作废：马上要重读 json，别把陈年防抖写回去
+    if (m_writeDebounce && m_writeDebounce->isActive())
+        m_writeDebounce->stop();
     m_loaded = false;
     m_data = App::McuProject{};
     ensureLoaded();
@@ -239,7 +256,7 @@ void McuRunConfiguration::refresh()
 
 QString McuRunConfiguration::debugToolPath() const
 {
-    return findDebugTool();
+    return App::locateDebugTool();
 }
 
 Utils::CommandLine McuRunConfiguration::debugCommandLine() const

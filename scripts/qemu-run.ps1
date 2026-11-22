@@ -9,21 +9,22 @@
 #   .\scripts\qemu-run.ps1 -Seconds 6 -Keep    # 跑 6 秒并保留生成工程
 #   .\scripts\qemu-run.ps1 -Device STM32F103ZET6 -Machine netduinoplus2   # 反例，用来验证机型不匹配
 param(
-    [string]$Pack     = 'E:\work\mcuPlugin\tools\Keil.STM32F1xx_DFP.2.4.0.pack',
+    [string]$Pack     = '',   # 缺省取 <仓库根>\tools\Keil.STM32F1xx_DFP.2.4.0.pack
     [string]$Device   = 'STM32F100RB',
     [string]$Machine  = 'stm32vldiscovery',
     [int]   $Seconds   = 3,
     [string]$Led      = 'C8',
     [switch]$LedActiveLow,
-    [switch]$Keep
+    [switch]$Keep,
+    [string]$CMake    = 'D:\Qt\Tools\CMake_64\bin\cmake.exe',
+    [string]$Qemu     = 'D:\Program Files\qemu\qemu-system-arm.exe',
+    [string]$QtBin    = 'D:\Qt\6.11.3\msvc2022_64\bin'
 )
 $ErrorActionPreference = 'Stop'
 
 $RepoRoot = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 $Gen      = Join-Path $RepoRoot 'build\src\mcupack_gen.exe'
-$CMake    = 'D:\Qt\Tools\CMake_64\bin\cmake.exe'
-$Qemu     = 'D:\Program Files\qemu\qemu-system-arm.exe'
-$QtBin    = 'D:\Qt\6.11.3\msvc2022_64\bin'
+if (-not $Pack) { $Pack = Join-Path $RepoRoot 'tools\Keil.STM32F1xx_DFP.2.4.0.pack' }
 $OutDir   = Join-Path $env:TEMP 'mcupack-qemu'
 $LogDir   = Join-Path $OutDir 'logs'
 

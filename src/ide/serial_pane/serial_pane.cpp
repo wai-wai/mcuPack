@@ -47,7 +47,7 @@ SerialPaneWidget::SerialPaneWidget(Infra::ISerialLink *link, App::SerialSettings
     // printf 工程固定 115200 生成（syscalls.c），其余波特率给非工程链路的调试留口
     for (int baud : {9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600})
         m_baudCombo->addItem(QString::number(baud), baud);
-    m_baudCombo->setCurrentIndex(4);
+    m_baudCombo->setCurrentIndex(m_baudCombo->findData(115200));
     m_modeCombo = new QComboBox(this);
     m_modeCombo->setObjectName(QStringLiteral("displayModeCombo"));
     m_modeCombo->addItem(tr("文本"), QStringLiteral("text"));

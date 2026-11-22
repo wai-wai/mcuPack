@@ -50,11 +50,12 @@ QWidget *pathRow(QLineEdit *edit, bool directory, QWidget *parent)
     QToolButton *browse = new QToolButton(row);
     browse->setText(QStringLiteral("..."));
     layout->addWidget(browse);
-    QObject::connect(browse, &QToolButton::clicked, edit, [edit, directory] {
+    QObject::connect(browse, &QToolButton::clicked, edit, [browse, edit, directory] {
         const QString start = edit->text().isEmpty() ? QDir::homePath() : edit->text();
+        // D2-L：父窗口给 browse（挂在设置页上）——nullptr 会让文件对话框不随主窗口居中
         const QString picked = directory
-            ? QFileDialog::getExistingDirectory(nullptr, Tr::tr("选择目录"), start)
-            : QFileDialog::getOpenFileName(nullptr, Tr::tr("选择文件"), start);
+            ? QFileDialog::getExistingDirectory(browse, Tr::tr("选择目录"), start)
+            : QFileDialog::getOpenFileName(browse, Tr::tr("选择文件"), start);
         if (!picked.isEmpty())
             edit->setText(QDir::toNativeSeparators(picked));
     });

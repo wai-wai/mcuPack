@@ -4,6 +4,7 @@
 #include "breakpoint_armer.h"
 
 #include "domain/breakpoint_arm.h"
+#include "settings_groups.h"
 
 #include <debugger/breakhandler.h>
 #include <debugger/debuggerengine.h>
@@ -89,7 +90,7 @@ void McuBreakpointArmer::onBreakpointsInserted(const QModelIndex &parent, int fi
     // 不在插件初始化时快照——用户改设置不必重启
     const bool autoResume = Core::ICore::settings()
                                 ->value(Utils::keyFromString(
-                                            QStringLiteral("McuPack/debug/autoResumeAfterArm")),
+                                            QLatin1String(App::kDebugAutoResumeFullKey)),
                                         false)
                                 .toBool();
     const Domain::ArmInput in{true,

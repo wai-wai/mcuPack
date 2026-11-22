@@ -185,7 +185,7 @@ UpgradeOutcome planProjectUpgrade(const QString &projectDir,
     // 用 McuProject::parse 判，不做字符串匹配——免得格式一变就误判。
     bool found = false;
     const QString projectJson = artifactText(
-        artifacts, QStringLiteral("mcupack/mcu_project.json"), &found);
+        artifacts, QLatin1String(McuPack::App::kMcuProjectJsonRelPath), &found);
     if (!found)
         return fail(Tr::tr("缺少生成物 mcupack/mcu_project.json（需要把 link.script 改为 ld/boot.ld）"));
     const McuProject newProject = McuProject::parse(projectJson.toUtf8());
@@ -321,8 +321,9 @@ UpgradeOutcome planProjectUpgrade(const QString &projectDir,
     out.ops.append(writeOp(QStringLiteral("src/partitions.c"),
                            ProjectRenderer::partitionsTableSource(layout)));
     out.ops.append(writeOp(QStringLiteral("src/boot/main.") + mainExt,
-                           ProjectRenderer::bootMainSource(artifacts.deviceHeader,
-                                                           facts.project.cpp)));
+                           ProjectRenderer::bootMainSource(
+                               artifacts.deviceHeader, facts.project.cpp,
+                               familyTraitsFor(facts.project.deviceName).key)));
     int extraWrites = 6;
     if (hasParam) {
         out.ops.append(writeOp(QStringLiteral("src/partition_store.c"),

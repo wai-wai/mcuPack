@@ -31,4 +31,7 @@ QAction *hexDecValueAction();
 // <userResourcePath>/mcupack_windows.log（工具条/面板/外设窗口/调试 dock 共用）
 void appendWindowLog(const QString &line);
 
+// 该日志的绝对路径（menu_actions 诊断包收集同一份文件，路径只算一次）
+QString windowLogPath();
+
 } // namespace McuPack::Ide

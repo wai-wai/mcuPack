@@ -16,6 +16,8 @@
 #include <utils/aspects.h>
 #include <utils/commandline.h>
 
+#include <QTimer>
+
 namespace McuPack::Internal {
 
 Utils::Id mcuRunConfigurationId();
@@ -30,6 +32,7 @@ class McuRunConfiguration : public ProjectExplorer::RunConfiguration
 
 public:
     McuRunConfiguration(ProjectExplorer::BuildConfiguration *bc, Utils::Id id);
+    ~McuRunConfiguration() override;
 
     QString disabledReason(Utils::Id runMode) const override;
 
@@ -48,10 +51,12 @@ private:
 
     void registerDebugAspects();
     void applyDebugToAspects() const;   // json → aspects（只灌值，不回写）
-    void syncDebugFromAspects();        // aspects → m_data.debug → 写回 json
+    void syncDebugFromAspects();        // aspects → m_data.debug → 防抖写回 json
+    void writeDebugBack();              // 防抖到期真正落盘（析构时未到期也强制一次）
 
     mutable App::McuProject m_data;
     mutable bool m_loaded = false;
+    QTimer *m_writeDebounce = nullptr;  // D2-M：StringAspect 逐键 changed 逐键写盘太费
 
     // Run 页控件（构造时注册进 AspectContainer，成员直接持有）
     Utils::SelectionAspect *m_backend = nullptr;      // pyocd / jlink / openocd

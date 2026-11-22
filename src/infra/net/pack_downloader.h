@@ -17,7 +17,8 @@
 //     退回单连接重走（不计为最终失败、不再二次升级）。
 //   * **大小上限 2 GB**：单连接下载中实时累计，超限立刻断；双连接按分片分别把关。
 //   * **超时重试 3 次**：只针对网络类错误；上限超规 / 用户取消 / https 拒绝不重试。
-//   * 单连接路径收尾一次性写盘（QSaveFile），与 v2.51 行为一致；双连接分片流式落盘。
+//   * 单连接路径流式落盘（QSaveFile，readyRead 增量写、收尾 commit；v2.109 起
+//     不再整包攒内存）；双连接分片流式落盘。
 //   * aria2 引擎留 Aria2Downloader（§6.8.6），本类不感知。
 //
 // 用法：本类是 QObject，须在持有它的线程内使用。同步调用方（PackStoreTask 的
@@ -114,10 +115,13 @@ private:
     QVector<QUrl> m_urls;              // 降级链候选
     int m_urlIndex = 0;
     QString m_destPath;
+    QSaveFile *m_singleFile = nullptr; // 单连接流式落盘（this 托管；未 commit 析构即丢半截）
+    qint64 m_singleWritten = 0;        // 已写入 m_singleFile 的字节数
     qint64 m_received = 0;             // 单连接累计
     int m_attempt = 0;                 // 当前源已尝试次数（含当前）
     std::atomic_bool m_cancelRequested{false};   // D13：跨线程写、所属线程读
     bool m_sizeCapHit = false;         // 上限超规主动断开——不可重试
+    QString m_writeError;              // 单连接落盘写失败（abort 后由 finished 分支收口）
     bool m_running = false;
     bool m_upgradeChecked = false;     // 本源是否已做过「升级双连接」判定
     bool m_upgrading = false;          // 正在拆单连接换双连接（吞掉 abort 触发的 finished）
@@ -125,6 +129,7 @@ private:
     Part m_parts[2];
     qint64 m_dualTotal = 0;
     QStringList m_sourceErrors;        // 每源失败原因（全部失败时拼给人看）
+    void discardSingleFile();          // 丢弃单连接半截文件（重试/换源/换道/取消共用）
 };
 
 } // namespace McuPack::Infra

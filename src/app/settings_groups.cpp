@@ -6,6 +6,7 @@
 #include "settings_groups.h"
 
 #include "settings_store.h"
+#include "tool_catalog.h"
 
 #include <QDir>
 #include <QFileInfo>
@@ -84,6 +85,9 @@ QString absoluteIfExists(const QString &path)
 }
 
 } // namespace
+
+// C2：autoResume 全键唯一真源（ide 层 breakpoint_armer 实时读同一键）
+const char kDebugAutoResumeFullKey[] = "McuPack/debug/autoResumeAfterArm";
 
 // ---------------------------------------------------------------- 基类助手
 
@@ -205,16 +209,8 @@ QString EnvironmentSettings::gccDir() const
         return preferred;
 
     const QString root = toolsRoot();
-    if (root.isEmpty())
-        return QString();
-    const QDir sdk(QDir(root).filePath(QStringLiteral("sdk")));
-    for (const QFileInfo &fi :
-         sdk.entryInfoList({QStringLiteral("gcc-*")}, QDir::Dirs, QDir::Name)) {
-        if (QFileInfo(QDir(fi.absoluteFilePath())
-                          .filePath(QStringLiteral("bin/arm-none-eabi-gcc.exe"))).exists())
-            return fi.absoluteFilePath();
-    }
-    return QString();
+    const QString newest = newestGccToolchainDir(root);
+    return newest.isEmpty() ? QString() : newest;
 }
 
 QString EnvironmentSettings::cmsisIncludeDir() const

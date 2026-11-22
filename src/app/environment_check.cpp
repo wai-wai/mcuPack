@@ -224,11 +224,13 @@ EnvironmentReport EnvironmentCheck::run(const EnvironmentRequest &request)
     }
 
     // ---- CMSIS Core ----
+    // 探 core_cm3.h 也提示 core_cm3.h（D2-L：原实现查 cm3、警告文案说 cm4，口径打架；
+    // F1 系默认工程 include 的是 cm3，cm4 属 M4 内核工程的加分项）
     const QString cmsis = request.cmsisIncludeDir;
     const QString coreHeader = QDir(cmsis).filePath(QStringLiteral("core_cm3.h"));
     if (cmsis.isEmpty()) {
         report.items << make("cmsis", Tr::tr("CMSIS Core 头"), CheckLevel::Warn,
-                             Tr::tr("未设置（M4 内核的工程会用到 core_cm4.h）"));
+                             Tr::tr("未设置（M3 内核的工程会用到 core_cm3.h）"));
     } else if (!QFileInfo(coreHeader).isFile()) {
         report.items << make("cmsis", Tr::tr("CMSIS Core 头"), CheckLevel::Warn,
                              Tr::tr("目录里没有 core_cm3.h：%1").arg(cmsis));

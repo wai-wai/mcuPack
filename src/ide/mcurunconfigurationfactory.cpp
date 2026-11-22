@@ -9,6 +9,7 @@
 
 #include "executable_locator.h"
 #include "debugserver/debug_server_supervisor.h"
+#include "mcu_project_file.h"
 #include "kit_setup/mcu_kit_setup.h"
 #include "probe/probe_detector.h"
 #include "setup_log.h"
@@ -22,13 +23,12 @@
 #include <debugger/debuggerruncontrol.h>
 #include <debugger/enginemanager.h>
 
+#include <cmakeprojectmanager/cmakeprojectconstants.h>
 #include <coreplugin/icore.h>
 #include <coreplugin/messagemanager.h>
 #include <coreplugin/modemanager.h>
 #include <utils/qtcsettings.h>
 
-#include <QDir>
-#include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
@@ -89,7 +89,7 @@ McuRunConfigurationFactory::McuRunConfigurationFactory()
     // 生成的工程由 CMake 插件管理（CMakeLists.txt + CMakePresets.json），
     // 这里只是让工厂和该工程类型对上号；真正的过滤在 availableCreators 里按文件判。
     // 常量来源：cmakeprojectmanager/cmakeprojectconstants.h 的 CMAKE_PROJECT_ID。
-    addSupportedProjectType(Utils::Id::fromString(QStringLiteral("CMakeProjectManager.CMakeProject")));
+    addSupportedProjectType(Utils::Id(CMakeProjectManager::Constants::CMAKE_PROJECT_ID));
 
     // v2.59 M70-⑤-c：盯住每个 target 的 RC 列表变化（watchTargetForActiveRc），
     // 逐条 cleanupRunConfigurations：MCU 工程里清掉原生 CMake RC 与 stale RC
@@ -177,7 +177,7 @@ void McuRunConfigurationFactory::cleanupRunConfigurations(ProjectExplorer::Build
     if (!project)
         return;
     const Utils::FilePath json = project->projectDirectory()
-                                     .pathAppended(QStringLiteral("mcupack/mcu_project.json"));
+                                     .pathAppended(QLatin1String(McuPack::App::kMcuProjectJsonRelPath));
     if (!json.exists())
         return;
     const App::McuProject data = App::McuProject::read(json.toFSPathString());
@@ -229,7 +229,7 @@ McuRunConfigurationFactory::availableCreators(ProjectExplorer::BuildConfiguratio
         return infos;
 
     const Utils::FilePath json = bc->project()->projectDirectory()
-                                     .pathAppended(QStringLiteral("mcupack/mcu_project.json"));
+                                     .pathAppended(QLatin1String(McuPack::App::kMcuProjectJsonRelPath));
     if (!json.exists())
         return infos;   // 不是 MCU Pack 工程：一个都不造
 
@@ -303,7 +303,7 @@ QString softStartCommands(const QString &projectDir, const QString &buildKey)
                                                                     : QStringLiteral("app_a.ld");
         return anchorSoftStart(dir.filePath(QStringLiteral("ld/") + ldName));
     }
-    QFile meta(dir.filePath(QStringLiteral("mcupack/mcu_project.json")));
+    QFile meta(dir.filePath(QLatin1String(McuPack::App::kMcuProjectJsonRelPath)));
     if (!meta.open(QIODevice::ReadOnly))
         return {};
     const QJsonObject root = QJsonDocument::fromJson(meta.readAll()).object();

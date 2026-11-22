@@ -20,7 +20,56 @@ namespace McuPack::App {
 
 namespace {
 constexpr auto kXpackAsset = "win32-x64";   // xpack 资产名固定段
+
+// 目录名版本段比较（数字感知）：切成数字/非数字交替段，数字段按值比——
+// gcc-12.3 > gcc-9.3、gcc-13.2.1_2024.01 > gcc-13.2.1（前缀相等时长者新）。
+// 字典序在这里是错的：升序挑最旧、降序把 gcc-9 排到 gcc-10 前。
+bool versionNameLess(const QString &a, const QString &b)
+{
+    static const QRegularExpression split(QStringLiteral("(\\d+|\\D+)"));
+    const auto tokens = [](const QString &s) {
+        QStringList out;
+        QRegularExpressionMatchIterator it = split.globalMatch(s);
+        while (it.hasNext())
+            out << it.next().captured(1);
+        return out;
+    };
+    const QStringList ta = tokens(a);
+    const QStringList tb = tokens(b);
+    const int n = qMin(ta.size(), tb.size());
+    for (int i = 0; i < n; ++i) {
+        bool da = false, db = false;
+        const qlonglong va = ta.at(i).toLongLong(&da);
+        const qlonglong vb = tb.at(i).toLongLong(&db);
+        if (da && db) {
+            if (va != vb)
+                return va < vb;
+        } else {
+            const int c = QString::compare(ta.at(i), tb.at(i), Qt::CaseInsensitive);
+            if (c != 0)
+                return c < 0;
+        }
+    }
+    return ta.size() < tb.size();
+}
 } // namespace
+
+QString newestGccToolchainDir(const QString &toolsRoot)
+{
+    if (toolsRoot.isEmpty())
+        return QString();
+    const QDir sdk(QDir(toolsRoot).filePath(QStringLiteral("sdk")));
+    const QFileInfoList dirs = sdk.entryInfoList({QStringLiteral("gcc-*")}, QDir::Dirs);
+    QString best;
+    for (const QFileInfo &fi : dirs) {
+        if (!QFileInfo(QDir(fi.absoluteFilePath())
+                           .filePath(QStringLiteral("bin/arm-none-eabi-gcc.exe"))).isFile())
+            continue;
+        if (best.isEmpty() || versionNameLess(QFileInfo(best).fileName(), fi.fileName()))
+            best = fi.absoluteFilePath();
+    }
+    return best;
+}
 
 QVector<ToolDef> toolCatalog()
 {
@@ -142,15 +191,11 @@ namespace {
 QString locateExecutable(const ToolDef &def, const EnvironmentOptions &env)
 {
     if (def.id == QLatin1String("gcc")) {
-        // 显式 gccDir 优先；否则 tools/sdk/gcc-*（与工具根探测同口径）
+        // 显式 gccDir 优先；否则 tools/sdk/gcc-* 里挑最新（数字感知，与
+        // settings_groups 的工具链目录回退同一 helper，两处口径一致）
         QString root = env.gccDir;
-        if (root.isEmpty()) {
-            const QDir sdk(QDir(env.toolsRoot).filePath(QStringLiteral("sdk")));
-            const QStringList dirs = sdk.entryList(QStringList() << QStringLiteral("gcc-*"),
-                                                   QDir::Dirs, QDir::Name | QDir::Reversed);
-            if (!dirs.isEmpty())
-                root = sdk.filePath(dirs.first());
-        }
+        if (root.isEmpty())
+            root = newestGccToolchainDir(env.toolsRoot);
         if (root.isEmpty())
             return QString();
         const QString exe = QDir(root).filePath(QStringLiteral("bin/arm-none-eabi-gcc.exe"));

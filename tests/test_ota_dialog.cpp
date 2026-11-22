@@ -9,6 +9,7 @@
 // 触发方式：MCUPACK_DEBUG_TOOL 指向「存在但非法」的伪工具——locateDebugTool
 // 的 QFileInfo::exists 过得去，CreateProcess 必败，稳定复现 FailedToStart。
 
+#include "repo_root.h"
 #include "ota_update_dialog.h"
 
 #include "partitions.h"
@@ -29,22 +30,6 @@ using namespace McuPack;
 
 namespace {
 
-QString repoRoot()
-{
-    // D48：优先环境变量，其次从可执行文件往上找仓库根（tests/data/packs 为锚），
-    // 都落空返回空路径——夹具存在性断言会给出清晰报错，不写死开发机盘符
-    const QString env = qEnvironmentVariable("MCUPACK_REPO");
-    if (!env.isEmpty())
-        return QDir::fromNativeSeparators(env);
-    QDir dir(QCoreApplication::applicationDirPath());
-    for (int i = 0; i < 5; ++i) {
-        if (QFileInfo::exists(dir.filePath(QStringLiteral("tests/data/packs/mini-f1.pack"))))
-            return dir.absolutePath();
-        if (!dir.cdUp())
-            break;
-    }
-    return {};
-}
 
 void put(const QString &root, const QString &rel, const QString &text)
 {
@@ -59,7 +44,7 @@ void put(const QString &root, const QString &rel, const QString &text)
 
 QString projectJson()
 {
-    // D48：夹具路径拼 repoRoot()，不写死开发机盘符
+    // D48：夹具路径拼 mcupackRepoRoot()，不写死开发机盘符
     return QStringLiteral(R"({
   "schema": "mcupack/1",
   "projectName": "otatest",
@@ -69,8 +54,8 @@ QString projectJson()
   "link": { "script": "ld/otatest.ld", "stackSize": 1024, "heapSize": 512,
             "ramSizeOverride": 0, "useRam2": false }
 })")
-        .arg(repoRoot() + QStringLiteral("/tests/data/packs/mini-f1.pack"),
-             repoRoot() + QStringLiteral("/tools/sdk/gcc-12.3"));
+        .arg(mcupackRepoRoot() + QStringLiteral("/tests/data/packs/mini-f1.pack"),
+             mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3"));
 }
 
 } // namespace

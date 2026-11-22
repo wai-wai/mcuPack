@@ -558,6 +558,66 @@ domain 溢出安全/RT 真值表/分区校验、infra zip 三层防护闭合与 
 
 ---
 
+## 2.4 缺陷清单 D2/R2：第 4 轮全面审核（2026-11-21，逐文件盲审，post-v2.108）
+
+审核规则（与前三轮不同）：**先不看规划/进度文件**独立逐文件审一遍，审完再与规划对账——避免"只审规划里已知的名字"。对账结论：第 3 轮 R 清单主体已闭环或有意保留；本轮新发现高危 4 / 中危 10 / 低危 17，经用户确认**全部本轮修复**；另 5 条核实不成立或有意保留（R2）。处置均为 v2.109 提交内容。
+
+### D2-H（高危，4 条，全部已修）
+
+- **D2-H1** `src/app/use_cases/upgrade_project_structure.cpp`：`bootMainSource(...)` 第三参用缺省 `"f1"`——升级 F4/GD32F4 工程会生成 F1 的 `RCC->AHBENR` 时钟代码（F4 是 `RCC->AHB1ENR`），升级产物烧上去时钟树全错。已修：改传 `familyTraitsFor(facts.project.deviceName).key`，与首次生成同源。
+- **D2-H2** `src/infra/debugserver/debug_server_supervisor.cpp`：OpenOCD **调试计划**（非 flash 计划）`-c adapter serial` 的 uid 裸拼——v2.101 台账写"adapter serial 全部走字面量包裹"，实际只有 flash 路径包了，属计划与代码不符。已修：uid 过 `tclBracedLiteral`，含 `{ }`/换行报错拒拼；`test_debugserver` 断言更新为花括号形态 `adapter serial {SN}`。
+- **D2-H3** `src/infra/net/download_engine.cpp`：`chooseDownloadEngine` 的离线判断发生在网络探测之后——offline 模式下仍可能起 aria2 RPC 进程。已修：新增 `offline` 形参提前短路返回 QtDownloader（`thresholdBytes` 同步显式化）；`pack_store_task` / `tool_center_dialog` 传真实离线旗标；`test_packstore` +1 例。
+- **D2-H4** `tests/CMakeLists.txt`：`test_serial_pane` 不在 MSVC `/utf-8` foreach 清单——中文源串按本地代码页编译，UTF-8 字面量静默乱码/警告。已修：加入清单。
+
+### D2-M（中危，10 条，全部已修）
+
+- **D2-M1** `src/app/tool_catalog.cpp`：GCC 工具链目录"选最新"用字典序——`gcc-12.10` 会被排到 `gcc-12.3` 前（10<3 逐字符）。已修：`newestGccToolchainDir` + 逐 token 数值化比较（匿名 `versionNameLess`），tool_catalog gcc 分支与 `settings_groups.cpp` 回退同源；`test_toolcenter` +`picksNewestGccDir`。
+- **D2-M2** 版本漂移：`McuPack.json` Version 停在 `2.70.0`，生成产物 `generatedBy` 因此写 `McuPack 2.70.0`（v2.71~108 全部失真）。已修：Version 写 `2.108.0`；`src/CMakeLists.txt` 读 manifest Version 注入 `MCUPACK_PLUGIN_VERSION` 编译宏，`project_generator.cpp` 用宏拼 `generatedBy`，不再手工双处维护。顺带修同文件多 target 循环 `spec`/`ld` 变量遮蔽（外层值被内层覆盖）与 `probeToolchainCaps` 残留局部变量。
+- **D2-M3** `src/ide/debug_views.cpp` / `debug_toolbar.cpp`：用户可见标题/提示用 `QString::fromUtf8` 直拼——i18n 管线扫不到、运行时不可翻。已修：全部改 `Tr::tr`（debug_views 补 mcupacktr.h include）。
+- **D2-M4** `src/ide/menu_actions.cpp`：菜单文案带里程碑后缀（"环境诊断（P3）"等 3 条，里程碑早已交付）+ 窗口日志路径手抄一份而非 `Ide::windowLogPath()`。已修：去里程碑；`peripherals_panel.h` 新增 `windowLogPath()` 声明（实现已在），诊断包收集与 `appendWindowLog` 同源。
+- **D2-M5** `src/infra/net/pack_downloader.cpp`：单文件路径整包缓存内存（finished 才 `readAll` 落盘），且写盘失败被吞。已修：`readyRead` 逐块写 `QSaveFile`（`m_singleFile`/`m_singleWritten`/`m_writeError`，写失败 abort 记错），成功 commit、失败 `discardSingleFile()`（未 commit 析构即丢半截，deleteLater 防悬挂）；单/双两路 `maxBytes` 复核补 `>0` 守卫。
+- **D2-M6** `tests/test_layering.cpp`：自带 `repoRoot()` 复制版仓库定位（写死 `../..` 上溯），4 个测试文件各有一份；`MasterPipeline.yml` 检查在文件不存在时必红。已修：新建 `tests/repo_root.h` 共享 `mcupackRepoRoot()`（env `MCUPACK_REPO` → 以 `tests/data/packs/mini-f1.pack` 锚定上溯），test_generator / test_ota_dialog / test_upgrade_dialog / test_usecases / test_layering 五处改用；yml 检查改 `if (yml.exists())`。
+- **D2-M7** `scripts/qemu-run.ps1` / `qemu-gdb.ps1`：CMake/Qemu/QtBin 写死本机路径，换机即废。已修：Pack/Gdb 默认从仓库根推，三个工具路径改为参数可覆盖。
+- **D2-M8** `src/ide/breakpoint_armer.cpp`：硬抄 `McuPack/Debug/autoResumeAfterArm` 全键字面量，与 `settings_groups.cpp` 漂移即静默失联。已修：`settings_groups.h` 导出 `extern const char kDebugAutoResumeFullKey[]`（定义须在 App 具名作用域——放匿名命名空间会 LNK2001），armer 用 `QLatin1String(App::kDebugAutoResumeFullKey)`。
+- **D2-M9** `src/tools/gen_probe/main.cpp`：工具根写死 `E:/work/...`、cmake 文件路径写死，okStart/okSize 挤一条消息。已修：默认值取 `MCUPACK_TOOLS_ROOT` 环境变量 + applicationDirPath 推 cmake 文件；两条消息拆开。
+- **D2-M10** `src/ide/mcurunconfiguration.cpp`：Run 页探针序列号是 StringAspect，逐键 changed 逐键 `updateDebug` 写盘（每键一次 json IO）。已修：400 ms 防抖（`m_writeDebounce`），`m_data.debug` 内存值与 `update()` 仍即时生效；`refresh()` 停表作废旧值；析构时未到期强制刷一次（json 是单一事实来源，不丢最后一次输入）。
+
+### D2-L（低危/卫生，17 条，全部已修）
+
+1. `environment_check.cpp` cm3/cm4 分支文案不对称（两条都指向 core_cm3.h，实际是同一守卫）。
+2. `pack_index.cpp` `f.write(xml)` 返回值不查，磁盘满静默出半截索引。已补非全量写入报错分支。
+3. `aria2_downloader.cpp` `stopProcess` kill 后不等回收，僵尸进程窗口。已补 `waitForFinished(1000)`。
+4. `template_catalog.cpp` 三处 26 行家族 if 链重复。已收敛为 `traitsForFamilyKey()` 静态 QHash（12 键）；文件 UTF-8 BOM 一并剥除。
+5. `mcupack/mcu_project.json` 路径字面量散落 9 文件 15 处。已收敛 `mcu_project_file.h` `kMcuProjectJsonRelPath`（`inline constexpr`），15 处全改 `QLatin1String`。
+6. `adjust_partitions.cpp` / `build_upgrade_artifacts.cpp` 各持一份 `readTextFile`/`blockLines`/`hasSingleLineBlock` 复制。已抽 `app/use_cases/cmake_block_scan.h`（inline 共享）；陈旧行号注释改 `emitProjectFiles`。
+7. `ld_script_builder.cpp` 三处"RAM 四分之一钳位"重复。已收敛 `clampStackHeapToRamQuarter`（匿名 ns，置前避免前向引用）。
+8. `debug_server_supervisor` QString 层 `splitCompleteLines` 已无调用方（字节层行缓冲覆盖，D2 处置时测试只留字节层用例）。已删死码；`test_debugserver` 半行用例同步瘦身。
+9. `serial_pane.cpp` 波特率默认值按下标 set，选项重排即错。已改 `findData(115200)`。
+10. `mcurunconfiguration.cpp` `findDebugTool` 一行包装函数直删，`debugToolPath()` 直调 `App::locateDebugTool()`。
+11. `mcurunconfigurationfactory.cpp` 重复 QDir/QFile include 删除；`addSupportedProjectType` 的 `"CMakeProjectManager.CMakeProjectId"` 字面量改 `Utils::Id(Constants::CMAKE_PROJECT_ID)`。
+12. `mcu_kit_setup.cpp` ensureArmKit 复用分支缩进错位（逻辑同层缩进不同）。已格式化。
+13. `ota_update_dialog.cpp` `onProcessFinished` 只贴 stdout，报错时 stderr 丢弃。已补 `readAllStandardError()`。
+14. `settings_tabs.cpp` 路径行文件对话框父窗体传 nullptr（弹到屏幕角落不置顶）。已改 parent 到 browse 按钮。
+15. `toolchain_page.cpp` 占位提示空泛。已改具体示例（含"留空用扫描"引导）。
+16. `cmake/arm-none-eabi.cmake` 报错文案写死 `E:/work` 本机路径。已改 `MCUPACK_TOOLS_ROOT` 约定描述。
+17. 测试仓库定位五处复制收敛（与 D2-M6 同一刀：`tests/repo_root.h` 落地后 4 个测试文件改用）。
+
+### R2（核实不成立 / 有意保留，5 条）
+
+- **R2-1** 运行态判据"不对称"（armer 只认 `InferiorRunOk`，外设面板还含 `RunRequested`）：非缺陷——面板多收一态是对"停止前瞬间勾选"的保守覆盖，行为正确。
+- **R2-2** `debug_views.cpp` 若干空指针守卫"不可达"：守卫对应 QtC 版本演化风险，保留成本近零。
+- **R2-3** 硬编码 `".exe"` 后缀：本插件明确 Windows-only（构建体系无其他平台目标），不抽象。
+- **R2-4** `mcuDebugRecipe` ~320 行超函数护栏：属 M2 `DebugScript` 抽取（B1）范围，不单独拆，进函数基线。
+- **R2-5** SerialPane 析构裸指针清理：D66 已闭环覆盖（对象树父化），不改。
+
+### 第 4 轮验证
+
+- Ninja 全量构建通过；**ctest 25/25**（含 v2.108 新增 bp_watch_py；本轮新增 test_toolcenter gcc 选目录、test_packstore 离线短路两例）。
+- i18n：lupdate 归一后 **1120 条 0 unfinished / 0 vanished**（`i18n_en.py` 按新序重生成 + 5 条新译：环境诊断 / 设置… / 解析 Pack / core_cm3 提示 / gcc 占位示例；`build/i18n_all.txt` 同步重出）。
+- 门禁细节：D2-H2 落地后 `test_debugserver` 断言随行为更新；D60 护栏断言随 pack_downloader 流式化更新（`m_received = 0;` 与 `singleAttempt();` 之间插入 `discardSingleFile();`）。
+
+---
+
 ## 3. 缺陷清单 B：逻辑缺陷与设计债务（不是崩溃，是会持续制造 bug 的结构）
 
 | ID | 问题 | 证据 | 后果 | 方向 |
@@ -927,3 +987,30 @@ docs/adr/ docs/plan/ docs/guides # 文档拆分（M4）
 | 本轮真机 | 主规划 §6.6.17「本轮新增真机事实」5 条；代码修复**按用户选择回滚、未落地**；F103 已刷回原三分区固件并逐字节验证 |
 
 **结论**：E.1 的缺陷状态表是「回查源码后的代码事实」，可作参考；但 **E.3 的顺序**、以及主规划 §6.6.13~§6.6.16 里「三后端 resume 未验 / 唯一堵点 / 没有板子不盲改」的判断**不是真实进度**，已按 §6.6.17 更正。后续推进顺序须由用户确认基准后再定。
+
+### E.5 第 4 轮审核（D2/R2）处置台账（2026-11-21，v2.109）
+
+第 4 轮 = §2.4（盲审后对账）。经用户确认：高危 4 / 中危 10 / 低危 17 **全部本轮修复**；核实不成立 5 条记 R2。逐条处置依据见 §2.4 正文，此处只记状态与版本锚点。
+
+| 组 | 条目 | 状态 | 锚点 |
+|---|---|---|---|
+| D2-H | H1 升级产物家族错配（F4 生成 F1 时钟代码） | 已修（v2.109） | upgrade_project_structure.cpp 走 familyTraitsFor |
+| D2-H | H2 OpenOCD 调试计划 uid 未包裹（v2.101 台账失真） | 已修（v2.109） | tclBracedLiteral + 拒拼；test_debugserver 断言随新行为 |
+| D2-H | H3 offline 判断晚于网络探测 | 已修（v2.109） | chooseDownloadEngine offline 形参短路；test_packstore +1 |
+| D2-H | H4 test_serial_pane 缺 /utf-8 | 已修（v2.109） | tests/CMakeLists.txt foreach |
+| D2-M | M1 gcc 目录字典序选旧版 | 已修（v2.109） | newestGccToolchainDir 数值化比较；test_toolcenter +1 |
+| D2-M | M2 manifest 2.70.0 版本漂移 | 已修（v2.109） | Version=2.108.0 + MCUPACK_PLUGIN_VERSION 宏 |
+| D2-M | M3 debug_views/toolbar 串不可翻 | 已修（v2.109） | Tr::tr 化 |
+| D2-M | M4 里程碑后缀文案 + 日志路径手抄 | 已修（v2.109） | 去后缀 + Ide::windowLogPath() |
+| D2-M | M5 下载单文件整包进内存 + 写错吞 | 已修（v2.109） | QSaveFile 流式 + discardSingleFile + maxBytes 守卫 |
+| D2-M | M6 测试仓库定位五处复制 / yml 必红 | 已修（v2.109） | tests/repo_root.h + 条件检查 |
+| D2-M | M7 qemu 脚本写死本机路径 | 已修（v2.109） | 参数化 |
+| D2-M | M8 armer 手抄设置键 | 已修（v2.109） | kDebugAutoResumeFullKey 共享（App 具名作用域防 LNK2001） |
+| D2-M | M9 gen_probe 写死路径 | 已修（v2.109） | env + applicationDirPath 默认 |
+| D2-M | M10 Run 页逐键写盘 | 已修（v2.109） | 400ms 防抖 + 析构强刷 + refresh 作废 |
+| D2-L | L1~L17（卫生批次） | 已修（v2.109） | 见 §2.4 D2-L 明细（i18n/死码/复制收敛/对话框父窗体/stderr/BOM 等） |
+| R2 | R2-1~R2-5（判据不对称/不可达守卫/.exe/recipe 超限/裸指针） | 核实不成立或有意保留 | 见 §2.4 R2 理由；R2-4 押 M2 DebugScript（B1） |
+
+**验证（v2.109）**：Ninja 全量过；ctest 25/25；i18n 1120 条 0 unfinished/0 vanished（5 条新译入库，i18n_en.py 按新序重生成）。
+**版本锚点**：manifest `McuPack.json` Version 由 2.70.0 → 2.108.0（对齐实际版本；编译期经 MCUPACK_PLUGIN_VERSION 注入 generatedBy，此后单源维护）。提交版号 **v2.109**。
+**遗留（非本轮新增）**：A13 全局单例、A2/A3/A5/A7/A18 部分处置项、M2 待拆 PeripheralsPanel（1010 行）/TemplateCatalog（885 行）、D79-81 护栏基建待用户定盘、R2-4 押 B1 DebugScript。

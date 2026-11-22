@@ -159,7 +159,11 @@ bool PackIndexCache::save(const QByteArray &xml, QString *error) const
             *error = Tr::tr("无法写入索引缓存：%1").arg(filePath());
         return false;
     }
-    f.write(xml);
+    if (f.write(xml) != qint64(xml.size())) {
+        if (error)
+            *error = Tr::tr("索引缓存写入失败：%1").arg(f.errorString());
+        return false;
+    }
     if (!f.commit()) {
         if (error)
             *error = Tr::tr("索引缓存写入失败：%1").arg(f.errorString());

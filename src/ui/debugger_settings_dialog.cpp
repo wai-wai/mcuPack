@@ -8,6 +8,8 @@
 #include "settings_store.h"
 #include "probe/probe_detector.h"
 
+#include "mcu_project_file.h"
+
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -33,7 +35,7 @@ DebuggerSettingsDialog::DebuggerSettingsDialog(App::SettingsStore &settings,
     setMinimumWidth(520);
 
     m_data = App::McuProject::read(
-        QDir(m_projectDir).filePath(QStringLiteral("mcupack/mcu_project.json")));
+        QDir(m_projectDir).filePath(QLatin1String(McuPack::App::kMcuProjectJsonRelPath)));
 
     m_backend = new QComboBox(this);
     m_backend->addItem(Tr::tr("pyOCD（默认）"), QStringLiteral("pyocd"));
@@ -205,7 +207,7 @@ void DebuggerSettingsDialog::save()
         return;
     // 保存时重读一遍再只改本对话框管的四项：不覆盖用户在 Run 页改的其他字段
     App::McuProject fresh = App::McuProject::read(
-        QDir(m_projectDir).filePath(QStringLiteral("mcupack/mcu_project.json")));
+        QDir(m_projectDir).filePath(QLatin1String(McuPack::App::kMcuProjectJsonRelPath)));
     if (!fresh.valid) {
         m_scanStatus->setText(Tr::tr("🔴 读不到 mcupack/mcu_project.json：%1").arg(fresh.error));
         return;
@@ -220,7 +222,7 @@ void DebuggerSettingsDialog::save()
 
     QString error;
     if (!App::McuProject::updateDebug(
-            QDir(m_projectDir).filePath(QStringLiteral("mcupack/mcu_project.json")), next,
+            QDir(m_projectDir).filePath(QLatin1String(McuPack::App::kMcuProjectJsonRelPath)), next,
             &error)) {
         m_scanStatus->setText(Tr::tr("🔴 保存失败：%1").arg(error));
         return;

@@ -10,12 +10,14 @@ param(
     [string]$Machine = 'stm32vldiscovery',
     [int]   $Port    = 1234,
     [string]$Break   = 'main',
-    [int]   $TimeoutSec = 15
+    [int]   $TimeoutSec = 15,
+    [string]$Qemu = 'D:\Program Files\qemu\qemu-system-arm.exe',
+    [string]$Gdb  = ''   # 缺省取 <仓库根>\tools\sdk\gcc-12.3\bin\arm-none-eabi-gdb.exe
 )
 $ErrorActionPreference = 'Stop'
 
-$Qemu = 'D:\Program Files\qemu\qemu-system-arm.exe'
-$Gdb  = 'E:\work\mcuPlugin\tools\sdk\gcc-12.3\bin\arm-none-eabi-gdb.exe'
+$RepoRoot = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
+if (-not $Gdb) { $Gdb = Join-Path $RepoRoot 'tools\sdk\gcc-12.3\bin\arm-none-eabi-gdb.exe' }
 foreach ($p in @($Qemu, $Gdb)) { if (-not (Test-Path -LiteralPath $p)) { throw "缺少必需组件: $p" } }
 if (-not (Test-Path -LiteralPath $Elf)) { throw "找不到 ELF: $Elf" }
 

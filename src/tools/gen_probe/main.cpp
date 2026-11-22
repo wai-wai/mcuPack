@@ -16,6 +16,7 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QFileInfo>
 #include <QStringList>
 
 #include <cstdio>
@@ -41,10 +42,17 @@ int main(int argc, char **argv)
     QString device;
     QString out;
     QString tmpl = QStringLiteral("reg");
-    QString gcc = QStringLiteral("E:/work/mcuPlugin/tools/sdk/gcc-12.3");
-    QString toolchain = QStringLiteral("E:/work/mcuPlugin/cmake/arm-none-eabi.cmake");
-    QString cmsis = QStringLiteral("E:/work/mcuPlugin/tools/sdk/cmsis/Include");
-    QString cube = QStringLiteral("E:/work/mcuPlugin/tools/sdk/cube");   // LL/HAL 模板的 Cube 根
+    // D2-L：缺省值不再写死开发机盘符——从 MCUPACK_TOOLS_ROOT 推导（与设置页
+    // guessToolsRoot 同一环境变量）；未设时留空，用户必须显式传参
+    const QString toolsRoot = qEnvironmentVariable("MCUPACK_TOOLS_ROOT");
+    const QString cmakeDir = QDir(QCoreApplication::applicationDirPath())
+                                 .filePath(QStringLiteral("../../cmake/arm-none-eabi.cmake"));
+    QString gcc = QDir(toolsRoot).filePath(QStringLiteral("sdk/gcc-12.3"));
+    QString toolchain = QFileInfo(cmakeDir).isFile()
+                            ? cmakeDir
+                            : QDir(toolsRoot).filePath(QStringLiteral("cmake/arm-none-eabi.cmake"));
+    QString cmsis = QDir(toolsRoot).filePath(QStringLiteral("sdk/cmsis/Include"));
+    QString cube = QDir(toolsRoot).filePath(QStringLiteral("sdk/cube"));   // LL/HAL 模板的 Cube 根
     QString cpu = QStringLiteral("cortex-m3");
     quint32 stack = 0x400;
     quint32 heap = 0xC00;
@@ -148,9 +156,10 @@ int main(int argc, char **argv)
                              qPrintable(f.at(1)));
                 return 2;
             }
-            p.start = parseSize(f.at(2), &ok);
-            const quint32 sz = parseSize(f.at(3), &ok);
-            if (!ok) {
+            bool okStart = false, okSize = false;
+            p.start = parseSize(f.at(2), &okStart);
+            const quint32 sz = parseSize(f.at(3), &okSize);
+            if (!okStart || !okSize) {
                 std::fprintf(stderr, "[ERR] --partition start/size 解析失败：%s\n",
                              qPrintable(f.join(QLatin1Char(':'))));
                 return 2;

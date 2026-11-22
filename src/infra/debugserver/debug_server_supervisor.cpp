@@ -582,9 +582,19 @@ DebugServerPlan buildDebugServerPlan(const DebugServerRequest &request)
             break;
         }
         plan.arguments << QStringLiteral("-f") << interfaceCfg;
-        if (!uid.isEmpty())
+        if (!uid.isEmpty()) {
+            // A6/v2.101 同款防护补全：烧录路径（openocdFlashArgs）早过
+            // tclBracedLiteral，调试服务器计划这里也要过——uid 裸拼进
+            // "-c adapter serial" 可被 { } $ 等切词/展开成任意 Tcl 命令。
+            QString uidError;
+            const QString uidLiteral = tclBracedLiteral(uid, &uidError);
+            if (uidLiteral.isEmpty()) {
+                plan.error = Tr::tr("探针序列号无法写进 OpenOCD 命令：%1").arg(uidError);
+                break;
+            }
             plan.arguments << QStringLiteral("-c")
-                           << QStringLiteral("adapter serial %1").arg(uid);
+                           << QStringLiteral("adapter serial %1").arg(uidLiteral);
+        }
         plan.arguments << QStringLiteral("-f") << targetCfg
                        << QStringLiteral("-c") << QStringLiteral("gdb_port %1").arg(port);
         // tcl(6666)/telnet(4444) 各自也会打一行 "listening on port"，不关掉会被
@@ -684,25 +694,6 @@ int parseListeningPort(const QString &line)
     if (reported < 1 || reported > 65535)
         return 0;
     return reported;
-}
-
-QStringList splitCompleteLines(QString &buffer)
-{
-    QStringList lines;
-    int newline = -1;
-    while ((newline = buffer.indexOf(QLatin1Char('\n'))) >= 0) {
-        QString line = buffer.left(newline);
-        if (line.endsWith(QLatin1Char('\r')))
-            line.chop(1);
-        buffer.remove(0, newline + 1);
-        if (!line.trimmed().isEmpty())
-            lines << line.trimmed();
-    }
-    // 一直不换行的输出（进度条之类）：只保留尾巴，别让它把内存吃穿，
-    // 也别把半行当整行去匹配端口。
-    if (buffer.size() > 8192)
-        buffer = buffer.right(1024);
-    return lines;
 }
 
 namespace {

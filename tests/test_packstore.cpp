@@ -759,8 +759,14 @@ void TestPackStore::chooseEngineBySizeAndAria2()
 
     // 阈值可覆盖：1MB 包在 512KB 阈值下也算大包
     const auto custom = chooseDownloadEngine(official, QString(), 1LL << 20, fakeAria2,
-                                             tmp.path(), 512LL << 10);
+                                             tmp.path(), false, 512LL << 10);
     QCOMPARE(custom.engine, DownloadEngine::Aria2);
+
+    // 离线模式：大包 + aria2 在位也一律 Qt（aria2 引擎没有离线闸门，
+    // 离线强制走内部带检查的 QtDownloader——D2-H3）
+    const auto offline = chooseDownloadEngine(official, QString(), 60LL << 20, fakeAria2,
+                                              tmp.path(), true);
+    QCOMPARE(offline.engine, DownloadEngine::QtDownloader);
 
     // 加速前缀改写随 urls 一并返回（GitHub 类 URL：官方 + 前缀两个候选）
     const auto prefixed = chooseDownloadEngine(official, QStringLiteral("https://mirror.example/"),

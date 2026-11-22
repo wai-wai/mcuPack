@@ -29,7 +29,7 @@ if (NOT MCU_GCC_DIR)
         message(FATAL_ERROR
             "未指定 arm-none-eabi 工具链目录。\n"
             "请加 -DMCU_GCC_DIR=<路径>，或设置环境变量 MCU_GCC_DIR。\n"
-            "本项目约定：E:/work/mcuPlugin/tools/sdk/gcc-12.3")
+            "本项目约定：MCUPACK_TOOLS_ROOT 指向的 tools/sdk/gcc-<版本>")
     endif ()
 endif ()
 

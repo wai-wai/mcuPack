@@ -30,7 +30,6 @@ using McuPack::Infra::normalizeConnectMode;
 using McuPack::Infra::parseListeningPort;
 using McuPack::Infra::pickFreeTcpPort;
 using McuPack::Infra::resolveDebugServerExecutable;
-using McuPack::Infra::splitCompleteLines;
 using McuPack::Infra::buildJlinkCommanderArguments;
 using McuPack::Infra::buildJlinkFlashCommands;
 using McuPack::Infra::buildOpenocdFlashArguments;
@@ -138,7 +137,7 @@ void TestDebugServer::openOcdPlanMapsInterfaceTargetAndGdbPort()
     QVERIFY(pj.isValid());
     const QString jargs = pj.arguments.join(QLatin1Char(' '));
     QVERIFY(jargs.contains(QStringLiteral("-f interface/jlink.cfg")));
-    QVERIFY(jargs.contains(QStringLiteral("adapter serial 59701234")));
+    QVERIFY(jargs.contains(QStringLiteral("adapter serial {59701234}"))); // v2.109 H2：uid 过 tclBracedLiteral
     QVERIFY(jargs.contains(QStringLiteral("-f target/stm32f4x.cfg")));
 
     // 认不出的探针类型 / 映射表外的器件：宁可报错也不拼必失败的命令行
@@ -542,21 +541,9 @@ void TestDebugServer::resetTypeAndRunAfterFlashDialects()
 
 void TestDebugServer::halfLineIsNotTreatedAsALine()
 {
-    // QProcess 按管道块投递："listening on port 3333" 完全可能被切成两次到达。
-    // 缺行缓冲时两半都匹配不上，表现是"明明在 listen 却等满 15 s 超时"。
-    QString buffer = QStringLiteral("GDB server listening on po");
-    QCOMPARE(splitCompleteLines(buffer).size(), 0);          // 半行不算一行
-    QCOMPARE(buffer, QStringLiteral("GDB server listening on po"));   // 尾巴要留着
-
-    buffer += QStringLiteral("rt 3333\r\n");
-    const QStringList lines = splitCompleteLines(buffer);
-    QCOMPARE(lines.size(), 1);
-    QCOMPARE(lines.first(), QStringLiteral("GDB server listening on port 3333"));
-    QVERIFY(buffer.isEmpty());
-    QCOMPARE(parseListeningPort(lines.first()), 3333);
-
-    // D40：无换行长流的尾巴必须有上限（8KB 帽）——超限只保留最新尾部，
-    // 短尾巴原样不动。纯函数直测，避免内存耗尽的回归。
+    // v2.109：QString 版 splitCompleteLines 已删（v2.69 起生产走字节层
+    // splitCompleteByteLines，其行缓冲/尾帽语义由 byteLayerSplitsOnNewlines 直测）。
+    // 本槽保留 D40 的 capPendingOutputBytes 纯函数断言。
     QByteArray pending("head" + QByteArray(16, 'x') + "tail");
     McuPack::Infra::capPendingOutputBytes(pending, 1000);
     QCOMPARE(pending, QByteArray("head" + QByteArray(16, 'x') + "tail"));  // 未超限不动

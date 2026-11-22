@@ -203,7 +203,7 @@ if (MSVC)
                test_layering test_settings_ui test_partition_page test_project_page
                test_packstore test_toolcenter test_upgrade_dialog test_ota_dialog
                test_partition_upgrade test_file_ops test_upgrade_project
-               test_build_upgrade_artifacts test_project_layout_record)
+               test_build_upgrade_artifacts test_project_layout_record test_serial_pane)
     target_compile_options(${tgt} PRIVATE /utf-8 /W3 /permissive-)
   endforeach ()
 endif ()

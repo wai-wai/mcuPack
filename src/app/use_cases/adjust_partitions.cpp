@@ -9,6 +9,8 @@
 #include "template_catalog.h"
 
 #include "domain/partitions.h"
+#include "cmake_block_scan.h"
+#include "mcu_project_file.h"
 #include "domain/ld_script_builder.h"
 
 #include <QDir>
@@ -25,46 +27,6 @@
 namespace McuPack::App {
 
 namespace {
-
-QString readTextFile(const QString &path, QString *error)
-{
-    QFile in(path);
-    if (!in.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        if (error)
-            *error = Tr::tr("读 %1 失败：%2").arg(QDir::toNativeSeparators(path),
-                                                         in.errorString());
-        return {};
-    }
-    return QString::fromUtf8(in.readAll());
-}
-
-// 生成器输出的是多行块；这里只认这种形状，单行手写块解析不出来就报人话，
-// 不猜、不把后面的语句误当成源清单。（与 build_upgrade_artifacts.cpp 同源）
-QStringList blockLines(const QString &text, const QString &marker)
-{
-    QStringList result;
-    const QStringList lines = text.split(QLatin1Char('\n'));
-    int start = -1;
-    for (qsizetype i = 0; i < lines.size(); ++i) {
-        if (!lines.at(i).contains(marker))
-            continue;
-        if (lines.at(i).contains(QLatin1Char(')')))
-            return result;   // 单行形式，交给调用方报错
-        start = int(i) + 1;
-        break;
-    }
-    if (start < 0)
-        return result;
-    for (qsizetype i = start; i < lines.size(); ++i) {
-        const QString line = lines.at(i).trimmed();
-        if (line.startsWith(QLatin1Char(')')))
-            break;
-        if (line.isEmpty() || line.startsWith(QLatin1Char('#')))
-            continue;
-        result << line;
-    }
-    return result;
-}
 
 // target 集变化时从现有 CMakeLists 抽上下文重渲染（v2.66 泛化配套）：
 // 共享 defines/include 目录在 foreach(${t}) 块里；boot/app 的显式额外源在各自
@@ -554,7 +516,7 @@ std::optional<AdjustPartitionsPlan> computeAdjustPartitionsFiles(
                 return fail(cmakeError);
             plan.files.append({QStringLiteral("CMakeLists.txt"), cmakeLists});
 
-            const QString jsonPath = QStringLiteral("mcupack/mcu_project.json");
+            const QString jsonPath = QLatin1String(McuPack::App::kMcuProjectJsonRelPath);
             const QString jsonText =
                 readTextFile(projectDir + QLatin1Char('/') + jsonPath, &ldError);
             if (jsonText.isEmpty())

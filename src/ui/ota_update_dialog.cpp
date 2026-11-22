@@ -9,6 +9,8 @@
 
 #include <algorithm>
 
+#include "mcu_project_file.h"
+
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
@@ -140,7 +142,7 @@ bool OtaUpdateDialog::collectInputs(QString *error)
     const QString dir = m_projectDir->text().trimmed();
     if (dir.isEmpty())
         return fail(tr("先选工程目录（McuPack 生成的那个，里面有 mcupack/mcu_project.json）"));
-    const QString jsonPath = QDir(dir).filePath(QStringLiteral("mcupack/mcu_project.json"));
+    const QString jsonPath = QDir(dir).filePath(QLatin1String(McuPack::App::kMcuProjectJsonRelPath));
     if (!QFileInfo::exists(jsonPath))
         return fail(tr("%1 不存在——这里要选 McuPack 生成的工程目录").arg(jsonPath));
     m_project = App::McuProject::read(jsonPath);
@@ -244,7 +246,10 @@ void OtaUpdateDialog::startDetect()
 
 void OtaUpdateDialog::onProcessFinished(int exitCode, QProcess::ExitStatus status)
 {
-    const QString output = QString::fromLocal8Bit(m_proc.readAllStandardOutput());
+    // D2-M12：stderr 也进日志——mcupack_debug 的排障信息（探针未接/权限）走 stderr，
+    // 只读 stdout 时失败原因全丢
+    const QString output = QString::fromLocal8Bit(m_proc.readAllStandardOutput())
+                           + QString::fromLocal8Bit(m_proc.readAllStandardError());
     for (const QString &line : output.split(QLatin1Char('\n'))) {
         if (!line.trimmed().isEmpty())
             log(QStringLiteral("  | %1").arg(line));

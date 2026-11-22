@@ -7,6 +7,7 @@
 // 长在 UI 和线程壳里，只能靠点向导、点菜单来验。现在它们是一组同步函数，
 // 可以脱机断言 —— 这是"把编排从 UI 里拉出来"的可验证回报，不是目录搬家。
 
+#include "repo_root.h"
 #include "use_cases/create_project.h"
 #include "use_cases/chip_catalog.h"
 #include "use_cases/adjust_partitions.h"
@@ -31,33 +32,18 @@ using namespace McuPack;
 
 namespace {
 
-QString repoRoot()
-{
-    const QString env = qEnvironmentVariable("MCUPACK_REPO");
-    if (!env.isEmpty())
-        return QDir::fromNativeSeparators(env);
-    QDir dir(QCoreApplication::applicationDirPath());
-    for (int i = 0; i < 5; ++i) {
-        if (QFileInfo::exists(dir.filePath(QStringLiteral("tests/data/packs/mini-f1.pack"))))
-            return dir.absolutePath();
-        if (!dir.cdUp())
-            break;
-    }
-    // D48：不写死开发机盘符——找不到时返回空，由调用方的存在性断言报清晰错误
-    return {};
-}
 
 QString miniPack()
 {
     const QString env = qEnvironmentVariable("MCUPACK_F1_PACK");
     if (!env.isEmpty())
         return QDir::fromNativeSeparators(env);
-    return repoRoot() + QStringLiteral("/tests/data/packs/mini-f1.pack");
+    return mcupackRepoRoot() + QStringLiteral("/tests/data/packs/mini-f1.pack");
 }
 
 QString packsDir()
 {
-    return repoRoot() + QStringLiteral("/tests/data/packs");
+    return mcupackRepoRoot() + QStringLiteral("/tests/data/packs");
 }
 
 } // namespace
@@ -110,9 +96,9 @@ void TestUseCases::createProjectReportsEntryFile()
     req.deviceName = QStringLiteral("STM32F103ZE");
     req.outputDir = tmp.path();
     req.projectName = QStringLiteral("stm32f103ze");
-    req.gccDir = repoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
-    req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
-    req.cmsisIncludeDir = repoRoot() + QStringLiteral("/tests/data/cmsis/Include");
+    req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+    req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+    req.cmsisIncludeDir = mcupackRepoRoot() + QStringLiteral("/tests/data/cmsis/Include");
 
     const App::CreatedProject created = App::createProject(req);
     QVERIFY2(created.ok, qPrintable(created.error));
@@ -171,9 +157,9 @@ void TestUseCases::renderProjectWritesNothingToDisk()
     req.deviceName = QStringLiteral("STM32F103ZE");
     req.outputDir = tmp.path();
     req.projectName = QStringLiteral("stm32f103ze");
-    req.gccDir = repoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
-    req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
-    req.cmsisIncludeDir = repoRoot() + QStringLiteral("/tests/data/cmsis/Include");
+    req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+    req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+    req.cmsisIncludeDir = mcupackRepoRoot() + QStringLiteral("/tests/data/cmsis/Include");
 
     const App::RenderedProjectOutcome rendered = App::renderProject(req);
     QVERIFY2(rendered.ok, qPrintable(rendered.error));
@@ -210,9 +196,9 @@ void TestUseCases::renderProjectToleratesNonEmptyDir()
     req.packPath = pack;
     req.deviceName = QStringLiteral("STM32F103ZE");
     req.outputDir = tmp.path();
-    req.gccDir = repoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
-    req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
-    req.cmsisIncludeDir = repoRoot() + QStringLiteral("/tests/data/cmsis/Include");
+    req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+    req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+    req.cmsisIncludeDir = mcupackRepoRoot() + QStringLiteral("/tests/data/cmsis/Include");
 
     const App::RenderedProjectOutcome rendered = App::renderProject(req);
     QVERIFY2(rendered.ok, qPrintable(rendered.error));

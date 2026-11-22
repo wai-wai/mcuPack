@@ -12,6 +12,10 @@
 
 namespace McuPack::App {
 
+// mcupack/ 元数据文件的相对路径——生成写盘、IDE 读取、升级/调整分区三端共用，
+// 用常量收口（v2.109 D2-L：此前 14 处字面量散落，改名漏一处就是静默坏键）
+inline constexpr char kMcuProjectJsonRelPath[] = "mcupack/mcu_project.json";
+
 struct McuProjectDebug
 {
     QString backend = QStringLiteral("pyocd");

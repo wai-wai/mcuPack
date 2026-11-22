@@ -239,14 +239,14 @@ public:
             }
             if (const Core::Command *cmd = Core::ActionManager::command(
                         Utils::Id::fromString(QString::fromLatin1(entry.id)))) {
-                auto *button = new TipToolButton(QString::fromUtf8(entry.tip), this);
+                auto *button = new TipToolButton(Tr::tr(entry.tip), this);
                 button->setDefaultAction(cmd->action());
                 button->setCursor(Qt::ArrowCursor);
                 button->setIconSize(QSize(32, 32));
                 button->setFixedSize(QSize(48, 48));
                 if (cmd->action()->icon().isNull()) {
                     button->setToolButtonStyle(Qt::ToolButtonTextOnly);
-                    button->setText(QString::fromUtf8(entry.tip));
+                    button->setText(Tr::tr(entry.tip));
                     button->setFixedHeight(48);
                     button->setMinimumWidth(48);
                 }
@@ -257,7 +257,7 @@ public:
         for (const ViewEntry &view : kViews) {
             auto *button = new TipToolButton(
                 Tr::tr("%1窗口（显示/隐藏；关掉后点这里找回）")
-                    .arg(QString::fromUtf8(view.label)), this);
+                    .arg(Tr::tr(view.label)), this);
             QAction *action = Ide::debugViewAction(QLatin1String(view.name));
             if (!action)
                 continue;

@@ -30,6 +30,7 @@ using McuPack::App::ReleaseInfo;
 using McuPack::App::ToolDef;
 using McuPack::App::detectLocalVersion;
 using McuPack::App::extractVersion;
+using McuPack::App::newestGccToolchainDir;
 using McuPack::App::parseReleaseJson;
 using McuPack::App::toolCatalog;
 using McuPack::Infra::Aria2Downloader;
@@ -74,6 +75,7 @@ private slots:
     void resolvesAria2Path();
     void parsesCliProgress();
     void extractsZipIntoSdk();
+    void picksNewestGccDir();
     void downloadsViaAria2WhenPresent();
 };
 
@@ -219,6 +221,34 @@ void TestToolCenter::extractsZipIntoSdk()
                  qPrintable(QStringLiteral("zip-slip 必须被拒绝：") + entry));
     }
     QVERIFY(!QFileInfo(dir.filePath(QStringLiteral("escape.txt"))).isFile());
+}
+
+void TestToolCenter::picksNewestGccDir()
+{
+    // D2-M1：gcc 目录扫描数字感知取最新——gcc-12.3 > gcc-9.3、gcc-10 > gcc-9
+    // （旧字典序升序挑最旧、降序把 gcc-9 排到 gcc-10 前，两头都是错的）
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString sdk = dir.filePath(QStringLiteral("sdk"));
+    for (const QString &name :
+         {QStringLiteral("gcc-9.3.1"), QStringLiteral("gcc-10.2.1"),
+          QStringLiteral("gcc-12.3.0")}) {
+        const QString bin = QDir(sdk).filePath(name + QStringLiteral("/bin"));
+        QVERIFY(QDir().mkpath(bin));
+        QFile exe(QDir(bin).filePath(QStringLiteral("arm-none-eabi-gcc.exe")));
+        QVERIFY(exe.open(QIODevice::WriteOnly));
+        exe.write("fake");
+    }
+    const QString best = newestGccToolchainDir(dir.path());
+    QCOMPARE(best, QDir(sdk).filePath(QStringLiteral("gcc-12.3.0")));
+
+    // 没有 bin/arm-none-eabi-gcc.exe 的目录不算数
+    QVERIFY(QDir().mkpath(QDir(sdk).filePath(QStringLiteral("gcc-99.0"))));
+    QCOMPARE(newestGccToolchainDir(dir.path()),
+             QDir(sdk).filePath(QStringLiteral("gcc-12.3.0")));
+
+    // 空 toolsRoot → 空
+    QVERIFY(newestGccToolchainDir(QString()).isEmpty());
 }
 
 void TestToolCenter::downloadsViaAria2WhenPresent()

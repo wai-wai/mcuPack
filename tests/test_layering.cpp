@@ -16,6 +16,8 @@
 
 #include <QtTest>
 
+#include "repo_root.h"
+
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
@@ -373,11 +375,9 @@ private:
 
 QString TestLayering::repoRoot() const
 {
-    const QString env = qEnvironmentVariable("MCUPACK_REPO");
-    if (!env.isEmpty())
-        return QDir::fromNativeSeparators(env);
-    // build/tests/test_layering.exe → ../../ 就是仓库根
-    return QDir(QCoreApplication::applicationDirPath()).absoluteFilePath(QStringLiteral("../.."));
+    // v2.109 D2-L：统一走 tests/repo_root.h 的共享定位（此前写死 ../..，
+    // exe 挪位置就失效；共享版以 tests/data 夹具为锚逐级上溯）
+    return mcupackRepoRoot();
 }
 
 void TestLayering::expectClean(const Rule &rule)
@@ -746,11 +746,15 @@ void TestLayering::ciSmokeRunsInsideBuildScript()
     // D12（2026-11-18）：CI 冒烟（mcupack_packs 列夹具 pack）必须在 build.ps1
     // 进程内跑——Qt DLL 的 PATH 只注入在该进程，脚本退出即消失；放回 yml 父
     // shell 直接跑会因加载不到 Qt6.dll 0xC0000135 恒红。
+    // D2-M6：.workflow/ 是隐藏的辅助目录（打包分发/只拷 src 时可能不存在），
+    // 缺席时跳过对 yml 的检查——build.ps1 在仓库根必在，仍照常守
     QFile yml(repoRoot() + QStringLiteral("/.workflow/MasterPipeline.yml"));
-    QVERIFY2(yml.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 MasterPipeline.yml");
-    const QString pipeline = QString::fromUtf8(yml.readAll());
-    QVERIFY2(!pipeline.contains(QStringLiteral("mcupack_packs.exe")),
-             "D12：MasterPipeline.yml 父 shell 不得直接跑 mcupack_packs.exe（Qt PATH 不在）");
+    if (yml.exists()) {
+        QVERIFY2(yml.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 MasterPipeline.yml");
+        const QString pipeline = QString::fromUtf8(yml.readAll());
+        QVERIFY2(!pipeline.contains(QStringLiteral("mcupack_packs.exe")),
+                 "D12：MasterPipeline.yml 父 shell 不得直接跑 mcupack_packs.exe（Qt PATH 不在）");
+    }
 
     QFile ps1(repoRoot() + QStringLiteral("/build.ps1"));
     QVERIFY2(ps1.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 build.ps1");
@@ -811,7 +815,7 @@ void TestLayering::p3SmallFixesGuardSourcePatterns()
         QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 pack_downloader.cpp");
         const QString code = QString::fromUtf8(f.readAll())
                                     .replace(QLatin1String("\r\n"), QLatin1String("\n"));
-        QVERIFY2(code.contains(QStringLiteral("m_received = 0;\n    singleAttempt();")),
+        QVERIFY2(code.contains(QStringLiteral("m_received = 0;\n    discardSingleFile();\n    singleAttempt();")),
                  "D60：startAttempt 必须复位 m_received");
         QVERIFY2(code.contains(QStringLiteral("void PackDownloader::retrySingleAfterDual")),
                  "D60：回退单连接路径存在（其 m_received 复位已核）");

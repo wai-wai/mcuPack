@@ -6,6 +6,7 @@
 // pack 缺失时给人话。真正落盘由 test_build_upgrade_artifacts 端到端覆盖，
 // 这里不点「应用升级」（会弹二次确认框，自动化里不该阻塞）。
 
+#include "repo_root.h"
 #include "upgrade_partitions_dialog.h"
 
 #include "devicedescriptor.h"
@@ -35,27 +36,11 @@ using namespace McuPack;
 
 namespace {
 
-QString repoRoot()
-{
-    // D48：优先环境变量，其次从可执行文件往上找仓库根（tests/data/packs 为锚），
-    // 都落空返回空路径——夹具存在性断言会给出清晰报错，不写死开发机盘符
-    const QString env = qEnvironmentVariable("MCUPACK_REPO");
-    if (!env.isEmpty())
-        return QDir::fromNativeSeparators(env);
-    QDir dir(QCoreApplication::applicationDirPath());
-    for (int i = 0; i < 5; ++i) {
-        if (QFileInfo::exists(dir.filePath(QStringLiteral("tests/data/packs/mini-f1.pack"))))
-            return dir.absolutePath();
-        if (!dir.cdUp())
-            break;
-    }
-    return {};
-}
 
 QString miniPack()
 {
     const QString env = qEnvironmentVariable("MCUPACK_F1_PACK");
-    return env.isEmpty() ? repoRoot() + QStringLiteral("/tests/data/packs/mini-f1.pack")
+    return env.isEmpty() ? mcupackRepoRoot() + QStringLiteral("/tests/data/packs/mini-f1.pack")
                          : env;
 }
 

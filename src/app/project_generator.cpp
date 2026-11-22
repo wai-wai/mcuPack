@@ -484,7 +484,7 @@ static bool buildLinkPlan(RenderCtx &c)
     return true;
 }
 
-// ---------------------------------------------------------------- 分相 4.5：工具链能力（M60 / A9，不起进程）
+// ---------------------------------------------------------------- 分相 4.5：工具链能力（M60 / A9，不起进程）+ 产物命名
 static void probeToolchainCaps(RenderCtx &c)
 {
     const GenerationRequest &req = c.req;
@@ -518,7 +518,6 @@ static void probeToolchainCaps(RenderCtx &c)
     }
 
     c.ldName = projectName + QStringLiteral(".ld");
-    const QString &ldName = c.ldName;
 }
 
 // ---------------------------------------------------------------- 分相 4.6：设备头路线 + 编译宏合并 + 用户宏/警告等级归一（M64/A10）
@@ -1092,15 +1091,17 @@ static bool emitProjectFiles(RenderCtx &c, const QString &mainSrc)
         const QVector<ProjectRenderer::MultiTargetSpec> specs =
             ProjectRenderer::multiTargetSpecs(req.partitions);
         QString ldError;
-        for (const auto &spec : specs) {
-            const QString ld = Domain::LdScriptBuilder::buildForLayout(
-                *dev, layoutFor(spec.partitionName), &ldError, req.stackSize, req.heapSize,
+        // D2-L：循环里的 spec/ld 与外层引用（c.spec/c.ld）同名遮蔽——改名去歧义
+        for (const auto &tgtSpec : specs) {
+            const QString tgtLd = Domain::LdScriptBuilder::buildForLayout(
+                *dev, layoutFor(tgtSpec.partitionName), &ldError, req.stackSize, req.heapSize,
                 ramSizeOverride, useRam2);
-            if (ld.isEmpty()) {
+            if (tgtLd.isEmpty()) {
                 res.message = Tr::tr("生成链接脚本失败：%1").arg(ldError);
                 return false;
             }
-            files.append({QStringLiteral("ld/") + spec.target + QStringLiteral(".ld"), ld});
+            files.append({QStringLiteral("ld/") + tgtSpec.target + QStringLiteral(".ld"),
+                          tgtLd});
         }
         mainPath = QStringLiteral("src/app/main.") + mainExt;
         cmakeLists = ProjectRenderer::cmakeListsMultiTargetSource(
@@ -1435,7 +1436,7 @@ static void buildMetadata(RenderCtx &c)
     // ---- 8. 工程元数据 ----
     QJsonObject root;
     root[QStringLiteral("schema")] = QStringLiteral("mcupack/1");
-    root[QStringLiteral("generatedBy")] = QStringLiteral("McuPack 0.1.0");
+    root[QStringLiteral("generatedBy")] = QStringLiteral("McuPack " MCUPACK_PLUGIN_VERSION);
     root[QStringLiteral("generatedAt")] = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
     root[QStringLiteral("projectName")] = projectName;
     QJsonObject deviceObj;
@@ -1519,7 +1520,7 @@ static void buildMetadata(RenderCtx &c)
 
     const QString json = QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Indented))
                              .replace(QLatin1String("\n"), ProjectRenderer::crlf());
-    files.append({QStringLiteral("mcupack/mcu_project.json"), json});
+    files.append({QLatin1String(McuPack::App::kMcuProjectJsonRelPath), json});
 }
 } // namespace
 

@@ -15,6 +15,10 @@ namespace McuPack::App {
 
 class SettingsStore;
 
+// autoResume 的全键（组前缀 McuPack/ 已拼好）。ide 层断点武装实时读同一键
+// （C2），用共享常量而不是复制魔法串——改键只动 settings_groups.cpp 一处。
+extern const char kDebugAutoResumeFullKey[];
+
 // 分组的基类：只提供"读写某个键"的受保护助手，本身不持任何数据。
 // 刻意不继承 QObject —— 分组没有信号，`changed()` 由 SettingsStore 统一发。
 class SettingsGroup

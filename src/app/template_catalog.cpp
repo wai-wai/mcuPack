@@ -1,4 +1,4 @@
-﻿// Copyright (C) 2026 mcuPlugin project
+// Copyright (C) 2026 mcuPlugin project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "template_catalog.h"
@@ -297,6 +297,32 @@ TemplateSpec makeHal(const FamilyTraits &f)
 
 } // namespace（模板规格的私有工厂到此为止；外设目录是公开数据，放 App 作用域）
 
+namespace {
+
+// 家族 key → 代表性器件名（familyTraitsFor 认设备名不认 key）。唯一映射表：
+// v2.109 起三处（peripheralCatalog/all/resolveCubeDirs）共用——此前逐字复制
+// 三份 26 行 if/else，注释还停在「只有 f1/f4/f7/air001 四种」，加家族漏一处就是隐患。
+FamilyTraits traitsForFamilyKey(const QString &familyKey)
+{
+    static const QHash<QString, QString> kProbe = {
+        {QStringLiteral("f4"),      QStringLiteral("STM32F407VG")},
+        {QStringLiteral("f7"),      QStringLiteral("STM32F746ZG")},
+        {QStringLiteral("h7"),      QStringLiteral("STM32H743ZGTx")},
+        {QStringLiteral("f0"),      QStringLiteral("STM32F030R8Tx")},
+        {QStringLiteral("g0"),      QStringLiteral("STM32G071RBTx")},
+        {QStringLiteral("c0"),      QStringLiteral("STM32C031C6Tx")},
+        {QStringLiteral("l0"),      QStringLiteral("STM32L072CZTx")},
+        {QStringLiteral("gd32e23"), QStringLiteral("GD32E230C8T6")},
+        {QStringLiteral("gd32f4"),  QStringLiteral("GD32F407ZG")},
+        {QStringLiteral("l5"),      QStringLiteral("STM32L552ZETxQ")},
+        {QStringLiteral("u5"),      QStringLiteral("STM32U575ZITxQ")},
+        {QStringLiteral("h5"),      QStringLiteral("STM32H563ZITxQ")},
+    };
+    return familyTraitsFor(kProbe.value(familyKey, familyKey));
+}
+
+} // namespace
+
 // v2.46-B 外设目录，v2.47 按 M66 家族参数化。行的顺序就是向导里的展示顺序。
 // 依据实盘资产（pack 2.4.0 的 StdPeriph_Driver 与 Cube 拆分仓库）：
 //   SPL 全集 24 对全部收录（flash/dbgmcu/cec/sdio 为 B+ 补收）——rcc/gpio/usart
@@ -311,34 +337,8 @@ TemplateSpec makeHal(const FamilyTraits &f)
 //   （hal 主文件引用 Ex 函数，实测少了就链接失败）；F4 的 i2c 带 _ex（时钟源配置）。
 QVector<PeripheralModule> TemplateCatalog::peripheralCatalog(const QString &familyKey)
 {
-    // 家族 key 反推代表性器件名（f7 = v2.75）：familyTraitsFor 认设备名，
-    // key 只有 f1/f4/f7/air001 四种，逐个映射回代表器件。
-    QString probe = familyKey;
-    if (familyKey == QLatin1String("f4"))
-        probe = QStringLiteral("STM32F407VG");
-    else if (familyKey == QLatin1String("f7"))
-        probe = QStringLiteral("STM32F746ZG");
-    else if (familyKey == QLatin1String("h7"))
-        probe = QStringLiteral("STM32H743ZGTx");
-    else if (familyKey == QLatin1String("f0"))
-        probe = QStringLiteral("STM32F030R8Tx");
-    else if (familyKey == QLatin1String("g0"))
-        probe = QStringLiteral("STM32G071RBTx");
-    else if (familyKey == QLatin1String("c0"))
-        probe = QStringLiteral("STM32C031C6Tx");
-    else if (familyKey == QLatin1String("l0"))
-        probe = QStringLiteral("STM32L072CZTx");
-    else if (familyKey == QLatin1String("gd32e23"))
-        probe = QStringLiteral("GD32E230C8T6");
-    else if (familyKey == QLatin1String("gd32f4"))
-        probe = QStringLiteral("GD32F407ZG");
-    else if (familyKey == QLatin1String("l5"))
-        probe = QStringLiteral("STM32L552ZETxQ");
-    else if (familyKey == QLatin1String("u5"))
-        probe = QStringLiteral("STM32U575ZITxQ");
-    else if (familyKey == QLatin1String("h5"))
-        probe = QStringLiteral("STM32H563ZITxQ");
-    const FamilyTraits f = familyTraitsFor(probe);
+    // 家族 key → traits（映射表在 traitsForFamilyKey，v2.109 起三处共用）
+    const FamilyTraits f = traitsForFamilyKey(familyKey);
 
     // SPL 行（supportsSpl 才有路径；F4 整族置空，UI 自然隐藏勾选框）
     const QString spl = QStringLiteral("Device/StdPeriph_Driver/src/") + f.splPrefix;
@@ -664,34 +664,8 @@ QString TemplateCatalog::cubeDeviceDefine(const Domain::DeviceDescriptor &dev)
 
 QVector<TemplateSpec> TemplateCatalog::all(const QString &familyKey)
 {
-    // 家族 key 反推代表性器件名（f7 = v2.75）：familyTraitsFor 认设备名，
-    // key 只有 f1/f4/f7/air001 四种，逐个映射回代表器件。
-    QString probe = familyKey;
-    if (familyKey == QLatin1String("f4"))
-        probe = QStringLiteral("STM32F407VG");
-    else if (familyKey == QLatin1String("f7"))
-        probe = QStringLiteral("STM32F746ZG");
-    else if (familyKey == QLatin1String("h7"))
-        probe = QStringLiteral("STM32H743ZGTx");
-    else if (familyKey == QLatin1String("f0"))
-        probe = QStringLiteral("STM32F030R8Tx");
-    else if (familyKey == QLatin1String("g0"))
-        probe = QStringLiteral("STM32G071RBTx");
-    else if (familyKey == QLatin1String("c0"))
-        probe = QStringLiteral("STM32C031C6Tx");
-    else if (familyKey == QLatin1String("l0"))
-        probe = QStringLiteral("STM32L072CZTx");
-    else if (familyKey == QLatin1String("gd32e23"))
-        probe = QStringLiteral("GD32E230C8T6");
-    else if (familyKey == QLatin1String("gd32f4"))
-        probe = QStringLiteral("GD32F407ZG");
-    else if (familyKey == QLatin1String("l5"))
-        probe = QStringLiteral("STM32L552ZETxQ");
-    else if (familyKey == QLatin1String("u5"))
-        probe = QStringLiteral("STM32U575ZITxQ");
-    else if (familyKey == QLatin1String("h5"))
-        probe = QStringLiteral("STM32H563ZITxQ");
-    const FamilyTraits f = familyTraitsFor(probe);
+    // 家族 key → traits（映射表在 traitsForFamilyKey，v2.109 起三处共用）
+    const FamilyTraits f = traitsForFamilyKey(familyKey);
     return {makeReg(), makeSpl(f), makeLl(f), makeHal(f)};
 }
 
@@ -727,34 +701,8 @@ QString TemplateCatalog::id(TemplateKind kind)
 
 CubeDirs TemplateCatalog::resolveCubeDirs(const QString &cubeDir, const QString &familyKey)
 {
-    // 家族 key 反推代表性器件名（f7 = v2.75）：familyTraitsFor 认设备名，
-    // key 只有 f1/f4/f7/air001 四种，逐个映射回代表器件。
-    QString probe = familyKey;
-    if (familyKey == QLatin1String("f4"))
-        probe = QStringLiteral("STM32F407VG");
-    else if (familyKey == QLatin1String("f7"))
-        probe = QStringLiteral("STM32F746ZG");
-    else if (familyKey == QLatin1String("h7"))
-        probe = QStringLiteral("STM32H743ZGTx");
-    else if (familyKey == QLatin1String("f0"))
-        probe = QStringLiteral("STM32F030R8Tx");
-    else if (familyKey == QLatin1String("g0"))
-        probe = QStringLiteral("STM32G071RBTx");
-    else if (familyKey == QLatin1String("c0"))
-        probe = QStringLiteral("STM32C031C6Tx");
-    else if (familyKey == QLatin1String("l0"))
-        probe = QStringLiteral("STM32L072CZTx");
-    else if (familyKey == QLatin1String("gd32e23"))
-        probe = QStringLiteral("GD32E230C8T6");
-    else if (familyKey == QLatin1String("gd32f4"))
-        probe = QStringLiteral("GD32F407ZG");
-    else if (familyKey == QLatin1String("l5"))
-        probe = QStringLiteral("STM32L552ZETxQ");
-    else if (familyKey == QLatin1String("u5"))
-        probe = QStringLiteral("STM32U575ZITxQ");
-    else if (familyKey == QLatin1String("h5"))
-        probe = QStringLiteral("STM32H563ZITxQ");
-    const FamilyTraits f = familyTraitsFor(probe);
+    // 家族 key → traits（映射表在 traitsForFamilyKey，v2.109 起三处共用）
+    const FamilyTraits f = traitsForFamilyKey(familyKey);
     CubeDirs d;
     if (cubeDir.isEmpty() || !QFileInfo::exists(cubeDir))
         return d;

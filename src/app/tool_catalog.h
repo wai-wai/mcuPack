@@ -48,4 +48,10 @@ QString extractVersion(const QString &text);
 // 本地探测：返回版本串；空 = 未装。只查存在性与版本号，不做能力判断（那是诊断的事）
 QString detectLocalVersion(const ToolDef &def, const EnvironmentOptions &env);
 
+// toolsRoot/sdk/gcc-* 里挑「最新」的工具链目录（数字感知比较，gcc-12.3 > gcc-9.3；
+// 目录里必须有 bin/arm-none-eabi-gcc.exe 才算数）。空 = 没有可用的 gcc-*。
+// 唯一入口：tool_catalog 的 gcc 定位与 settings_groups 的工具链目录回退共用，
+// 两处口径必须一致（v2.109 D2-M1：此前一个降序一个升序，两处可推出不同 gcc）。
+QString newestGccToolchainDir(const QString &toolsRoot);
+
 } // namespace McuPack::App

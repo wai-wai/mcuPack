@@ -7,7 +7,10 @@
 #include "executable_locator.h"
 #include "setup_log.h"
 
+#include "mcu_project_file.h"
+
 #include <cmakeprojectmanager/cmakebuildconfiguration.h>
+
 #include <cmakeprojectmanager/cmakekitaspect.h>
 #include <cmakeprojectmanager/cmakeprojectconstants.h>
 #include <cmakeprojectmanager/cmakebuildstep.h>
@@ -396,10 +399,10 @@ Kit *McuKitSetup::ensureArmKit(const QString &gccRoot, const QString &gdbExe, co
             CMakeProjectManager::CMakeGeneratorKitAspect::setGenerator(existing,
                                                                        QStringLiteral("Ninja"));
         }
-    // 老版本建的 kit 也没有 Debugger aspect：F5 会落到桌面调试器上
-    // （elf "not executable"）。缺就补，已指向同一个 gdb 就不动。
-    healDebuggerAspect(existing, gdbExe);
-    applyBuildEnvFixes(existing, ninjaExe);
+        // 老版本建的 kit 也没有 Debugger aspect：F5 会落到桌面调试器上
+        // （elf "not executable"）。缺就补，已指向同一个 gdb 就不动。
+        healDebuggerAspect(existing, gdbExe);
+        applyBuildEnvFixes(existing, ninjaExe);
         KitManager::saveKits();
         SetupLog::write(Tr::tr("[kit] 复用已有 kit：%1").arg(existing->displayName()));
         return existing;
@@ -586,7 +589,7 @@ void McuKitSetup::installOpenAdoptHook()
                          if (!p)
                              return;
                          if (!p->projectFilePath().parentDir()
-                                  .pathAppended(QStringLiteral("mcupack/mcu_project.json"))
+                                  .pathAppended(QLatin1String(McuPack::App::kMcuProjectJsonRelPath))
                                   .exists())
                              return;
                          Kit *kit = KitManager::kit(idFrom("McuPack.ArmNoneEabiKit"));

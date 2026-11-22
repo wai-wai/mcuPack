@@ -7,6 +7,21 @@
 
 namespace McuPack::Domain {
 
+namespace {
+
+// 栈/堆不得超过 RAM 的 1/4，否则 64 KB 的 F103 很容易一生成就“链接期溢出”。
+// v2.109 D2-L：同一钳制此前在三个构建入口逐字复制，收口成一个 helper。
+void clampStackHeapToRamQuarter(LdConfig &cfg)
+{
+    const quint32 quarter = cfg.ramSize / 4;
+    if (cfg.stackSize > quarter)
+        cfg.stackSize = quarter;
+    if (cfg.heapSize > quarter)
+        cfg.heapSize = quarter;
+}
+
+} // namespace
+
 LdConfig LdScriptBuilder::configFor(const DeviceDescriptor &dev, QString *error)
 {
     LdConfig cfg;
@@ -43,12 +58,7 @@ LdConfig LdScriptBuilder::configFor(const DeviceDescriptor &dev, QString *error)
         }
     }
 
-    // 栈/堆不得超过 RAM 的 1/4，否则 64 KB 的 F103 很容易一生成就“链接期溢出”
-    const quint32 quarter = cfg.ramSize / 4;
-    if (cfg.stackSize > quarter)
-        cfg.stackSize = quarter;
-    if (cfg.heapSize > quarter)
-        cfg.heapSize = quarter;
+    clampStackHeapToRamQuarter(cfg);
     return cfg;
 }
 
@@ -314,11 +324,7 @@ QString LdScriptBuilder::buildForLayout(const DeviceDescriptor &dev, const Parti
     cfg.useRam2 = useRam2;
     cfg.stackSize = stackSize;
     cfg.heapSize = heapSize;
-    const quint32 quarter = cfg.ramSize / 4;
-    if (cfg.stackSize > quarter)
-        cfg.stackSize = quarter;
-    if (cfg.heapSize > quarter)
-        cfg.heapSize = quarter;
+    clampStackHeapToRamQuarter(cfg);
 
     // Boot/App 为可执行区（rx）；Param 是只读数据区（r）。全部已被校验落在
     // 代码区内，RAM 不参与分区。
@@ -364,11 +370,7 @@ QString LdScriptBuilder::buildFor(const DeviceDescriptor &dev, QString *error, q
     cfg.useRam2 = useRam2;
     cfg.stackSize = stackSize;
     cfg.heapSize = heapSize;
-    const quint32 quarter = cfg.ramSize / 4;
-    if (cfg.stackSize > quarter)
-        cfg.stackSize = quarter;
-    if (cfg.heapSize > quarter)
-        cfg.heapSize = quarter;
+    clampStackHeapToRamQuarter(cfg);
     return build(cfg, QStringLiteral("%1 @ %2 %3").arg(dev.name, dev.packName, dev.packVersion));
 }
 

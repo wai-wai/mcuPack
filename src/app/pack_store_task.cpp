@@ -80,7 +80,7 @@ void PackStoreTask::run()
         // aria2（RPC→CLI），失败回退 Qt；候选 URL 改写也在入口里一并返回 ----
         const Infra::DownloadEngineChoice engine = Infra::chooseDownloadEngine(
             QUrl(m_request.url), m_request.mirrorPrefix, m_request.expectedSize,
-            m_request.aria2Path, m_request.toolsRoot);
+            m_request.aria2Path, m_request.toolsRoot, m_request.offline);
 
         if (engine.engine == Infra::DownloadEngine::Aria2) {
             Infra::Aria2Downloader::Options aopts;

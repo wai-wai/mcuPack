@@ -239,11 +239,6 @@ FlashRunEvidence evaluateFlashRun(const QString &gdbOutput, bool loadImage);
 // 下限 3 s（慢速 SWD 的 load 也要几秒），上限 8 s；--timeout 落在区间内就照它。
 int flashRunGdbWaitMs(int timeoutSec);
 
-// 从管道块里切出"完整行"：QProcess 按块投递，一行 listen 提示完全可能被切成两次到达。
-// 没有行缓冲的话，正则两边都匹配不上，结果是"明明在 listen 却等满超时"。
-// buffer 是跨调用保留的尾巴，返回值是本次能确认完整的行。
-QStringList splitCompleteLines(QString &buffer);
-
 // 从一整行日志里抽 listening 端口；抽不到（或抽到 0 / >65535 这种不可能的值）返回 0。
 // 抽成自由函数是为了能直接拿"日志里出现别的数字"的样例去测。
 int parseListeningPort(const QString &line);

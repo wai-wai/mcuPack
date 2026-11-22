@@ -208,6 +208,7 @@ void ToolCenterDialog::downloadInstall()
     m_queryBtn->setEnabled(false);
     m_installBtn->setEnabled(false);
     m_localBtn->setEnabled(false);
+    m_homeBtn->setEnabled(false);   // D2-M11：下载/解压走嵌套 QEventLoop，主页按钮同样不许重入
     m_progress->setRange(0, 100);
     m_progress->setValue(0);
     m_progress->show();
@@ -220,6 +221,7 @@ void ToolCenterDialog::downloadInstall()
         m_queryBtn->setEnabled(true);
         m_installBtn->setEnabled(true);
         m_localBtn->setEnabled(true);
+        m_homeBtn->setEnabled(true);
         // v2.90 M28：下载失败挂 MCU-E051
         m_status->setText(Domain::errorTag(QStringLiteral("MCU-E051"))
                           + tr("下载失败：%1。可「打开官网」手动下载后「从本地文件安装…」。").arg(error));
@@ -243,6 +245,7 @@ void ToolCenterDialog::downloadInstall()
     m_queryBtn->setEnabled(true);
     m_installBtn->setEnabled(true);
     m_localBtn->setEnabled(true);
+    m_homeBtn->setEnabled(true);
 }
 
 QString ToolCenterDialog::downloadFile(const QUrl &url, const QString &destPath, qint64 expectedSize)
@@ -255,7 +258,7 @@ QString ToolCenterDialog::downloadFile(const QUrl &url, const QString &destPath,
     // v2.53：引擎选择（§6.8.6）走统一入口——≥50MB 且 aria2c 在位 → aria2，
     // 失败静默回退 Qt 原生；候选 URL 改写（加速前缀）也在入口里一并返回
     const Infra::DownloadEngineChoice engine = Infra::chooseDownloadEngine(
-        url, net.mirrorPrefix, expectedSize, env.aria2Path, env.toolsRoot);
+        url, net.mirrorPrefix, expectedSize, env.aria2Path, env.toolsRoot, net.offline);
 
     if (engine.engine == Infra::DownloadEngine::Aria2) {
         Infra::Aria2Downloader::Options aopts;
@@ -341,6 +344,7 @@ void ToolCenterDialog::installFromLocalFile()
     m_queryBtn->setEnabled(false);
     m_installBtn->setEnabled(false);
     m_localBtn->setEnabled(false);
+    m_homeBtn->setEnabled(false);
 
     QString error;
     if (extractZipToSdk(file, &error)) {
@@ -356,6 +360,7 @@ void ToolCenterDialog::installFromLocalFile()
     m_queryBtn->setEnabled(true);
     m_installBtn->setEnabled(true);
     m_localBtn->setEnabled(true);
+    m_homeBtn->setEnabled(true);
 }
 
 void ToolCenterDialog::openHomepage()

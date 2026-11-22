@@ -29,7 +29,7 @@ ToolchainPage::ToolchainPage(App::SettingsStore &settings, QWidget *parent)
 
     m_gccDir = new QLineEdit(this);
     m_gccDir->setText(QDir::toNativeSeparators(settings.env().gccDir()));
-    m_gccDir->setPlaceholderText(tr("例如 E:\\work\\mcuPlugin\\tools\\sdk\\gcc-12.3"));
+    m_gccDir->setPlaceholderText(tr("例如 D:\\tools\\sdk\\gcc-12.3（或留空用扫描）"));
 
     QPushButton *browse = new QPushButton(tr("浏览…"), this);
     QPushButton *probe = new QPushButton(tr("探测"), this);

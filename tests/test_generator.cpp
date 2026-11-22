@@ -4,6 +4,7 @@
 // 生成器端到端用例：拿本机真实的 F1 pack 生成一份工程，检查“事实有没有落到文件里”。
 // pack 不在（新机器 clone 后没解压）就 skip —— 不让缺资产变成红灯。
 
+#include "repo_root.h"
 #include "generation_defaults.h"
 #include "test_generator.h"
 
@@ -42,22 +43,6 @@ using namespace McuPack;
 namespace {
 
 // 仓库根：优先环境变量，其次从可执行文件（<repo>/build/tests）往上找夹具，最后才用硬编码路径
-QString repoRoot()
-{
-    const QString env = qEnvironmentVariable("MCUPACK_REPO");
-    if (!env.isEmpty())
-        return QDir::fromNativeSeparators(env);
-    QDir dir(QCoreApplication::applicationDirPath());
-    for (int i = 0; i < 5; ++i) {
-        if (QFileInfo::exists(dir.filePath(QStringLiteral("tests/data/packs/mini-f1.pack"))))
-            return dir.absolutePath();
-        if (!dir.cdUp())
-            break;
-    }
-    // D48：不再兜底写死开发机盘符——空路径让夹具存在性断言给出清晰报错，
-    // 而不是在别人的机器上指向不存在的 E 盘继续跑
-    return {};
-}
 
 // 夹具（46 KB，见 tests/data/README.md）；换真实 pack 临时验证时设 MCUPACK_F1_PACK
 QString f1Pack()
@@ -65,7 +50,7 @@ QString f1Pack()
     const QString env = qEnvironmentVariable("MCUPACK_F1_PACK");
     if (!env.isEmpty())
         return QDir::fromNativeSeparators(env);
-    return repoRoot() + QStringLiteral("/tests/data/packs/mini-f1.pack");
+    return mcupackRepoRoot() + QStringLiteral("/tests/data/packs/mini-f1.pack");
 }
 
 QString cmsisInclude()
@@ -73,7 +58,7 @@ QString cmsisInclude()
     const QString env = qEnvironmentVariable("MCUPACK_CMSIS_INCLUDE");
     if (!env.isEmpty())
         return QDir::fromNativeSeparators(env);
-    return repoRoot() + QStringLiteral("/tests/data/cmsis/Include");
+    return mcupackRepoRoot() + QStringLiteral("/tests/data/cmsis/Include");
 }
 
 QString readFile(const QString &path)
@@ -240,8 +225,8 @@ void GeneratorTests::generateF103Ze()
     req.deviceName = QStringLiteral("STM32F103ZE");
     req.outputDir = tmp.path();
     req.kind = App::TemplateKind::Reg;
-    req.gccDir = repoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
-    req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+    req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+    req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
     req.cmsisIncludeDir = cmsisInclude();
     // A9：能力/版本由调用方探测后传入（这里模拟 12.3.1 的探测结果）
     req.toolchainProbed = true;
@@ -377,8 +362,8 @@ void GeneratorTests::toolchainReportIsConsumedFromRequest()
     req.packPath = pack;
     req.deviceName = QStringLiteral("STM32F103ZE");
     req.outputDir = tmp.path();
-    req.gccDir = repoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
-    req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+    req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+    req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
     req.cmsisIncludeDir = cmsisInclude();
     // 故意指向有 specs 的真实工具链，却传一份"只有 nosys"的报告：
     // 若生成器还在自己探测，这里会探到 nano → 断言必然红。
@@ -408,8 +393,8 @@ void GeneratorTests::generateF103ZeCpp()
     req.deviceName = QStringLiteral("STM32F103ZE");
     req.outputDir = tmp.path();
     req.kind = App::TemplateKind::Reg;
-    req.gccDir = repoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
-    req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+    req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+    req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
     req.cmsisIncludeDir = cmsisInclude();
     req.cpp = true;
 
@@ -453,8 +438,8 @@ void GeneratorTests::m64TargetOptions()
     req.packPath = pack;
     req.deviceName = QStringLiteral("STM32F103ZE");
     req.outputDir = tmp.path();
-    req.gccDir = repoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
-    req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+    req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+    req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
     req.cmsisIncludeDir = cmsisInclude();
     // M64-①②③⑥
     req.userDefines = {QStringLiteral("BOOTLOADER"), QStringLiteral("APP_VERSION=2"),
@@ -564,8 +549,8 @@ void GeneratorTests::generateVct6UsesSmallerMemory()
     req.packPath = pack;
     req.deviceName = QStringLiteral("STM32F103VCT6");   // 用订购型号走别名匹配
     req.outputDir = tmp.path();
-    req.gccDir = repoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
-    req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+    req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+    req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
     req.cmsisIncludeDir = cmsisInclude();
 
     const App::GenerationResult res = App::ProjectGenerator::generate(req);
@@ -594,8 +579,8 @@ void GeneratorTests::generateWithPartitionsEmitsHeaderAndLayoutLd()
     req.deviceName = QStringLiteral("STM32F103ZE");
     req.outputDir = tmp.path();
     req.kind = App::TemplateKind::Reg;
-    req.gccDir = repoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
-    req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+    req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+    req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
     req.cmsisIncludeDir = cmsisInclude();
     // 恰好铺满 F103ZE 的 512 K 代码区：boot 16K + app 480K + param 16K
     req.partitions.partitions = {
@@ -666,8 +651,8 @@ void GeneratorTests::bootActiveProjectReplacesMainWithJump()
     req.deviceName = QStringLiteral("STM32F103ZE");
     req.outputDir = tmp.path();
     req.kind = App::TemplateKind::Reg;
-    req.gccDir = repoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
-    req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+    req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+    req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
     req.cmsisIncludeDir = cmsisInclude();
     req.partitions.partitions = {
         {QStringLiteral("boot"), Domain::PartitionKind::Boot, 0x08000000u, 0x4000u},
@@ -735,8 +720,8 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
         req.deviceName = QStringLiteral("STM32F103ZE");
         req.outputDir = tmp.path();
         req.kind = App::TemplateKind::Reg;
-        req.gccDir = repoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
-        req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+        req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+        req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
         req.cmsisIncludeDir = cmsisInclude();
         req.partitions.partitions = otaLayout;
         req.partitions.activeImage = QStringLiteral("boot");
@@ -830,7 +815,7 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
     }
 
     // 同布局换 F4：store 在（load 纯读可用），F1 驱动不在
-    const QString f4pack = repoRoot() + QStringLiteral("/tools/Keil.STM32F4xx_DFP.2.17.1.pack");
+    const QString f4pack = mcupackRepoRoot() + QStringLiteral("/tools/Keil.STM32F4xx_DFP.2.17.1.pack");
     if (QFileInfo::exists(f4pack)) {
         QTemporaryDir tmp;
         QVERIFY(tmp.isValid());
@@ -839,8 +824,8 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
         req.deviceName = QStringLiteral("STM32F407VE");
         req.outputDir = tmp.path();
         req.kind = App::TemplateKind::Reg;
-        req.gccDir = repoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
-        req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+        req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+        req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
         req.cmsisIncludeDir = cmsisInclude();
         req.partitions.partitions = otaLayout;
         req.partitions.activeImage = QStringLiteral("boot");
@@ -866,8 +851,8 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
         req.deviceName = QStringLiteral("STM32F103ZE");
         req.outputDir = tmp.path();
         req.kind = App::TemplateKind::Reg;
-        req.gccDir = repoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
-        req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+        req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+        req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
         req.cmsisIncludeDir = cmsisInclude();
         req.partitions.partitions = {
             {QStringLiteral("boot"), Domain::PartitionKind::Boot, 0x08000000u, 0x4000u},
@@ -902,8 +887,8 @@ void GeneratorTests::generateRejectsInvalidPartitions()
     req.deviceName = QStringLiteral("STM32F103ZE");
     req.outputDir = tmp.path();
     req.kind = App::TemplateKind::Reg;
-    req.gccDir = repoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
-    req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+    req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+    req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
     req.cmsisIncludeDir = cmsisInclude();
     req.partitions.partitions = {
         {QStringLiteral("boot"), Domain::PartitionKind::Boot, 0x08000000u, 0x4000u},
@@ -951,8 +936,8 @@ void GeneratorTests::unimplementedTemplateRejected()
 // 真编译门保证，这里断言"该出现的文件和库 API 都落进去了"。
 void GeneratorTests::generateSplLlHalProjects()
 {
-    const QString pack = repoRoot() + QStringLiteral("/tools/Keil.STM32F1xx_DFP.2.4.0.pack");
-    const QString cube = repoRoot() + QStringLiteral("/tools/sdk/cube");
+    const QString pack = mcupackRepoRoot() + QStringLiteral("/tools/Keil.STM32F1xx_DFP.2.4.0.pack");
+    const QString cube = mcupackRepoRoot() + QStringLiteral("/tools/sdk/cube");
     if (!QFileInfo::exists(pack))
         QSKIP(qPrintable(QStringLiteral("本机没有 F1 DFP pack：") + pack));
 
@@ -977,8 +962,8 @@ void GeneratorTests::generateSplLlHalProjects()
         req.deviceName = QStringLiteral("STM32F103ZE");
         req.outputDir = tmp.path();
         req.kind = v.kind;
-        req.gccDir = repoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
-        req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+        req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+        req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
         req.cmsisIncludeDir = cmsisInclude();
         req.cubeDir = cube;
         req.ledPort = QStringLiteral("E");   // 真板 ZET6 的 LED 在 PE5
@@ -1036,7 +1021,7 @@ void GeneratorTests::generateLlHalPartitionUsesCubeHeader()
 {
     const QString pack = f1Pack();
     QVERIFY2(QFileInfo::exists(pack), qPrintable(QStringLiteral("夹具缺失：") + pack));
-    const QString cube = repoRoot() + QStringLiteral("/tools/sdk/cube");
+    const QString cube = mcupackRepoRoot() + QStringLiteral("/tools/sdk/cube");
     if (!QFileInfo::exists(cube))
         QSKIP(qPrintable(QStringLiteral("本机没有 STM32Cube 资产：") + cube));
 
@@ -1081,8 +1066,8 @@ void GeneratorTests::generateLlHalPartitionUsesCubeHeader()
             req.deviceName = QStringLiteral("STM32F103ZE");
             req.outputDir = tmp.path();
             req.kind = v.kind;
-            req.gccDir = repoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
-            req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+            req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+            req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
             req.cmsisIncludeDir = cmsisInclude();
             req.cubeDir = cube;
             req.partitions.partitions = s.layout;
@@ -1152,8 +1137,8 @@ void GeneratorTests::generateF407Ve()
                 ->halSource == QStringLiteral("Src/stm32f4xx_hal_cec.c"));
 
     // ---- 端到端（真 pack + Cube F4）----
-    const QString pack = repoRoot() + QStringLiteral("/tools/Keil.STM32F4xx_DFP.2.17.1.pack");
-    const QString cube = repoRoot() + QStringLiteral("/tools/sdk/cube");
+    const QString pack = mcupackRepoRoot() + QStringLiteral("/tools/Keil.STM32F4xx_DFP.2.17.1.pack");
+    const QString cube = mcupackRepoRoot() + QStringLiteral("/tools/sdk/cube");
     if (!QFileInfo::exists(pack))
         QSKIP(qPrintable(QStringLiteral("本机没有 F4 DFP pack：") + pack));
     if (!QFileInfo::exists(cube + QStringLiteral("/stm32f4xx-hal-driver")))
@@ -1172,8 +1157,8 @@ void GeneratorTests::generateF407Ve()
         req.deviceName = QStringLiteral("STM32F407VE");
         req.outputDir = keep->back()->path();
         req.kind = kind;
-        req.gccDir = repoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
-        req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+        req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+        req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
         req.cmsisIncludeDir = cmsisInclude();
         req.cubeDir = cube;
         req.ledPort = QStringLiteral("A");
@@ -1226,7 +1211,7 @@ void GeneratorTests::generateF407Ve()
 // v2.47：SPL 对 F4 拒绝生成——报人话（没有标准外设库），不产出半成品
 void GeneratorTests::splRejectedOnF4()
 {
-    const QString pack = repoRoot() + QStringLiteral("/tools/Keil.STM32F4xx_DFP.2.17.1.pack");
+    const QString pack = mcupackRepoRoot() + QStringLiteral("/tools/Keil.STM32F4xx_DFP.2.17.1.pack");
     if (!QFileInfo::exists(pack))
         QSKIP(qPrintable(QStringLiteral("本机没有 F4 DFP pack：") + pack));
     QTemporaryDir tmp;
@@ -1236,8 +1221,8 @@ void GeneratorTests::splRejectedOnF4()
     req.deviceName = QStringLiteral("STM32F407VE");
     req.outputDir = tmp.path();
     req.kind = App::TemplateKind::Spl;
-    req.gccDir = repoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
-    req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+    req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+    req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
     req.cmsisIncludeDir = cmsisInclude();
     const App::GenerationResult res = App::ProjectGenerator::generate(req);
     QVERIFY2(!res.ok, qPrintable(res.message));
@@ -1250,8 +1235,8 @@ void GeneratorTests::splRejectedOnF4()
 // 的 spl-peri/ll-peri/hal-peri 三组真编译门保证）。
 void GeneratorTests::generateSelectedPeripherals()
 {
-    const QString pack = repoRoot() + QStringLiteral("/tools/Keil.STM32F1xx_DFP.2.4.0.pack");
-    const QString cube = repoRoot() + QStringLiteral("/tools/sdk/cube");
+    const QString pack = mcupackRepoRoot() + QStringLiteral("/tools/Keil.STM32F1xx_DFP.2.4.0.pack");
+    const QString cube = mcupackRepoRoot() + QStringLiteral("/tools/sdk/cube");
     if (!QFileInfo::exists(pack))
         QSKIP(qPrintable(QStringLiteral("本机没有 F1 DFP pack：") + pack));
     if (!QFileInfo::exists(cube))
@@ -1290,8 +1275,8 @@ void GeneratorTests::generateSelectedPeripherals()
         req.deviceName = QStringLiteral("STM32F103ZE");
         req.outputDir = tmp.path();
         req.kind = kind;
-        req.gccDir = repoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
-        req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+        req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+        req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
         req.cmsisIncludeDir = cmsisInclude();
         req.cubeDir = cube;
         req.selectedPeripherals = peri;
@@ -1344,8 +1329,8 @@ void GeneratorTests::generateSelectedPeripherals()
         req.deviceName = QStringLiteral("STM32F103ZE");
         req.outputDir = tmp.path();
         req.kind = App::TemplateKind::Hal;
-        req.gccDir = repoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
-        req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+        req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+        req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
         req.cmsisIncludeDir = cmsisInclude();
         req.cubeDir = cube;
         req.selectedPeripherals = {QStringLiteral("spi"), QStringLiteral("rtc")};
@@ -1432,7 +1417,7 @@ void GeneratorTests::rejectsInvalidLedPortAndPin()
     req.outputDir = tmp.filePath(QStringLiteral("project"));
     req.force = true;
     req.cmsisIncludeDir = cmsisInclude();
-    req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+    req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
 
     req.ledPort = QStringLiteral("H");   // F1 没有 GPIOH
     auto result = App::ProjectGenerator::generate(req);
@@ -1468,7 +1453,7 @@ void GeneratorTests::missingCmsisRequiredHeaderFails()
     req.outputDir = tmp.filePath(QStringLiteral("project"));
     req.force = true;
     req.cmsisIncludeDir = partial;
-    req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+    req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
     const auto result = App::ProjectGenerator::generate(req);
     QVERIFY(!result.ok);
     QVERIFY2(result.message.contains(QStringLiteral("CMSIS Core 必需头缺失")), qPrintable(result.message));
@@ -1499,7 +1484,7 @@ void GeneratorTests::missingDeviceHeaderFails()
     req.outputDir = tmp.filePath(QStringLiteral("project"));
     req.force = true;
     req.cmsisIncludeDir = cmsisInclude();
-    req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+    req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
     const auto result = App::ProjectGenerator::generate(req);
     QVERIFY(!result.ok);
     QVERIFY2(result.message.contains(QStringLiteral("必需资产缺失")), qPrintable(result.message));
@@ -1565,8 +1550,8 @@ void GeneratorTests::generatedProjectJsonReadsBack()
     req.deviceName = QStringLiteral("STM32F103ZET6");
     req.outputDir = tmp.path();
     req.projectName = QStringLiteral("readback");
-    req.gccDir = repoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
-    req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+    req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+    req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
     req.cmsisIncludeDir = cmsisInclude();
     req.hseHz = 8000000;
     req.ledPort = QStringLiteral("E");
@@ -1649,8 +1634,8 @@ void GeneratorTests::updateDebugRewritesOnlyDebugSection()
     req.deviceName = QStringLiteral("STM32F103ZET6");
     req.outputDir = tmp.path();
     req.projectName = QStringLiteral("dbgwrite");
-    req.gccDir = repoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
-    req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+    req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+    req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
     req.cmsisIncludeDir = cmsisInclude();
     req.hseHz = 8000000;
     req.ledPort = QStringLiteral("E");
@@ -1750,7 +1735,7 @@ void GeneratorTests::acceptsPortableProjectName()
     req.deviceName = QStringLiteral("STM32F103ZE");
     req.projectName = QStringLiteral("board-1.v2");
     req.outputDir = tmp.filePath(QStringLiteral("nested/project"));
-    req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+    req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
     req.cmsisIncludeDir = cmsisInclude();
     const auto result = App::ProjectGenerator::generate(req);
     QVERIFY2(result.ok, qPrintable(result.message));
@@ -1793,7 +1778,7 @@ void GeneratorTests::outputConflictPreservesExistingProject()
     req.force = true;
     req.cmsisIncludeDir = cmsisInclude();
     // 审核问题 8：工具链文件是必需资产，必须在冲突检查之前配齐，才能走到写盘的冲突路径
-    req.toolchainFile = repoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+    req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
     const QString existing = req.outputDir + QStringLiteral("/ld/stm32f103ze.ld");
     QVERIFY(writeFixtureFile(existing, "original linker script"));
     QVERIFY(QDir().mkpath(req.outputDir + QStringLiteral("/mcupack/mcu_project.json")));

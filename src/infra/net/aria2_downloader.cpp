@@ -197,6 +197,8 @@ void Aria2Downloader::stopProcess()
         proc->terminate();
         if (!proc->waitForFinished(2000))
             proc->kill();
+        if (proc->state() != QProcess::NotRunning)
+            proc->waitForFinished(1000);   // kill 后补一拍收尸（与 supervisor 三段回收同口径）
     }
     proc->deleteLater();
 }

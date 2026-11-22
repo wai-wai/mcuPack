@@ -3,6 +3,7 @@
 
 #include "debug_views.h"
 
+#include "mcupacktr.h"
 #include "peripherals_panel.h"
 
 #include <coreplugin/icore.h>
@@ -458,7 +459,7 @@ void createDebugViews(QObject *sessionOwner, const QString &cpu)
     // QtC 原生 dock 行为，插件只管内容与首次默认摆放
     for (const ViewSpec &spec : kViewSpecs) {
         const QString name = QLatin1String(spec.name);
-        QDockWidget *dock = ensureMcuDock(name, QString::fromUtf8(spec.title));
+        QDockWidget *dock = ensureMcuDock(name, Tr::tr(spec.title));
         if (!dock)
             continue;
         // D32：dock 跨会话常驻——已有寄存器视图要跟当前工程 -mcpu 自治
@@ -540,7 +541,7 @@ QAction *debugViewAction(const QString &name)
     QString title;
     for (const ViewSpec &spec : kViewSpecs) {
         if (name == QLatin1String(spec.name))
-            title = QString::fromUtf8(spec.title);
+            title = Tr::tr(spec.title);
     }
     if (!title.isEmpty())
         action->setText(title);

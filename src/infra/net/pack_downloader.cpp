@@ -160,7 +160,18 @@ void PackDownloader::startAttempt()
     // 累计，重试/回退新 reply 从 0 重新计；若 readyRead 先于 progress 到达，
     // 上一次 attempt 的陈旧 m_received（可能近上限）会误触 sizeCap 提前 abort。
     m_received = 0;
+    discardSingleFile();
     singleAttempt();
+}
+
+void PackDownloader::discardSingleFile()
+{
+    if (m_singleFile) {
+        m_singleFile->deleteLater();   // 未 commit 的 QSaveFile 析构即丢半截
+        m_singleFile = nullptr;
+    }
+    m_singleWritten = 0;
+    m_writeError.clear();
 }
 
 void PackDownloader::singleAttempt()
@@ -192,9 +203,30 @@ void PackDownloader::singleAttempt()
             }
         }
         // 大小上限在数据落地前把关；total 是服务器声明的，可能造假
-        if (m_received + m_reply->bytesAvailable() > m_options.maxBytes) {
+        if (m_options.maxBytes > 0 && m_received + m_reply->bytesAvailable() > m_options.maxBytes) {
             m_sizeCapHit = true;
             m_reply->abort();
+            return;
+        }
+        // D2-M5：流式落盘，不再攒整个包到 readAll——2GB 量级的包不该吃同等内存。
+        // 写失败不走就地 settle（reply 还活着），与 sizeCap 同款：置标志 + abort，
+        // 由 onSingleFinished 的分支收口。
+        const qint64 incoming = m_reply->bytesAvailable();
+        if (incoming > 0) {
+            if (!m_singleFile) {
+                m_singleFile = new QSaveFile(m_destPath, this);
+                if (!m_singleFile->open(QIODevice::WriteOnly)) {
+                    m_writeError = m_singleFile->errorString();
+                    m_reply->abort();
+                    return;
+                }
+            }
+            m_singleWritten += m_singleFile->write(m_reply->readAll());
+            if (m_singleFile->error() != QFileDevice::NoError) {
+                m_writeError = m_singleFile->errorString();
+                m_reply->abort();
+                return;
+            }
         }
     });
     connect(m_reply, &QNetworkReply::finished, this, &PackDownloader::onSingleFinished);
@@ -217,17 +249,24 @@ void PackDownloader::onSingleFinished()
             settle(Tr::tr("已取消"));
             return;
         }
+        discardSingleFile();   // 单连接半截数据作废，双连接自建分片文件
         startDual(m_dualTotal);
         return;
     }
 
     if (m_cancelRequested) {
+        discardSingleFile();
         settle(Tr::tr("已取消"));
         return;
     }
 
     if (m_sizeCapHit) {
         settle(Tr::tr("下载超过大小上限（%1 MB）").arg(m_options.maxBytes >> 20));
+        return;
+    }
+
+    if (!m_writeError.isEmpty()) {
+        settle(Tr::tr("无法写入下载文件：%1（%2）").arg(m_destPath, m_writeError));
         return;
     }
 
@@ -249,22 +288,23 @@ void PackDownloader::onSingleFinished()
         return;
     }
 
-    const QByteArray data = reply->readAll();
-    if (data.isEmpty()) {
+    if (!m_singleFile) {
         if (!tryNextSource(Tr::tr("下载内容为空")))
             return;
         return;
     }
-    if (m_options.maxBytes > 0 && data.size() > m_options.maxBytes) {
+    if (m_options.maxBytes > 0 && m_singleWritten > m_options.maxBytes) {
+        discardSingleFile();
         settle(Tr::tr("下载超过大小上限（%1 MB）").arg(m_options.maxBytes >> 20));
         return;
     }
-
-    QSaveFile f(m_destPath);
-    if (!f.open(QIODevice::WriteOnly) || f.write(data) != data.size() || !f.commit()) {
-        settle(Tr::tr("无法写入下载文件：%1（%2）").arg(m_destPath, f.errorString()));
+    if (!m_singleFile->commit()) {
+        const QString why = m_singleFile->errorString();
+        discardSingleFile();
+        settle(Tr::tr("无法写入下载文件：%1（%2）").arg(m_destPath, why));
         return;
     }
+    discardSingleFile();
     settle(QString());
 }
 
@@ -346,8 +386,9 @@ void PackDownloader::connectPart(Part &part, qint64 offset)
         if (!part.reply)
             return;
         const qint64 incoming = part.reply->bytesAvailable();
-        // 上限按全文件累计把关（两分片之和）
-        if (m_parts[0].received + m_parts[1].received + incoming > m_options.maxBytes) {
+        // 上限按全文件累计把关（两分片之和）；maxBytes<=0 = 不设限
+        if (m_options.maxBytes > 0
+            && m_parts[0].received + m_parts[1].received + incoming > m_options.maxBytes) {
             m_sizeCapHit = true;
             part.reply->abort();
             return;
