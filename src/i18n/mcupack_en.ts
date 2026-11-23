@@ -20,8 +20,8 @@
         <name>QtC::McuPack</name>
         <message>
             <location filename="../ide/mcurunconfigurationfactory.cpp" line="394" />
-            <source>调试：工程里「下载后」选的是「复位运行（纯烧录）」，与 F5 调试会话冲突。请在 Run 页改回「停在 main 断点（调试）」；纯烧录请用工具菜单或 mcupack_debug --run 命令行。</source>
-            <translation>Debug: "Reset and Run (flash only)" is selected under "After Download", which conflicts with the F5 debug session. Set it back to "Break at main (debug)" on the Run page; for flash-only use the tools menu or the mcupack_debug --run command line.</translation>
+            <source>调试：工程里「下载后」选的是「复位运行（纯烧录）」，与 F5 调试会话冲突。请在 Run 页改回「停在 main 断点（调试）」或「仅连接」；纯烧录请用工具菜单或 mcupack_debug --run 命令行。</source>
+            <translation>Debug: "Reset and Run (flash only)" is selected under "After Download", which conflicts with the F5 debug session. Set it back to "Break at main (debug)" or "Attach only" on the Run page; for flash-only use the tools menu or the mcupack_debug --run command line.</translation>
         </message>
     </context>
     <context>
@@ -55,6 +55,11 @@
             <source>调试目标 buildKey=%1，镜像=%2，软启动=%3</source>
             <translation>Debug target buildKey=%1, image=%2, soft start=%3</translation>
         </message>
+        <message>
+            <location filename="../ide/mcurunconfigurationfactory.cpp" />
+            <source>仅连接模式：不下载、不复位；gdb 连到目标当前状态，可直接看寄存器/手动暂停下断点</source>
+            <translation>Attach-only mode: no download, no reset; gdb connects to the target current state. Inspect registers or pause manually to set breakpoints.</translation>
+        </message>
     </context>
     <context>
         <name>QtC::McuPack</name>
@@ -70,6 +75,11 @@
             <location filename="../ide/mcurunconfigurationfactory.cpp" line="555" />
             <source>注入 SP/PC</source>
             <translation>Inject SP/PC</translation>
+        </message>
+        <message>
+            <location filename="../ide/mcurunconfigurationfactory.cpp" />
+            <source>跳过（仅连接）</source>
+            <translation>Skipped (attach only)</translation>
         </message>
     </context>
     <context>
@@ -5956,13 +5966,18 @@ Old images in flash are not moved automatically.</translation>
             <source>复位运行（纯烧录）</source>
             <translation>Run after reset (flash only)</translation>
         </message>
+        <message>
+            <location filename="../ide/mcurunconfiguration.cpp" />
+            <source>仅连接（不烧录）</source>
+            <translation>Attach only (no flash)</translation>
+        </message>
     </context>
     <context>
         <name>McuPack::Internal::McuRunConfiguration</name>
         <message>
             <location filename="../ide/mcurunconfiguration.cpp" line="143" />
-            <source>仅命令行 / 菜单烧录（mcupack_debug --run）生效；F5 调试会话始终停在 main 断点，两者冲突时 F5 会给出明确提示。</source>
-            <translation>Only applies to command-line / menu flashing (mcupack_debug --run); the F5 debug session always halts at the main breakpoint, and F5 reports clearly when the two conflict.</translation>
+            <source>停在 main 断点 / 复位运行仅命令行、菜单烧录（mcupack_debug --run）生效，F5 调试会话始终停在 main 断点；选「仅连接」时 F5 不下载、不复位，直接连到目标当前状态。</source>
+            <translation>"Halt at main" / "Run after reset" only apply to command-line / menu flashing (mcupack_debug --run); the F5 debug session always halts at main. Selecting "Attach only" makes F5 skip download and reset and connect to the target current state.</translation>
         </message>
     </context>
     <context>

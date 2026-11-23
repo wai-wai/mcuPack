@@ -31,6 +31,11 @@ struct McuProjectDebug
     // resetType 只对 J-Link/OpenOCD 生效，pyOCD 无等价（Run 页置灰）。
     bool runAfterFlash = false;
     QString resetType = QStringLiteral("auto");    // auto/hw/sysresetreq/core/vectreset
+    // v2.114（M3 attach）：启动方式三态——空 = 老工程（从 runAfterFlash 推导：
+    // true→run / false→halt）；"halt" = 下载停 main；"run" = 下载并复位运行；
+    // "attach" = 仅连接已运行目标（不烧录/不擦除/不复位，不停 main）。
+    // 保留 runAfterFlash 字段兼容老工程，两者同时存在时以 startMode 为准。
+    QString startMode;
 
     // Run 页写回前先比对：值没变就不落盘（aspect 灌值触发的假变更不写 json）
     bool operator==(const McuProjectDebug &other) const
@@ -40,7 +45,7 @@ struct McuProjectDebug
                && portBase == other.portBase && freezeWatchdog == other.freezeWatchdog
                && flashVerify == other.flashVerify && eraseMode == other.eraseMode
                && timeoutSec == other.timeoutSec && runAfterFlash == other.runAfterFlash
-               && resetType == other.resetType;
+               && resetType == other.resetType && startMode == other.startMode;
     }
     bool operator!=(const McuProjectDebug &other) const { return !(*this == other); }
 };

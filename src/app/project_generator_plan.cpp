@@ -511,6 +511,12 @@ McuProjectDebug metadataDebugFromRequest(const GenerationRequest &req)
     dbgData.timeoutSec = req.debugTimeoutSec;
     dbgData.runAfterFlash = req.runAfterFlash;   // v2.48 M63-①
     dbgData.resetType = req.resetType;           // v2.48 M63-②
+    // v2.114（M3 attach）：req 未显式给 startMode 时从 runAfterFlash 推导老口径
+    // （halt/run），老调用方（向导/CLI）的既有字段值不变。
+    dbgData.startMode = req.startMode.isEmpty()
+                            ? (req.runAfterFlash ? QStringLiteral("run")
+                                                 : QStringLiteral("halt"))
+                            : req.startMode;
     return dbgData;
 }
 

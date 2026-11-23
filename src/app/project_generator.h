@@ -75,6 +75,9 @@ struct GenerationRequest
     // M63-① 下载后复位运行（Keil "Reset and Run" 对标）：true = 烧完复位跑起来，
     // 不停在 main 断点（纯烧录场景）；false = 停 main 断点（调试场景，历史行为）。
     bool runAfterFlash = false;
+    // v2.114（M3 attach）：启动方式三态——空 = 老口径（从 runAfterFlash 推导）；
+    // halt / run / attach。写入 mcu_project.json 的 debug.startMode，RC Run 页消费。
+    QString startMode;
     // M63-② 复位类型细分：auto（默认，不配置）/ hw / sysresetreq / core / vectreset。
     // 只对 J-Link/OpenOCD 生效，pyOCD 无等价（UI 置灰）。
     QString resetType = QStringLiteral("auto");

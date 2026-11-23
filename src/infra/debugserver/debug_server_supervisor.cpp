@@ -71,6 +71,7 @@ QStringList debugResetTypeCommands(DebugBackend backend, const QString &resetTyp
 // v2.68（评审 A3 / P1）：F5 连接后的命令序列。顺序与旧 factory 拼装逐行对齐：
 // 超时/内存映射 → 复位类型 → 全片擦除 → load → 校验 → 复位停住。
 // 返回列表而不是拼好的串，是为了让「哪一项没接线」在测试里一眼看得出来。
+// v2.114（M3 attach）：attachOnly=true 时只出前两条连接前置，不动目标状态。
 int clampRemoteTimeout(int timeoutSec)
 {
     if (timeoutSec <= 0)
@@ -84,6 +85,11 @@ QStringList buildF5ConnectCommands(const F5ConnectOptions &o)
         QStringLiteral("set remotetimeout %1").arg(clampRemoteTimeout(o.timeoutSec)),
         QStringLiteral("set mem inaccessible-by-default off"),
     };
+    // v2.114（M3 attach）：仅连接模式连上已运行目标即可——load/校验/复位都会
+    // 改变目标状态，与"attach 不动目标"的语义冲突，一律不发；擦除/复位类型
+    // 前置也跳过。保留两条连接前置（超时 + 内存映射），真机断点/单步照常。
+    if (o.attachOnly)
+        return cmds;
     for (const QString &pre : debugResetTypeCommands(o.backend, o.resetType))
         cmds << pre;
     if (o.eraseMode.compare(QLatin1String("chip"), Qt::CaseInsensitive) == 0) {

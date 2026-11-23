@@ -364,6 +364,7 @@ private slots:
     void v289ErrorCodesUiOneLiners();            // v2.89：M28 UI 一行式挂码——向导探针/pack 器件/调试页 + OTA 检测槽（errorTag 前缀，tr 字面量不动）
     void v290ErrorCodesDownloadSegment();        // v2.90：M28 三期扩段——E050-E053 下载与资产获取（tool_center/pack_store 六站点挂码）
     void v291ErrorCodesFlashSegment();           // v2.91：M28 四期扩段——E060-E063 烧写与 Flash（mcupack_debug CLI 七站点挂码）
+    void v2114AttachStartModeGuard();            // v2.114：M3 attach 三态——startMode 全链路 + F5 attach 不改目标状态接线
     void c2AutoResumeSettingGuard();             // C2：autoResumeAfterArm 设置页接线（键统一/复选框/实时读）
     void c1InfraStringsI18n();                   // C1：infra 用户可见文案走 Tr::tr（中文 QStringLiteral 清零）
     void c1AppStringsI18n();                     // R-P2：app 层用户可见文案走 Tr::tr（豁免 renderer 落盘内容）
@@ -2775,6 +2776,73 @@ void TestLayering::v291ErrorCodesFlashSegment()
     // E033 复用：server 未就绪（CLI 自有 server 启动路径）
     QVERIFY2(code.contains(QStringLiteral("McuPack::Domain::errorTag(QStringLiteral(\"MCU-E033\"))")),
              "v2.91：CLI server 未就绪须复用 MCU-E033");
+}
+
+
+// v2.114（M3 能力对齐第一步）：attach「仅连接」三态全链路护栏。行为改动用
+// 源码级断言钉住关键接线，防后续误删——比运行时测试更早发现断线。
+void TestLayering::v2114AttachStartModeGuard()
+{
+    const QString repo = repoRoot();
+    const auto readSrc = [&repo](const QString &rel, QString *out) {
+        QFile f(repo + rel);
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
+                 qPrintable(QStringLiteral("读不到 %1").arg(rel)));
+        *out = QString::fromUtf8(f.readAll())
+                   .replace(QLatin1String("\r\n"), QLatin1String("\n"));
+    };
+
+    // 1) 数据层：McuProjectDebug 有 startMode 且 operator== 纳入；JSON 读写双向
+    {
+        QString h; readSrc(QStringLiteral("/src/app/mcu_project_file.h"), &h);
+        QVERIFY2(h.contains(QStringLiteral("QString startMode;")),
+                 "v2.114：McuProjectDebug 须有 startMode 三态字段");
+        QVERIFY2(h.contains(QStringLiteral("startMode == other.startMode")),
+                 "v2.114：operator== 须纳入 startMode（否则改三态不落盘）");
+        QString cpp; readSrc(QStringLiteral("/src/app/mcu_project_file.cpp"), &cpp);
+        QVERIFY2(cpp.contains(QStringLiteral("QStringLiteral(\"startMode\")")),
+                 "v2.114：JSON 读写须含 startMode 键");
+        QVERIFY2(cpp.contains(QStringLiteral("runAfterFlash ? QStringLiteral(\"run\")")),
+                 "v2.114：老工程无 startMode 须从 runAfterFlash 推导 run/halt");
+    }
+    // 2) infra：命令层 attachOnly 分支存在，且截断 load/复位
+    {
+        QString h; readSrc(QStringLiteral("/src/infra/debugserver/debug_server_supervisor.h"), &h);
+        QVERIFY2(h.contains(QStringLiteral("bool attachOnly = false;")),
+                 "v2.114：F5ConnectOptions 须有 attachOnly");
+        QString cpp; readSrc(QStringLiteral("/src/infra/debugserver/debug_server_supervisor.cpp"), &cpp);
+        QVERIFY2(cpp.contains(QStringLiteral("if (o.attachOnly)"))
+                     && cpp.contains(QStringLiteral("return cmds;")),
+                 "v2.114：buildF5ConnectCommands attach 分支须截断状态变更命令");
+    }
+    // 3) RC UI：ComboBox 有第三项 attach，且 apply/sync 双向走 startMode
+    {
+        QString rc; readSrc(QStringLiteral("/src/ide/mcurunconfiguration.cpp"), &rc);
+        QVERIFY2(rc.contains(QStringLiteral("QStringLiteral(\"attach\")")),
+                 "v2.114：Run 页须有 attach 选项 key");
+        QVERIFY2(rc.contains(QStringLiteral("next.startMode = modeKey;")),
+                 "v2.114：sync 须把三态写进 startMode");
+    }
+    // 4) factory：attach 不改目标（无 load/软启动/DWT），breakOnMain 关闭
+    {
+        QString f; readSrc(QStringLiteral("/src/ide/mcurunconfigurationfactory.cpp"), &f);
+        QVERIFY2(f.contains(QStringLiteral("const bool attachOnly =")),
+                 "v2.114：factory 须识别 attach 三态");
+        QVERIFY2(f.contains(QStringLiteral("connectOpts.attachOnly = attachOnly;")),
+                 "v2.114：attach 须传到 infra 命令层");
+        QVERIFY2(f.contains(QStringLiteral("rp.setBreakOnMain(!attachOnly);")),
+                 "v2.114：attach 须关闭 breakOnMain（main 早已越过）");
+        QVERIFY2(f.contains(QStringLiteral("if (!attachOnly)\n        afterConnect += QStringLiteral")),
+                 "v2.114：attach 须跳过 DWT 寄存器初始化（不改目标状态）");
+        QVERIFY2(f.contains(QStringLiteral("if (!attachOnly && request.backend ==")),
+                 "v2.114：attach 须跳过断点看门脚本注入");
+    }
+    // 5) 生成器：startMode 从 request 传到 debug 元数据
+    {
+        QString gen; readSrc(QStringLiteral("/src/app/project_generator_plan.cpp"), &gen);
+        QVERIFY2(gen.contains(QStringLiteral("dbgData.startMode =")),
+                 "v2.114：生成器须把 startMode 写进 mcu_project.json");
+    }
 }
 
 // C2（2026-11-20）：autoResumeAfterArm 接入 SettingsStore 调试组 + 设置页。

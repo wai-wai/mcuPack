@@ -388,13 +388,18 @@ QtTaskTree::Group mcuDebugRecipe(ProjectExplorer::RunControl *rc)
 
     // v2.68（评审 A3 / P1）：F5 是调试会话，必然停在 main 断点；旧实现静默忽略工程里
     // 的「下载后 = 复位运行（纯烧录）」，用户以为在烧录、实际进了调试（设置项说谎）。
-    // 真接线要动 gdb 的 breakOnMain / resume 语义，而三后端在断连时是否真 resume 还没
-    // 真机验收（与 §6.6.13 的 A2 留项同源）。本版先让冲突显性化，不留"点了没用"。
-    if (data.debug.runAfterFlash)
+    // v2.114（M3 attach）：新增「仅连接」第三态——此时不下载、不停 main，直接连到
+    // 目标当前状态，是合法的 F5 会话，不再被下面的冲突检查挡住。
+    const bool attachOnly = data.debug.startMode == QLatin1String("attach");
+    const bool runMode = attachOnly ? false
+                         : data.debug.startMode.isEmpty()
+                             ? data.debug.runAfterFlash
+                             : data.debug.startMode == QLatin1String("run");
+    if (runMode)
         return rc->errorTask(McuPack::Tr::tr(
             "调试：工程里「下载后」选的是「复位运行（纯烧录）」，与 F5 调试会话冲突。"
-            "请在 Run 页改回「停在 main 断点（调试）」；纯烧录请用工具菜单或 "
-            "mcupack_debug --run 命令行。"));
+            "请在 Run 页改回「停在 main 断点（调试）」或「仅连接」；"
+            "纯烧录请用工具菜单或 mcupack_debug --run 命令行。"));
 
     // 产物路径与 debugCommandLine() 同一套口径：BuildTargetInfo 优先，退化按名字找。
     // 退化名：boot/app_b 直接用 buildKey（=产物基名）；主应用 buildKey=app_a
@@ -535,35 +540,42 @@ QtTaskTree::Group mcuDebugRecipe(ProjectExplorer::RunControl *rc)
     connectOpts.eraseMode = data.debug.eraseMode;
     connectOpts.deviceName = data.deviceName;
     connectOpts.flashVerify = data.debug.flashVerify;
+    connectOpts.attachOnly = attachOnly;   // v2.114 M3：仅连接时不发 load/复位/擦除
     QString afterConnect =
         Infra::buildF5ConnectCommands(connectOpts).join(QLatin1Char('\n'));
     // v2.59：分区工程调试 app 镜像 → 复位停住后软启动进 app（SP/PC 拨向量表），
     // 绕开板上 boot 的旧参数表；ld 按 RC 调试目标选（boot 不软启动），见
-    // softStartCommands 注释
-    const QString projectDirForSoftStart =
-        rc->target() && rc->target()->project()
-            ? rc->target()->project()->projectDirectory().toFSPathString()
-            : QString();
-    const QString softStart = softStartCommands(projectDirForSoftStart, mcuRc->buildKey());
+    // softStartCommands 注释。v2.114：attach 不改目标状态，软启动跳过。
+    const QString softStart = attachOnly
+                                  ? QString()
+                                  : softStartCommands(
+                                        rc->target() && rc->target()->project()
+                                            ? rc->target()->project()->projectDirectory().toFSPathString()
+                                            : QString(),
+                                        mcuRc->buildKey());
     // 诊断一行：postMessage 必须等 RunControl 起来才有听众——创建期发的整行
     // 会被丢弃（真机实测输出窗看不到），延迟 3 秒等会话起完再发；会话中途
     // 结束时 rc 已析构，singleShot 以 rc 为接收者自动失效。
     const QString diagLine =
         McuPack::Tr::tr("调试目标 buildKey=%1，镜像=%2，软启动=%3")
             .arg(bk.isEmpty() ? Tr::tr("<空>") : bk, loc.path,
-                 softStart.isEmpty() ? McuPack::Tr::tr("不注入（复位直达）")
-                                     : McuPack::Tr::tr("注入 SP/PC"));
+                 attachOnly ? McuPack::Tr::tr("跳过（仅连接）")
+                 : softStart.isEmpty() ? McuPack::Tr::tr("不注入（复位直达）")
+                                       : McuPack::Tr::tr("注入 SP/PC"));
     QTimer::singleShot(3000, rc, [rc, diagLine] { rc->postMessage(diagLine, Utils::LogMessageFormat); });
     if (!softStart.isEmpty())
         afterConnect += QLatin1Char('\n') + softStart;
-    afterConnect += QStringLiteral("\nset {unsigned int}0xE000EDFC = 0x01000000"
-                         "\nset {unsigned int}0xE0001004 = 0"
-                         "\nset {unsigned int}0xE0001000 = 1");
+    // v2.114：attach 目标已在运行，DWT 计数器初始化（写 0xE000EDFC/1004/1000）
+    // 会改动目标状态，与"仅连接"语义冲突——跳过。
+    if (!attachOnly)
+        afterConnect += QStringLiteral("\nset {unsigned int}0xE000EDFC = 0x01000000"
+                             "\nset {unsigned int}0xE0001004 = 0"
+                             "\nset {unsigned int}0xE0001000 = 1");
     // pyOCD 运行中下断点不生效的修复：给 gdb 注入看门脚本（commandsAfterConnect
     // 按 \n 逐行执行，Python 必须单行）。只对 pyOCD 注入——J-Link/OpenOCD 在
     // RSP 层直接写 FPB 比较器，运行中 Z1 立即生效。脚本落盘失败只发提示，
     // 不挡调试主线（行为退化为修复前的 pyOCD：断点等下次暂停才生效）。
-    if (request.backend == Infra::DebugBackend::PyOcd) {
+    if (!attachOnly && request.backend == Infra::DebugBackend::PyOcd) {
         const QString projectDir =
             rc->target() && rc->target()->project()
                 ? rc->target()->project()->projectDirectory().toFSPathString()
@@ -583,12 +595,18 @@ QtTaskTree::Group mcuDebugRecipe(ProjectExplorer::RunControl *rc)
         }
     }
     rp.setCommandsAfterConnect(afterConnect);
-    rc->postMessage(McuPack::Tr::tr("运行时间测量已开启：观察窗口加 *(unsigned int*)0xE0001004，"
-                                    "两次停点差值 ÷ SystemCoreClock = 秒"),
-                    Utils::LogMessageFormat);
+    if (attachOnly)
+        rc->postMessage(McuPack::Tr::tr("仅连接模式：不下载、不复位；gdb 连到目标当前状态，"
+                                        "可直接看寄存器/手动暂停下断点"),
+                        Utils::LogMessageFormat);
+    else
+        rc->postMessage(McuPack::Tr::tr("运行时间测量已开启：观察窗口加 *(unsigned int*)0xE0001004，"
+                                        "两次停点差值 ÷ SystemCoreClock = 秒"),
+                        Utils::LogMessageFormat);
     rp.setUseExtendedRemote(true);
     rp.setUseContinueInsteadOfRun(true);
-    rp.setBreakOnMain(true);
+    // v2.114：attach 连已运行目标，"停在 main"没有意义（main 早已越过）——关闭
+    rp.setBreakOnMain(!attachOnly);
     // 全速运行后「暂停」能停的关键：QtC 的 interruptInferior 只在 target-async
     // 打开时走 -exec-interrupt（gdb 向 gdbserver 发 \x03，JLink/pyOCD 都会停住
     // 目标）；否则 Windows 上改走按 PID 发信号，远程会话 inferiorPid 为 0，

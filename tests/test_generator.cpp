@@ -495,6 +495,8 @@ void GeneratorTests::m64TargetOptions()
     const QJsonObject dbg = doc.object().value(QStringLiteral("debug")).toObject();
     QCOMPARE(dbg.value(QStringLiteral("runAfterFlash")).toBool(), true);
     QCOMPARE(dbg.value(QStringLiteral("resetType")).toString(), QStringLiteral("hw"));
+    // v2.114（M3）：老调用方只设 runAfterFlash=true → 推导 startMode=run
+    QCOMPARE(dbg.value(QStringLiteral("startMode")).toString(), QStringLiteral("run"));
     const QJsonObject link = doc.object().value(QStringLiteral("link")).toObject();
     QCOMPARE(link.value(QStringLiteral("ramSizeOverride")).toInt(), 0);   // 忽略后落 0
     QCOMPARE(link.value(QStringLiteral("useRam2")).toBool(), false);
@@ -1658,6 +1660,7 @@ void GeneratorTests::updateDebugRewritesOnlyDebugSection()
     next.flashVerify = true;
     next.portBase = 5555;
     next.timeoutSec = 99;
+    next.startMode = QStringLiteral("attach");   // v2.114 M3：仅连接三态
     QString err;
     QVERIFY2(App::McuProject::updateDebug(jsonPath, next, &err), qPrintable(err));
 
@@ -1671,6 +1674,21 @@ void GeneratorTests::updateDebugRewritesOnlyDebugSection()
     QVERIFY(after.debug.flashVerify);
     QCOMPARE(after.debug.portBase, 5555);
     QCOMPARE(after.debug.timeoutSec, 99);
+    // v2.114（M3 attach）：startMode 三态闭环；attach 时旧字段 runAfterFlash
+    // 归一为 false，避免只读旧字段的工具误判成"下载并运行"
+    QCOMPARE(after.debug.startMode, QStringLiteral("attach"));
+    const QJsonObject afterDbg =
+        QJsonDocument::fromJson(readFile(jsonPath).toUtf8()).object().value(QStringLiteral("debug")).toObject();
+    QVERIFY(!afterDbg.value(QStringLiteral("runAfterFlash")).toBool());
+    // 老工程（无 startMode 键，runAfterFlash=true）→ 推导 startMode=run
+    QJsonObject legacy = QJsonDocument::fromJson(readFile(jsonPath).toUtf8()).object();
+    QJsonObject legacyDbg = legacy.value(QStringLiteral("debug")).toObject();
+    legacyDbg.remove(QStringLiteral("startMode"));
+    legacyDbg[QStringLiteral("runAfterFlash")] = true;
+    legacy[QStringLiteral("debug")] = legacyDbg;
+    const App::McuProject fromLegacy = App::McuProject::parse(QJsonDocument(legacy).toJson());
+    QVERIFY2(fromLegacy.valid, qPrintable(fromLegacy.error));
+    QCOMPARE(fromLegacy.debug.startMode, QStringLiteral("run"));
     // 其余段原样保留
     QCOMPARE(after.projectName, before.projectName);
     QCOMPARE(after.deviceName, before.deviceName);

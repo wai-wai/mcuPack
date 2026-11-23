@@ -189,6 +189,13 @@ McuProject McuProject::parse(const QByteArray &json)
         p.debug.timeoutSec = dbg.value(QStringLiteral("timeoutSec")).toInt(p.debug.timeoutSec);
         p.debug.runAfterFlash = dbg.value(QStringLiteral("runAfterFlash")).toBool(false);
         p.debug.resetType = dbg.value(QStringLiteral("resetType")).toString(p.debug.resetType);
+        // v2.114（M3 attach）：读新键 startMode；老工程没这个键时从 runAfterFlash
+        // 推导（true→run / false→halt），确保老工程行为逐字节不变。
+        const QString mode = dbg.value(QStringLiteral("startMode")).toString();
+        p.debug.startMode = mode.isEmpty()
+                                ? (p.debug.runAfterFlash ? QStringLiteral("run")
+                                                         : QStringLiteral("halt"))
+                                : mode;
     }
 
     p.valid = true;
@@ -209,8 +216,15 @@ QJsonObject debugSectionToJson(const McuProjectDebug &debug)
     dbg[QStringLiteral("flashVerify")] = debug.flashVerify;
     dbg[QStringLiteral("eraseMode")] = debug.eraseMode;
     dbg[QStringLiteral("timeoutSec")] = debug.timeoutSec;
-    dbg[QStringLiteral("runAfterFlash")] = debug.runAfterFlash;
+    // v2.114（M3 attach）：新键 startMode 是三态真相；runAfterFlash 仍写以兼容
+    // 只读旧字段的工具。startMode 显式给出时旧字段跟随归一（attach/halt→false、
+    // run→true），避免两处打架；startMode 空（老工程原样回写）时保留原值。
+    const bool runCompat = debug.startMode.isEmpty()
+                               ? debug.runAfterFlash
+                               : debug.startMode == QStringLiteral("run");
+    dbg[QStringLiteral("runAfterFlash")] = runCompat;
     dbg[QStringLiteral("resetType")] = debug.resetType;
+    dbg[QStringLiteral("startMode")] = debug.startMode;
     return dbg;
 }
 

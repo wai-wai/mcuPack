@@ -797,6 +797,29 @@ void TestDebugServer::f5ConnectCommandsHonourProjectSettings()
     upper.eraseMode = QStringLiteral("CHIP");
     upper.backend = DebugBackend::JLink;
     QVERIFY(buildF5ConnectCommands(upper).contains(QStringLiteral("monitor flash erase")));
+
+    // v2.114（M3 attach）：仅连接模式只发两条连接前置——load/校验/复位/
+    // 擦除一律不发（这些命令会改变目标状态，与 attach 语义冲突）。
+    // 用"所有会改状态的开关都打开"的配置测，证明 attach 分支无条件截断。
+    F5ConnectOptions att;
+    att.attachOnly = true;
+    att.backend = DebugBackend::JLink;
+    att.resetType = QStringLiteral("hw");
+    att.eraseMode = QStringLiteral("chip");
+    att.deviceName = QStringLiteral("STM32F103ZE");
+    att.flashVerify = true;
+    const QStringList attCmds = buildF5ConnectCommands(att);
+    QCOMPARE(attCmds, QStringList({QStringLiteral("set remotetimeout 30"),
+                                   QStringLiteral("set mem inaccessible-by-default off")}));
+    QVERIFY(!attCmds.contains(QStringLiteral("load")));
+    QVERIFY(!attCmds.contains(QStringLiteral("compare-sections")));
+    QVERIFY(!attCmds.contains(QStringLiteral("monitor RSetType 2")));
+    QVERIFY(!attCmds.contains(QStringLiteral("monitor flash erase")));
+    // attach 仍尊重超时设置（只截状态变更命令，不截连接前置）
+    att.timeoutSec = 90;
+    QCOMPARE(buildF5ConnectCommands(att).first(), QStringLiteral("set remotetimeout 90"));
+    // 默认 false 时基线逐字节不变（真机验证过的时序不能悄悄变）
+    QCOMPARE(buildF5ConnectCommands(F5ConnectOptions{}).join(QLatin1Char('\n')), baseline);
 }
 
 // v2.69（评审 A4 / P1）：PYTHONIOENCODING 已钉 utf-8，旧实现却按本地代码页解码；

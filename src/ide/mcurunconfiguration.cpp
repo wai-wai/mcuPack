@@ -138,11 +138,15 @@ void McuRunConfiguration::registerDebugAspects()
     m_runAfterFlash->setDisplayStyle(Utils::SelectionAspect::DisplayStyle::ComboBox);
     m_runAfterFlash->addOption({tr("停在 main 断点（调试）"), {}, QStringLiteral("halt")});
     m_runAfterFlash->addOption({tr("复位运行（纯烧录）"), {}, QStringLiteral("run")});
-    // v2.68（评审 A3）：该开关只对 CLI / 菜单烧录生效，F5 调试会话始终停在 main。
-    // 以前没写清，用户改了它按 F5 却看不出区别——现在把适用范围钉在控件上。
+    // v2.114（M3 attach）：第三态——仅连接已运行目标，不下载不复位不停 main。
+    // F5 / CLI 都认这一态（CLI 侧对应 --no-load + 无 monitor reset）。
+    m_runAfterFlash->addOption({tr("仅连接（不烧录）"), {}, QStringLiteral("attach")});
+    // v2.68（评审 A3）：halt/run 只对 CLI / 菜单烧录生效，F5 调试会话始终停在 main。
+    // v2.114：attach 是唯一在 F5 也生效的选项（连上即调试，不改目标状态）。
     m_runAfterFlash->setToolTip(tr(
-        "仅命令行 / 菜单烧录（mcupack_debug --run）生效；F5 调试会话始终停在 main 断点，"
-        "两者冲突时 F5 会给出明确提示。"));
+        "停在 main 断点 / 复位运行仅命令行、菜单烧录（mcupack_debug --run）生效，"
+        "F5 调试会话始终停在 main 断点；选「仅连接」时 F5 不下载、不复位，"
+        "直接连到目标当前状态。"));
 
     // M63-②：复位类型细分。pyOCD 无等价——后端切到 pyocd 时置灰（见 connect 链）
     m_resetType = new Utils::SelectionAspect(this);
@@ -191,10 +195,13 @@ void McuRunConfiguration::applyDebugToAspects() const
     if (!eraseName.isEmpty())
         m_eraseMode->setStringValue(eraseName);
     m_flashVerify->setValue(m_data.debug.flashVerify);
-    // v2.48 M63-①②
-    const QString runName = displayNameForItemKey(
-        m_runAfterFlash, m_data.debug.runAfterFlash ? QStringLiteral("run")
-                                                    : QStringLiteral("halt"));
+    // v2.48 M63-①② / v2.114 M3：startMode 三态；空值（老工程在 parse 时
+    // 已从 runAfterFlash 推导，这里再兜一层防御）退回 halt/run。
+    const QString modeKey = m_data.debug.startMode.isEmpty()
+                                ? (m_data.debug.runAfterFlash ? QStringLiteral("run")
+                                                              : QStringLiteral("halt"))
+                                : m_data.debug.startMode;
+    const QString runName = displayNameForItemKey(m_runAfterFlash, modeKey);
     if (!runName.isEmpty())
         m_runAfterFlash->setStringValue(runName);
     const QString resetName = displayNameForItemKey(m_resetType, m_data.debug.resetType);
@@ -214,7 +221,11 @@ void McuRunConfiguration::syncDebugFromAspects()
     next.connectMode = itemKeyOfCurrent(m_connectMode);
     next.eraseMode = itemKeyOfCurrent(m_eraseMode);
     next.flashVerify = m_flashVerify->value();
-    next.runAfterFlash = itemKeyOfCurrent(m_runAfterFlash) == QLatin1String("run");
+    // v2.114 M3：三态真相落 startMode；runAfterFlash 保持兼容（attach→false），
+    // 与 debugSectionToJson 的归一口径一致。
+    const QString modeKey = itemKeyOfCurrent(m_runAfterFlash);
+    next.startMode = modeKey;
+    next.runAfterFlash = modeKey == QLatin1String("run");
     next.resetType = itemKeyOfCurrent(m_resetType);
     if (next == m_data.debug)
         return; // 灌值触发的假变更不落盘

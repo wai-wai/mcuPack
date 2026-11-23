@@ -196,6 +196,10 @@ struct F5ConnectOptions
     QString eraseMode = QStringLiteral("sector");
     QString deviceName;
     bool flashVerify = true;
+    // v2.114（M3 attach）：true = 仅连接已运行目标，不烧录/不擦除/不复位。
+    // 命令序列只保留连接前置（remotetimeout + mem inaccessible），由调用方
+    // 另行决定 breakOnMain 与软启动是否跳过。默认 false = 历史烧录调试行为。
+    bool attachOnly = false;
 };
 
 // gdb 的 `set remotetimeout` 单位是秒：0 / 负数会让每条 RSP 包立刻超时，
