@@ -35,6 +35,7 @@
 //         4 没命中断点；5 参数错误
 
 #include "error_codes.h"
+#include "debug_probe_internal.h"
 #include "debugserver/debug_server_supervisor.h"
 #include "probe/probe_detector.h"
 
@@ -54,12 +55,6 @@
 using namespace McuPack::Infra;
 
 namespace {
-
-QTextStream &out()
-{
-    static QTextStream s(stdout);
-    return s;
-}
 
 QStringList splitBySemicolon(const QString &s)
 {
@@ -85,20 +80,6 @@ bool portAcceptsConnections(int port, int waitMs)
         QThread::msleep(150);
     }
     return false;
-}
-
-void usage()
-{
-    out() << "mcupack_debug --elf <elf> --gdb <gdb> --target <device>\n"
-          << "  [--backend pyocd|jlink|openocd] [--probe-kind cmsis-dap|stlink|jlink]\n"
-          << "  [--pack <pack>] [--port 3333] [--uid <sn>]\n"
-          << "  [--server <exe> --server-args \"a;b;c\"] [--no-monitor] [--no-load]\n"
-          << "  [--verify] [--erase sector|chip] [--run] [--reset-type auto|hw|sysresetreq|core|vectreset]\n"
-          << "  [--timeout 30] [--dry-run]\n"
-          << "OTA（v2.56，与主流程互斥）：\n"
-          << "  --flash-image <bin> --address 0xADDR      探针直写指定地址并 verify\n"
-          << "  --read-memory 0xADDR --length N --out F   server+gdb 读一段内存\n"
-          << Qt::endl;
 }
 
 // "0x08040000" / "08040000" → 地址；认不出返回 false
@@ -245,137 +226,6 @@ int runFlashImageMode(DebugBackend backend, const QString &targetName, const QSt
 //（OTA 烧镜像分诊）/ buildServerPlan（server 计划构建）/ waitServerReady（等就绪，
 // 原 lambda 提升）/ runReadMemoryFlow（读内存流）/ prepareGdbOptions（gdb 选项 +
 // 全芯片擦除）/ runGdbFlashSession（gdb 会话与判据）。正文逐字保持原实现。
-
-struct ProbeOptions
-{
-    QString elfPath;
-    QString gdbPath;
-    QString targetName;
-    QString packPath;
-    QString serverExe;
-    QString serverArgs;
-    QString backendName = QStringLiteral("pyocd");
-    QString probeKind;
-    QString uidOption;
-    int port = 3333;
-    int timeoutSec = 30;
-    int warmupMs = 800;
-    bool noMonitor = false;
-    bool noLoad = false;
-    bool verify = false;
-    bool eraseChip = false;
-    bool runAfterFlash = false;            // v2.48 M63-①
-    QString resetType = QStringLiteral("auto");   // v2.48 M63-②
-    bool dryRun = false;
-    // v2.56 M70-③：OTA 两个独立模式（与主流程互斥）
-    QString flashImage;
-    QString flashAddressText;
-    QString readMemoryText;
-    QString readOut;
-    int readLength = 0;
-};
-
-static int parseArguments(const QStringList &args, ProbeOptions *o)
-{
-    QString& elfPath = o->elfPath;
-    QString& gdbPath = o->gdbPath;
-    QString& targetName = o->targetName;
-    QString& packPath = o->packPath;
-    QString& serverExe = o->serverExe;
-    QString& serverArgs = o->serverArgs;
-    QString& backendName = o->backendName;
-    QString& probeKind = o->probeKind;
-    QString& uidOption = o->uidOption;
-    int& port = o->port;
-    int& timeoutSec = o->timeoutSec;
-    int& warmupMs = o->warmupMs;
-    bool& noMonitor = o->noMonitor;
-    bool& noLoad = o->noLoad;
-    bool& verify = o->verify;
-    bool& eraseChip = o->eraseChip;
-    bool& runAfterFlash = o->runAfterFlash;
-    QString& resetType = o->resetType;
-    bool& dryRun = o->dryRun;
-    QString& flashImage = o->flashImage;
-    QString& flashAddressText = o->flashAddressText;
-    QString& readMemoryText = o->readMemoryText;
-    QString& readOut = o->readOut;
-    int& readLength = o->readLength;
-
-    for (int i = 0; i < args.size(); ++i) {
-        const QString &a = args.at(i);
-        const auto next = [&]() -> QString { return (i + 1 < args.size()) ? args.at(++i) : QString(); };
-        if (a == QLatin1String("--elf")) {
-            elfPath = next();
-        } else if (a == QLatin1String("--gdb")) {
-            gdbPath = next();
-        } else if (a == QLatin1String("--target")) {
-            targetName = next();
-        } else if (a == QLatin1String("--pack")) {
-            packPath = next();
-        } else if (a == QLatin1String("--backend")) {
-            backendName = next();
-        } else if (a == QLatin1String("--probe-kind")) {
-            probeKind = next();   // OpenOCD 的 interface 选型：cmsis-dap / stlink / jlink
-        } else if (a == QLatin1String("--uid")) {
-            uidOption = next();   // D30：多探针钉死哪一块；pyOCD 空着会自动扫
-        } else if (a == QLatin1String("--port")) {
-            port = next().toInt();
-        } else if (a == QLatin1String("--timeout")) {
-            timeoutSec = next().toInt();
-        } else if (a == QLatin1String("--warmup")) {
-            warmupMs = next().toInt();
-        } else if (a == QLatin1String("--server")) {
-            serverExe = next();
-        } else if (a == QLatin1String("--server-args")) {
-            serverArgs = next();
-        } else if (a == QLatin1String("--no-monitor")) {
-            noMonitor = true;
-        } else if (a == QLatin1String("--no-load")) {
-            noLoad = true;
-        } else if (a == QLatin1String("--verify")) {
-            verify = true;
-        } else if (a == QLatin1String("--run")) {
-            // v2.48 M63-①：烧完复位运行（Keil "Reset and Run" 对标），不停 main 断点
-            runAfterFlash = true;
-        } else if (a == QLatin1String("--reset-type")) {
-            // v2.48 M63-②：auto/hw/sysresetreq/core/vectreset（pyOCD 无等价，忽略并提示）
-            resetType = next();
-        } else if (a == QLatin1String("--erase")) {
-            const QString mode = next();
-            if (mode.compare(QLatin1String("chip"), Qt::CaseInsensitive) == 0)
-                eraseChip = true;
-            else if (mode.compare(QLatin1String("sector"), Qt::CaseInsensitive) == 0)
-                eraseChip = false;
-            else {
-                out() << "--erase 只认 sector / chip：" << mode << Qt::endl;
-                return 5;
-            }
-        } else if (a == QLatin1String("--dry-run")) {
-            dryRun = true;
-        } else if (a == QLatin1String("--flash-image")) {
-            flashImage = next();
-        } else if (a == QLatin1String("--address")) {
-            flashAddressText = next();
-        } else if (a == QLatin1String("--read-memory")) {
-            readMemoryText = next();
-        } else if (a == QLatin1String("--length")) {
-            readLength = next().toInt();
-        } else if (a == QLatin1String("--out")) {
-            readOut = next();
-        } else if (a == QLatin1String("--help") || a == QLatin1String("-h")) {
-            usage();
-            return 0;
-        } else {
-            out() << "未知参数：" << a << Qt::endl;
-            usage();
-            return 5;
-        }
-    }
-
-    return 0;
-}
-
 
 static int runFlashImageEntry(const ProbeOptions &o, DebugBackend backend)
 {
@@ -770,6 +620,27 @@ static int runGdbFlashSession(DebugServerSupervisor &sup, const ProbeOptions &o,
 }
 
 } // namespace
+
+// v2.113：out()/usage() 提到全局供 args TU 共用（函数体逐字）
+QTextStream &out()
+{
+    static QTextStream s(stdout);
+    return s;
+}
+
+void usage()
+{
+    out() << "mcupack_debug --elf <elf> --gdb <gdb> --target <device>\n"
+          << "  [--backend pyocd|jlink|openocd] [--probe-kind cmsis-dap|stlink|jlink]\n"
+          << "  [--pack <pack>] [--port 3333] [--uid <sn>]\n"
+          << "  [--server <exe> --server-args \"a;b;c\"] [--no-monitor] [--no-load]\n"
+          << "  [--verify] [--erase sector|chip] [--run] [--reset-type auto|hw|sysresetreq|core|vectreset]\n"
+          << "  [--timeout 30] [--dry-run]\n"
+          << "OTA（v2.56，与主流程互斥）：\n"
+          << "  --flash-image <bin> --address 0xADDR      探针直写指定地址并 verify\n"
+          << "  --read-memory 0xADDR --length N --out F   server+gdb 读一段内存\n"
+          << Qt::endl;
+}
 
 int main(int argc, char **argv)
 {

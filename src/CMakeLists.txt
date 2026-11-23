@@ -401,7 +401,11 @@ target_link_libraries(mcupack_packs PRIVATE mcupack_app)
 
 # 调试链路 CLI（P0-3 第二片 b）：起 GDB server → gdb attach → break main。
 # Run 配置的 runnable() 就指这里，所以"F5 能跑"不依赖任何 IDE 内部类。
-add_executable(mcupack_debug tools/debug_probe/main.cpp)
+add_executable(mcupack_debug
+  tools/debug_probe/main.cpp
+  tools/debug_probe/debug_probe_args.cpp
+  tools/debug_probe/debug_probe_internal.h
+)
 target_link_libraries(mcupack_debug PRIVATE mcupack_infra)
 
 # 注意：外部构建必须写 QtCreator:: 前缀。
