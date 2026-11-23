@@ -153,6 +153,7 @@ target_link_libraries(mcupack_infra PUBLIC mcupack_domain Qt6::Core Qt6::Network
 add_library(mcupack_app STATIC
   app/template_catalog.h
   app/template_catalog.cpp
+  app/template_catalog_peripherals.cpp   # v2.111：275 行外设目录拆独立 TU（原 cpp 降到 565 行出基线）
   app/device_resolver.h
   app/device_resolver.cpp
   app/project_generator.h

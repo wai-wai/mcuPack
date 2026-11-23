@@ -65,6 +65,11 @@ struct FamilyTraits
 // 这里只为能推出路径的名字服务）。
 FamilyTraits familyTraitsFor(const QString &deviceName);
 
+// 家族 key → 代表器件名，再走 familyTraitsFor（v2.109 起三处共用唯一映射表：
+// peripheralCatalog / all / resolveCubeDirs）。v2.111 外设目录拆到独立 TU 后
+// 也要用它，故从匿名 namespace 提升到这里共享——加家族只改表里一行。
+FamilyTraits traitsForFamilyKey(const QString &familyKey);
+
 struct TemplateSpec
 {
     TemplateKind kind = TemplateKind::Reg;

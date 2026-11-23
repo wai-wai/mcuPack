@@ -4,13 +4,12 @@
         "src/app/project_generator.cpp": "存量（约 1600 行）：M2 render 拆分后仍是生成主流程所在，待按分相函数拆文件",
         "src/ui/wizard/partition_page.cpp": "存量（约 1204 行）：A11 缝隙几何在此",
         "src/infra/debugserver/debug_server_supervisor.cpp": "存量（约 1045 行）",
-        "src/app/template_catalog.cpp": "存量（约 885 行）",
         "src/tools/debug_probe/main.cpp": "存量（约 864 行）：v2.106 拆掉 492 行 main 后因搬迁包装涨过 800，待 M2 按流程拆文件"
     },
     "functions": {
         "src/app/use_cases/adjust_partitions.cpp::computeAdjustPartitionsFiles": "存量（327 行）",
         "src/ide/mcurunconfigurationfactory.cpp::mcuDebugRecipe": "存量（322 行）",
-        "src/app/template_catalog.cpp::peripheralCatalog": "存量（275 行）",
+        "src/app/template_catalog_peripherals.cpp::peripheralCatalog": "存量（275 行）：v2.111 拆文件搬迁暴露（函数体零改动）",
         "src/tools/gen_probe/main.cpp::main": "存量（242 行）",
         "src/app/use_cases/build_upgrade_artifacts.cpp::buildUpgradeArtifacts": "存量（230 行）",
         "src/app/environment_check.cpp::run": "存量（224 行）",

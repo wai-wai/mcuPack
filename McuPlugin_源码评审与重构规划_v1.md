@@ -959,7 +959,7 @@ docs/adr/ docs/plan/ docs/guides # 文档拆分（M4）
 |---|---|---|
 | M0 护栏先行 | 基本完成（除 CI） | 2026-11-21 v2.103/v2.104：函数长度（≤120 行）/文件长度（≤800 行）护栏 + 语义断言占比检查（告警级）落地，`layering_baseline.json` 双向白名单只许减不许增；剩余：clang-tidy/CI（D79-81，待用户定盘）、`ctest -R layering` 进 pre-commit（可选） |
 | M1 P0/P1 真 Bug | 进行中 | A1 / A4 / A19 / A20 关闭；A2 / A3 / A5 / A7 / A18 部分处置（A5 的"冻结 GUI"前提经回查已不成立）；唯一堵点「三后端断连是否 resume」的真机验收手册已落主规划 §6.6.16.2；A8~A13 大部分仍在 |
-| M2 拆上帝 | 进行中 | 2026-11-21 v2.105：`ProjectGenerator::render` 1081 行 → RenderCtx + 22 分相函数逐字搬迁（脚本手术），render() 仅 33 行编排；护栏抓到 buildMetadata/emitProjectFiles 超限再各拆一刀；DeviceIndex 悬垂修入 ctx。v2.106：`debug_probe/main` 492 行 → ProbeOptions + 7 分相函数（含 buildServerPlan 退出码/出参改形保住 return 2 语义），main 仅 ~90 行；文件因包装涨到 864 行过 800 进 files 基线待拆。v2.107：`project_renderer.cpp` 2461 行按产物拆四（骨架 477 / mains 668 / partitions 689 / cmake 706，全 <800 出基线）；test_layering 断言随内容搬家 + i18n 白名单改前缀；5 个存量函数因扫描口径变化暴露进函数基线。v2.110（2026-11-23）：`PeripheralsPanel` 1015 行拆三——`peripherals_registry.h`（role 常量 + fieldBitRangeText/updateFieldChildren inline 共享）、`peripherals_viewer.h/.cpp`（PeriphViewer 类 + mirrorArrayChildItem，Q_OBJECT 移到 .h 由 AUTOMOC 生成 moc）、`peripherals_window_log.cpp`（窗口日志，D9 断言随之搬家）；主文件 773 行出 files 基线，逐字搬迁零行为改动，7 处 tr 调用与 Q_OBJECT context 不变、i18n 零改。待拆：`TemplateCatalog`（885）/ `project_generator.cpp`（1600）/ `debug_probe/main`（864） |
+| M2 拆上帝 | 进行中 | 2026-11-21 v2.105：`ProjectGenerator::render` 1081 行 → RenderCtx + 22 分相函数逐字搬迁（脚本手术），render() 仅 33 行编排；护栏抓到 buildMetadata/emitProjectFiles 超限再各拆一刀；DeviceIndex 悬垂修入 ctx。v2.106：`debug_probe/main` 492 行 → ProbeOptions + 7 分相函数（含 buildServerPlan 退出码/出参改形保住 return 2 语义），main 仅 ~90 行；文件因包装涨到 864 行过 800 进 files 基线待拆。v2.107：`project_renderer.cpp` 2461 行按产物拆四（骨架 477 / mains 668 / partitions 689 / cmake 706，全 <800 出基线）；test_layering 断言随内容搬家 + i18n 白名单改前缀；5 个存量函数因扫描口径变化暴露进函数基线。v2.110（2026-11-23）：`PeripheralsPanel` 1015 行拆三——`peripherals_registry.h`（role 常量 + fieldBitRangeText/updateFieldChildren inline 共享）、`peripherals_viewer.h/.cpp`（PeriphViewer 类 + mirrorArrayChildItem，Q_OBJECT 移到 .h 由 AUTOMOC 生成 moc）、`peripherals_window_log.cpp`（窗口日志，D9 断言随之搬家）；主文件 773 行出 files 基线，逐字搬迁零行为改动，7 处 tr 调用与 Q_OBJECT context 不变、i18n 零改。v2.111（2026-11-23）：`TemplateCatalog` 833 行只把 `peripheralCatalog`（275 行纯数据 + 14 处 Tr::tr）逐字搬进 `template_catalog_peripherals.cpp`，主文件 565 行出 files 基线；`traitsForFamilyKey` 从匿名 namespace 提升为 .h 声明供新 TU 调用（v2.109 三处共用映射表不复制）；13 处家族断言锚点全留主文件故测试零改，函数基线 key 随文件搬家。待拆：`project_generator.cpp`（1600）/ `debug_probe/main`（864） |
 | M3 能力对齐 | 未启动 | attach-without-flash、适配器速率、live watch 最小版均未做 |
 | M4 项目管理产品化 | 未启动 | 再生成 / schemaVersion 迁移 / 板级预设 / release-size 变体均未做 |
 
@@ -1027,4 +1027,21 @@ docs/adr/ docs/plan/ docs/guides # 文档拆分（M4）
 
 **踩坑**：`Debugger::LocalsINameRole` 不在 `debuggerprotocol.h` 单头里——viewer.cpp 首版只 include 它就 C2039；补齐主文件同款 debugger 头集合（engine/internalconstants/protocol/watchhandler）才过。教训：拆 TU 时 include 集合要整体复制，不能只带最像的那个头。
 **验证**：主文件 1015 → 773 行（<800，files 基线条目删除）；7 处 tr 调用逐字一致（差分只是 Q_OBJECT 注释里的 `tr()` 字样），Q_OBJECT context 不变 → i18n 零改；ctest 25/25、Ninja 全量过。逐字核对方式：搬走段的 tr 字面量逐行 diff 备份。
-**版本锚点**：提交版号 **v2.110**。M2 待拆余量：`TemplateCatalog`（885）/ `project_generator.cpp`（1600）/ `debug_probe/main`（864）。
+**版本锚点**：提交版号 **v2.110**。M2 待拆余量：`project_generator.cpp`（1600）/ `debug_probe/main`（864）（v2.111 已拆 TemplateCatalog，见下）。
+
+### M2 第六刀处置（v2.111，2026-11-23，TemplateCatalog 外设目录拆 TU）
+
+接着 v2.110 的顺序推进 M2 次大存量。`template_catalog.cpp` 实盘 833 行（台账旧口径 885），files 基线超限 33 行；两个函数基线条目里 `peripheralCatalog`（275 行）是纯数据、内聚，而 `familyTraitsFor`（198 行）被 13 处源码断言钉住。
+
+**取舍**：只搬 `peripheralCatalog` 一块，`familyTraitsFor` + `traitsForFamilyKey` 留主文件——13 处家族护栏（v2.74~v2.85 每加一个内核档案就加一条）路径全不动，测试零改。若连 `familyTraitsFor` 一起搬，要改 12 处断言路径，收益（主文件再降 198 行）不抵风险。
+
+| 改动 | 内容 | 处置 |
+|---|---|---|
+| `template_catalog_peripherals.cpp`（新，279 行） | `peripheralCatalog` 全文 + 14 处 `Tr::tr` | 逐字搬；include 只带 `template_catalog.h`/`mcupacktr.h`/`QPair`/`QStringList`/`QVector` |
+| `template_catalog.h` | 新增 `traitsForFamilyKey` 声明 | 从匿名 namespace 提升，供新 TU 调用；v2.109 三处共用映射表保持一份，不复制 |
+| `template_catalog.cpp` | 833 → 565 行 | 删搬走块；顺手清 `QPair`/`QSet` 两个已无用 include |
+| `layering_baseline.json` | files 删 template_catalog.cpp；functions 的 `::peripheralCatalog` 换路径 | 双向白名单纪律：旧 key 删、新 key 加（照 v2.107 先例注明"函数体零改动"） |
+
+**逐字核对**：用 `git show HEAD:` 取原版对比，搬走段字面量完全一致；13/13 断言锚点仍在主文件；`git show HEAD:` 的-block 与新版-block 全等。
+**门禁**：Ninja 68/68 编译过 + ctest 25/25（61.9s）；i18n 门禁只读 `.ts` 不扫源码清单，14 处 `Tr::tr` 的 context 由 `Q_DECLARE_TR_FUNCTIONS(QtC::McuPack)` 决定与 TU 无关 → 零改。
+**版本锚点**：提交版号 **v2.111**。M2 待拆余量：`project_generator.cpp`（1600）/ `debug_probe/main`（864）。
