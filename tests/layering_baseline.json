@@ -1,7 +1,6 @@
 {
     "_说明": "§4.3 长度护栏白名单。noGiantFunctions（函数体 > 120 行）与 noGiantFiles（文件 > 800 行）双向校验：违规集 ⊆ 基线 且 基线 ⊆ 违规集——拆好了必须删条目（只许减不许增），新增超限必须先拆再合。",
     "files": {
-        "src/app/project_generator.cpp": "存量（约 1600 行）：M2 render 拆分后仍是生成主流程所在，待按分相函数拆文件",
         "src/ui/wizard/partition_page.cpp": "存量（约 1204 行）：A11 缝隙几何在此",
         "src/infra/debugserver/debug_server_supervisor.cpp": "存量（约 1045 行）",
         "src/tools/debug_probe/main.cpp": "存量（约 864 行）：v2.106 拆掉 492 行 main 后因搬迁包装涨过 800，待 M2 按流程拆文件"

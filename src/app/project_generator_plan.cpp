@@ -1,0 +1,632 @@
+// Copyright (C) 2026 mcuPlugin project
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// v2.112：构建计划/元数据 分相 TU（从 project_generator.cpp 逐字搬，仅去 static）。
+
+#include "project_generator_internal.h"
+
+// "把字节写到磁盘"在 `infra/fs/file_writer`。
+//
+// 拆分前这个文件 1001 行、生成与渲染混在一起；现在编排 ~280 行。
+
+#include "project_generator.h"
+
+#include "device_resolver.h"
+#include "core_profile.h"
+#include "error_codes.h"
+#include "header_irqs.h"
+#include "ld_script_builder.h"
+#include "mcu_project_file.h"
+#include "mcupacktr.h"
+#include "partitions.h"
+#include "pdsc_reader.h"
+#include "project_renderer.h"
+#include "svd_interrupts.h"
+#include "vendor_text_codec.h"   // D18：vendor 拷贝编码解析
+
+#include "fs/file_writer.h"
+#include "pack/pack_archive.h"
+#include "toolchain_probe.h"
+#include "toolchain_profile.h"
+
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QSet>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QRegularExpression>
+#include <QStringList>
+#include <memory>
+
+
+namespace McuPack::App {
+
+// ---------------------------------------------------------------- 分相 2/3：内核头 + 中断向量（设备头 IRQn_Type 优先，SVD 兜底，审核问题 11）
+void buildVectors(RenderCtx &c)
+{
+    const GenerationRequest &req = c.req;
+    auto &res = c.res;
+    Infra::PackArchive &pack = *c.pack;
+    const Domain::DeviceDescriptor *dev = c.dev;
+    const QString &headerName = c.headerName;
+    const QString &regDeviceHeader = c.regDeviceHeader;
+    const Domain::ICoreProfile *coreProfile = c.coreProfile;
+    // ---- 2. 内核/头文件 ----
+    res.coreHeader = coreProfile->coreHeader();
+
+    // ---- 3. 中断向量：设备头 IRQn_Type 优先，SVD 兜底（审核问题 11）----
+    // SVD 的 <interrupt> 名只是相近不保证同名（F1 高密度 TIM1_UP_IRQn 的 SVD
+    // 名是 TIM1_UP_TIM10），弱符号对不上用户手写的 ISR。设备头的枚举才是
+    // 编译器实际看到的符号来源，所以先读设备头；读不到再退回 SVD 并告警。
+    QVector<QString> &vectors = c.vectors;
+    int &peripheralCount = c.peripheralCount;
+    bool &vectorsFromHeader = c.vectorsFromHeader;
+    if (!dev->compileHeader.isEmpty()) {
+        QString headerEntry;
+        const QStringList packEntries = pack.filePaths();
+        for (const QString &entry : packEntries) {
+            if (entry.compare(dev->compileHeader, Qt::CaseInsensitive) == 0) {
+                headerEntry = entry;
+                break;
+            }
+        }
+        if (headerEntry.isEmpty()) {
+            for (const QString &entry : packEntries) {
+                if (entry.startsWith(QLatin1String("Device/Include/"), Qt::CaseInsensitive)
+                    && QFileInfo(entry).fileName().compare(regDeviceHeader, Qt::CaseInsensitive) == 0) {
+                    headerEntry = entry;
+                    break;
+                }
+            }
+        }
+        if (!headerEntry.isEmpty()) {
+            // 分发头里没有 IRQn_Type（stm32f4xx.h 只按 define #include 真器件头）：
+            // 顺 define 推出的器件头再读一遍（STM32F407xx → stm32f407xx.h）
+            QByteArray headerData = pack.read(headerEntry);
+            if (!headerData.contains("IRQn_Type")) {
+                for (const QString &define : dev->compileDefines) {
+                    const QString candidate = define.toLower() + QStringLiteral(".h");
+                    for (const QString &entry : packEntries) {
+                        if (QFileInfo(entry).fileName().compare(candidate, Qt::CaseInsensitive) == 0) {
+                            const QByteArray data = pack.read(entry);
+                            if (data.contains("IRQn_Type")) {
+                                headerData = data;
+                                break;
+                            }
+                        }
+                    }
+                    if (headerData.contains("IRQn_Type"))
+                        break;
+                }
+            }
+            QString irqError;
+            const QStringList names =
+                Domain::HeaderIrqs::externalNames(headerData, dev->compileDefines, &irqError);
+            if (!names.isEmpty()) {
+                vectors = names;
+                vectorsFromHeader = true;
+            } else {
+                res.warnings << Tr::tr("设备头里抽不出 IRQn_Type（%1），中断向量退回 SVD。")
+                                    .arg(irqError.isEmpty() ? Tr::tr("枚举缺失") : irqError);
+            }
+        } else {
+            res.warnings << Tr::tr("pack 内找不到设备头 %1，中断向量退回 SVD。").arg(headerName);
+        }
+    }
+    if (vectors.isEmpty()) {
+        QVector<Domain::InterruptEntry> ints;
+        if (!dev->svdPath.isEmpty()) {
+            QString svdError;
+            ints = Domain::SvdInterrupts::parse(pack.read(dev->svdPath), &svdError);
+            if (ints.isEmpty())
+                res.warnings << Tr::tr("SVD 没抽到中断（%1）：%2")
+                                    .arg(dev->svdPath, svdError);
+        } else {
+            res.warnings << Tr::tr("pdsc 未给出 SVD，startup 只有 16 个系统异常");
+        }
+        vectors = Domain::SvdInterrupts::vectorNames(ints, &peripheralCount);
+    } else {
+        for (const QString &v : vectors) {
+            if (!v.isEmpty())
+                ++peripheralCount;
+        }
+    }
+    res.interruptCount = peripheralCount;
+}
+
+// ---------------------------------------------------------------- 分相 4：链接脚本（分区布局非空时按分区生成，先过域层校验）
+bool buildLinkPlan(RenderCtx &c)
+{
+    const GenerationRequest &req = c.req;
+    auto &res = c.res;
+    const Domain::DeviceDescriptor *dev = c.dev;
+    const QString &projectName = c.projectName;
+    // ---- 4. 链接脚本（分区布局非空时按分区生成，先过域层校验）----
+    // v2.48 M64-④⑤：RAM 覆写（只允许缩，放大忽略并记 warning）与 IRAM2 勾选
+    //（器件没有第二块 RAM 时忽略并记 warning）。
+    c.ramSizeOverride = req.ramSizeOverride;
+    quint32 &ramSizeOverride = c.ramSizeOverride;
+    c.useRam2 = req.useRam2;
+    bool &useRam2 = c.useRam2;
+    const Domain::MemoryRegion *devData = dev->dataMemory();
+    if (devData) {
+        if (ramSizeOverride > 0 && ramSizeOverride >= devData->size) {
+            res.warnings << Tr::tr("RAM 覆写 0x%1 不小于器件 RAM 0x%2，已按 pack 默认走（只允许缩小）")
+                                    .arg(ramSizeOverride, 8, 16, QLatin1Char('0'))
+                                    .arg(devData->size, 8, 16, QLatin1Char('0'));
+            ramSizeOverride = 0;
+        }
+        if (useRam2) {
+            bool hasRam2 = false;
+            for (const auto &m : dev->memories) {
+                if (m.id.compare(devData->id, Qt::CaseInsensitive) == 0)
+                    continue;
+                if (m.id.startsWith(QLatin1String("IRAM"), Qt::CaseInsensitive) && m.size > 0
+                    && m.start != devData->start) {
+                    hasRam2 = true;
+                    break;
+                }
+            }
+            if (!hasRam2) {
+                res.warnings << Tr::tr("器件 %1 没有第二块 RAM（IRAM2/CCM），RAM2 勾选被忽略")
+                                    .arg(dev->name);
+                useRam2 = false;
+            }
+        }
+    }
+    QString ldError;
+    QString &ld = c.ld;
+    if (req.partitions.isEmpty()) {
+        ld = Domain::LdScriptBuilder::buildFor(*dev, &ldError, req.stackSize, req.heapSize,
+                                               ramSizeOverride, useRam2);
+    } else if (!Domain::PartitionLayoutValidator::validate(req.partitions, *dev, &ldError)) {
+        res.message = Tr::tr("分区布局不合法：%1").arg(ldError);
+        return false;
+    } else {
+        ld = Domain::LdScriptBuilder::buildForLayout(*dev, req.partitions, &ldError,
+                                                     req.stackSize, req.heapSize,
+                                                     ramSizeOverride, useRam2);
+    }
+    if (ld.isEmpty()) {
+        res.message = Tr::tr("生成链接脚本失败：%1").arg(ldError);
+        return false;
+    }
+    return true;
+}
+
+// ---------------------------------------------------------------- 分相 4.5：工具链能力（M60 / A9，不起进程）+ 产物命名
+void probeToolchainCaps(RenderCtx &c)
+{
+    const GenerationRequest &req = c.req;
+    auto &res = c.res;
+    const QString &projectName = c.projectName;
+    bool &useNano = c.useNano;
+    bool &useNosys = c.useNosys;
+    // ---- 4.5 工具链能力（M60 / A9）----
+    // A9（2026-11-18）：这里**不再起进程**。探测报告由调用方传入——向导用
+    // ToolchainProbeTask 在后台线程探完再生成，CLI 显式同步探测；未探测时保持
+    // 历史默认（nano/nosys 都开），与没有 gccDir 的旧行为一致。
+    c.tcProfile = Domain::ToolchainProfile::gccArm();  // JSON 留档用，不探测
+    const Domain::ToolchainProfile &tcProfile = c.tcProfile;
+    c.tcReport = &req.toolchainReport;
+    const Infra::ToolchainReport &tcReport = *c.tcReport;
+    const bool tcProbed = req.toolchainProbed;
+    c.useNano = tcProbed
+                             ? tcReport.capabilities.contains(QStringLiteral("nanoSpecs"))
+                             : true;
+    c.useNosys = tcProbed
+                              ? tcReport.capabilities.contains(QStringLiteral("nosysSpecs"))
+                              : true;
+    if (tcProbed) {
+        if (!useNano)
+            res.warnings << Tr::tr("工具链没有 nano.specs：preset 里 MCU_USE_NANO=OFF（退回全量 newlib）");
+        if (!useNosys)
+            res.warnings << Tr::tr("工具链没有 nosys.specs：preset 里 MCU_USE_NOSYS=OFF（靠模板自带 syscalls.c）");
+        if (!tcReport.missingPrograms.isEmpty())
+            res.warnings << Tr::tr("工具链缺程序：%1")
+                                .arg(tcReport.missingPrograms.join(QStringLiteral(", ")));
+    }
+
+    c.ldName = projectName + QStringLiteral(".ld");
+}
+
+// ---------------------------------------------------------------- 分相 4.6：设备头路线 + 编译宏合并 + 用户宏/警告等级归一（M64/A10）
+void mergeDefinesAndWarnLevel(RenderCtx &c)
+{
+    const GenerationRequest &req = c.req;
+    auto &res = c.res;
+    const Domain::DeviceDescriptor *dev = c.dev;
+    const FamilyTraits &family = c.family;
+    const QString &regDeviceHeader = c.regDeviceHeader;
+    // LL/HAL 的设备头走 Cube（家族分发头按 define 分派），REG/SPL 仍用 pack 设备头。
+    // system_clock.c / syscalls.c 的寄存器位名两套头同源（都是 CMSIS 同系列位名），
+    // 所以只换 include 的文件名。
+    c.useCubeHeader = req.kind == TemplateKind::Ll || req.kind == TemplateKind::Hal;
+    const bool useCubeHeader = c.useCubeHeader;
+    c.runtimeHeader = useCubeHeader ? family.deviceHeader : regDeviceHeader;
+    const QString &runtimeHeader = c.runtimeHeader;
+
+    // LL/HAL 追加 Cube 器件 define（define 推不出已在门槛挡过）。USE_HAL_DRIVER
+    // 只给 HAL：器件头 stm32f1xx.h 见到它会拉 stm32f1xx_hal.h → 需要 conf，
+    // LL 不用 HAL 就不该背上这条依赖链。
+    QStringList &defines = c.defines;
+    defines = dev->compileDefines;
+    if (useCubeHeader) {
+        const QString cubeDefine = TemplateCatalog::cubeDeviceDefine(*dev);
+        if (!defines.contains(cubeDefine))
+            defines << cubeDefine;
+        if (req.kind == TemplateKind::Hal
+            && !defines.contains(QLatin1String("USE_HAL_DRIVER")))
+            defines << QStringLiteral("USE_HAL_DRIVER");
+        // LL：GetSystemClocksFreq 等非内联函数的声明挂在 USE_FULL_LL_DRIVER 下
+        //（ll_rcc/ll_gpio/ll_usart/ll_utils 这四份 .c 就是"full 集"），要一并定义
+        if (req.kind == TemplateKind::Ll
+            && !defines.contains(QLatin1String("USE_FULL_LL_DRIVER")))
+            defines << QStringLiteral("USE_FULL_LL_DRIVER");
+    }
+
+    // A10：过滤后的用户配置留档——JSON 也写这份，恶意项不能靠"重新生成"复活。
+    QStringList &safeUserDefines = c.safeUserDefines;
+    QStringList &safeUserIncludeDirs = c.safeUserIncludeDirs;
+
+    // ---- v2.48 M64-①：用户全局宏（Keil C/C++ → Define 对标）----
+    // 与 pdsc 的 compile@define 合并；空项丢弃、去重（重复的 warning 一句收口）。
+    {
+        QStringList cleaned;
+        for (const QString &raw : req.userDefines) {
+            const QString d = raw.trimmed();
+            if (d.isEmpty())
+                continue;
+            // A10：这里是 CLI / JSON 导入的入口，恶意宏 token 必须在此拒绝并留痕，
+            // 不能只靠渲染层静默丢弃（用户需要知道为什么没生效）。
+            if (!ProjectRenderer::isSafeCMakeDefine(d)) {
+                res.warnings << Tr::tr("用户宏 %1 含非法字符，已忽略（只允许 NAME 或 NAME=VALUE）")
+                                    .arg(d.left(80));
+                continue;
+            }
+            if (!cleaned.contains(d))
+                cleaned << d;
+        }
+        for (const QString &d : cleaned) {
+            if (!defines.contains(d))
+                defines << d;
+            else
+                res.warnings << Tr::tr("用户宏 %1 与器件/模板宏重复，已合并为一").arg(d);
+        }
+        safeUserDefines = cleaned;
+    }
+
+    // ---- M64-③：警告等级归一化（认不出的回落 all = 历史行为）----
+    QString &warnLevel = c.warnLevel;
+    warnLevel = req.warnLevel.trimmed().toLower();
+    if (warnLevel.isEmpty())
+        warnLevel = QStringLiteral("all");
+    if (warnLevel != QLatin1String("none") && warnLevel != QLatin1String("normal")
+        && warnLevel != QLatin1String("all") && warnLevel != QLatin1String("werror")) {
+        res.warnings << Tr::tr("警告等级 %1 认不出（可用 none/normal/all/werror），已回落 all")
+                            .arg(req.warnLevel);
+        warnLevel = QStringLiteral("all");
+    }
+}
+
+
+void planPartitionExtras(RenderCtx &c)
+{
+    const GenerationRequest &req = c.req;
+    const FamilyTraits &family = c.family;
+    QStringList &extraSources = c.extraSources;
+    QStringList &extraIncludeDirs = c.extraIncludeDirs;
+    const bool multiTarget = c.multiTarget;
+    // M68-②：分区工程额外带 src/partitions.c（.partition_table 常量定义）——
+    // 必须在 CMakeLists 渲染前进 extraSources，显式列表才收得到；
+    // 同时把 src/ 加进头目录（partitions.h 被 boot 跳转样板/用户代码直接 include）
+    QStringList &bootExtraSources = c.bootExtraSources;
+    if (!req.partitions.isEmpty()) {
+        if (!extraIncludeDirs.contains(QStringLiteral("src")))
+            extraIncludeDirs << QStringLiteral("src");
+        if (multiTarget) {
+            // M70-⑤：partitions.c boot + app 双侧都挂——app 侧的
+            // mcupack_rt_switch_to/confirm（partition_store.c）要读编译期分区表
+            // 校验名字/自报告；vendor 源（hal_msp 等）留在 extraSources 归 app 目标
+            bootExtraSources << QStringLiteral("src/partitions.c");
+            extraSources << QStringLiteral("src/partitions.c");
+        } else {
+            extraSources << QStringLiteral("src/partitions.c");
+        }
+        // M68-③：有参数区就带运行期活动镜像表的读/写实现；F1 家族再加内置
+        // Flash 驱动（页擦 + 半字编程，强符号覆盖 weak 钩子）——其它家族
+        // save 返回 -1，load 纯读不受影响。
+        bool hasParam = false;
+        for (const auto &p : req.partitions.partitions) {
+            if (p.kind == Domain::PartitionKind::Param) {
+                hasParam = true;
+                break;
+            }
+        }
+        if (hasParam) {
+            // M70-⑤：rt 实现件 boot + app 双侧都挂——boot 查表/计数/回退，
+            // app 侧 confirm/switch_to 也要写表（同一 store，写路径自带关中断）。
+            const QStringList rtSources = [&family] {
+                QStringList s{QStringLiteral("src/partition_store.c")};
+                if (family.key == QStringLiteral("f1"))
+                    s << QStringLiteral("src/partition_flash_f1.c");
+                return s;
+            }();
+            bootExtraSources << rtSources;
+            extraSources << rtSources;
+        }
+    }
+}
+
+// 分相 5.9a：分区工程的运行期文件（partitions 表 + 参数区读写 + F1 Flash 驱动）
+void appendPartitionRuntimeFiles(RenderCtx &c, QVector<Infra::TextFile> &files)
+{
+    const GenerationRequest &req = c.req;
+    const FamilyTraits &family = c.family;
+    const QString &runtimeHeader = c.runtimeHeader;
+    if (!req.partitions.isEmpty()) {
+        files.append({QStringLiteral("src/partitions.h"),
+                      ProjectRenderer::partitionsHeader(req.partitions)});
+        files.append({QStringLiteral("src/partitions.c"),
+                      ProjectRenderer::partitionsTableSource(req.partitions)});
+        // M68-③：参数区在 → 运行期表读写；F1 再带 Flash 驱动（与 extraSources 一致）
+        bool hasParam = false;
+        for (const auto &p : req.partitions.partitions) {
+            if (p.kind == Domain::PartitionKind::Param) {
+                hasParam = true;
+                break;
+            }
+        }
+        if (hasParam) {
+            files.append({QStringLiteral("src/partition_store.c"),
+                          ProjectRenderer::partitionStoreSource()});
+            if (family.key == QStringLiteral("f1")) {
+                files.append({QStringLiteral("src/partition_flash_f1.c"),
+                              ProjectRenderer::partitionFlashF1Source(runtimeHeader)});
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- 分相 5.9：工程文件清单组装（ld/startup/system_clock/main/CMakeLists/presets/README/分区文件）
+bool emitProjectFiles(RenderCtx &c, const QString &mainSrc)
+{
+    const GenerationRequest &req = c.req;
+    auto &res = c.res;
+    const Domain::DeviceDescriptor *dev = c.dev;
+    const FamilyTraits &family = c.family;
+    const Domain::ICoreProfile *coreProfile = c.coreProfile;
+    TemplateSpec &spec = c.spec;
+    const QString &projectName = c.projectName;
+    QVector<QString> &vectors = c.vectors;
+    QStringList &defines = c.defines;
+    QStringList &extraSources = c.extraSources;
+    QStringList &extraIncludeDirs = c.extraIncludeDirs;
+    QStringList &bootExtraSources = c.bootExtraSources;
+    QVector<Infra::TextFile> &vendorFiles = c.vendorFiles;
+    const bool multiTarget = c.multiTarget;
+    const QString &ld = c.ld;
+    const QString &ldName = c.ldName;
+    const QString &runtimeHeader = c.runtimeHeader;
+    const QString &warnLevel = c.warnLevel;
+    const int peripheralCount = c.peripheralCount;
+    const quint32 ramSizeOverride = c.ramSizeOverride;
+    const bool useRam2 = c.useRam2;
+    const bool useNano = c.useNano;
+    const bool useNosys = c.useNosys;
+    const QString &coreCpu = c.coreCpu;
+    // M64-③：preset 用归一化后的警告等级（req 本体保持用户原样，落档用归一值）
+    GenerationRequest presetReq = req;
+    presetReq.warnLevel = warnLevel;
+
+    // M70-④：多 target 的 ld 三份——每 target 一份，ACTIVE anchor 各指各的分区
+    //（system_clock 的 __MCUPACK_ACTIVE_BASE 随链接脚本自动落到正确基址，源码不用动）
+    QVector<Infra::TextFile> files;
+    // M49：C++ 变体只换 main 的扩展名——startup/system_clock/syscalls 等生成物保持 .c
+    const QString mainExt = req.cpp ? QStringLiteral("cpp") : QStringLiteral("c");
+    QString mainPath = QStringLiteral("src/user/main.") + mainExt;
+    QString cmakeLists;
+    if (multiTarget) {
+        auto layoutFor = [&req](const QString &active) {
+            Domain::PartitionLayout l = req.partitions;
+            l.activeImage = active;
+            return l;
+        };
+        // v2.66 泛化：每 BOOT/App 分区一个 target（boot|boot_a|boot_b / app_a|app_b）
+        const QVector<ProjectRenderer::MultiTargetSpec> specs =
+            ProjectRenderer::multiTargetSpecs(req.partitions);
+        QString ldError;
+        // D2-L：循环里的 spec/ld 与外层引用（c.spec/c.ld）同名遮蔽——改名去歧义
+        for (const auto &tgtSpec : specs) {
+            const QString tgtLd = Domain::LdScriptBuilder::buildForLayout(
+                *dev, layoutFor(tgtSpec.partitionName), &ldError, req.stackSize, req.heapSize,
+                ramSizeOverride, useRam2);
+            if (tgtLd.isEmpty()) {
+                res.message = Tr::tr("生成链接脚本失败：%1").arg(ldError);
+                return false;
+            }
+            files.append({QStringLiteral("ld/") + tgtSpec.target + QStringLiteral(".ld"),
+                          tgtLd});
+        }
+        mainPath = QStringLiteral("src/app/main.") + mainExt;
+        cmakeLists = ProjectRenderer::cmakeListsMultiTargetSource(
+            projectName, defines, extraIncludeDirs, bootExtraSources, extraSources, specs,
+            req.cpp, req.gccDir);
+        // boot 的 main 单独落 src/boot/main.c（C++ 变体随 mainExt，M49）
+        files.append({QStringLiteral("src/boot/main.") + mainExt,
+                      ProjectRenderer::bootMainSource(runtimeHeader, req.cpp, family.key)});
+    } else {
+        files.append({QStringLiteral("ld/") + ldName, ld});
+        // v2.61 ⑥：分区工程的启动镜像槽名进编译定义（main.c 的 tick 打印带槽名）
+        const QString slotName = req.partitions.isEmpty()
+                                     ? QString()
+                                     : Domain::PartitionLayoutValidator::regionName(
+                                           req.partitions.activeImage);
+        cmakeLists = ProjectRenderer::cmakeListsSource(projectName, defines, extraSources,
+                                                       extraIncludeDirs, slotName, req.cpp,
+                                                       req.gccDir);
+    }
+
+    // v2.74：startup 的核心异常段按内核出（M0+ 16 项布局与 M3/M4 不同，
+    // 硬套会错位 3 个向量）——cpu 取自档案，M0 映射表在渲染器。
+    files.append({QStringLiteral("src/startup.c"),
+                  ProjectRenderer::startupSources(vectors, dev->name, coreCpu)});
+    files.append({QStringLiteral("src/system_clock.c"),
+                  coreProfile->systemClockSource(runtimeHeader, req.hseHz)});
+    files.append({QStringLiteral("src/syscalls.c"),
+                  ProjectRenderer::syscallsSource(*coreProfile, runtimeHeader, req.printfUart,
+                                                  &res.warnings)});
+    files.append({mainPath, mainSrc});
+    files.append({QStringLiteral("CMakeLists.txt"), cmakeLists});
+    files.append({QStringLiteral("CMakePresets.json"),
+                  ProjectRenderer::presetsSource(projectName, presetReq, coreCpu,
+                                                 coreProfile->processor(), useNano, useNosys,
+                                                 multiTarget ? QString() : ldName)});
+    files.append({QStringLiteral("README.md"),
+                  ProjectRenderer::readmeSource(projectName, dev->name,
+                                                dev->packName + QLatin1Char('@') + dev->packVersion,
+                                                spec.displayName, peripheralCount,
+                                                spec.kind == TemplateKind::Reg, req.cpp)});
+    files += vendorFiles;
+    appendPartitionRuntimeFiles(c, files);
+    c.files = files;
+    return true;
+}
+
+
+// 分相 8a：Run 页写回共用的 debug 字段映射，P5 六字段 + M63 两字段在此归一
+McuProjectDebug metadataDebugFromRequest(const GenerationRequest &req)
+{
+    McuProjectDebug dbgData;
+    dbgData.backend = req.debugBackend;
+    dbgData.probeSerial = req.probeSerial;
+    dbgData.connectMode = req.connectMode;
+    dbgData.portBase = req.portBase;
+    dbgData.freezeWatchdog = req.freezeWatchdog;
+    dbgData.flashVerify = req.flashVerify;
+    dbgData.eraseMode = req.eraseMode;
+    dbgData.timeoutSec = req.debugTimeoutSec;
+    dbgData.runAfterFlash = req.runAfterFlash;   // v2.48 M63-①
+    dbgData.resetType = req.resetType;           // v2.48 M63-②
+    return dbgData;
+}
+
+// ---------------------------------------------------------------- 分相 8：工程元数据 mcu_project.json（重新生成/Run 配置的事实来源）
+void buildMetadata(RenderCtx &c)
+{
+    const GenerationRequest &req = c.req;
+    auto &res = c.res;
+    const Domain::DeviceDescriptor *dev = c.dev;
+    const Domain::ICoreProfile *coreProfile = c.coreProfile;
+    TemplateSpec &spec = c.spec;
+    const QString &projectName = c.projectName;
+    const QString &packPath = c.packPath;
+    const QString &coreCpu = c.coreCpu;
+    const Domain::ToolchainProfile &tcProfile = c.tcProfile;
+    const Infra::ToolchainReport &tcReport = *c.tcReport;
+    const QString &warnLevel = c.warnLevel;
+    const bool useNano = c.useNano;
+    const bool useNosys = c.useNosys;
+    const bool multiTarget = c.multiTarget;
+    const QString &ldName = c.ldName;
+    const quint32 ramSizeOverride = c.ramSizeOverride;
+    const bool useRam2 = c.useRam2;
+    const bool vectorsFromHeader = c.vectorsFromHeader;
+    const int peripheralCount = c.peripheralCount;
+    const QStringList &safeUserDefines = c.safeUserDefines;
+    const QStringList &safeUserIncludeDirs = c.safeUserIncludeDirs;
+    QVector<Infra::TextFile> &files = c.files;
+    // ---- 8. 工程元数据 ----
+    QJsonObject root;
+    root[QStringLiteral("schema")] = QStringLiteral("mcupack/1");
+    root[QStringLiteral("generatedBy")] = QStringLiteral("McuPack " MCUPACK_PLUGIN_VERSION);
+    root[QStringLiteral("generatedAt")] = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
+    root[QStringLiteral("projectName")] = projectName;
+    QJsonObject deviceObj;
+    deviceObj[QStringLiteral("name")] = dev->name;
+    deviceObj[QStringLiteral("variants")] = QJsonArray::fromStringList(dev->variants);
+    deviceObj[QStringLiteral("vendor")] = dev->vendor;
+    deviceObj[QStringLiteral("family")] = dev->family;
+    deviceObj[QStringLiteral("subFamily")] = dev->subFamily;
+    deviceObj[QStringLiteral("cpu")] = coreCpu;
+    deviceObj[QStringLiteral("coreHeader")] = res.coreHeader;
+    deviceObj[QStringLiteral("coreProfile")] = coreProfile->id();
+    deviceObj[QStringLiteral("pack")] = dev->packName + QLatin1Char('@') + dev->packVersion;
+    // pyOCD 不认没有 pack 支撑的目标名（F1 实测 "Target type not recognized"），
+    // 把绝对路径落盘，Run 配置据此传 --pack，消灭第二份事实来源。
+    deviceObj[QStringLiteral("packPath")] = packPath;
+    deviceObj[QStringLiteral("svd")] = dev->svdPath;
+    deviceObj[QStringLiteral("clockHz")] = static_cast<double>(dev->clockHz);
+    root[QStringLiteral("device")] = deviceObj;
+    root[QStringLiteral("template")] = spec.id;
+    QJsonObject tool;
+    tool[QStringLiteral("kind")] = QStringLiteral("gcc");
+    tool[QStringLiteral("profile")] = tcProfile.id;
+    tool[QStringLiteral("version")] = tcReport.compilerVersion;
+    tool[QStringLiteral("gccDir")] = ProjectRenderer::toSlash(req.gccDir);
+    tool[QStringLiteral("cpu")] = coreCpu;
+    tool[QStringLiteral("std")] = req.cStd;
+    // M49：语言落档——「重新生成」按它还原 C/C++ 变体
+    tool[QStringLiteral("language")] = req.cpp ? QStringLiteral("cpp") : QStringLiteral("c");
+    tool[QStringLiteral("optLevelDebug")] = req.optLevelDebug;
+    tool[QStringLiteral("optLevelRelease")] = req.optLevelRelease;
+    tool[QStringLiteral("warnLevel")] = warnLevel;   // v2.48 M64-③
+    tool[QStringLiteral("useNano")] = useNano;
+    tool[QStringLiteral("useNosys")] = useNosys;
+    tool[QStringLiteral("capabilities")] = QJsonArray::fromStringList(tcReport.capabilities);
+    root[QStringLiteral("toolchain")] = tool;
+    QJsonObject ldObj;
+    // M70-④ / v2.66：多 target 无单一 script——留档给第一个 boot target 的 ld
+    //（1 boot → boot.ld；2 boot → boot_a.ld，与 ld/ 下产物一致，各 target 由
+    // CMakeLists 的 target_link_options 各挂各的）
+    QString archiveBootLd = QStringLiteral("boot.ld");
+    if (multiTarget) {
+        const auto specs = ProjectRenderer::multiTargetSpecs(req.partitions);
+        for (const auto &s : specs) {
+            if (s.isBoot) {
+                archiveBootLd = s.target + QStringLiteral(".ld");
+                break;
+            }
+        }
+    }
+    ldObj[QStringLiteral("script")] = QStringLiteral("ld/%1").arg(multiTarget
+                                                                      ? archiveBootLd
+                                                                      : ldName);
+    ldObj[QStringLiteral("stackSize")] = static_cast<double>(req.stackSize);
+    ldObj[QStringLiteral("heapSize")] = static_cast<double>(req.heapSize);
+    // v2.48 M64-④⑤：留档（重新生成回显用）
+    ldObj[QStringLiteral("ramSizeOverride")] = static_cast<double>(ramSizeOverride);
+    ldObj[QStringLiteral("useRam2")] = useRam2;
+    root[QStringLiteral("link")] = ldObj;
+    QJsonObject rt;
+    rt[QStringLiteral("hseHz")] = static_cast<double>(req.hseHz);
+    rt[QStringLiteral("interrupts")] = peripheralCount;
+    rt[QStringLiteral("vectorSource")] = vectorsFromHeader ? QStringLiteral("header") : QStringLiteral("svd");
+    rt[QStringLiteral("printfUart")] = req.printfUart;
+    QJsonObject led;
+    led[QStringLiteral("port")] = req.ledPort;
+    led[QStringLiteral("pin")] = req.ledPin;
+    led[QStringLiteral("activeLow")] = req.ledActiveLow;
+    rt[QStringLiteral("led")] = led;
+    root[QStringLiteral("runtime")] = rt;
+
+    // §6.13.3 P5 的 6 个字段在这里落地。P0-3 的 RunConfiguration 读这一段，
+    // 不再从 QSettings 里猜（工程跟着人走，设置跟着机器走，别混）。
+    // v2.46-C：字段映射收进 debugSectionToJson（Run 页写回共用，改名只改一处）
+    root[QStringLiteral("debug")] = debugSectionToJson(metadataDebugFromRequest(req));
+    // v2.46-B：勾选的外设 key 留档（重新生成时可以回显，后续版本回读）
+    root[QStringLiteral("peripherals")] = QJsonArray::fromStringList(req.selectedPeripherals);
+    // v2.48 M64：目标配置留档（重新生成回显用）
+    root[QStringLiteral("userDefines")] = QJsonArray::fromStringList(safeUserDefines);
+    root[QStringLiteral("userIncludeDirs")] = QJsonArray::fromStringList(safeUserIncludeDirs);
+    root[QStringLiteral("extraLinkFlags")] = QJsonArray::fromStringList(req.extraLinkFlags);
+
+    const QString json = QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Indented))
+                             .replace(QLatin1String("\n"), ProjectRenderer::crlf());
+    files.append({QLatin1String(McuPack::App::kMcuProjectJsonRelPath), json});
+}
+
+} // namespace McuPack::App

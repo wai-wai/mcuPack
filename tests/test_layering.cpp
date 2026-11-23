@@ -655,10 +655,17 @@ void TestLayering::generatorStartsNoProcess()
         QStringLiteral("QProcess"), QStringLiteral("ToolchainProbe::probe"),
         QStringLiteral("waitForFinished"), QStringLiteral("waitForStarted")};
 
-    QFile f(repoRoot() + QStringLiteral("/src/app/project_generator.cpp"));
-    QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到生成器源码");
+    // v2.112：生成器拆三 TU，负向断言必须联合扫描，漏一个文件就形同虚设
+    QString allCode;
+    for (const QString &rel : {QStringLiteral("/src/app/project_generator.cpp"),
+                               QStringLiteral("/src/app/project_generator_assets.cpp"),
+                               QStringLiteral("/src/app/project_generator_plan.cpp")}) {
+        QFile f(repoRoot() + rel);
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到生成器源码");
+        allCode += QString::fromUtf8(f.readAll());
+    }
     const QString code = stripCommentsAndStrings(
-        QString::fromUtf8(f.readAll()).replace(QStringLiteral("\r\n"), QStringLiteral("\n")));
+        allCode.replace(QStringLiteral("\r\n"), QStringLiteral("\n")));
     QStringList hits;
     for (const QString &bad : forbidden) {
         if (code.contains(bad))
@@ -1126,8 +1133,8 @@ void TestLayering::p3TailGuardSourcePatterns()
         QVERIFY2(QString::fromUtf8(h.readAll()).contains(
                      QStringLiteral("bool isSafeVendorFileName(const QString &raw);")),
                  "D3：必须声明 isSafeVendorFileName 文件名白名单");
-        QFile f(repoRoot() + QStringLiteral("/src/app/project_generator.cpp"));
-        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 project_generator.cpp");
+        QFile f(repoRoot() + QStringLiteral("/src/app/project_generator_assets.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 project_generator_assets.cpp");
         const QString code = QString::fromUtf8(f.readAll())
                                     .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("ProjectRenderer::isSafeVendorFileName(name)")),
@@ -1604,8 +1611,8 @@ void TestLayering::v275F7GuardSourcePatterns()
     }
     // 3) 生成器：M7 的 core_cm7.h 无条件 include cachel1_armv7.h，须进 CMSIS Core 拷贝清单
     {
-        QFile f(repoRoot() + QStringLiteral("/src/app/project_generator.cpp"));
-        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 project_generator.cpp");
+        QFile f(repoRoot() + QStringLiteral("/src/app/project_generator_assets.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 project_generator_assets.cpp");
         const QString code = QString::fromUtf8(f.readAll())
                                     .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("cachel1_armv7.h")),
@@ -1953,8 +1960,8 @@ void TestLayering::v280L5GuardSourcePatterns()
     }
     // 4) CMSIS 核心依赖头：M33 的 core_cm33.h 无条件 include mpu_armv8.h
     {
-        QFile f(repo + QStringLiteral("/src/app/project_generator.cpp"));
-        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 project_generator.cpp");
+        QFile f(repo + QStringLiteral("/src/app/project_generator_assets.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 project_generator_assets.cpp");
         const QString code = QString::fromUtf8(f.readAll())
                                     .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("mpu_armv8.h")),
@@ -2559,7 +2566,7 @@ void TestLayering::v287ErrorCodesWiredAtSites()
     // 3) E002 工具链：生成器工具链文件缺失 + 环境自检 gcc 两分支
     {
         QString gen, env;
-        readSrc(repo + QStringLiteral("/src/app/project_generator.cpp"), &gen);
+        readSrc(repo + QStringLiteral("/src/app/project_generator_assets.cpp"), &gen);
         QVERIFY2(gen.contains(QStringLiteral("Domain::errorTag(QStringLiteral(\"MCU-E002\"))")),
                  "v2.87：生成器工具链文件缺失须挂 MCU-E002");
         readSrc(repo + QStringLiteral("/src/app/environment_check.cpp"), &env);
