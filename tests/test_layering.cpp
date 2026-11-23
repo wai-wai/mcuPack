@@ -728,8 +728,9 @@ void TestLayering::windowLogOpensPerAppendWithRotation()
 {
     // D9（2026-11-18）：appendWindowLog 不能再持有函数级 static QFile 写句柄——
     // 诊断导出因共享冲突永远缺这份日志、双开 QtC 第二实例写不进、无轮转。
-    QFile f(repoRoot() + QStringLiteral("/src/ide/peripherals_panel.cpp"));
-    QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到外设面板源码");
+    // v2.110 M2：appendWindowLog 拆到 peripherals_window_log.cpp，断言随内容搬家
+    QFile f(repoRoot() + QStringLiteral("/src/ide/peripherals_window_log.cpp"));
+    QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到窗口日志源码");
     const QString code = QString::fromUtf8(f.readAll())
                                     .replace(QLatin1String("\r\n"), QLatin1String("\n"));
 

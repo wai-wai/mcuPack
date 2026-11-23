@@ -329,6 +329,12 @@ add_library(mcupack_ide STATIC
   ide/debug_views.h
   ide/debug_views.cpp
   # 浮动外设面板：展开外设挂观察、收起移除，顶部 hex/dec 切换
+  # v2.110 M2 拆分：共享 role 常量/工具（registry）、独立寄存器窗口（viewer，Q_OBJECT 在 .h）、
+  # 窗口位置记忆日志（window_log）——主文件从 1015 行降到 773 行
+  ide/peripherals_registry.h
+  ide/peripherals_viewer.h
+  ide/peripherals_viewer.cpp
+  ide/peripherals_window_log.cpp
   ide/peripherals_panel.h
   ide/peripherals_panel.cpp
   # M62：生成后自动注册 arm-none-eabi 工具链 + MCU Kit 并附加到工程（免手动选 Kit）
