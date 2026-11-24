@@ -33,6 +33,7 @@ int parseArguments(const QStringList &args, ProbeOptions *o)
     QString& readMemoryText = o->readMemoryText;
     QString& readOut = o->readOut;
     int& readLength = o->readLength;
+    bool& decodeFault = o->decodeFault;
 
     for (int i = 0; i < args.size(); ++i) {
         const QString &a = args.at(i);
@@ -98,6 +99,9 @@ int parseArguments(const QStringList &args, ProbeOptions *o)
             readLength = next().toInt();
         } else if (a == QLatin1String("--out")) {
             readOut = next();
+        } else if (a == QLatin1String("--decode-fault")) {
+            // v2.116 M3：读 SCB 故障寄存器区（0xE000ED28,20B）并解码成人话报告
+            decodeFault = true;
         } else if (a == QLatin1String("--help") || a == QLatin1String("-h")) {
             usage();
             return 0;

@@ -28,6 +28,13 @@
 //       起 server + gdb batch `dump binary memory` 读一段内存（读运行期表用；
 //       三后端统一走 gdb 读，不各自造读方言）。需要 --gdb，不支持 --server。
 //
+// v2.116（M3 Fault 解码）新增独立模式：
+//   --decode-fault
+//       起 server + gdb 读 SCB 故障寄存器区（0xE000ED28 起 20B），按 ARMv7-M
+//       CFSR/HFSR/MMFAR/BFAR 位域解码成人话（M3/M4/M7 全支持；M0/M0+ 只有前
+//       12B，MMFAR/BFAR 不存在，读到 12B 也能出部分诊断）。需要 --gdb/--target。
+//       纯解析在 domain/fault_decoder.h，CLI 只负责取数——测试可离线断言真值表。
+//
 // pyOCD 带 --uid 的另一个理由：无 uid 的 pyocd 子命令会打印探针表，0.46 冻结版在
 // GBK 控制台打尾部 ✔/✖ 时 UnicodeEncodeError 崩掉（退出码 1）。带 uid 就不打印表，
 // 彻底绕开。所以没给 --uid 时先用 ProbeDetector 扫一遍，把 uid 钉进所有 pyocd 命令。
@@ -457,6 +464,18 @@ static int runReadMemoryFlow(DebugServerSupervisor &sup, const DebugServerPlan &
     return 0;
 }
 
+// v2.116（M3 Fault 解码）：等 server ready 后转给 debug_probe_fault TU 做
+// gdb dump + SCB 解码（那段 ~80 行搬出本文件以守住 800 行 files 基线）。
+static int runDecodeFaultFlow(DebugServerSupervisor &sup, const DebugServerPlan &plan,
+                              const ProbeOptions &o)
+{
+    QString serverError;
+    const int readyPort = waitServerReady(sup, plan, o.warmupMs, &serverError);
+    if (readyPort <= 0)
+        return 2;
+    return dumpAndDecodeFault(sup, o.gdbPath, readyPort, o.timeoutSec);
+}
+
 
 static int prepareGdbOptions(const ProbeOptions &o, DebugBackend backend,
                             const DebugServerPlan &plan, GdbSessionOptions *result)
@@ -643,6 +662,7 @@ void usage()
           << "OTA（v2.56，与主流程互斥）：\n"
           << "  --flash-image <bin> --address 0xADDR      探针直写指定地址并 verify\n"
           << "  --read-memory 0xADDR --length N --out F   server+gdb 读一段内存\n"
+          << "  --decode-fault                            读 SCB 0xE000ED28 20B 解码 HardFault\n"
           << Qt::endl;
 }
 
@@ -659,8 +679,9 @@ int main(int argc, char **argv)
     // ── v2.56 M70-③：OTA 模式分诊（与烧录调试主流程互斥）────────────────────────
     const bool flashMode = !opts.flashImage.isEmpty();
     const bool readMode = !opts.readMemoryText.isEmpty();
-    if (flashMode && readMode) {
-        out() << "--flash-image 与 --read-memory 不能同时使用" << Qt::endl;
+    const bool faultMode = opts.decodeFault;   // v2.116 M3
+    if ((flashMode ? 1 : 0) + (readMode ? 1 : 0) + (faultMode ? 1 : 0) > 1) {
+        out() << "--flash-image / --read-memory / --decode-fault 不能同时使用" << Qt::endl;
         return 5;
     }
     const DebugBackend backend = debugBackendFromName(opts.backendName);
@@ -676,7 +697,16 @@ int main(int argc, char **argv)
         out() << "gdb 不存在：" << opts.gdbPath << Qt::endl;
         return 5;
     }
-    if (readMode) {
+    if (faultMode) {
+        if (!opts.serverExe.isEmpty()) {
+            out() << "--decode-fault 不支持 --server（读 SCB 走常规三后端）" << Qt::endl;
+            return 5;
+        }
+        if (opts.targetName.isEmpty()) {
+            out() << "--target 必填（器件名，mcu_project.json 的 device.name）" << Qt::endl;
+            return 5;
+        }
+    } else if (readMode) {
         if (opts.readOut.isEmpty() || opts.readLength <= 0) {
             out() << "--read-memory 必须配 --out <file> 与 --length <字节数>" << Qt::endl;
             return 5;
@@ -691,7 +721,7 @@ int main(int argc, char **argv)
         }
     } else {
         if (opts.elfPath.isEmpty()) {
-            out() << "--elf 必填（--read-memory 模式不需要）" << Qt::endl;
+            out() << "--elf 必填（--read-memory / --decode-fault 模式不需要）" << Qt::endl;
             usage();
             return 5;
         }
@@ -711,6 +741,8 @@ int main(int argc, char **argv)
     }
 
     DebugServerSupervisor sup;
+    if (faultMode)
+        return runDecodeFaultFlow(sup, plan, opts);
     if (readMode)
         return runReadMemoryFlow(sup, plan, opts);
 

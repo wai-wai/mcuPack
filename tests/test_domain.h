@@ -64,4 +64,9 @@ private slots:
 
     // M28：统一错误码表真值表（查表/拼装/文档导出三口径一致）
     void errorCodesTableFormatAndDocument();
+
+    // v2.116（M3）：Fault 解码——位字段真值表 / 组合 / 边界 / SCB 块小端切片
+    void faultDecoderDecodesMfsrBfsrUfsr();
+    void faultDecoderHandlesHardFaultAndEmpty();
+    void faultDecoderScbBlockLittleEndianAndShort();
 };

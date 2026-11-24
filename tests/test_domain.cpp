@@ -8,6 +8,7 @@
 
 #include "breakpoint_arm.h"
 #include "error_codes.h"
+#include "fault_decoder.h"
 #include "header_irqs.h"
 #include "i18n_util.h"
 #include "ld_script_builder.h"
@@ -1656,6 +1657,127 @@ void DomainTests::errorCodesTableFormatAndDocument()
                                 .arg(e.id, e.scene, e.cause, e.fix);
         QVERIFY2(doc.contains(row), qPrintable(QStringLiteral("文档缺行: %1").arg(e.id)));
     }
+}
+
+// v2.116（M3 Fault 解码）：MFSR/BFSR/UFSR 各位置位 → 对应 finding，
+// 地址有效位控制 hasAddress；不置位的字段不得误报。
+void DomainTests::faultDecoderDecodesMfsrBfsrUfsr()
+{
+    using namespace McuPack::Domain;
+    using namespace McuPack::Domain::FaultDetail;
+
+    FaultRegisters r;
+    r.cfsr = kMfsrDaccViol | kMfsrMmarValid | kBfsrPrecisErr | kBfsrBfarValid
+           | kUfsrUndefInstr;
+    r.mmfar = 0x20005000u;
+    r.bfar = 0x4001080Cu;
+    const FaultReport rep = decodeFaultRegisters(r);
+    const auto codeOf = [&rep](const QString &code) -> const FaultFinding * {
+        for (const FaultFinding &x : rep.findings)
+            if (x.code == code)
+                return &x;
+        return nullptr;
+    };
+    const FaultFinding *dacc = codeOf(QStringLiteral("MFSR.DACCVIOL"));
+    QVERIFY2(dacc && dacc->title == QStringLiteral("数据访问违规"), "MFSR.DACCVIOL 未解出");
+    const FaultFinding *mmar = codeOf(QStringLiteral("MFSR.MMARINFO"));
+    QVERIFY2(mmar && mmar->hasAddress && mmar->address == 0x20005000u, "MMFAR 地址未带出");
+    QVERIFY(mmar->detail.contains(QStringLiteral("有效")));
+    const FaultFinding *prec = codeOf(QStringLiteral("BFSR.PRECISERR"));
+    QVERIFY(prec && prec->title == QStringLiteral("精确总线错误"));
+    const FaultFinding *bfar = codeOf(QStringLiteral("BFSR.BFARINFO"));
+    QVERIFY2(bfar && bfar->hasAddress && bfar->address == 0x4001080Cu, "BFAR 地址未带出");
+    const FaultFinding *undef = codeOf(QStringLiteral("UFSR.UNDEFINSTR"));
+    QVERIFY(undef && undef->title == QStringLiteral("未定义指令"));
+    // 未置位的字段不得出现
+    QVERIFY(!codeOf(QStringLiteral("MFSR.IACCVIOL")));
+    QVERIFY(!codeOf(QStringLiteral("UFSR.DIVBYZERO")));
+    QVERIFY(rep.summary.contains(QStringLiteral("检出")));
+    QVERIFY(rep.summary.contains(QStringLiteral("数据访问违规")));
+
+    // 地址有效位清零：finding 仍在但明确标"无效"，不能让用户误当真地址
+    r.cfsr = kMfsrDaccViol | kBfsrPrecisErr;   // 去掉 MMARVALID/BFARVALID
+    const FaultReport noAddr = decodeFaultRegisters(r);
+    // address finding 依赖违规位（DACCVIOL 仍在），VALID 清零只改提示文案
+    bool foundInvalidHint = false;
+    for (const FaultFinding &x : noAddr.findings)
+        if (x.code == QStringLiteral("MFSR.MMARINFO") && x.detail.contains(QStringLiteral("无效")))
+            foundInvalidHint = true;
+    QVERIFY2(foundInvalidHint, "MMARVALID=0 时应提示地址无效");
+}
+
+// HardFault 强制升级 + 向量表故障 + 全零空报告 + PC/LR/xPSR 汇总
+void DomainTests::faultDecoderHandlesHardFaultAndEmpty()
+{
+    using namespace McuPack::Domain;
+    using namespace McuPack::Domain::FaultDetail;
+
+    FaultRegisters r;
+    r.hfsr = kHfsrForced | kHfsrVectTbl;
+    r.pc = 0x08001234u;
+    r.lr = 0x08001111u;
+    r.xpsr = 0x21000000u;
+    const FaultReport rep = decodeFaultRegisters(r);
+    QVERIFY(rep.hardFaultForced);
+    QVERIFY(rep.vectorTableFault);
+    bool hasForced = false, hasVec = false;
+    for (const FaultFinding &x : rep.findings) {
+        hasForced |= x.code == QStringLiteral("HFSR.FORCED");
+        hasVec |= x.code == QStringLiteral("HFSR.VECTTBL");
+    }
+    QVERIFY(hasForced && hasVec);
+    QVERIFY(rep.summary.contains(QStringLiteral("08001234")));   // PC 进汇总
+    QVERIFY(rep.summary.contains(QStringLiteral("LR=0x08001111")));
+
+    // 全零：明确说"未检出"，不能假装没问题
+    const FaultReport empty = decodeFaultRegisters(FaultRegisters{});
+    QVERIFY(empty.isEmpty());
+    QVERIFY(empty.summary.contains(QStringLiteral("未检出")));
+}
+
+// SCB 20 字节块小端切片：长度不足/空指针拒绝；字节序逐字段核对
+void DomainTests::faultDecoderScbBlockLittleEndianAndShort()
+{
+    using namespace McuPack::Domain;
+
+    QByteArray block(kScbFaultBlockBytes, '\0');
+    const auto put32 = [&block](int off, quint32 v) {
+        for (int i = 0; i < 4; ++i)
+            block[off + i] = char((v >> (8 * i)) & 0xFFu);
+    };
+    // BFSR 占 CFSR[15:8]，PRECISERR 是 BFSR.bit1 → CFSR.bit9 = 0x200
+    put32(0, 0x00000200u);
+    put32(4, 0x40000000u);   // HFSR: FORCED
+    put32(8, 0x00000000u);   // DFSR
+    put32(12, 0x00000000u);  // MMFAR
+    put32(16, 0x20001000u);  // BFAR
+
+    FaultRegisters r;
+    QVERIFY(decodeScbFaultBlock(block, &r));
+    QCOMPARE(r.cfsr, 0x00000200u);
+    QCOMPARE(r.hfsr, 0x40000000u);
+    QCOMPARE(r.bfar, 0x20001000u);
+    QVERIFY(r.cfsr & FaultDetail::kBfsrPrecisErr);
+
+    const FaultReport rep = decodeFaultRegisters(r);
+    QVERIFY(rep.hardFaultForced);
+    bool hasBfar = false;
+    for (const FaultFinding &x : rep.findings)
+        hasBfar |= x.code == QStringLiteral("BFSR.BFARINFO") && x.address == 0x20001000u;
+    QVERIFY2(hasBfar, "BFAR 地址未随块解码带出");
+
+    // 长度不足 / 空输出：少于 12 字节拒绝；12 字节（M0/M0+ 无 MMFAR/BFAR）
+    // 按部分解码，后两寄存器留 0；空指针拒绝。
+    FaultRegisters shortOut;
+    QVERIFY(!decodeScbFaultBlock(QByteArray(11, '\0'), &shortOut));
+    QVERIFY(!decodeScbFaultBlock(block, nullptr));
+    QVERIFY(decodeScbFaultBlock(QByteArray(kScbFaultBlockBytes + 4, '\0'), &shortOut));
+    QByteArray m0Block = block.left(12);
+    FaultRegisters m0;
+    QVERIFY(decodeScbFaultBlock(m0Block, &m0));
+    QCOMPARE(m0.cfsr, 0x00000200u);
+    QCOMPARE(m0.mmfar, 0u);
+    QCOMPARE(m0.bfar, 0u);
 }
 
 QTEST_MAIN(DomainTests)

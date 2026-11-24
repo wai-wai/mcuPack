@@ -404,6 +404,7 @@ target_link_libraries(mcupack_packs PRIVATE mcupack_app)
 add_executable(mcupack_debug
   tools/debug_probe/main.cpp
   tools/debug_probe/debug_probe_args.cpp
+  tools/debug_probe/debug_probe_fault.cpp
   tools/debug_probe/debug_probe_internal.h
 )
 target_link_libraries(mcupack_debug PRIVATE mcupack_infra)

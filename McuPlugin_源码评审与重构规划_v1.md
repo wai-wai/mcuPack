@@ -960,7 +960,7 @@ docs/adr/ docs/plan/ docs/guides # 文档拆分（M4）
 | M0 护栏先行 | 基本完成（除 CI） | 2026-11-21 v2.103/v2.104：函数长度（≤120 行）/文件长度（≤800 行）护栏 + 语义断言占比检查（告警级）落地，`layering_baseline.json` 双向白名单只许减不许增；剩余：clang-tidy/CI（D79-81，待用户定盘）、`ctest -R layering` 进 pre-commit（可选） |
 | M1 P0/P1 真 Bug | 进行中 | A1 / A4 / A19 / A20 关闭；A2 / A3 / A5 / A7 / A18 部分处置（A5 的"冻结 GUI"前提经回查已不成立）；唯一堵点「三后端断连是否 resume」的真机验收手册已落主规划 §6.6.16.2；A8~A13 大部分仍在 |
 | M2 拆上帝 | 已完成（2026-11-23 v2.113 收官） | 2026-11-21 v2.105：`ProjectGenerator::render` 1081 行 → RenderCtx + 22 分相函数逐字搬迁（脚本手术），render() 仅 33 行编排；护栏抓到 buildMetadata/emitProjectFiles 超限再各拆一刀；DeviceIndex 悬垂修入 ctx。v2.106：`debug_probe/main` 492 行 → ProbeOptions + 7 分相函数（含 buildServerPlan 退出码/出参改形保住 return 2 语义），main 仅 ~90 行；文件因包装涨到 864 行过 800 进 files 基线待拆。v2.107：`project_renderer.cpp` 2461 行按产物拆四（骨架 477 / mains 668 / partitions 689 / cmake 706，全 <800 出基线）；test_layering 断言随内容搬家 + i18n 白名单改前缀；5 个存量函数因扫描口径变化暴露进函数基线。v2.110（2026-11-23）：`PeripheralsPanel` 1015 行拆三——`peripherals_registry.h`（role 常量 + fieldBitRangeText/updateFieldChildren inline 共享）、`peripherals_viewer.h/.cpp`（PeriphViewer 类 + mirrorArrayChildItem，Q_OBJECT 移到 .h 由 AUTOMOC 生成 moc）、`peripherals_window_log.cpp`（窗口日志，D9 断言随之搬家）；主文件 773 行出 files 基线，逐字搬迁零行为改动，7 处 tr 调用与 Q_OBJECT context 不变、i18n 零改。v2.111（2026-11-23）：`TemplateCatalog` 833 行只把 `peripheralCatalog`（275 行纯数据 + 14 处 Tr::tr）逐字搬进 `template_catalog_peripherals.cpp`，主文件 565 行出 files 基线；`traitsForFamilyKey` 从匿名 namespace 提升为 .h 声明供新 TU 调用（v2.109 三处共用映射表不复制）；13 处家族断言锚点全留主文件故测试零改，函数基线 key 随文件搬家。v2.112（2026-11-23）：`project_generator.cpp` 1605 行按 v2.105 已有分相拆三 TU——`project_generator_internal.h`（RenderCtx 提升 + 21 分相声明）、`project_generator_assets.cpp`（613 行资产收集/拷贝）、`project_generator_plan.cpp`（632 行构建计划/元数据），主文件 416 行；27 个分相函数彼此零调用（只经 RenderCtx 共享），去 static + 内部头声明即可，函数体逐字；负向护栏 `generatorStartsNoProcess` 改三 TU 联合扫描。v2.113（2026-11-23）：`debug_probe/main` 864 行只把参数层（ProbeOptions + parseArguments 128 行）逐字搬进 `debug_probe_args.cpp`，主文件 734 行出 files 基线；`out()/usage()` 提到全局供两 TU 共用（函数体逐字、调用点零改），挂码全留主文件故 v291 断言零改。M2 全部拆完，无待拆。 |
-| M3 能力对齐 | 进行中（2026-11-24 v2.115 第二步） | v2.114 attach「仅连接」三态：startMode 全链路（JSON↔RC↔infra 命令）+ F5 attach 不改目标状态 + 三后端 CLI 已有 --no-load 对应。v2.115 适配器速率可配：`debug.speedKhz` 五层贯通（JSON↔生成器↔RC↔infra 命令↔CLI --speed），三后端方言 pyOCD `--frequency`/J-Link `-speed`/OpenOCD `adapter speed`，0=后端默认（J-Link 保留 4000 零漂移基线），clampSpeedKhz 钳 [1,12000]；live watch 最小版未做 |
+| M3 能力对齐 | 进行中（2026-11-24 v2.116 第三步） | v2.114 attach「仅连接」三态：startMode 全链路（JSON↔RC↔infra 命令）+ F5 attach 不改目标状态 + 三后端 CLI 已有 --no-load 对应。v2.115 适配器速率可配：`debug.speedKhz` 五层贯通（JSON↔生成器↔RC↔infra 命令↔CLI --speed），三后端方言 pyOCD `--frequency`/J-Link `-speed`/OpenOCD `adapter speed`，0=后端默认（J-Link 保留 4000 零漂移基线），clampSpeedKhz 钳 [1,12000]。v2.116 Fault 解码视图：domain 纯解析 CFSR/HFSR/MMFAR/BFAR → 人话诊断，CLI `--decode-fault` 读 SCB 0xE000ED28 20B（M0/M0+ 降级 12B）；live watch 最小版评估后判定目标不成立（运行中 -var-update 真机返回空值、IDE 层无护栏）暂缓 |
 | M4 项目管理产品化 | 未启动 | 再生成 / schemaVersion 迁移 / 板级预设 / release-size 变体均未做 |
 
 > 注：v2.64 起 `tests/CMakeLists.txt` 已有 `test_serial_pane` 链 `mcupack_ide + mcupack_ui`，评审 §0 中"IDE 层零自动化"的缺口已**部分**补上（仅串口窗格，RC 构建/命令拼装/面板生命周期仍无 offscreen smoke）。
@@ -1111,4 +1111,22 @@ M2 最后一个大存量（1605 行）。v2.105 已把 `render` 的 1081 行拆�
 
 **护栏**：test_debugserver 三后端方言 + 零值基线逐字节 + 钳位 7 断言 + Commander 默认 4000；test_generator 生成落 0 / updateDebug 写读闭环 / 老工程缺键→0；test_layering v2115 五层接线断言。i18n .ts 补四条译文（SWD 速率 /  kHz / 自动（后端默认）/ tooltip）。
 **门禁**：Ninja 全量编译 68/68（含新 moc + DLL 链接）+ ctest 25/25（88.05s）；CLI `--help` 冒烟确认 `--speed` 已入 usage。DLL 已部署 D:/Qt/qtcreator-20.0.2。
-**版本锚点**：提交版号 **v2.115**。M3 第二步适配器速率落地（规划 §8 M3 第 2 项）；真机验收仍待板测（三后端各一次：显式设 2000 kHz 连得上、速降后长排线稳定、0=自动回到原行为）。
+**版本锚点**（历史 v2.115）：M3 第二步适配器速率落地（规划 §8 M3 第 2 项）；真机验收仍待板测（三后端各一次：显式设 2000 kHz 连得上、速降后长排线稳定、0=自动回到原行为）。当前提交版号见文末 v2.116 处置小节。
+
+### M3 第三步处置（v2.116，2026-11-24，Fault 解码视图）
+
+**选型**：用户「继续推进」后先做 M3 余项盘点。原清单第 3 项 live watch 最小版的规划目标（"替代运行中排队"）经代码证据判定不成立——`peripherals_panel.cpp:320-321` 注释明确"运行中 -var-update 一直返回空 value，真机实测，观察必须等停点再挂"；QtC `DebuggerEngine::updateLocals()` 只能 halted 取值，而停点本就自动 `updateFinished` 刷新。加手动按钮价值边际且落 `.cpp` 内本地类、无 offscreen 护栏（M2 拆分教训）。AskUserQuestion 四选项，用户选 Fault 解码（原清单可选第 5 项，标注"纯解析、成本可控"）。
+
+**接口分离决策**：解析逻辑全放 domain header-only `fault_decoder.h`（与 `numeric_decode.h` / `error_codes.h` 同款纯函数、中文 detail 字面量、不引 QtC 的 Tr::tr，CLI/IDE 都能用）；CLI 只负责"取数 + 转调"，不重写位域逻辑。SCB 基址/块长/位 mask 全收为 `FaultDetail` 常量单一来源。
+
+| 层 | 改动 |
+|---|---|
+| domain | `fault_decoder.h`：FaultRegisters/Finding/Report + `decodeFaultRegisters`（MFSR/BFSR/UFSR/HFSR 逐位 → finding + 人话汇总）+ `decodeScbFaultBlock`（20B 小端切片；12B 时 M0/M0+ 部分解码，MMFAR/BFAR 留 0） |
+| CLI | `ProbeOptions::decodeFault` + `--decode-fault` 解析 + 三模式互斥校验；`runDecodeFaultFlow`（waitServerReady + 转调）；`debug_probe_fault.cpp`（新 TU，gdb dump SCB + 解码 + 打印报告，逐字从 main.cpp 搬出以守 800 行基线） |
+| 构建 | `src/CMakeLists.txt` 的 mcupack_debug 登记新 TU |
+
+**关键取舍**：①main.cpp 加完整 fault 流程后 856 行触发 `noGiantFiles` 护栏（M2 守住的 files 基线只许减不许增），拆出 `debug_probe_fault.cpp`（106 行）后 main.cpp 回到 770 行——与 v2.113 拆参数层同款打法；②`waitServerReady` 在匿名 namespace 且依赖 `portAcceptsConnections`，提升成本高于收益，改为把 readyPort 由 main 转给新 TU，零重复逻辑；③M0/M0+ 无 MMFAR/BFAR，20B dump 失败时降级为 12B 部分解码，不编造地址。
+**护栏**：test_domain 三个用例（位字段真值表 / HardFault 强制升级+空报告 / SCB 块小端切片与 12B 边界）；test_layering v2116 接线断言（domain 纯解析在 header、CLI 转调、真值表在 test_domain）。无新增 Tr::tr 串，i18n .ts 零改。
+**门禁**：CMake reconfigure + Ninja 全量过（含新 TU）+ ctest 25/25（131.85s）；domain 59 断言中 fault 三用例全过、layering 59/59。CLI `--help` 冒烟确认 `--decode-fault` 入 usage，三模式互斥校验生效。DLL 已部署 D:/Qt/qtcreator-20.0.2。
+**待真机**：找一块跑飞过的板子 F5 停在 HardFault，CLI `mcupack_debug --decode-fault --target STM32F103ZET6 --gdb <path> --backend pyocd` 读 SCB 区，核对输出 finding 与已知故障原因一致。
+**版本锚点**：提交版号 **v2.116**。M3 第三步 Fault 解码落地（规划 §8 M3 可选第 5 项）。M3 余项：SWO/RTT（需器件/pack 支持，单独立项）、live watch（暂缓，理由见上）。

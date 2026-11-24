@@ -13,8 +13,17 @@
 #include <QStringList>
 #include <QTextStream>
 
+namespace McuPack::Infra { class DebugServerSupervisor; }
+
+// main.cpp 全局函数（v2.113 提升 out/usage 到全局供 args TU 共用）。
 QTextStream &out();
 void usage();
+
+// v2.116（M3 Fault 解码）：debug_probe_fault TU 的 gdb dump + 解码入口。
+// readyPort 由调用方（main.cpp 的 waitServerReady）给，本函数不拉 server，
+// 只在各失败分支调 sup.stop()（与搬迁前逐字一致）。
+int dumpAndDecodeFault(McuPack::Infra::DebugServerSupervisor &sup,
+                       const QString &gdbPath, int readyPort, int timeoutSec);
 
 struct ProbeOptions
 {
@@ -44,6 +53,7 @@ struct ProbeOptions
     QString readMemoryText;
     QString readOut;
     int readLength = 0;
+    bool decodeFault = false;                    // v2.116 M3：读 SCB 区解码 HardFault
 };
 
 int parseArguments(const QStringList &args, ProbeOptions *o);

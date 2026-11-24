@@ -366,6 +366,7 @@ private slots:
     void v291ErrorCodesFlashSegment();           // v2.91：M28 四期扩段——E060-E063 烧写与 Flash（mcupack_debug CLI 七站点挂码）
     void v2114AttachStartModeGuard();            // v2.114：M3 attach 三态——startMode 全链路 + F5 attach 不改目标状态接线
     void v2115SpeedKhzGuard();                   // v2.115：M3 适配器速率——speedKhz 五层接线 + 三后端方言
+    void v2116FaultDecoderGuard();               // v2.116：M3 Fault 解码——纯解析 domain + CLI --decode-fault 接线
     void c2AutoResumeSettingGuard();             // C2：autoResumeAfterArm 设置页接线（键统一/复选框/实时读）
     void c1InfraStringsI18n();                   // C1：infra 用户可见文案走 Tr::tr（中文 QStringLiteral 清零）
     void c1AppStringsI18n();                     // R-P2：app 层用户可见文案走 Tr::tr（豁免 renderer 落盘内容）
@@ -2911,6 +2912,63 @@ void TestLayering::v2115SpeedKhzGuard()
         QString gen; readSrc(QStringLiteral("/src/app/project_generator_plan.cpp"), &gen);
         QVERIFY2(gen.contains(QStringLiteral("dbgData.speedKhz = req.debugSpeedKhz;")),
                  "v2.115：生成器须把 debugSpeedKhz 写进 mcu_project.json");
+    }
+}
+
+// v2.116（M3 Fault 解码）：domain 纯解析 header + CLI --decode-fault 接线。
+// 防回归：(1) 解析逻辑留在 domain（可被 test_domain 离线测），CLI 只取数；
+// (2) SCB 基址/块长常量单一来源；(3) --decode-fault 真进模式分诊与报告输出。
+void TestLayering::v2116FaultDecoderGuard()
+{
+    const QString repo = repoRoot();
+    const auto readSrc = [&repo](const QString &rel, QString *out) {
+        QFile f(repo + rel);
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
+                 qPrintable(QStringLiteral("读不到 %1").arg(rel)));
+        *out = QString::fromUtf8(f.readAll())
+                   .replace(QLatin1String("\r\n"), QLatin1String("\n"));
+    };
+
+    // 1) domain：header-only 纯解析，含 SCB 常量与三族位域定义
+    {
+        QString h; readSrc(QStringLiteral("/src/domain/fault_decoder.h"), &h);
+        QVERIFY2(h.contains(QStringLiteral("decodeFaultRegisters")),
+                 "v2.116：domain 须有纯解析入口 decodeFaultRegisters");
+        QVERIFY2(h.contains(QStringLiteral("kScbFaultBase"))
+                     && h.contains(QStringLiteral("kScbFaultBlockBytes")),
+                 "v2.116：SCB 基址与块长须收为常量");
+        QVERIFY2(h.contains(QStringLiteral("kMfsrDaccViol"))
+                     && h.contains(QStringLiteral("kBfsrPrecisErr"))
+                     && h.contains(QStringLiteral("kUfsrUndefInstr")),
+                 "v2.116：MFSR/BFSR/UFSR 位定义须在 domain 单一来源");
+        QVERIFY2(h.contains(QStringLiteral("decodeScbFaultBlock")),
+                 "v2.116：须有 SCB 块小端切片函数");
+    }
+    // 2) CLI：--decode-fault 参数解析 + 模式分诊 + 调 domain 解析
+    {
+        QString args; readSrc(QStringLiteral("/src/tools/debug_probe/debug_probe_args.cpp"), &args);
+        QVERIFY2(args.contains(QStringLiteral("QLatin1String(\"--decode-fault\")")),
+                 "v2.116：参数层须解析 --decode-fault");
+        QString mainCpp; readSrc(QStringLiteral("/src/tools/debug_probe/main.cpp"), &mainCpp);
+        QVERIFY2(mainCpp.contains(QStringLiteral("runDecodeFaultFlow")),
+                 "v2.116：CLI 须有 decode-fault 流程函数");
+        QVERIFY2(mainCpp.contains(QStringLiteral("const bool faultMode = opts.decodeFault;")),
+                 "v2.116：模式分诊须识别 decode-fault");
+        QVERIFY2(mainCpp.contains(QStringLiteral("if (faultMode)\n        return runDecodeFaultFlow")),
+                 "v2.116：decode-fault 须走独立流程");
+        QVERIFY2(mainCpp.contains(QStringLiteral("dumpAndDecodeFault(sup, o.gdbPath, readyPort")),
+                 "v2.116：main 须把 readyPort 转给 fault TU（守住 800 行基线）");
+        QString faultTu; readSrc(QStringLiteral("/src/tools/debug_probe/debug_probe_fault.cpp"), &faultTu);
+        QVERIFY2(faultTu.contains(QStringLiteral("decodeFaultRegisters(regs)")),
+                 "v2.116：CLI 须调用 domain 纯解析（不在 CLI 重写位域逻辑）");
+    }
+    // 3) 测试真值表在 test_domain（不是靠 layering 自证）：至少断言用例存在
+    {
+        QString td; readSrc(QStringLiteral("/tests/test_domain.cpp"), &td);
+        QVERIFY2(td.contains(QStringLiteral("faultDecoderDecodesMfsrBfsrUfsr")),
+                 "v2.116：位字段真值表须在 test_domain 离线断言");
+        QVERIFY2(td.contains(QStringLiteral("faultDecoderScbBlockLittleEndianAndShort")),
+                 "v2.116：SCB 块字节序/边界须离线断言");
     }
 }
 
