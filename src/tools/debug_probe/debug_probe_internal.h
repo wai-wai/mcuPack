@@ -36,6 +36,7 @@ struct ProbeOptions
     bool eraseChip = false;
     bool runAfterFlash = false;            // v2.48 M63-①
     QString resetType = QStringLiteral("auto");   // v2.48 M63-②
+    int speedKhz = 0;                            // v2.115 M3：0=后端默认
     bool dryRun = false;
     // v2.56 M70-③：OTA 两个独立模式（与主流程互斥）
     QString flashImage;

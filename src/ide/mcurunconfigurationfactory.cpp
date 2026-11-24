@@ -433,6 +433,7 @@ QtTaskTree::Group mcuDebugRecipe(ProjectExplorer::RunControl *rc)
     request.probeUid = data.debug.probeSerial;
     request.connectMode = data.debug.connectMode;
     request.probeKind = data.debug.probeKind;
+    request.speedKhz = data.debug.speedKhz;   // v2.115（M3 适配器速率）
     // server 位置解析与 mcupack_debug CLI 同一口径：gdb 同目录 → <toolRoot>/sdk/<tool>
     // → SEGGER 安装根 → PATH（buildDebugServerPlan 不做解析， executable 空直接报错）
     const QString gdbBinDir = data.gccDir + QStringLiteral("/bin");

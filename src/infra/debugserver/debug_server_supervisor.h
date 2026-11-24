@@ -88,7 +88,10 @@ QStringList buildOpenocdFlashArguments(const QString &deviceName, const QString 
 // error 非空时返回空列表（路径含引号/花括号等无法安全落进脚本）
 QStringList buildJlinkFlashCommands(const QString &binPath, quint32 address,
                                     QString *error = nullptr);
-QStringList buildJlinkCommanderArguments(const QString &deviceName, const QString &commandFile);
+// v2.115（M3 适配器速率）：speedKhz=0 时沿用历史 -speed 4000；非 0 时过
+// clampSpeedKhz 后写 -speed <n>。默认参数保证老调用点（无速率口）行为逐字节不变。
+QStringList buildJlinkCommanderArguments(const QString &deviceName, const QString &commandFile,
+                                         int speedKhz = 0);
 
 // J-Link commander 可执行文件名（JLinkGDBServerCL 的兄弟：JLink.exe / JLinkExe）
 QStringList jlinkCommanderExecutableNames();
@@ -137,6 +140,9 @@ struct DebugServerRequest
     QString connectMode;     // 空/auto/under-reset/pre-reset（M47）
     // OpenOCD 的 interface cfg 选型：cmsis-dap / stlink / jlink；空 = cmsis-dap（P3）
     QString probeKind;
+    // v2.115（M3 适配器速率）：SWD 时钟 kHz。0 = 不覆盖（后端默认 / J-Link 4000）；
+    // 非 0 经 clampSpeedKhz 钳到 [1,12000] 后按方言拼进命令行。
+    int speedKhz = 0;
 };
 
 // 纯函数：命令行怎么拼。三个后端的参数形态完全不同，别让 Run 配置各写一遍。
@@ -205,6 +211,11 @@ struct F5ConnectOptions
 // gdb 的 `set remotetimeout` 单位是秒：0 / 负数会让每条 RSP 包立刻超时，
 // 超大值等于取消保护。非法值回落默认 30，合法值钳到 [1, 600]。
 int clampRemoteTimeout(int timeoutSec);
+
+// v2.115（M3 适配器速率）：SWD 时钟 kHz。0 = 不覆盖（返回 0，调用方沿用后端
+// 默认）；负数回落 0；正数钳到 [1, 12000]（覆盖 J-Link 常用 4000 与长线降速场景，
+// 挡住手滑多打一位的荒谬值）。纯函数，可离线断言。
+int clampSpeedKhz(int speedKhz);
 
 QStringList buildF5ConnectCommands(const F5ConnectOptions &options);
 

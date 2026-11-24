@@ -196,6 +196,9 @@ McuProject McuProject::parse(const QByteArray &json)
                                 ? (p.debug.runAfterFlash ? QStringLiteral("run")
                                                          : QStringLiteral("halt"))
                                 : mode;
+        // v2.115（M3 适配器速率）：缺键 → 0（后端默认，老工程行为不变）。
+        // 非法值不在这里钳——infra 拼命令时过 clampSpeedKhz 统一收口。
+        p.debug.speedKhz = dbg.value(QStringLiteral("speedKhz")).toInt(0);
     }
 
     p.valid = true;
@@ -225,6 +228,7 @@ QJsonObject debugSectionToJson(const McuProjectDebug &debug)
     dbg[QStringLiteral("runAfterFlash")] = runCompat;
     dbg[QStringLiteral("resetType")] = debug.resetType;
     dbg[QStringLiteral("startMode")] = debug.startMode;
+    dbg[QStringLiteral("speedKhz")] = debug.speedKhz;
     return dbg;
 }
 

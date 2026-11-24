@@ -26,6 +26,7 @@ int parseArguments(const QStringList &args, ProbeOptions *o)
     bool& eraseChip = o->eraseChip;
     bool& runAfterFlash = o->runAfterFlash;
     QString& resetType = o->resetType;
+    int& speedKhz = o->speedKhz;
     bool& dryRun = o->dryRun;
     QString& flashImage = o->flashImage;
     QString& flashAddressText = o->flashAddressText;
@@ -72,6 +73,9 @@ int parseArguments(const QStringList &args, ProbeOptions *o)
         } else if (a == QLatin1String("--reset-type")) {
             // v2.48 M63-②：auto/hw/sysresetreq/core/vectreset（pyOCD 无等价，忽略并提示）
             resetType = next();
+        } else if (a == QLatin1String("--speed")) {
+            // v2.115 M3：SWD 时钟 kHz；0/非法 → 0（后端默认），大值由 infra 钳位
+            speedKhz = next().toInt();
         } else if (a == QLatin1String("--erase")) {
             const QString mode = next();
             if (mode.compare(QLatin1String("chip"), Qt::CaseInsensitive) == 0)

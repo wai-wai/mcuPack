@@ -36,6 +36,10 @@ struct McuProjectDebug
     // "attach" = 仅连接已运行目标（不烧录/不擦除/不复位，不停 main）。
     // 保留 runAfterFlash 字段兼容老工程，两者同时存在时以 startMode 为准。
     QString startMode;
+    // v2.115（M3 适配器速率）：SWD 时钟 kHz。0 = 不覆盖，各后端用自己的默认
+    //（J-Link Commander 仍 4000）；非 0 时按后端方言拼 --frequency / -speed /
+    // adapter speed。老工程缺键 → 0，行为逐字节不变。
+    int speedKhz = 0;
 
     // Run 页写回前先比对：值没变就不落盘（aspect 灌值触发的假变更不写 json）
     bool operator==(const McuProjectDebug &other) const
@@ -45,7 +49,8 @@ struct McuProjectDebug
                && portBase == other.portBase && freezeWatchdog == other.freezeWatchdog
                && flashVerify == other.flashVerify && eraseMode == other.eraseMode
                && timeoutSec == other.timeoutSec && runAfterFlash == other.runAfterFlash
-               && resetType == other.resetType && startMode == other.startMode;
+               && resetType == other.resetType && startMode == other.startMode
+               && speedKhz == other.speedKhz;
     }
     bool operator!=(const McuProjectDebug &other) const { return !(*this == other); }
 };

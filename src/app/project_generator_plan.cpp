@@ -517,6 +517,7 @@ McuProjectDebug metadataDebugFromRequest(const GenerationRequest &req)
                             ? (req.runAfterFlash ? QStringLiteral("run")
                                                  : QStringLiteral("halt"))
                             : req.startMode;
+    dbgData.speedKhz = req.debugSpeedKhz;   // v2.115（M3 适配器速率）
     return dbgData;
 }
 

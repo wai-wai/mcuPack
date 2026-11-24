@@ -160,6 +160,18 @@ void McuRunConfiguration::registerDebugAspects()
     m_resetType->addOption({tr("矢量复位"), {}, QStringLiteral("vectreset")});
     m_resetType->setToolTip(tr("仅 J-Link / OpenOCD 生效；pyOCD 无等价参数，自动忽略。"));
 
+    // v2.115（M3 适配器速率）：0 = 后端默认；非 0 钳到 [1,12000] 后按方言下发。
+    // setSpecialValueText 让 0 显示"自动"而不是裸 0，用户一眼知道没覆盖。
+    m_speedKhz = new Utils::IntegerAspect(this);
+    m_speedKhz->setId(Utils::Id::fromString(QStringLiteral("mcu.speedKhz")));
+    m_speedKhz->setDisplayName(tr("SWD 速率"));
+    m_speedKhz->setRange(0, 12000);
+    m_speedKhz->setSuffix(tr(" kHz"));
+    m_speedKhz->setSpecialValueText(tr("自动（后端默认）"));
+    m_speedKhz->setToolTip(tr(
+        "0 = 不覆盖，用各后端默认（J-Link 4000 kHz）；非 0 按后端方言下发："
+        "pyOCD --frequency、J-Link -speed、OpenOCD adapter speed。"));
+
     // AspectContainer::registerAspect：不注册的话控件不上 Run 页
     registerAspect(m_backend);
     registerAspect(m_probeSerial);
@@ -168,10 +180,11 @@ void McuRunConfiguration::registerDebugAspects()
     registerAspect(m_flashVerify);
     registerAspect(m_runAfterFlash);
     registerAspect(m_resetType);
+    registerAspect(m_speedKhz);
 
     const QList<Utils::BaseAspect *> aspects{m_backend, m_probeSerial, m_connectMode,
                                              m_eraseMode, m_flashVerify,
-                                             m_runAfterFlash, m_resetType};
+                                             m_runAfterFlash, m_resetType, m_speedKhz};
     for (Utils::BaseAspect *a : aspects)
         a->addOnChanged(this, [this]() { syncDebugFromAspects(); });
     // pyOCD 没有复位类型等价：后端是 pyocd 时置灰（灌值链路同样经过 changed 回调）
@@ -207,6 +220,7 @@ void McuRunConfiguration::applyDebugToAspects() const
     const QString resetName = displayNameForItemKey(m_resetType, m_data.debug.resetType);
     if (!resetName.isEmpty())
         m_resetType->setStringValue(resetName);
+    m_speedKhz->setValue(m_data.debug.speedKhz);
     m_updatingAspects = false;
 }
 
@@ -227,6 +241,7 @@ void McuRunConfiguration::syncDebugFromAspects()
     next.startMode = modeKey;
     next.runAfterFlash = modeKey == QLatin1String("run");
     next.resetType = itemKeyOfCurrent(m_resetType);
+    next.speedKhz = static_cast<int>(m_speedKhz->value());
     if (next == m_data.debug)
         return; // 灌值触发的假变更不落盘
 
@@ -322,6 +337,9 @@ Utils::CommandLine McuRunConfiguration::debugCommandLine() const
         && m_data.debug.resetType != QLatin1String("auto")) {
         args << QStringLiteral("--reset-type") << m_data.debug.resetType;
     }
+    // v2.115（M3 适配器速率）：0 不传（后端默认）；非 0 交 CLI 与 F5 同一钳位口径
+    if (m_data.debug.speedKhz > 0)
+        args << QStringLiteral("--speed") << QString::number(m_data.debug.speedKhz);
     return Utils::CommandLine(Utils::FilePath::fromString(tool), args);
 }
 

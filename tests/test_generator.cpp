@@ -497,6 +497,8 @@ void GeneratorTests::m64TargetOptions()
     QCOMPARE(dbg.value(QStringLiteral("resetType")).toString(), QStringLiteral("hw"));
     // v2.114（M3）：老调用方只设 runAfterFlash=true → 推导 startMode=run
     QCOMPARE(dbg.value(QStringLiteral("startMode")).toString(), QStringLiteral("run"));
+    // v2.115（M3 适配器速率）：req 未设 → 落 0（后端默认，老工程行为不变）
+    QCOMPARE(dbg.value(QStringLiteral("speedKhz")).toInt(), 0);
     const QJsonObject link = doc.object().value(QStringLiteral("link")).toObject();
     QCOMPARE(link.value(QStringLiteral("ramSizeOverride")).toInt(), 0);   // 忽略后落 0
     QCOMPARE(link.value(QStringLiteral("useRam2")).toBool(), false);
@@ -1661,6 +1663,7 @@ void GeneratorTests::updateDebugRewritesOnlyDebugSection()
     next.portBase = 5555;
     next.timeoutSec = 99;
     next.startMode = QStringLiteral("attach");   // v2.114 M3：仅连接三态
+    next.speedKhz = 1800;   // v2.115 M3：适配器速率
     QString err;
     QVERIFY2(App::McuProject::updateDebug(jsonPath, next, &err), qPrintable(err));
 
@@ -1677,6 +1680,7 @@ void GeneratorTests::updateDebugRewritesOnlyDebugSection()
     // v2.114（M3 attach）：startMode 三态闭环；attach 时旧字段 runAfterFlash
     // 归一为 false，避免只读旧字段的工具误判成"下载并运行"
     QCOMPARE(after.debug.startMode, QStringLiteral("attach"));
+    QCOMPARE(after.debug.speedKhz, 1800);   // v2.115 M3：写读闭环
     const QJsonObject afterDbg =
         QJsonDocument::fromJson(readFile(jsonPath).toUtf8()).object().value(QStringLiteral("debug")).toObject();
     QVERIFY(!afterDbg.value(QStringLiteral("runAfterFlash")).toBool());
@@ -1689,6 +1693,13 @@ void GeneratorTests::updateDebugRewritesOnlyDebugSection()
     const App::McuProject fromLegacy = App::McuProject::parse(QJsonDocument(legacy).toJson());
     QVERIFY2(fromLegacy.valid, qPrintable(fromLegacy.error));
     QCOMPARE(fromLegacy.debug.startMode, QStringLiteral("run"));
+    // v2.115（M3）：老工程（无 speedKhz 键）→ 0，后端默认不被悄悄改写
+    legacyDbg.remove(QStringLiteral("speedKhz"));
+    legacy[QStringLiteral("debug")] = legacyDbg;
+    const App::McuProject fromNoSpeed =
+        App::McuProject::parse(QJsonDocument(legacy).toJson());
+    QVERIFY2(fromNoSpeed.valid, qPrintable(fromNoSpeed.error));
+    QCOMPARE(fromNoSpeed.debug.speedKhz, 0);
     // 其余段原样保留
     QCOMPARE(after.projectName, before.projectName);
     QCOMPARE(after.deviceName, before.deviceName);

@@ -5995,6 +5995,26 @@ Old images in flash are not moved automatically.</translation>
             <source>默认</source>
             <translation>Default</translation>
         </message>
+        <message>
+            <location filename="../ide/mcurunconfiguration.cpp" />
+            <source>SWD 速率</source>
+            <translation>SWD clock</translation>
+        </message>
+        <message>
+            <location filename="../ide/mcurunconfiguration.cpp" />
+            <source> kHz</source>
+            <translation> kHz</translation>
+        </message>
+        <message>
+            <location filename="../ide/mcurunconfiguration.cpp" />
+            <source>自动（后端默认）</source>
+            <translation>Auto (backend default)</translation>
+        </message>
+        <message>
+            <location filename="../ide/mcurunconfiguration.cpp" />
+            <source>0 = 不覆盖，用各后端默认（J-Link 4000 kHz）；非 0 按后端方言下发：pyOCD --frequency、J-Link -speed、OpenOCD adapter speed。</source>
+            <translation>0 = do not override (backend default, J-Link 4000 kHz); non-zero is passed per backend syntax: pyOCD --frequency, J-Link -speed, OpenOCD adapter speed.</translation>
+        </message>
     </context>
     <context>
         <name>McuPack::Internal::McuRunConfiguration</name>

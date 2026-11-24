@@ -98,6 +98,9 @@ struct GenerationRequest
     bool flashVerify = true;                          // 烧录后校验
     QString eraseMode = QStringLiteral("sector");     // sector=区域擦除 / chip=全芯片擦除
     int debugTimeoutSec = 30;                         // 调试会话超时（§6.6.4）
+    // v2.115（M3 适配器速率）：SWD 时钟 kHz，0 = 后端默认；写 mcu_project.json
+    // 的 debug.speedKhz，Run 页与 CLI 共用同一拼装函数。
+    int debugSpeedKhz = 0;
 
     // 空 = 不写进 preset（让 CMake 从 PATH 找 ninja）；非空才会覆盖。
     // 早先这里写死了 D:/Qt/Tools/Ninja/ninja.exe，换台机器就崩，违反 D27。

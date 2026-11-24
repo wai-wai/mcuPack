@@ -822,6 +822,71 @@ void TestDebugServer::f5ConnectCommandsHonourProjectSettings()
     QCOMPARE(buildF5ConnectCommands(F5ConnectOptions{}).join(QLatin1Char('\n')), baseline);
 }
 
+// v2.115（M3 适配器速率）：三后端方言拼装 + 零值基线 + 钳位。
+// 关键回归：speedKhz=0 时三后端命令行与 v2.114 逐字节一致（J-Link 仍 4000）。
+void TestDebugServer::speedKhzReachesEachBackendDialect()
+{
+    using McuPack::Infra::clampSpeedKhz;
+
+    // 钳位：0/负数 → 0（不覆盖）；正数钳到 [1,12000]
+    QCOMPARE(clampSpeedKhz(0), 0);
+    QCOMPARE(clampSpeedKhz(-5), 0);
+    QCOMPARE(clampSpeedKhz(1), 1);
+    QCOMPARE(clampSpeedKhz(4000), 4000);
+    QCOMPARE(clampSpeedKhz(12000), 12000);
+    QCOMPARE(clampSpeedKhz(12001), 12000);
+    QCOMPARE(clampSpeedKhz(999999), 12000);
+
+    // 零值基线：默认 req（speedKhz=0）三后端都不带新参数
+    DebugServerRequest py = serverReq(DebugBackend::PyOcd,
+        QStringLiteral("D:/tools/pyocd/pyocd.exe"), QStringLiteral("STM32F103ZET6"),
+        QString(), 3333, true);
+    QVERIFY(!buildDebugServerPlan(py).arguments.contains(QStringLiteral("--frequency")));
+    DebugServerRequest jl = serverReq(DebugBackend::JLink,
+        QStringLiteral("D:/SEGGER/JLinkGDBServerCL.exe"), QStringLiteral("STM32F103ZE"),
+        QString(), 3400, false);
+    const QStringList jlBase = buildDebugServerPlan(jl).arguments;
+    QCOMPARE(jlBase.at(jlBase.indexOf(QStringLiteral("-speed")) + 1), QStringLiteral("4000"));
+    DebugServerRequest oc = serverReq(DebugBackend::OpenOcd,
+        QStringLiteral("D:/openocd/openocd.exe"), QStringLiteral("STM32F103ZET6"),
+        QString(), 3333, true);
+    oc.probeKind = QStringLiteral("stlink");
+    QVERIFY(!buildDebugServerPlan(oc).arguments.contains(QStringLiteral("adapter speed")));
+
+    // pyOCD：--frequency <n>
+    py.speedKhz = 2000;
+    const QStringList pyArgs = buildDebugServerPlan(py).arguments;
+    QCOMPARE(pyArgs.at(pyArgs.indexOf(QStringLiteral("--frequency")) + 1),
+             QStringLiteral("2000"));
+
+    // J-Link：-speed <n>（4000 保留位置，值改为显式配置）
+    jl.speedKhz = 1800;
+    const QStringList jlArgs = buildDebugServerPlan(jl).arguments;
+    QCOMPARE(jlArgs.at(jlArgs.indexOf(QStringLiteral("-speed")) + 1), QStringLiteral("1800"));
+
+    // OpenOCD：-c "adapter speed <n>"，且位置在 target cfg 之前
+    oc.speedKhz = 1500;
+    const QStringList ocArgs = buildDebugServerPlan(oc).arguments;
+    QVERIFY(ocArgs.contains(QStringLiteral("adapter speed 1500")));
+    const int speedPos = ocArgs.indexOf(QStringLiteral("adapter speed 1500"));
+    const int targetPos = ocArgs.indexOf(QStringLiteral("target/stm32f1x.cfg"));
+    QVERIFY(speedPos > 0 && targetPos > 0 && speedPos < targetPos);
+
+    // 越界值被钳到 12000（不是直接透传荒谬值）
+    py.speedKhz = 999999;
+    const QStringList pyBig = buildDebugServerPlan(py).arguments;
+    QCOMPARE(pyBig.at(pyBig.indexOf(QStringLiteral("--frequency")) + 1),
+             QStringLiteral("12000"));
+
+    // J-Link Commander：默认仍 4000，非 0 走配置
+    const QStringList cmdBase = buildJlinkCommanderArguments(
+        QStringLiteral("STM32F103ZE"), QStringLiteral("C:/temp/x.jlink"));
+    QCOMPARE(cmdBase.at(cmdBase.indexOf(QStringLiteral("-speed")) + 1), QStringLiteral("4000"));
+    const QStringList cmdFast = buildJlinkCommanderArguments(
+        QStringLiteral("STM32F103ZE"), QStringLiteral("C:/temp/x.jlink"), 3600);
+    QCOMPARE(cmdFast.at(cmdFast.indexOf(QStringLiteral("-speed")) + 1), QStringLiteral("3600"));
+}
+
 // v2.69（评审 A4 / P1）：PYTHONIOENCODING 已钉 utf-8，旧实现却按本地代码页解码；
 // 而 QProcess 按块投递会把一个汉字切成两半。抽成纯函数后两项都能离线钉死。
 void TestDebugServer::serverLogDecodesUtf8AndFallsBack()

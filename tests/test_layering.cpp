@@ -365,6 +365,7 @@ private slots:
     void v290ErrorCodesDownloadSegment();        // v2.90：M28 三期扩段——E050-E053 下载与资产获取（tool_center/pack_store 六站点挂码）
     void v291ErrorCodesFlashSegment();           // v2.91：M28 四期扩段——E060-E063 烧写与 Flash（mcupack_debug CLI 七站点挂码）
     void v2114AttachStartModeGuard();            // v2.114：M3 attach 三态——startMode 全链路 + F5 attach 不改目标状态接线
+    void v2115SpeedKhzGuard();                   // v2.115：M3 适配器速率——speedKhz 五层接线 + 三后端方言
     void c2AutoResumeSettingGuard();             // C2：autoResumeAfterArm 设置页接线（键统一/复选框/实时读）
     void c1InfraStringsI18n();                   // C1：infra 用户可见文案走 Tr::tr（中文 QStringLiteral 清零）
     void c1AppStringsI18n();                     // R-P2：app 层用户可见文案走 Tr::tr（豁免 renderer 落盘内容）
@@ -2842,6 +2843,74 @@ void TestLayering::v2114AttachStartModeGuard()
         QString gen; readSrc(QStringLiteral("/src/app/project_generator_plan.cpp"), &gen);
         QVERIFY2(gen.contains(QStringLiteral("dbgData.startMode =")),
                  "v2.114：生成器须把 startMode 写进 mcu_project.json");
+    }
+}
+
+// v2.115（M3 适配器速率）：五层接线——数据/JSON、infra 三后端方言、RC UI、
+// factory server 请求、CLI 参数。任一层漏接，显式配置的速率就到不了后端。
+void TestLayering::v2115SpeedKhzGuard()
+{
+    const QString repo = repoRoot();
+    const auto readSrc = [&repo](const QString &rel, QString *out) {
+        QFile f(repo + rel);
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
+                 qPrintable(QStringLiteral("读不到 %1").arg(rel)));
+        *out = QString::fromUtf8(f.readAll())
+                   .replace(QLatin1String("\r\n"), QLatin1String("\n"));
+    };
+
+    // 1) 数据层：McuProjectDebug 有 speedKhz 且 operator== 纳入；JSON 写键
+    {
+        QString h; readSrc(QStringLiteral("/src/app/mcu_project_file.h"), &h);
+        QVERIFY2(h.contains(QStringLiteral("int speedKhz = 0;")),
+                 "v2.115：McuProjectDebug 须有 speedKhz 字段");
+        QVERIFY2(h.contains(QStringLiteral("speedKhz == other.speedKhz")),
+                 "v2.115：operator== 须纳入 speedKhz（否则改速率不落盘）");
+        QString cpp; readSrc(QStringLiteral("/src/app/mcu_project_file.cpp"), &cpp);
+        QVERIFY2(cpp.contains(QStringLiteral("QStringLiteral(\"speedKhz\")")),
+                 "v2.115：JSON 读写须含 speedKhz 键");
+    }
+    // 2) infra：DebugServerRequest 有 speedKhz，三后端方言都拼，零值不覆盖
+    {
+        QString h; readSrc(QStringLiteral("/src/infra/debugserver/debug_server_supervisor.h"), &h);
+        QVERIFY2(h.contains(QStringLiteral("int speedKhz = 0;")),
+                 "v2.115：DebugServerRequest 须有 speedKhz");
+        QVERIFY2(h.contains(QStringLiteral("int clampSpeedKhz(int speedKhz);")),
+                 "v2.115：须有钳位纯函数供离线断言");
+        QString cpp; readSrc(QStringLiteral("/src/infra/debugserver/debug_server_supervisor.cpp"), &cpp);
+        QVERIFY2(cpp.contains(QStringLiteral("QStringLiteral(\"--frequency\")")),
+                 "v2.115：pyOCD 方言须有 --frequency");
+        QVERIFY2(cpp.contains(QStringLiteral("speedKhz > 0 ? speedKhz : 4000")),
+                 "v2.115：J-Link -speed 零值须沿用 4000 基线");
+        QVERIFY2(cpp.contains(QStringLiteral("QStringLiteral(\"adapter speed %1\")")),
+                 "v2.115：OpenOCD 方言须有 adapter speed");
+    }
+    // 3) RC UI：有 IntegerAspect 且 apply/sync 双向走 speedKhz
+    {
+        QString rc; readSrc(QStringLiteral("/src/ide/mcurunconfiguration.cpp"), &rc);
+        QVERIFY2(rc.contains(QStringLiteral("Utils::IntegerAspect")),
+                 "v2.115：Run 页须有速率整数控件");
+        QVERIFY2(rc.contains(QStringLiteral("m_speedKhz->setValue(m_data.debug.speedKhz)")),
+                 "v2.115：apply 须把 speedKhz 灌进控件");
+        QVERIFY2(rc.contains(QStringLiteral("next.speedKhz = static_cast<int>(m_speedKhz->value())")),
+                 "v2.115：sync 须把控件值写回 speedKhz");
+        QVERIFY2(rc.contains(QStringLiteral("QStringLiteral(\"--speed\")")),
+                 "v2.115：CLI 命令行须传 --speed");
+    }
+    // 4) factory：速率接到 server 请求
+    {
+        QString f; readSrc(QStringLiteral("/src/ide/mcurunconfigurationfactory.cpp"), &f);
+        QVERIFY2(f.contains(QStringLiteral("request.speedKhz = data.debug.speedKhz;")),
+                 "v2.115：factory 须把 speedKhz 接到 infra server 请求");
+    }
+    // 5) CLI + 生成器：参数层解析 --speed；生成器从 request 传到 debug 元数据
+    {
+        QString args; readSrc(QStringLiteral("/src/tools/debug_probe/debug_probe_args.cpp"), &args);
+        QVERIFY2(args.contains(QStringLiteral("QLatin1String(\"--speed\")")),
+                 "v2.115：CLI 参数层须解析 --speed");
+        QString gen; readSrc(QStringLiteral("/src/app/project_generator_plan.cpp"), &gen);
+        QVERIFY2(gen.contains(QStringLiteral("dbgData.speedKhz = req.debugSpeedKhz;")),
+                 "v2.115：生成器须把 debugSpeedKhz 写进 mcu_project.json");
     }
 }
 

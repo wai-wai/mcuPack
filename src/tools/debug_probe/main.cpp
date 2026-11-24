@@ -12,6 +12,7 @@
 //                 [--uid <sn>]                            // 钉死探针（D30）；pyOCD 没给会自动扫
 //                 [--server <exe> --server-args "a;b;c"]   // 自定义 server（QEMU 冒烟用这个）
 //                 [--no-monitor] [--no-load] [--verify] [--erase sector|chip]
+//                 [--speed <kHz>]          // v2.115 M3：SWD 时钟，0=后端默认
 //                 [--timeout 30] [--dry-run]
 //
 // --erase chip：全芯片擦除（Keil "Erase Full Chip" 对标）。pyOCD 走独立预擦除进程
@@ -143,7 +144,7 @@ int runProbeProcess(const QString &exe, const QStringList &args, int timeoutMs)
 // v2.56 M70-③：OTA 烧镜像到指定地址（不起 gdb server，探针进程单发单收）
 int runFlashImageMode(DebugBackend backend, const QString &targetName, const QString &packPath,
                       const QString &probeKind, const QString &uidOption, const QString &gdbPath,
-                      const QString &binPath, quint32 address, int timeoutSec)
+                      const QString &binPath, quint32 address, int timeoutSec, int speedKhz)
 {
     const QString toolRoot = toolRootForGdb(gdbPath);
     const QString gdbDir = gdbPath.isEmpty() ? QString()
@@ -187,7 +188,7 @@ int runFlashImageMode(DebugBackend backend, const QString &targetName, const QSt
         }
         cmdFile.write(jlinkCmds.join(QLatin1Char('\n')).toLatin1());
         cmdFile.close();
-        probeArgs = buildJlinkCommanderArguments(targetName, cmdPath);
+        probeArgs = buildJlinkCommanderArguments(targetName, cmdPath, speedKhz);
         out() << "[ota] " << exe << ' ' << probeArgs.join(QLatin1Char(' ')) << Qt::endl;
         out() << "[ota] commander 脚本: " << cmdPath << Qt::endl;
         const int rc = runProbeProcess(exe, probeArgs, qMax(120000, timeoutSec * 4000));
@@ -237,6 +238,7 @@ static int runFlashImageEntry(const ProbeOptions &o, DebugBackend backend)
     const QString &probeKind = o.probeKind;
     const QString &uidOption = o.uidOption;
     const int timeoutSec = o.timeoutSec;
+    const int speedKhz = o.speedKhz;
 
     quint32 address = 0;
     if (!parseAddressHex(flashAddressText, &address)) {
@@ -257,7 +259,7 @@ static int runFlashImageEntry(const ProbeOptions &o, DebugBackend backend)
         return 5;
     }
     return runFlashImageMode(backend, targetName, packPath, probeKind, uidOption, gdbPath,
-                             flashImage, address, timeoutSec);
+                             flashImage, address, timeoutSec, speedKhz);
 }
 
 
@@ -272,6 +274,7 @@ static int buildServerPlan(const ProbeOptions &o, DebugBackend backend, DebugSer
     const QString &probeKind = o.probeKind;
     const int port = o.port;
     const int timeoutSec = o.timeoutSec;
+    const int speedKhz = o.speedKhz;
 
     DebugServerPlan plan;
 
@@ -315,6 +318,7 @@ static int buildServerPlan(const ProbeOptions &o, DebugBackend backend, DebugSer
         req.freezeWatchdog = true;
         req.probeKind = probeKind;
         req.probeUid = uid;
+        req.speedKhz = speedKhz;
         plan = buildDebugServerPlan(req);
     }
     *planOut = plan;
@@ -635,7 +639,7 @@ void usage()
           << "  [--pack <pack>] [--port 3333] [--uid <sn>]\n"
           << "  [--server <exe> --server-args \"a;b;c\"] [--no-monitor] [--no-load]\n"
           << "  [--verify] [--erase sector|chip] [--run] [--reset-type auto|hw|sysresetreq|core|vectreset]\n"
-          << "  [--timeout 30] [--dry-run]\n"
+          << "  [--speed <kHz>] [--timeout 30] [--dry-run]   --speed 0=后端默认(1..12000)\n"
           << "OTA（v2.56，与主流程互斥）：\n"
           << "  --flash-image <bin> --address 0xADDR      探针直写指定地址并 verify\n"
           << "  --read-memory 0xADDR --length N --out F   server+gdb 读一段内存\n"

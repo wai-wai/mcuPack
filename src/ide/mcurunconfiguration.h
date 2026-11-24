@@ -66,6 +66,7 @@ private:
     Utils::BoolAspect *m_flashVerify = nullptr;       // load 后 compare-sections
     Utils::SelectionAspect *m_runAfterFlash = nullptr;  // v2.48 M63-①：停在 main / 复位运行
     Utils::SelectionAspect *m_resetType = nullptr;      // v2.48 M63-②：auto/hw/sysresetreq/core/vectreset
+    Utils::IntegerAspect *m_speedKhz = nullptr;        // v2.115 M3：SWD 速率 kHz，0=后端默认
     mutable bool m_updatingAspects = false;           // 灌值时抑制回写
 };
 

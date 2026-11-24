@@ -79,6 +79,13 @@ int clampRemoteTimeout(int timeoutSec)
     return qBound(1, timeoutSec, 600);
 }
 
+int clampSpeedKhz(int speedKhz)
+{
+    if (speedKhz <= 0)
+        return 0;   // 0 = 不覆盖：后端默认 / J-Link 4000，老命令行逐字节不变
+    return qBound(1, speedKhz, 12000);
+}
+
 QStringList buildF5ConnectCommands(const F5ConnectOptions &o)
 {
     QStringList cmds{
@@ -477,12 +484,15 @@ QStringList buildJlinkFlashCommands(const QString &binPath, quint32 address, QSt
             QStringLiteral("exit")};
 }
 
-QStringList buildJlinkCommanderArguments(const QString &deviceName, const QString &commandFile)
+QStringList buildJlinkCommanderArguments(const QString &deviceName, const QString &commandFile,
+                                         int speedKhz)
 {
     // commander 脚本执行失败也要退出码可判：-ExitOnError 1（J-Link commander 自带选项）
+    // v2.115（M3 适配器速率）：speedKhz=0 沿用历史 4000；非 0 走钳位后的值。
+    const int speed = clampSpeedKhz(speedKhz);
     return {QStringLiteral("-device"), deviceName,
             QStringLiteral("-if"), QStringLiteral("SWD"),
-            QStringLiteral("-speed"), QStringLiteral("4000"),
+            QStringLiteral("-speed"), QString::number(speed > 0 ? speed : 4000),
             QStringLiteral("-autoconnect"), QStringLiteral("1"),
             QStringLiteral("-ExitOnError"), QStringLiteral("1"),
             QStringLiteral("-CommandFile"), commandFile};
@@ -539,12 +549,18 @@ DebugServerPlan buildDebugServerPlan(const DebugServerRequest &request)
     const QString port = QString::number(request.gdbPort > 0 ? request.gdbPort : 3333);
     const QString uid = plan.probeUid;
     const QString connectMode = plan.connectMode;
+    // v2.115（M3 适配器速率）：0 = 不覆盖，下面三分支都不加速率参数 → 命令行
+    // 与 v2.114 逐字节一致；非 0 才按各后端方言拼。
+    const int speedKhz = clampSpeedKhz(request.speedKhz);
 
     switch (request.backend) {
     case DebugBackend::PyOcd:
         // pyocd gdbserver --target <dev> [--uid <sn>] [--connect <mode>] [-p port]（§6.6.5）
         plan.arguments << QStringLiteral("gdbserver") << QStringLiteral("--target")
                        << request.targetName;
+        // v2.115（M3）：pyOCD 的 SWD 时钟是 --frequency，单位 kHz（0 时不带）
+        if (speedKhz > 0)
+            plan.arguments << QStringLiteral("--frequency") << QString::number(speedKhz);
         if (!uid.isEmpty())
             plan.arguments << QStringLiteral("--uid") << uid;
         if (!connectMode.isEmpty()) {
@@ -559,12 +575,14 @@ DebugServerPlan buildDebugServerPlan(const DebugServerRequest &request)
         break;
 
     case DebugBackend::JLink:
-        // JLinkGDBServerCL -device <dev> [-select USB=<sn>] -if SWD -speed 4000 -port <port>
+        // JLinkGDBServerCL -device <dev> [-select USB=<sn>] -if SWD -speed <n> -port <port>
+        // v2.115（M3）：-speed 0 时沿用历史 4000（零漂移基线），非 0 用钳位后的值。
         plan.arguments << QStringLiteral("-device") << request.targetName;
         if (!uid.isEmpty())
             plan.arguments << QStringLiteral("-select") << QStringLiteral("USB=%1").arg(uid);
         plan.arguments << QStringLiteral("-if") << QStringLiteral("SWD")
-                       << QStringLiteral("-speed") << QStringLiteral("4000")
+                       << QStringLiteral("-speed")
+                       << QString::number(speedKhz > 0 ? speedKhz : 4000)
                        << QStringLiteral("-port") << port;
         plan.notes << Tr::tr("J-Link 不认 .pack：flash 算法走 SEGGER 自家库");
         if (!connectMode.isEmpty())
@@ -601,6 +619,11 @@ DebugServerPlan buildDebugServerPlan(const DebugServerRequest &request)
             plan.arguments << QStringLiteral("-c")
                            << QStringLiteral("adapter serial %1").arg(uidLiteral);
         }
+        // v2.115（M3）：OpenOCD 的 SWD 时钟是 Tcl "adapter speed <kHz>"，紧跟
+        // interface 配置（uid 之后、target 之前）；0 时不带（沿用 cfg 默认）。
+        if (speedKhz > 0)
+            plan.arguments << QStringLiteral("-c")
+                           << QStringLiteral("adapter speed %1").arg(speedKhz);
         plan.arguments << QStringLiteral("-f") << targetCfg
                        << QStringLiteral("-c") << QStringLiteral("gdb_port %1").arg(port);
         // tcl(6666)/telnet(4444) 各自也会打一行 "listening on port"，不关掉会被
