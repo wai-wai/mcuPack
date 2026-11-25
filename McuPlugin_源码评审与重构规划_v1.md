@@ -960,7 +960,7 @@ docs/adr/ docs/plan/ docs/guides # 文档拆分（M4）
 | M0 护栏先行 | 基本完成（除 CI） | 2026-11-21 v2.103/v2.104：函数长度（≤120 行）/文件长度（≤800 行）护栏 + 语义断言占比检查（告警级）落地，`layering_baseline.json` 双向白名单只许减不许增；剩余：clang-tidy/CI（D79-81，待用户定盘）、`ctest -R layering` 进 pre-commit（可选） |
 | M1 P0/P1 真 Bug | 进行中 | A1 / A4 / A19 / A20 关闭；A2 / A3 / A5 / A7 / A18 部分处置（A5 的"冻结 GUI"前提经回查已不成立）；唯一堵点「三后端断连是否 resume」的真机验收手册已落主规划 §6.6.16.2；A8~A13 大部分仍在 |
 | M2 拆上帝 | 已完成（2026-11-23 v2.113 收官） | 2026-11-21 v2.105：`ProjectGenerator::render` 1081 行 → RenderCtx + 22 分相函数逐字搬迁（脚本手术），render() 仅 33 行编排；护栏抓到 buildMetadata/emitProjectFiles 超限再各拆一刀；DeviceIndex 悬垂修入 ctx。v2.106：`debug_probe/main` 492 行 → ProbeOptions + 7 分相函数（含 buildServerPlan 退出码/出参改形保住 return 2 语义），main 仅 ~90 行；文件因包装涨到 864 行过 800 进 files 基线待拆。v2.107：`project_renderer.cpp` 2461 行按产物拆四（骨架 477 / mains 668 / partitions 689 / cmake 706，全 <800 出基线）；test_layering 断言随内容搬家 + i18n 白名单改前缀；5 个存量函数因扫描口径变化暴露进函数基线。v2.110（2026-11-23）：`PeripheralsPanel` 1015 行拆三——`peripherals_registry.h`（role 常量 + fieldBitRangeText/updateFieldChildren inline 共享）、`peripherals_viewer.h/.cpp`（PeriphViewer 类 + mirrorArrayChildItem，Q_OBJECT 移到 .h 由 AUTOMOC 生成 moc）、`peripherals_window_log.cpp`（窗口日志，D9 断言随之搬家）；主文件 773 行出 files 基线，逐字搬迁零行为改动，7 处 tr 调用与 Q_OBJECT context 不变、i18n 零改。v2.111（2026-11-23）：`TemplateCatalog` 833 行只把 `peripheralCatalog`（275 行纯数据 + 14 处 Tr::tr）逐字搬进 `template_catalog_peripherals.cpp`，主文件 565 行出 files 基线；`traitsForFamilyKey` 从匿名 namespace 提升为 .h 声明供新 TU 调用（v2.109 三处共用映射表不复制）；13 处家族断言锚点全留主文件故测试零改，函数基线 key 随文件搬家。v2.112（2026-11-23）：`project_generator.cpp` 1605 行按 v2.105 已有分相拆三 TU——`project_generator_internal.h`（RenderCtx 提升 + 21 分相声明）、`project_generator_assets.cpp`（613 行资产收集/拷贝）、`project_generator_plan.cpp`（632 行构建计划/元数据），主文件 416 行；27 个分相函数彼此零调用（只经 RenderCtx 共享），去 static + 内部头声明即可，函数体逐字；负向护栏 `generatorStartsNoProcess` 改三 TU 联合扫描。v2.113（2026-11-23）：`debug_probe/main` 864 行只把参数层（ProbeOptions + parseArguments 128 行）逐字搬进 `debug_probe_args.cpp`，主文件 734 行出 files 基线；`out()/usage()` 提到全局供两 TU 共用（函数体逐字、调用点零改），挂码全留主文件故 v291 断言零改。M2 全部拆完，无待拆。 |
-| M3 能力对齐 | 进行中（2026-11-25 v2.117 真机验收） | v2.114 attach「仅连接」三态：startMode 全链路 + F5 attach 不改目标状态。v2.115 适配器速率可配：`debug.speedKhz` 五层贯通，三后端方言，0=后端默认（J-Link 4000 基线）。v2.116 Fault 解码视图：domain 纯解析 + CLI `--decode-fault`。v2.117 真机验收（Air32+F103ZE）暴露并修 3 处：①规划文档 target 名大写 `STM32F103ZET6` pyOCD 不认，须小写前缀 `stm32f103ze`；②CLI 缺 `--connect`，固件关 SWD 的板只能 under-reset 连——补 `ProbeOptions::connectMode`→`DebugServerRequest`→infra 归一化（RC 复制命令行同步透传）；③`--decode-fault`/`--read-memory` 的 gdb batch 缺 `set mem inaccessible-by-default off`，SCB 区被 gdb 拒读——补齐。**真机 `--decode-fault --connect under-reset` 跑通 EXIT=0**，输出 CFSR=0/HFSR=0 人话提示正确（under-reset 复位后寄存器为复位态）。live watch 暂缓（目标不成立）；SWO/RTT 需器件支持单独立项。F5 真机报错"读不到 mcu_project.json"根因 = IDE 进程加载 11-21 旧 DLL（编译戳取证），重启 QtC 装新 DLL 即可 |
+| M3 能力对齐 | 进行中（2026-11-25 v2.118） | v2.114 attach「仅连接」三态：startMode 全链路 + F5 attach 不改目标状态。v2.115 适配器速率可配：`debug.speedKhz` 五层贯通，三后端方言，0=后端默认（J-Link 4000 基线）。v2.116 Fault 解码视图：domain 纯解析 + CLI `--decode-fault`。v2.117 真机验收（Air32+F103ZE）暴露并修 3 处：①规划文档 target 名大写 `STM32F103ZET6` pyOCD 不认，须小写前缀 `stm32f103ze`；②CLI 缺 `--connect`，固件关 SWD 的板只能 under-reset 连——补 `ProbeOptions::connectMode`→`DebugServerRequest`→infra 归一化（RC 复制命令行同步透传）；③`--decode-fault`/`--read-memory` 的 gdb batch 缺 `set mem inaccessible-by-default off`，SCB 区被 gdb 拒读——补齐。**真机 `--decode-fault --connect under-reset` 跑通 EXIT=0**，输出 CFSR=0/HFSR=0 人话提示正确（under-reset 复位后寄存器为复位态）。live watch 暂缓（目标不成立）；SWO/RTT 需器件支持单独立项。F5 报错"读不到 mcu_project.json"：v2.117 曾判为旧 DLL（编译戳 11-21），重启新 DLL 后仍复现且新建工程同样中招 → **v2.118 查明真根因 = `ensureLoaded()` 首行裸 return**，改为 `if (m_loaded) return;` 幂等守卫 + layering 护栏（详见文末 v2.118 节） |
 | M4 项目管理产品化 | 未启动 | 再生成 / schemaVersion 迁移 / 板级预设 / release-size 变体均未做 |
 
 > 注：v2.64 起 `tests/CMakeLists.txt` 已有 `test_serial_pane` 链 `mcupack_ide + mcupack_ui`，评审 §0 中"IDE 层零自动化"的缺口已**部分**补上（仅串口窗格，RC 构建/命令拼装/面板生命周期仍无 offscreen smoke）。
@@ -1152,3 +1152,20 @@ M2 最后一个大存量（1605 行）。v2.105 已把 `render` 的 1081 行拆�
 **护栏**：test_layering v2117 接线断言（参数层 `--connect`→ProbeOptions→唯一请求构造点→infra；RC 透传；两处 gdb mem 开关注入）；infra 既有 connectMode 归一化断言（under-reset 别名/非法值过滤）复用。ctest 25/25、layering 60/60。DLL 已部署 D:/Qt/qtcreator-20.0.2。
 
 **版本锚点**：提交版号 **v2.117**。M3 attach/速率/Fault 解码三项均已离线+真机（本版）验收；余 SWO/RTT（需器件支持）、live watch（暂缓）。M1 仍卡 A13 架构决策与三后端断连 resume 板测。
+
+## v2.118 处置（2026-11-25）：F5「读不到 mcu_project.json」真根因——ensureLoaded 裸 return
+
+**上一版结论被推翻**：v2.117 判定该报错是「旧 DLL、重启 QtC 即可，非代码缺陷」。用户重启新 DLL（19:18 部署）后 19:27/19:29 连报两次，且**新建工程同样报错**——证明不是 DLL 陈旧、不是 JSON 缺失，是插件代码缺陷。
+
+**真根因**：`src/ide/mcurunconfiguration.cpp` `ensureLoaded()` 函数体第一句是无条件 `return;`（2026-11-10 `f673b283` 引入，一直未被发现）。后果链：
+1. 每次调用立即返回 → `m_loaded` 恒 false、`m_data = McuProject::read(...)` 永不执行；
+2. `m_data` 永远停在默认构造 `{valid=false, error=""}`；
+3. `disabledReason()` 判 `!m_data.valid` 恒真 → 返回 `读不到 mcupack/mcu_project.json：%1`，而 `%1` 是空 error → **冒号后空白**（这正是日志形态；真去读盘失败会写"打不开 <path>"，不会空）。
+
+**为什么 ctest 25/25 全绿漏检**：`McuRunConfiguration` 依赖 QtC ProjectExplorer 运行时，单测无法实例化；layering 只做源码文本断言，此前没有一条覆盖 `ensureLoaded` 的读盘语义。
+
+**修法**（最小）：裸 `return;` → 幂等守卫 `if (m_loaded) return;`；首次调用读盘、后续返回。新增 `test_layering::v2118EnsureLoadedGuard` 源码文本护栏：函数须有 `m_loaded` 守卫、须真调 `McuProject::read`、首个 `return` 必须落在守卫之后（防裸 return 回归）。
+
+**口径更正**：v2.117 小节「重启 QtC 即可、非代码缺陷」作废——旧 DLL 判断在当时的取证（编译戳 11-21）下成立，但重启后复现说明另有此 bug；两者叠加，本次一并结清。
+
+**版本锚点**：提交版号 **v2.118**。

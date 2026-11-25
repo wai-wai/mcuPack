@@ -368,6 +368,7 @@ private slots:
     void v2115SpeedKhzGuard();                   // v2.115：M3 适配器速率——speedKhz 五层接线 + 三后端方言
     void v2116FaultDecoderGuard();               // v2.116：M3 Fault 解码——纯解析 domain + CLI --decode-fault 接线
     void v2117CliConnectModeGuard();             // v2.117：CLI --connect 接线——--connect→ProbeOptions→DebugServerRequest→infra 归一化
+    void v2118EnsureLoadedGuard();               // v2.118：修复 ensureLoaded 裸 return——幂等守卫 + 真读盘，disabledReason 不再恒报空 json
     void c2AutoResumeSettingGuard();             // C2：autoResumeAfterArm 设置页接线（键统一/复选框/实时读）
     void c1InfraStringsI18n();                   // C1：infra 用户可见文案走 Tr::tr（中文 QStringLiteral 清零）
     void c1AppStringsI18n();                     // R-P2：app 层用户可见文案走 Tr::tr（豁免 renderer 落盘内容）
@@ -3026,6 +3027,38 @@ void TestLayering::v2117CliConnectModeGuard()
         QVERIFY2(infra.contains(QStringLiteral("plan.arguments << QStringLiteral(\"--connect\") << connectMode")),
                  "v2.117：pyOCD 方言须保留 --connect 拼装");
     }
+}
+
+// v2.118（2026-11-25）：ensureLoaded 裸 return 回归护栏。
+// 根因：ensureLoaded 首行是裸 return（f673b283 遗留），m_data 永远默认构造、
+// disabledReason 恒报「读不到 mcupack/mcu_project.json：」且冒号后为空，任何
+// 工程（含新建）都中招；ctest 因无 RC 实例化用例而全绿漏检。此处用源码文本
+// 断言守住：函数体内必须有 m_loaded 幂等守卫，函数开头不得再出现无条件 return。
+void TestLayering::v2118EnsureLoadedGuard()
+{
+    const QString repo = repoRoot();
+    QFile f(repo + QStringLiteral("/src/ide/mcurunconfiguration.cpp"));
+    QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
+             "读不到 mcurunconfiguration.cpp");
+    const QString rc = QString::fromUtf8(f.readAll())
+                           .replace(QLatin1String("\r\n"), QLatin1String("\n"));
+
+    const int fn = rc.indexOf(QStringLiteral("void McuRunConfiguration::ensureLoaded() const"));
+    QVERIFY2(fn >= 0, "v2.118：须存在 ensureLoaded 定义");
+    const int body = rc.indexOf(QLatin1Char('{'), fn);
+    QVERIFY2(body > fn, "v2.118：ensureLoaded 须有函数体");
+    const int end = rc.indexOf(QLatin1String("\n}"), body);
+    QVERIFY2(end > body, "v2.118：ensureLoaded 函数体须闭合");
+    const QString fnBody = rc.mid(body, end - body);
+
+    const int guardPos = fnBody.indexOf(QStringLiteral("if (m_loaded)"));
+    QVERIFY2(guardPos >= 0, "v2.118：ensureLoaded 须有 m_loaded 幂等守卫（禁裸 return）");
+    QVERIFY2(fnBody.contains(QStringLiteral("m_data = App::McuProject::read(")),
+             "v2.118：ensureLoaded 须真正从磁盘读 mcu_project.json");
+    // 第一个 return 必须落在守卫之内；若函数开头重现裸 return，它会早于守卫被抓到
+    const int firstReturn = fnBody.indexOf(QLatin1String("return;"));
+    QVERIFY2(firstReturn > guardPos,
+             "v2.118：ensureLoaded 首个 return 必须在 m_loaded 守卫之后（禁函数开头裸 return）");
 }
 
 // C2（2026-11-20）：autoResumeAfterArm 接入 SettingsStore 调试组 + 设置页。

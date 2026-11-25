@@ -257,6 +257,10 @@ void McuRunConfiguration::writeDebugBack()
 
 void McuRunConfiguration::ensureLoaded() const
 {
+    // v2.118 修复：这里原本是一行裸 return（2026-11-10 f673b283 遗留），
+    // 导致 m_data 永远是默认构造、disabledReason 恒报「读不到 json」而冒号后为空。
+    // 正确语义是幂等守卫：首次读盘，后续直接返回。
+    if (m_loaded)
         return;
     m_loaded = true;
     m_data = App::McuProject::read(projectJsonPath(buildConfiguration()));
