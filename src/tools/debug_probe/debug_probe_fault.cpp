@@ -35,6 +35,9 @@ int dumpAndDecodeFault(McuPack::Infra::DebugServerSupervisor &sup,
         QStringLiteral("-batch"), QStringLiteral("-nx"),
         QStringLiteral("-ex"), QStringLiteral("set confirm off"),
         QStringLiteral("-ex"), QStringLiteral("set pagination off"),
+        // v2.117 真机：SCB(0xE000ED28) 不在 pyOCD 默认 memory map 里，
+        // 不开这条 gdb 会 "Cannot access memory"（F5 连接序列 v2.114 早有此条）。
+        QStringLiteral("-ex"), QStringLiteral("set mem inaccessible-by-default off"),
         QStringLiteral("-ex"),
         QStringLiteral("target extended-remote localhost:%1").arg(readyPort),
         QStringLiteral("-ex"),

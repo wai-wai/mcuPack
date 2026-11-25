@@ -340,6 +340,10 @@ Utils::CommandLine McuRunConfiguration::debugCommandLine() const
     // v2.115（M3 适配器速率）：0 不传（后端默认）；非 0 交 CLI 与 F5 同一钳位口径
     if (m_data.debug.speedKhz > 0)
         args << QStringLiteral("--speed") << QString::number(m_data.debug.speedKhz);
+    // v2.117：连接模式透传；空/auto 不传（后端默认），归一化交 infra
+    if (!m_data.debug.connectMode.isEmpty()
+        && m_data.debug.connectMode != QLatin1String("auto"))
+        args << QStringLiteral("--connect") << m_data.debug.connectMode;
     return Utils::CommandLine(Utils::FilePath::fromString(tool), args);
 }
 

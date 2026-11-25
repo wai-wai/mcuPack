@@ -960,7 +960,7 @@ docs/adr/ docs/plan/ docs/guides # 文档拆分（M4）
 | M0 护栏先行 | 基本完成（除 CI） | 2026-11-21 v2.103/v2.104：函数长度（≤120 行）/文件长度（≤800 行）护栏 + 语义断言占比检查（告警级）落地，`layering_baseline.json` 双向白名单只许减不许增；剩余：clang-tidy/CI（D79-81，待用户定盘）、`ctest -R layering` 进 pre-commit（可选） |
 | M1 P0/P1 真 Bug | 进行中 | A1 / A4 / A19 / A20 关闭；A2 / A3 / A5 / A7 / A18 部分处置（A5 的"冻结 GUI"前提经回查已不成立）；唯一堵点「三后端断连是否 resume」的真机验收手册已落主规划 §6.6.16.2；A8~A13 大部分仍在 |
 | M2 拆上帝 | 已完成（2026-11-23 v2.113 收官） | 2026-11-21 v2.105：`ProjectGenerator::render` 1081 行 → RenderCtx + 22 分相函数逐字搬迁（脚本手术），render() 仅 33 行编排；护栏抓到 buildMetadata/emitProjectFiles 超限再各拆一刀；DeviceIndex 悬垂修入 ctx。v2.106：`debug_probe/main` 492 行 → ProbeOptions + 7 分相函数（含 buildServerPlan 退出码/出参改形保住 return 2 语义），main 仅 ~90 行；文件因包装涨到 864 行过 800 进 files 基线待拆。v2.107：`project_renderer.cpp` 2461 行按产物拆四（骨架 477 / mains 668 / partitions 689 / cmake 706，全 <800 出基线）；test_layering 断言随内容搬家 + i18n 白名单改前缀；5 个存量函数因扫描口径变化暴露进函数基线。v2.110（2026-11-23）：`PeripheralsPanel` 1015 行拆三——`peripherals_registry.h`（role 常量 + fieldBitRangeText/updateFieldChildren inline 共享）、`peripherals_viewer.h/.cpp`（PeriphViewer 类 + mirrorArrayChildItem，Q_OBJECT 移到 .h 由 AUTOMOC 生成 moc）、`peripherals_window_log.cpp`（窗口日志，D9 断言随之搬家）；主文件 773 行出 files 基线，逐字搬迁零行为改动，7 处 tr 调用与 Q_OBJECT context 不变、i18n 零改。v2.111（2026-11-23）：`TemplateCatalog` 833 行只把 `peripheralCatalog`（275 行纯数据 + 14 处 Tr::tr）逐字搬进 `template_catalog_peripherals.cpp`，主文件 565 行出 files 基线；`traitsForFamilyKey` 从匿名 namespace 提升为 .h 声明供新 TU 调用（v2.109 三处共用映射表不复制）；13 处家族断言锚点全留主文件故测试零改，函数基线 key 随文件搬家。v2.112（2026-11-23）：`project_generator.cpp` 1605 行按 v2.105 已有分相拆三 TU——`project_generator_internal.h`（RenderCtx 提升 + 21 分相声明）、`project_generator_assets.cpp`（613 行资产收集/拷贝）、`project_generator_plan.cpp`（632 行构建计划/元数据），主文件 416 行；27 个分相函数彼此零调用（只经 RenderCtx 共享），去 static + 内部头声明即可，函数体逐字；负向护栏 `generatorStartsNoProcess` 改三 TU 联合扫描。v2.113（2026-11-23）：`debug_probe/main` 864 行只把参数层（ProbeOptions + parseArguments 128 行）逐字搬进 `debug_probe_args.cpp`，主文件 734 行出 files 基线；`out()/usage()` 提到全局供两 TU 共用（函数体逐字、调用点零改），挂码全留主文件故 v291 断言零改。M2 全部拆完，无待拆。 |
-| M3 能力对齐 | 进行中（2026-11-24 v2.116 第三步） | v2.114 attach「仅连接」三态：startMode 全链路（JSON↔RC↔infra 命令）+ F5 attach 不改目标状态 + 三后端 CLI 已有 --no-load 对应。v2.115 适配器速率可配：`debug.speedKhz` 五层贯通（JSON↔生成器↔RC↔infra 命令↔CLI --speed），三后端方言 pyOCD `--frequency`/J-Link `-speed`/OpenOCD `adapter speed`，0=后端默认（J-Link 保留 4000 零漂移基线），clampSpeedKhz 钳 [1,12000]。v2.116 Fault 解码视图：domain 纯解析 CFSR/HFSR/MMFAR/BFAR → 人话诊断，CLI `--decode-fault` 读 SCB 0xE000ED28 20B（M0/M0+ 降级 12B）；live watch 最小版评估后判定目标不成立（运行中 -var-update 真机返回空值、IDE 层无护栏）暂缓 |
+| M3 能力对齐 | 进行中（2026-11-25 v2.117 真机验收） | v2.114 attach「仅连接」三态：startMode 全链路 + F5 attach 不改目标状态。v2.115 适配器速率可配：`debug.speedKhz` 五层贯通，三后端方言，0=后端默认（J-Link 4000 基线）。v2.116 Fault 解码视图：domain 纯解析 + CLI `--decode-fault`。v2.117 真机验收（Air32+F103ZE）暴露并修 3 处：①规划文档 target 名大写 `STM32F103ZET6` pyOCD 不认，须小写前缀 `stm32f103ze`；②CLI 缺 `--connect`，固件关 SWD 的板只能 under-reset 连——补 `ProbeOptions::connectMode`→`DebugServerRequest`→infra 归一化（RC 复制命令行同步透传）；③`--decode-fault`/`--read-memory` 的 gdb batch 缺 `set mem inaccessible-by-default off`，SCB 区被 gdb 拒读——补齐。**真机 `--decode-fault --connect under-reset` 跑通 EXIT=0**，输出 CFSR=0/HFSR=0 人话提示正确（under-reset 复位后寄存器为复位态）。live watch 暂缓（目标不成立）；SWO/RTT 需器件支持单独立项。F5 真机报错"读不到 mcu_project.json"根因 = IDE 进程加载 11-21 旧 DLL（编译戳取证），重启 QtC 装新 DLL 即可 |
 | M4 项目管理产品化 | 未启动 | 再生成 / schemaVersion 迁移 / 板级预设 / release-size 变体均未做 |
 
 > 注：v2.64 起 `tests/CMakeLists.txt` 已有 `test_serial_pane` 链 `mcupack_ide + mcupack_ui`，评审 §0 中"IDE 层零自动化"的缺口已**部分**补上（仅串口窗格，RC 构建/命令拼装/面板生命周期仍无 offscreen smoke）。
@@ -1128,5 +1128,27 @@ M2 最后一个大存量（1605 行）。v2.105 已把 `render` 的 1081 行拆�
 **关键取舍**：①main.cpp 加完整 fault 流程后 856 行触发 `noGiantFiles` 护栏（M2 守住的 files 基线只许减不许增），拆出 `debug_probe_fault.cpp`（106 行）后 main.cpp 回到 770 行——与 v2.113 拆参数层同款打法；②`waitServerReady` 在匿名 namespace 且依赖 `portAcceptsConnections`，提升成本高于收益，改为把 readyPort 由 main 转给新 TU，零重复逻辑；③M0/M0+ 无 MMFAR/BFAR，20B dump 失败时降级为 12B 部分解码，不编造地址。
 **护栏**：test_domain 三个用例（位字段真值表 / HardFault 强制升级+空报告 / SCB 块小端切片与 12B 边界）；test_layering v2116 接线断言（domain 纯解析在 header、CLI 转调、真值表在 test_domain）。无新增 Tr::tr 串，i18n .ts 零改。
 **门禁**：CMake reconfigure + Ninja 全量过（含新 TU）+ ctest 25/25（131.85s）；domain 59 断言中 fault 三用例全过、layering 59/59。CLI `--help` 冒烟确认 `--decode-fault` 入 usage，三模式互斥校验生效。DLL 已部署 D:/Qt/qtcreator-20.0.2。
-**待真机**：找一块跑飞过的板子 F5 停在 HardFault，CLI `mcupack_debug --decode-fault --target STM32F103ZET6 --gdb <path> --backend pyocd` 读 SCB 区，核对输出 finding 与已知故障原因一致。
-**版本锚点**：提交版号 **v2.116**。M3 第三步 Fault 解码落地（规划 §8 M3 可选第 5 项）。M3 余项：SWO/RTT（需器件/pack 支持，单独立项）、live watch（暂缓，理由见上）。
+**待真机（v2.116 原文，v2.117 已实测，见下节）**：~~找一块跑飞过的板子 F5 停在 HardFault，CLI `--decode-fault --target STM32F103ZET6 ...`~~ —— target 名大写是错的（pyOCD 0.46 不认），正确写法 `--target stm32f103ze`；且需 `--connect under-reset`（见 v2.117）。
+**版本锚点（历史 v2.116）**：M3 第三步 Fault 解码落地（规划 §8 M3 可选第 5 项）。当前提交版号见文末 v2.117 处置小节。
+
+---
+
+## v2.117 处置（2026-11-25）：真机验收暴露的三处缺口 + F5 报错取证
+
+**触发**：用户"调试连上了，可以测试"。真机为德飞莱 LY-M3S / STM32F103ZET6 + Air32 CMSIS-DAP（UID `...68909a5...`），当前固件正常运行（DWT CYCCNT 在计数、DHCSR C_HALT=0、CFSR=0，与目标"正常跑"口径一致）。
+
+**真机暴露并修的三处**（离线单测全绿也测不出的 gdb 交互/参数链路层）：
+
+| # | 现象 | 根因 | 修法 |
+|---|---|---|---|
+| 1 | `[MCU-E033] Target type stm32f103zet6 not recognized` | 规划文档待真机段落写的是器件全名 `STM32F103ZET6`，pyOCD 0.46 只认小写前缀 `stm32f103ze` | 文档更正为 `stm32f103ze`（CLI 本就透传，无需改码） |
+| 2 | 4000/2000/100 kHz 全报 `SWD ACK '0'`，但 `pyocd cmd -M under-reset` 能读 SCB | 当前固件把 SWD 引脚重映射成 GPIO，普通 connect 握手失败，必须 under-reset；而 CLI 无 `--connect` 参数（工程 JSON/RC 早有 connectMode，唯 CLI 漏接） | `ProbeOptions::connectMode` + `--connect` 解析 → `buildServerPlan` 唯一构造点 → `DebugServerRequest::connectMode` → infra `normalizeConnectMode` 收口；RC 复制命令行同步透传。不另写模式解析 |
+| 3 | `--connect under-reset` 后 server ready、gdb 能读 PC，但 `Cannot access memory at 0xe000ed28` | fault/read-memory 的 gdb batch 缺 `set mem inaccessible-by-default off`（F5 连接序列 v2.114 早有，这两个独立 mode 漏了） | 两个 gdbArgs 都补该行 |
+
+**F5 报错"读不到 mcupack/mcu_project.json："取证**：用户贴的日志冒号后为空。当前 parse 的所有失败分支都写 error，空 error + invalid 只能是旧 DLL 的默认构造路径。查 `dsdff103/mcupack/setup_log.txt` 首行 `McuPack v2.70.0 (built Nov 21 2026 21:31:11)` —— `kBuildStamp = __DATE__ " " __TIME__`，铁证 **IDE 进程加载的是 11-21 旧 DLL**（部署目录的 v2.115 DLL 是 11-24、v2.117 是当天重编译）。JSON 本身合法（schema/device/projectName/link 数值字段全在范围）。**结论：重启 QtC 加载新 DLL 即可**，非代码缺陷。
+
+**真机验收结果**：`--decode-fault --target stm32f103ze --backend pyocd --speed 500 --connect under-reset` → **EXIT=0**；server ready on 3333，读到 `CFSR=0 HFSR=0 DFSR=0x1`，人话输出"未检出已知 fault 位……复位后这些位已被清零"——因 under-reset 会复位目标，读到的是复位态寄存器，结果合理且提示准确。这也印证板子确实无故障。
+
+**护栏**：test_layering v2117 接线断言（参数层 `--connect`→ProbeOptions→唯一请求构造点→infra；RC 透传；两处 gdb mem 开关注入）；infra 既有 connectMode 归一化断言（under-reset 别名/非法值过滤）复用。ctest 25/25、layering 60/60。DLL 已部署 D:/Qt/qtcreator-20.0.2。
+
+**版本锚点**：提交版号 **v2.117**。M3 attach/速率/Fault 解码三项均已离线+真机（本版）验收；余 SWO/RTT（需器件支持）、live watch（暂缓）。M1 仍卡 A13 架构决策与三后端断连 resume 板测。

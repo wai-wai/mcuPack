@@ -367,6 +367,7 @@ private slots:
     void v2114AttachStartModeGuard();            // v2.114：M3 attach 三态——startMode 全链路 + F5 attach 不改目标状态接线
     void v2115SpeedKhzGuard();                   // v2.115：M3 适配器速率——speedKhz 五层接线 + 三后端方言
     void v2116FaultDecoderGuard();               // v2.116：M3 Fault 解码——纯解析 domain + CLI --decode-fault 接线
+    void v2117CliConnectModeGuard();             // v2.117：CLI --connect 接线——--connect→ProbeOptions→DebugServerRequest→infra 归一化
     void c2AutoResumeSettingGuard();             // C2：autoResumeAfterArm 设置页接线（键统一/复选框/实时读）
     void c1InfraStringsI18n();                   // C1：infra 用户可见文案走 Tr::tr（中文 QStringLiteral 清零）
     void c1AppStringsI18n();                     // R-P2：app 层用户可见文案走 Tr::tr（豁免 renderer 落盘内容）
@@ -2969,6 +2970,61 @@ void TestLayering::v2116FaultDecoderGuard()
                  "v2.116：位字段真值表须在 test_domain 离线断言");
         QVERIFY2(td.contains(QStringLiteral("faultDecoderScbBlockLittleEndianAndShort")),
                  "v2.116：SCB 块字节序/边界须离线断言");
+    }
+}
+
+// v2.117（M3 真机验收暴露）：CLI 此前无法传连接模式，固件关 SWD 的板只能用
+// under-reset 连——decode-fault 因此连不上。补 --connect 后走工程 JSON 同款
+// normalizeConnectMode 收口，不在 CLI 另写模式解析。
+void TestLayering::v2117CliConnectModeGuard()
+{
+    const QString repo = repoRoot();
+    const auto readSrc = [&repo](const QString &rel, QString *out) {
+        QFile f(repo + rel);
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
+                 qPrintable(QStringLiteral("读不到 %1").arg(rel)));
+        *out = QString::fromUtf8(f.readAll())
+                   .replace(QLatin1String("\r\n"), QLatin1String("\n"));
+    };
+
+    // 1) 参数层：--connect 解析进 ProbeOptions.connectMode
+    {
+        QString args; readSrc(QStringLiteral("/src/tools/debug_probe/debug_probe_args.cpp"), &args);
+        QVERIFY2(args.contains(QStringLiteral("a == QLatin1String(\"--connect\")")),
+                 "v2.117：参数层须解析 --connect");
+        QVERIFY2(args.contains(QStringLiteral("connectMode = next()")),
+                 "v2.117：--connect 的值须进 connectMode");
+        QString hdr; readSrc(QStringLiteral("/src/tools/debug_probe/debug_probe_internal.h"), &hdr);
+        QVERIFY2(hdr.contains(QStringLiteral("QString connectMode;")),
+                 "v2.117：ProbeOptions 须有 connectMode 字段");
+    }
+    // 2) 计划层：CLI 唯一请求构造点把 connectMode 交给 infra（不自己拼 --connect）
+    {
+        QString main; readSrc(QStringLiteral("/src/tools/debug_probe/main.cpp"), &main);
+        QVERIFY2(main.contains(QStringLiteral("req.connectMode = connectMode;")),
+                 "v2.117：buildServerPlan 须把 connectMode 交给 DebugServerRequest");
+        QVERIFY2(!main.contains(QStringLiteral("\"--connect\"")),
+                 "v2.117：CLI 不得自己拼 --connect 参数（infra 按后端方言拼）");
+        // v2.117 真机：SCB/外设区读回必须开 mem inaccessible off，否则 gdb 拒访问
+        QVERIFY2(main.contains(QStringLiteral("set mem inaccessible-by-default off")),
+                 "v2.117：read-memory 须开 mem inaccessible-by-default off（真机 SCB 读回）");
+        QString faultTu; readSrc(QStringLiteral("/src/tools/debug_probe/debug_probe_fault.cpp"), &faultTu);
+        QVERIFY2(faultTu.contains(QStringLiteral("set mem inaccessible-by-default off")),
+                 "v2.117：decode-fault 须开 mem inaccessible-by-default off（真机验证）");
+    }
+    // 3) RC 命令行 getter 透传（空/auto 不传，与 --speed 同款）
+    {
+        QString rc; readSrc(QStringLiteral("/src/ide/mcurunconfiguration.cpp"), &rc);
+        QVERIFY2(rc.contains(QStringLiteral("args << QStringLiteral(\"--connect\") << m_data.debug.connectMode")),
+                 "v2.117：Run 配置复制命令行须透传 --connect");
+    }
+    // 4) infra 收口仍在（别名/非法值归一化 + 三后端方言）
+    {
+        QString infra; readSrc(QStringLiteral("/src/infra/debugserver/debug_server_supervisor.cpp"), &infra);
+        QVERIFY2(infra.contains(QStringLiteral("QLatin1String(\"under-reset\")")),
+                 "v2.117：infra 须保留 under-reset 归一化");
+        QVERIFY2(infra.contains(QStringLiteral("plan.arguments << QStringLiteral(\"--connect\") << connectMode")),
+                 "v2.117：pyOCD 方言须保留 --connect 拼装");
     }
 }
 
