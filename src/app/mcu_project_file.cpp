@@ -257,7 +257,11 @@ bool McuProject::updateDebug(const QString &path, const McuProjectDebug &debug, 
     QSaveFile out(path);
     if (!out.open(QIODevice::WriteOnly))
         return fail(Tr::tr("写不开 %1").arg(path));
-    out.write(doc.toJson(QJsonDocument::Indented).replace("\n", "\r\n"));
+    // v2.119：write 返回值必须查——短写/磁盘满时 commit() 仍可能成功，
+    // 落一个截断的 json 却报成功，下次 read 解析失败（与 pack_index.cpp:162 同款）。
+    const QByteArray bytes = doc.toJson(QJsonDocument::Indented).replace("\n", "\r\n");
+    if (out.write(bytes) != qint64(bytes.size()))
+        return fail(Tr::tr("写入 %1 失败：%2").arg(path, out.errorString()));
     if (!out.commit())
         return fail(Tr::tr("提交 %1 失败").arg(path));
     return true;

@@ -87,7 +87,14 @@ bool InstalledPacks::save(const QString &packsRoot, const QVector<InstalledPackR
             *error = Tr::tr("无法写入已装索引：%1").arg(f.fileName());
         return false;
     }
-    f.write(QJsonDocument(arr).toJson(QJsonDocument::Indented));
+    // v2.119：write 返回值必须查——否则磁盘满时 commit 仍成功，落半截 json
+    // 让 load() 走"格式损坏"分支，所有已装 pack 显示为未安装（同 pack_index.cpp:162）。
+    const QByteArray bytes = QJsonDocument(arr).toJson(QJsonDocument::Indented);
+    if (f.write(bytes) != qint64(bytes.size())) {
+        if (error)
+            *error = Tr::tr("已装索引写入失败：%1").arg(f.errorString());
+        return false;
+    }
     if (!f.commit()) {
         if (error)
             *error = Tr::tr("已装索引写入失败：%1").arg(f.errorString());

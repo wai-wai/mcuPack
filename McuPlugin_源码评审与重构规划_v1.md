@@ -1169,3 +1169,23 @@ M2 最后一个大存量（1605 行）。v2.105 已把 `render` 的 1081 行拆�
 **口径更正**：v2.117 小节「重启 QtC 即可、非代码缺陷」作废——旧 DLL 判断在当时的取证（编译戳 11-21）下成立，但重启后复现说明另有此 bug；两者叠加，本次一并结清。
 
 **版本锚点**：提交版号 **v2.118**。
+
+## v2.119 处置（2026-11-26）：源码审核——QSaveFile::write 返回值漏检（静默失效）
+
+**触发**：用户"审核源码"。延续 v2.118 的教训（编译/测试全绿、运行期才暴露的静默失效），三路并行审核 269 文件 / 4.36 万行：静默失效模式、错误处理缺失、配置链路一致性；所有候选均读上下文验证。
+
+**确认并修的三处**：
+
+| 严重度 | 位置 | 问题 | 修法 |
+|---|---|---|---|
+| 高 | `ide/mcurunconfiguration.cpp:253` `writeDebugBack()` | 裸调 `updateDebug(...)`，返回值与 error 全丢（error 默认 nullptr）。Run 页改后端/串口/速率后界面显示已改、m_data 是新值，但写失败无人知晓，下次 F5 静默按旧配置运行 | 接 bool + error，失败经 `Core::MessageManager::writeFlashing` 在 General Messages 面板可见；与 `debugger_settings_dialog.cpp:224` 的 error 处理对齐 |
+| 中 | `app/mcu_project_file.cpp:260` `updateDebug()` | `out.write(...)` 返回值丢弃，只查 open/commit——短写/磁盘满时 commit 仍可成功，落截断 json，下次 read 解析失败 | 接返回值查字节数，不足即 `fail(写入 %1 失败：%2)`；照 `pack_index.cpp:162` 既有写法 |
+| 中 | `app/installed_packs.cpp:90` `save()` | 同上，`f.write(...)` 漏检——磁盘满时落半截 json，`load()` 走"格式损坏"分支，已装 pack 全显示未安装 | 同款字节数检查 + error |
+
+**明确排除**：`ensureLoaded()` 修复正确；`mcu_kit_setup.cpp:600` 条件与注释一致；`installed_packs.cpp:114` 是判空后判非空串；空 lambda/忽略 prepare 返回值均内部已处理；三后端速率方言、`speedKhz`/`connectMode` 五层链路、JSON 13 字段对称、QSettings 键、生成端键名全部闭合。
+
+**未修（留项）**：`startMode`（attach）在 CLI 路径断链——`debugCommandLine()` 不生成 attach 参数、CLI 无 `--no-load` 接线、GDB 侧无 attach 截断；**F5 不受影响**（factory 的 `attachOnly`→infra `if (o.attachOnly) return cmds;` 已正确），仅"复制命令行/外部调 mcupack_debug"会按 halt 语义擦写复位目标。改动面跨 ide/tools/infra 三层，单独立项。
+
+**护栏**：test_layering v2119（两处 write 字节数检查 + writeDebugBack 接 error 并经消息面板可见）。ctest 25/25。
+
+**版本锚点**：提交版号 **v2.119**。

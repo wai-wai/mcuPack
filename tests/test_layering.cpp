@@ -369,6 +369,7 @@ private slots:
     void v2116FaultDecoderGuard();               // v2.116：M3 Fault 解码——纯解析 domain + CLI --decode-fault 接线
     void v2117CliConnectModeGuard();             // v2.117：CLI --connect 接线——--connect→ProbeOptions→DebugServerRequest→infra 归一化
     void v2118EnsureLoadedGuard();               // v2.118：修复 ensureLoaded 裸 return——幂等守卫 + 真读盘，disabledReason 不再恒报空 json
+    void v2119WriteResultGuard();                // v2.119：write 返回值接线——两处 QSaveFile::write 短写检查 + writeDebugBack 接 error 可见
     void c2AutoResumeSettingGuard();             // C2：autoResumeAfterArm 设置页接线（键统一/复选框/实时读）
     void c1InfraStringsI18n();                   // C1：infra 用户可见文案走 Tr::tr（中文 QStringLiteral 清零）
     void c1AppStringsI18n();                     // R-P2：app 层用户可见文案走 Tr::tr（豁免 renderer 落盘内容）
@@ -3059,6 +3060,57 @@ void TestLayering::v2118EnsureLoadedGuard()
     const int firstReturn = fnBody.indexOf(QLatin1String("return;"));
     QVERIFY2(firstReturn > guardPos,
              "v2.118：ensureLoaded 首个 return 必须在 m_loaded 守卫之后（禁函数开头裸 return）");
+}
+
+// v2.119（2026-11-26）：源码审核修复——QSaveFile::write 返回值漏检（静默失效）。
+// 防回归点：(1) mcu_project_file.cpp 的 updateDebug 写盘检查 write 字节数；
+// (2) installed_packs.cpp 的 save 同款；(3) writeDebugBack 接 updateDebug 的
+// 返回值与 error 并经 MessageManager 可见，不再裸调用吞掉写回失败。
+void TestLayering::v2119WriteResultGuard()
+{
+    const QString repo = repoRoot();
+    const auto readSrc = [&repo](const QString &rel, QString *out) {
+        QFile f(repo + rel);
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
+                 qPrintable(QStringLiteral("读不到 %1").arg(rel)));
+        *out = QString::fromUtf8(f.readAll())
+                   .replace(QLatin1String("\r\n"), QLatin1String("\n"));
+    };
+
+    // 1) mcu_project_file.cpp：updateDebug 的 write 必须查字节数
+    {
+        QString cpp; readSrc(QStringLiteral("/src/app/mcu_project_file.cpp"), &cpp);
+        const int fn = cpp.indexOf(QStringLiteral("bool McuProject::updateDebug("));
+        QVERIFY2(fn >= 0, "v2.119：须存在 updateDebug 定义");
+        const int end = cpp.indexOf(QLatin1String("\n}"), fn);
+        const QString body = cpp.mid(fn, end - fn);
+        QVERIFY2(body.contains(QStringLiteral("out.write(bytes) != qint64(bytes.size())")),
+                 "v2.119：updateDebug 须检查 write 返回值（短写/磁盘满）");
+    }
+    // 2) installed_packs.cpp：save 的 write 必须查字节数
+    {
+        QString cpp; readSrc(QStringLiteral("/src/app/installed_packs.cpp"), &cpp);
+        const int fn = cpp.indexOf(QStringLiteral("bool InstalledPacks::save("));
+        QVERIFY2(fn >= 0, "v2.119：须存在 InstalledPacks::save 定义");
+        const int end = cpp.indexOf(QLatin1String("\n}"), fn);
+        const QString body = cpp.mid(fn, end - fn);
+        QVERIFY2(body.contains(QStringLiteral("f.write(bytes) != qint64(bytes.size())")),
+                 "v2.119：InstalledPacks::save 须检查 write 返回值");
+    }
+    // 3) writeDebugBack 必须接 error 并经消息面板可见，不得再裸调用
+    {
+        QString rc; readSrc(QStringLiteral("/src/ide/mcurunconfiguration.cpp"), &rc);
+        const int fn = rc.indexOf(QStringLiteral("void McuRunConfiguration::writeDebugBack()"));
+        QVERIFY2(fn >= 0, "v2.119：须存在 writeDebugBack 定义");
+        const int end = rc.indexOf(QLatin1String("\n}"), fn);
+        const QString body = rc.mid(fn, end - fn);
+        QVERIFY2(body.contains(QStringLiteral("QString error;")),
+                 "v2.119：writeDebugBack 须接 error 输出参数");
+        QVERIFY2(body.contains(QStringLiteral("&error)")),
+                 "v2.119：writeDebugBack 须把 error 传给 updateDebug");
+        QVERIFY2(body.contains(QStringLiteral("Core::MessageManager::writeFlashing")),
+                 "v2.119：写回失败须经 General Messages 面板可见（禁静默吞）");
+    }
 }
 
 // C2（2026-11-20）：autoResumeAfterArm 接入 SettingsStore 调试组 + 设置页。

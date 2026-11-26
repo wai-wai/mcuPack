@@ -8,6 +8,8 @@
 
 #include "mcu_project_file.h"
 
+#include <coreplugin/messagemanager.h>
+
 #include <projectexplorer/buildconfiguration.h>
 #include <projectexplorer/buildtargetinfo.h>
 
@@ -252,7 +254,16 @@ void McuRunConfiguration::syncDebugFromAspects()
 
 void McuRunConfiguration::writeDebugBack()
 {
-    App::McuProject::updateDebug(projectJsonPath(buildConfiguration()), m_data.debug);
+    // v2.119：此前裸调用丢返回值——Run 页改了后端/串口/速率，界面显示已改、
+    // m_data 也是新值，但 json 写失败时无人知晓，下次 F5 静默按旧配置运行。
+    // 同一 API 在 debugger_settings_dialog.cpp:224 明确接 error 并弹提示，这里
+    // 对齐：防抖 timer 与析构强刷都走本函数，失败经 General Messages 面板可见。
+    QString error;
+    if (!App::McuProject::updateDebug(projectJsonPath(buildConfiguration()), m_data.debug,
+                                      &error)) {
+        Core::MessageManager::writeFlashing(
+            tr("McuPack：调试设置写回 mcu_project.json 失败，本次改动未保存：%1").arg(error));
+    }
 }
 
 void McuRunConfiguration::ensureLoaded() const
