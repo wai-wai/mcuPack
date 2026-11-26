@@ -28,6 +28,7 @@ int parseArguments(const QStringList &args, ProbeOptions *o)
     QString& resetType = o->resetType;
     QString& connectMode = o->connectMode;
     int& speedKhz = o->speedKhz;
+    bool& attachOnly = o->attachOnly;
     bool& dryRun = o->dryRun;
     QString& flashImage = o->flashImage;
     QString& flashAddressText = o->flashAddressText;
@@ -81,6 +82,10 @@ int parseArguments(const QStringList &args, ProbeOptions *o)
         } else if (a == QLatin1String("--speed")) {
             // v2.115 M3：SWD 时钟 kHz；0/非法 → 0（后端默认），大值由 infra 钳位
             speedKhz = next().toInt();
+        } else if (a == QLatin1String("--attach")) {
+            // v2.120（M3 attach CLI 链）：仅连接已运行目标。与 startMode=attach
+            // 一一对应；prepareGdbOptions 会短路 load/复位/擦除/verify。
+            attachOnly = true;
         } else if (a == QLatin1String("--erase")) {
             const QString mode = next();
             if (mode.compare(QLatin1String("chip"), Qt::CaseInsensitive) == 0)

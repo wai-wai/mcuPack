@@ -822,6 +822,49 @@ void TestDebugServer::f5ConnectCommandsHonourProjectSettings()
     QCOMPARE(buildF5ConnectCommands(F5ConnectOptions{}).join(QLatin1Char('\n')), baseline);
 }
 
+// v2.120（M3 attach CLI 链）：gdb 会话 attachOnly 截断。
+// 与 F5 的 buildF5ConnectCommands attach 分支对称——所有会改变目标状态的开关
+// 全开时仍能证明无条件截断；默认 false 时逐字节不变（真机验证过的时序不漂移）。
+void TestDebugServer::attachOnlyGdbArgumentsTruncate()
+{
+    GdbSessionOptions att;
+    att.elfPath = QStringLiteral("C:/build/stm32f103ze");
+    att.gdbPort = 3333;
+    att.attachOnly = true;
+    // 所有状态变更开关全开：证明 attach 分支无条件截断，不靠调用方先清干净
+    att.monitorCommand = QStringLiteral("monitor reset halt");
+    att.loadImage = true;
+    att.verifySections = true;
+    att.preCommands = {QStringLiteral("monitor RSetType 2")};
+    att.eraseCommands = {QStringLiteral("monitor flash erase")};
+    att.runAfterFlash = true;
+    att.resetRunCommands = {QStringLiteral("monitor reset 0"), QStringLiteral("continue")};
+
+    const QString joined = buildGdbArguments(att).join(QLatin1Char(' '));
+    // 连接前置必须保留（读寄存器/断点要用）
+    QVERIFY2(joined.contains(QStringLiteral("-ex target extended-remote localhost:3333")),
+             qPrintable(joined));
+    QVERIFY2(joined.contains(QStringLiteral("-ex set mem inaccessible-by-default off")),
+             qPrintable(joined));
+    // 会改变目标状态的一律不发
+    QVERIFY2(!joined.contains(QStringLiteral("monitor reset")), qPrintable(joined));
+    QVERIFY2(!joined.contains(QStringLiteral("compare-sections")), qPrintable(joined));
+    QVERIFY2(!joined.contains(QStringLiteral("monitor RSetType")), qPrintable(joined));
+    QVERIFY2(!joined.contains(QStringLiteral("monitor flash erase")), qPrintable(joined));
+    QVERIFY2(!joined.contains(QStringLiteral("break main")), qPrintable(joined));
+    QVERIFY2(!joined.contains(QStringLiteral("continue")), qPrintable(joined));
+    // elf 仍要给 gdb 取符号表（attach 要能看函数名/打断点）
+    QVERIFY2(joined.contains(QStringLiteral("C:/build/stm32f103ze")), qPrintable(joined));
+
+    // 默认 false：与非 attach 基线逐字节一致（跑一遍关键命令确认未被截断误伤）
+    GdbSessionOptions normal;
+    normal.elfPath = QStringLiteral("C:/build/stm32f103ze");
+    normal.gdbPort = 3333;
+    const QString normalJoined = buildGdbArguments(normal).join(QLatin1Char(' '));
+    QVERIFY2(normalJoined.contains(QStringLiteral("break main")), qPrintable(normalJoined));
+    QVERIFY2(normalJoined.contains(QStringLiteral("load")), qPrintable(normalJoined));
+}
+
 // v2.115（M3 适配器速率）：三后端方言拼装 + 零值基线 + 钳位。
 // 关键回归：speedKhz=0 时三后端命令行与 v2.114 逐字节一致（J-Link 仍 4000）。
 void TestDebugServer::speedKhzReachesEachBackendDialect()

@@ -495,19 +495,33 @@ static int prepareGdbOptions(const ProbeOptions &o, DebugBackend backend,
     const bool verify = o.verify;
     const bool runAfterFlash = o.runAfterFlash;
     const bool eraseChip = o.eraseChip;
+    const bool attachOnly = o.attachOnly;
     const int port = o.port;
 
     GdbSessionOptions gdbOptions;
     gdbOptions.elfPath = elfPath;
     gdbOptions.gdbPort = port;
     gdbOptions.useExtendedRemote = true;
-    gdbOptions.monitorCommand = noMonitor ? QString() : debugMonitorResetCommand(backend);
-    gdbOptions.loadImage = !noLoad;
-    gdbOptions.verifySections = verify;
+    gdbOptions.attachOnly = attachOnly;
+    // v2.120（M3 attach CLI 链）：attach 不动目标——load/复位/擦除/verify 一律不发。
+    // infra 的 buildGdbArguments 已有 attachOnly 截断（与 F5 对称），这里再短路
+    // 一层，避免 pyocd erase 那条**进程级**命令绕过 gdb 截断真擦了目标。
+    if (attachOnly) {
+        out() << "[attach] 仅连接已运行目标：不下载/不复位/不擦除/不停 main" << Qt::endl;
+        gdbOptions.monitorCommand.clear();
+        gdbOptions.loadImage = false;
+        gdbOptions.verifySections = false;
+    } else {
+        gdbOptions.monitorCommand = noMonitor ? QString() : debugMonitorResetCommand(backend);
+        gdbOptions.loadImage = !noLoad;
+        gdbOptions.verifySections = verify;
+    }
     // v2.48 M63-①②：复位类型配置 + 烧完复位运行
-    gdbOptions.preCommands = debugResetTypeCommands(backend, resetType);
-    gdbOptions.runAfterFlash = runAfterFlash;
-    gdbOptions.resetRunCommands = runAfterFlash ? debugResetRunCommands(backend) : QStringList();
+    // v2.120：attach 时复位类型命令（monitor RSetType / reset_config）也属改变目标，
+    // 一并清空；runAfterFlash 互斥（startMode=attach 时已归一，这里再兜底）。
+    gdbOptions.preCommands = attachOnly ? QStringList() : debugResetTypeCommands(backend, resetType);
+    gdbOptions.runAfterFlash = attachOnly ? false : runAfterFlash;
+    gdbOptions.resetRunCommands = gdbOptions.runAfterFlash ? debugResetRunCommands(backend) : QStringList();
     if (runAfterFlash)
         out() << "[run] 烧录完成后复位运行（不停 main 断点）" << Qt::endl;
     if (!gdbOptions.preCommands.isEmpty())
@@ -522,14 +536,16 @@ static int prepareGdbOptions(const ProbeOptions &o, DebugBackend backend,
     // J-Link/OpenOCD 在 gdb 会话里发 monitor 方言命令（见 debugGdbEraseChipCommands）。
     QStringList eraseCommands;
     QStringList pyocdEraseArgs;
-    if (eraseChip && backend == DebugBackend::PyOcd) {
+    // v2.120：attach 时整段跳过（!attachOnly 守卫）——pyocd erase 是进程级命令，
+    // 不在 gdb 的 attachOnly 截断范围内，不拦会真擦了正在运行的目标。
+    if (!attachOnly && eraseChip && backend == DebugBackend::PyOcd) {
         if (plan.customCommandLine) {
             out() << "[erase] 自定义 server 场景没有 pyOCD 可执行文件，全芯片擦除已跳过" << Qt::endl;
         } else {
             // plan.executable 就是 pyocd.exe：gdbserver 是它的子命令，erase 也是
             pyocdEraseArgs = buildPyocdEraseArguments(targetName, packPath, plan.probeUid);
         }
-    } else if (eraseChip) {
+    } else if (!attachOnly && eraseChip) {
         eraseCommands = debugGdbEraseChipCommands(backend, targetName);
         if (eraseCommands.isEmpty())
             out() << "[erase] 器件 " << targetName << " 认不出 flash 驱动，回退区域擦除" << Qt::endl;
@@ -578,6 +594,7 @@ static int runGdbFlashSession(DebugServerSupervisor &sup, const ProbeOptions &o,
 {
     const QString &gdbPath = o.gdbPath;
     const bool runAfterFlash = o.runAfterFlash;
+    const bool attachOnly = gdbOptions.attachOnly;   // v2.120
     const int timeoutSec = o.timeoutSec;
 
     QProcess gdb;
@@ -609,20 +626,23 @@ static int runGdbFlashSession(DebugServerSupervisor &sup, const ProbeOptions &o,
         if (!line.trimmed().isEmpty())
             out() << "[gdb] " << line << Qt::endl;
     }
-    if (!finished && !runAfterFlash) {
+    if (!finished && !runAfterFlash && !attachOnly) {
         out() << "[gdb] " << McuPack::Domain::errorTag(QStringLiteral("MCU-E062"))
-              << timeoutMs << " ms 内没结束（continue 没命中断点？）" << Qt::endl;
+              << timeoutMs << " ms 内没结束（gdb 会话未收尾？）" << Qt::endl;
         sup.stop();
         return 3;
     }
 
     sup.stop();
 
+    // v2.120（M3 attach CLI 链）：attach 与 runAfterFlash 共用 evaluateFlashRun
+    // 证据判据（attach 的 loadImage=false，正好只查连接+失败标记、不要 load 证据），
+    // 只是成功文案不同——attach 不发 break main/continue，不能用"断点命中"判成败。
     // 命中判据：gdb 在断点处会打印 "Breakpoint 1, main () at ..."
     const bool hit = gdbOut.contains(QStringLiteral("Breakpoint 1, "))
                      || gdbOut.contains(QStringLiteral("Breakpoint 1, main"));
-    if (runAfterFlash) {
-        // A2：不靠"gdb 正常退出"判成败（continue 后它根本不会退），只看输出证据。
+    if (runAfterFlash || attachOnly) {
+        // A2：不靠"gdb 正常退出"判成败，只看输出证据（attach/ru n共用）。
         const FlashRunEvidence evidence = evaluateFlashRun(gdbOut, gdbOptions.loadImage);
         if (evidence.verdict != FlashRunVerdict::Succeeded) {
             // v2.91 M28：Failed（输出含失败标记）挂 E060，NoEvidence（证据不足）
@@ -631,10 +651,12 @@ static int runGdbFlashSession(DebugServerSupervisor &sup, const ProbeOptions &o,
                   << (evidence.verdict == FlashRunVerdict::Failed
                           ? McuPack::Domain::errorTag(QStringLiteral("MCU-E060"))
                           : McuPack::Domain::errorTag(QStringLiteral("MCU-E063")))
-                  << "复位运行未完成：" << evidence.reason << Qt::endl;
+                  << (attachOnly ? "仅连接未完成：" : "复位运行未完成：")
+                  << evidence.reason << Qt::endl;
             return evidence.verdict == FlashRunVerdict::Failed ? 2 : 3;
         }
-        out() << "[result] 烧录完成，已复位运行（load/verify 证据齐全），server 已回收"
+        out() << (attachOnly ? "[result] 已连接到运行中的目标（未下载/未复位/未停 main），server 已回收"
+                             : "[result] 烧录完成，已复位运行（load/verify 证据齐全），server 已回收")
               << Qt::endl;
         return 0;
     }
@@ -665,6 +687,7 @@ void usage()
           << "  [--verify] [--erase sector|chip] [--run] [--reset-type auto|hw|sysresetreq|core|vectreset]\n"
           << "  [--speed <kHz>] [--connect auto|under-reset|pre-reset] [--timeout 30] [--dry-run]\n"
           << "      --speed 0=后端默认(1..12000)  --connect 空/auto=后端默认（仅 pyOCD 生效）\n"
+          << "      --attach  仅连接已运行目标：不下载/不复位/不擦除/不停 main（对应 startMode=attach）\n"
           << "OTA（v2.56，与主流程互斥）：\n"
           << "  --flash-image <bin> --address 0xADDR      探针直写指定地址并 verify\n"
           << "  --read-memory 0xADDR --length N --out F   server+gdb 读一段内存\n"

@@ -682,6 +682,16 @@ QStringList buildGdbArguments(const GdbSessionOptions &options)
                       ? QStringLiteral("target extended-remote localhost:%1")
                             .arg(options.gdbPort)
                       : QStringLiteral("target remote localhost:%1").arg(options.gdbPort));
+    // v2.120（M3 attach CLI 链）：仅连接模式连上已运行目标即可，与 F5 的
+    // buildF5ConnectCommands 的 `if (o.attachOnly) return cmds;` 完全对称——
+    // 连接前置（超时/内存映射/remote）已备齐，后面 load/复位/擦除/verify/
+    // break main/continue 都会改变目标状态，与 attach 语义冲突，一律不发。
+    if (options.attachOnly) {
+        for (const QString &command : commands)
+            args << QStringLiteral("-ex") << command;
+        args << options.elfPath;   // elf 仍给 gdb 取符号表（attach 要能看函数名/打断点）
+        return args;
+    }
     // M63-②：复位类型配置（连接后、复位/擦除前）
     for (const QString &pre : options.preCommands)
         commands << pre;

@@ -47,6 +47,10 @@ struct ProbeOptions
     QString resetType = QStringLiteral("auto");   // v2.48 M63-②
     QString connectMode;                         // v2.117：auto/under-reset/pre-reset，空=后端默认
     int speedKhz = 0;                            // v2.115 M3：0=后端默认
+    // v2.120（M3 attach CLI 链）：仅连接已运行目标，不下载不复位不停 main。
+    // 与 F5 的 F5ConnectOptions::attachOnly / infra 的 GdbSessionOptions::attachOnly
+    // 同名同语义。Run 配置的 startMode=attach 时由 debugCommandLine 发 --attach。
+    bool attachOnly = false;
     bool dryRun = false;
     // v2.56 M70-③：OTA 两个独立模式（与主流程互斥）
     QString flashImage;

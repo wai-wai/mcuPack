@@ -340,13 +340,21 @@ Utils::CommandLine McuRunConfiguration::debugCommandLine() const
     // 这里照搬即可；旧工程没有这个字段时留给 mcupack_debug 自行报错。
     if (!m_data.devicePackPath.isEmpty())
         args << QStringLiteral("--pack") << m_data.devicePackPath;
+    // v2.120（M3 attach CLI 链）：startMode=attach → --attach（仅连接不烧录）。
+    // 同时抑制 --verify/--erase chip/--run——attach 语义是不动目标，冗余开关
+    // 即使 CLI 侧会短路，也不该透传造成误导。
+    const bool attachOnly = m_data.debug.startMode == QLatin1String("attach");
+    if (attachOnly)
+        args << QStringLiteral("--attach");
     // 擦除方式与烧录校验：默认值不传，mcupack_debug 的行为保持原样
-    if (m_data.debug.flashVerify)
+    if (!attachOnly && m_data.debug.flashVerify)
         args << QStringLiteral("--verify");
-    if (m_data.debug.eraseMode.compare(QLatin1String("chip"), Qt::CaseInsensitive) == 0)
+    if (!attachOnly
+        && m_data.debug.eraseMode.compare(QLatin1String("chip"), Qt::CaseInsensitive) == 0)
         args << QStringLiteral("--erase") << QStringLiteral("chip");
     // v2.48 M63-①②：下载后行为与复位类型（CLI 侧 auto 不传，保持默认）
-    if (m_data.debug.runAfterFlash)
+    // v2.120：attach 与 --run 互斥，attach 时不发
+    if (!attachOnly && m_data.debug.runAfterFlash)
         args << QStringLiteral("--run");
     if (!m_data.debug.resetType.isEmpty()
         && m_data.debug.resetType != QLatin1String("auto")) {

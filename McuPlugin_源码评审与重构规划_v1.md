@@ -1189,3 +1189,25 @@ M2 最后一个大存量（1605 行）。v2.105 已把 `render` 的 1081 行拆�
 **护栏**：test_layering v2119（两处 write 字节数检查 + writeDebugBack 接 error 并经消息面板可见）。ctest 25/25。
 
 **版本锚点**：提交版号 **v2.119**。
+
+## v2.120 处置（2026-11-26）：M3 attach 的 CLI 执行链补全
+
+**触发**：v2.119 审核留项——`startMode=attach` 在 F5 路径正确，但 Run 配置命令行/外部调 `mcupack_debug` 时会按 halt 语义执行（发 load/复位/擦除/break main），与"仅连接不烧录"相反。
+
+**接口决策（先推理后实施）**：复用 `attachOnly` 布尔，**不**新增枚举、**不**复用 `--no-load`+`--no-monitor` 组合——后两者是"手段"，attach 是"意图"，且组合仍会发 `break main`/`continue` 改变目标状态。三处 `attachOnly` 同名同语义（F5 的 `F5ConnectOptions`、CLI 的 `ProbeOptions`、infra 的 `GdbSessionOptions`），一处概念一处实现。
+
+**五层接线**：
+
+| 层 | 改动 |
+|---|---|
+| CLI 参数 | `--attach` → `ProbeOptions::attachOnly`；usage 补说明 |
+| infra | `GdbSessionOptions::attachOnly`（默认 false 零行为变化）；`buildGdbArguments` 在 `target remote` 后、状态变更命令前截断（elfPath 仍传供 gdb 取符号），与 F5 `buildF5ConnectCommands` 的 `if (o.attachOnly) return cmds;` 完全对称 |
+| CLI 编排 | `prepareGdbOptions` 短路 monitor/load/verify/preCommands/runAfterFlash；**进程级 pyocd erase 必须守卫**（不在 gdb 截断范围内，不拦会真擦运行中的目标） |
+| 成功判据 | attach 不发 break main/continue，不能用"断点命中"判成败；与 runAfterFlash 共用 `evaluateFlashRun`（attach 的 loadImage=false，只查连接+失败标记） |
+| ide RC | `debugCommandLine()` 在 `startMode=attach` 时发 `--attach`，抑制 `--verify`/`--erase chip`/`--run` 三个冲突开关 |
+
+**F5 零变化**：factory 的 `attachOnly`→infra 路径本就正确，本次不动。
+
+**护栏**：`test_debugserver::attachOnlyGdbArgumentsTruncate`（状态变更开关全开仍无条件截断 + 连接前置保留 + elf 保留 + 默认 false 逐字节不变）；`test_layering::v2120AttachCliChainGuard`（五层接线文本断言）。main.cpp 799 行守在 800 基线内（合并判据避免拆 TU）。
+
+**版本锚点**：提交版号 **v2.120**。M3 三项（attach/速率/Fault）的 F5 + CLI 双路径均已闭环；余 SWO/RTT（需器件支持）、live watch（暂缓）。

@@ -49,6 +49,9 @@ private slots:
     // v2.115（M3 适配器速率）：三后端方言 + 零值基线 + 钳位
     void speedKhzReachesEachBackendDialect();
 
+    // v2.120（M3 attach CLI 链）：gdb 会话的 attachOnly 截断 + 默认零行为变化
+    void attachOnlyGdbArgumentsTruncate();
+
     // v2.69（评审 A4 / P1）：日志解码与字节层行缓冲
     void serverLogDecodesUtf8AndFallsBack();
     void byteLineBufferKeepsMultibyteIntact();

@@ -179,6 +179,11 @@ struct GdbSessionOptions
     bool runAfterFlash = false;
     // runAfterFlash 的方言命令由调用方按后端给（debugResetRunCommands），空 = 不发
     QStringList resetRunCommands;
+    // v2.120（M3 attach CLI 链）：仅连接已运行目标——load/复位/擦除/verify/
+    // break main/continue 全不发（改变目标状态，与 attach 语义冲突）。与 F5 的
+    // F5ConnectOptions::attachOnly 同名同语义；默认 false 保持零行为变化。
+    // 连接前置（confirm/pagination/mem/remote）仍保留，elfPath 仍传给 gdb 取符号。
+    bool attachOnly = false;
 };
 
 // M63-②：复位类型 → 后端方言命令（连接后、复位/擦除前发；pyOCD 无等价返回空，UI 置灰）。

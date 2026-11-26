@@ -370,6 +370,7 @@ private slots:
     void v2117CliConnectModeGuard();             // v2.117：CLI --connect 接线——--connect→ProbeOptions→DebugServerRequest→infra 归一化
     void v2118EnsureLoadedGuard();               // v2.118：修复 ensureLoaded 裸 return——幂等守卫 + 真读盘，disabledReason 不再恒报空 json
     void v2119WriteResultGuard();                // v2.119：write 返回值接线——两处 QSaveFile::write 短写检查 + writeDebugBack 接 error 可见
+    void v2120AttachCliChainGuard();             // v2.120：attach CLI 链——--attach→ProbeOptions→GdbSessionOptions→截断判据→RC 命令行
     void c2AutoResumeSettingGuard();             // C2：autoResumeAfterArm 设置页接线（键统一/复选框/实时读）
     void c1InfraStringsI18n();                   // C1：infra 用户可见文案走 Tr::tr（中文 QStringLiteral 清零）
     void c1AppStringsI18n();                     // R-P2：app 层用户可见文案走 Tr::tr（豁免 renderer 落盘内容）
@@ -3110,6 +3111,74 @@ void TestLayering::v2119WriteResultGuard()
                  "v2.119：writeDebugBack 须把 error 传给 updateDebug");
         QVERIFY2(body.contains(QStringLiteral("Core::MessageManager::writeFlashing")),
                  "v2.119：写回失败须经 General Messages 面板可见（禁静默吞）");
+    }
+}
+
+// v2.120（2026-11-26）：attach 的 CLI 执行链接线护栏。
+// 背景：startMode=attach 在 F5 路径正确，但 CLI/Run 配置命令行路径漏接——
+// 会按 halt 语义发 load/复位/break main。本护栏守住五层不断链：
+// 参数层 --attach → ProbeOptions → GdbSessionOptions.attachOnly → infra 截断
+// → prepareGdbOptions 短路进程级 erase → 成功判据共用 → RC 命令行发 --attach。
+void TestLayering::v2120AttachCliChainGuard()
+{
+    const QString repo = repoRoot();
+    const auto readSrc = [&repo](const QString &rel, QString *out) {
+        QFile f(repo + rel);
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
+                 qPrintable(QStringLiteral("读不到 %1").arg(rel)));
+        *out = QString::fromUtf8(f.readAll())
+                   .replace(QLatin1String("\r\n"), QLatin1String("\n"));
+    };
+
+    // 1) 参数层：--attach → ProbeOptions::attachOnly
+    {
+        QString args; readSrc(QStringLiteral("/src/tools/debug_probe/debug_probe_args.cpp"), &args);
+        QVERIFY2(args.contains(QStringLiteral("a == QLatin1String(\"--attach\")")),
+                 "v2.120：参数层须解析 --attach");
+        QVERIFY2(args.contains(QStringLiteral("attachOnly = true")),
+                 "v2.120：--attach 须置 ProbeOptions::attachOnly");
+        QString hdr; readSrc(QStringLiteral("/src/tools/debug_probe/debug_probe_internal.h"), &hdr);
+        QVERIFY2(hdr.contains(QStringLiteral("bool attachOnly = false;")),
+                 "v2.120：ProbeOptions 须有 attachOnly 字段");
+    }
+    // 2) infra：GdbSessionOptions::attachOnly + buildGdbArguments 截断（与 F5 对称）
+    {
+        QString h; readSrc(QStringLiteral("/src/infra/debugserver/debug_server_supervisor.h"), &h);
+        QVERIFY2(h.contains(QStringLiteral("bool attachOnly = false;")),
+                 "v2.120：GdbSessionOptions 须有 attachOnly 字段");
+        QString cpp; readSrc(QStringLiteral("/src/infra/debugserver/debug_server_supervisor.cpp"), &cpp);
+        const int fn = cpp.indexOf(QStringLiteral("QStringList buildGdbArguments("));
+        QVERIFY2(fn >= 0, "v2.120：须存在 buildGdbArguments");
+        const int body = cpp.indexOf(QLatin1Char('{'), fn);
+        const int end = cpp.indexOf(QLatin1String("\n}"), body);
+        const QString bodyText = cpp.mid(body, end - body);
+        QVERIFY2(bodyText.contains(QStringLiteral("if (options.attachOnly)")),
+                 "v2.120：buildGdbArguments 须有 attachOnly 截断分支");
+    }
+    // 3) CLI 编排：prepareGdbOptions 短路进程级 erase + 成功判据共用
+    {
+        QString main; readSrc(QStringLiteral("/src/tools/debug_probe/main.cpp"), &main);
+        QVERIFY2(main.contains(QStringLiteral("gdbOptions.attachOnly = attachOnly")),
+                 "v2.120：prepareGdbOptions 须把 attachOnly 交给 infra");
+        QVERIFY2(main.contains(QStringLiteral("!attachOnly && eraseChip && backend == DebugBackend::PyOcd")),
+                 "v2.120：进程级 pyocd erase 须被 attach 守卫短路（不在 gdb 截断范围）");
+        QVERIFY2(main.contains(QStringLiteral("runAfterFlash || attachOnly")),
+                 "v2.120：attach 须与 runAfterFlash 共用 evaluateFlashRun 证据判据");
+    }
+    // 4) RC 命令行：startMode=attach → --attach，且抑制冲突开关
+    {
+        QString rc; readSrc(QStringLiteral("/src/ide/mcurunconfiguration.cpp"), &rc);
+        const int fn = rc.indexOf(QStringLiteral("Utils::CommandLine McuRunConfiguration::debugCommandLine()"));
+        QVERIFY2(fn >= 0, "v2.120：须存在 debugCommandLine");
+        const int body = rc.indexOf(QLatin1Char('{'), fn);
+        const int end = rc.indexOf(QLatin1String("\n}"), body);
+        const QString bodyText = rc.mid(body, end - body);
+        QVERIFY2(bodyText.contains(QStringLiteral("args << QStringLiteral(\"--attach\")")),
+                 "v2.120：RC 命令行须在 attach 时发 --attach");
+        QVERIFY2(bodyText.contains(QStringLiteral("!attachOnly && m_data.debug.flashVerify")),
+                 "v2.120：attach 时须抑制 --verify");
+        QVERIFY2(bodyText.contains(QStringLiteral("!attachOnly && m_data.debug.runAfterFlash")),
+                 "v2.120：attach 时须抑制 --run（与 attach 互斥）");
     }
 }
 
