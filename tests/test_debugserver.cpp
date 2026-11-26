@@ -697,6 +697,16 @@ void TestDebugServer::flashRunVerdictUsesGdbOutputNotProcessExit()
     QVERIFY2(evaluateFlashRun(attachOnly, false).verdict == FlashRunVerdict::Succeeded,
              "--no-load 时只要连上就算成功");
 
+    // v2.122：真机 attach 的 gdb 13.2 -batch -nx 输出只有 PC 行 + detach 行，
+    // 不打 "Remote debugging using" banner；detach 行的 "Remote target" 须作等价连接证据
+    const QString realAttach = QStringLiteral(
+        "0x08000224 in ?? ()\n"
+        "[Inferior 1 (Remote target) detached]\n");
+    QVERIFY2(evaluateFlashRun(realAttach, false).verdict == FlashRunVerdict::Succeeded,
+             "真机 attach 的 detach 行（Remote target）须判为连接证据");
+    QVERIFY2(evaluateFlashRun(realAttach, true).verdict == FlashRunVerdict::NoEvidence,
+             "detach 行虽是连接证据，但要求 load 时仍须落段证据");
+
     // verify 不一致：即便前面 Loading section 齐全也要判失败（失败行优先于成功证据）
     const QString mismatch = ok
         + QStringLiteral("Section .text, range 0x8000000..0x8001a2c: MIS-MATCH!\n");

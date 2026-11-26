@@ -1223,3 +1223,15 @@ M2 最后一个大存量（1605 行）。v2.105 已把 `render` 的 1081 行拆�
 **dry-run 暴露的真 bug（已修）**：`main.cpp:525` 的 `if (runAfterFlash)` 用原始 `--run` 开关而非归一后的 `gdbOptions.runAfterFlash`，attach 下实际没发复位命令却打印 `[run] 烧录完成后复位运行`——与 v2.119"用户可见状态 ≠ 实际行为"同类误导。改为判归一值；护栏追加到 `test_layering::v2120AttachCliChainGuard`（`[run]` 日志前 80 字符须含 `if (gdbOptions.runAfterFlash)`）。main.cpp 注释压为行尾，799 行（护栏口径 800）守基线。
 
 **版本锚点**：提交版号 **v2.121**。真机 attach 待硬件排查后补验。
+
+## v2.122 处置（2026-11-26）：真机 attach 跑通 + 连接证据判据修正
+
+**触发**：用户插回 DAP（连 stm32f103zet6）重试。先 `pyocd cmd -t stm32f103rc -u <sn> -M under-reset -f 100` 读到 CFSR=0/DHCSR=0x00030003/CYCCNT 在计数——SWD 恢复（v2.121 的 ACK '0' 是硬件瞬时状态）。100kHz 下 gdbserver ROM table 扫描 >15s 报 ready 超时，升 500kHz 后 server ready + gdb 连上（读到 PC `0x08000224` + detach）。
+
+**真机暴露第 4 缺口**：`evaluateFlashRun` 连接证据只认 `Remote debugging using` banner，而 gdb 13.2 `-batch -nx` + pyocd gdbserver 的 attach 输出只有 PC 行 + `[Inferior 1 (Remote target) detached]`——判 NoEvidence（E063, return 3），尽管连接成功。连跑两次确认输出稳定（PC 地址漂移正常、detach 行必现）。
+
+**修法（接口决策）**：`evaluateFlashRun` 连接证据加等价串 `Remote target`（detach 行固定称呼，比 banner 稳），失败标记已优先拦截故不放宽误判；函数签名/失败优先级/loadImage 语义零变更。测试 `flashRunVerdictUsesGdbOutputNotProcessExit` 补两例（真机 detach 行 loadImage=false→Succeeded、true→仍 NoEvidence）；`test_layering::v2120AttachCliChainGuard` 补两串断言。
+
+**真机复验 PASS**：`mcupack_debug --attach --target stm32f103rc --backend pyocd --uid <sn> --speed 500 --connect under-reset` → **EXIT=0**，`[result] 已连接到运行中的目标（未下载/未复位/未停 main），server 已回收`；gdb 读到 PC `0x08000228` + detach。配套读 CYCCNT attach 前后均增长（目标持续运行）。**M3 attach 三态至此 F5 + 命令行双路径均真机验收通过。**
+
+**版本锚点**：提交版号 **v2.122**。

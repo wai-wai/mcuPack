@@ -3170,6 +3170,20 @@ void TestLayering::v2120AttachCliChainGuard()
         QVERIFY2(main.mid(runLog - 80, 80).contains(QStringLiteral("if (gdbOptions.runAfterFlash)")),
                  "v2.121：[run] 日志须判断归一后的 gdbOptions.runAfterFlash，而非原始 --run 开关");
     }
+    // v2.122：evaluateFlashRun 连接证据须含 Remote target（真机 detach 行），
+    // 不能只认 Remote debugging using banner
+    {
+        QString cpp; readSrc(QStringLiteral("/src/infra/debugserver/debug_server_supervisor.cpp"), &cpp);
+        const int fn = cpp.indexOf(QStringLiteral("FlashRunEvidence evaluateFlashRun("));
+        QVERIFY2(fn >= 0, "v2.122：须存在 evaluateFlashRun");
+        const int body = cpp.indexOf(QLatin1Char('{'), fn);
+        const int end = cpp.indexOf(QLatin1String("\n}"), body);
+        const QString bodyText = cpp.mid(body, end - body);
+        QVERIFY2(bodyText.contains(QStringLiteral("remote debugging using")),
+                 "v2.122：连接证据须保留传统 banner");
+        QVERIFY2(bodyText.contains(QStringLiteral("remote target")),
+                 "v2.122：连接证据须含 Remote target（真机 detach 行）");
+    }
     // 4) RC 命令行：startMode=attach → --attach，且抑制冲突开关
     {
         QString rc; readSrc(QStringLiteral("/src/ide/mcurunconfiguration.cpp"), &rc);

@@ -159,9 +159,14 @@ FlashRunEvidence evaluateFlashRun(const QString &gdbOutput, bool loadImage)
     // verify（compare-sections）通过时 gdb 是静默的，只有不一致才打 "MIS-MATCH"，
     // 已被上面的失败标记挡住，所以不需要额外的正面证据，也不必把 verify 开关传进来。
 
-    if (!out.contains(QStringLiteral("remote debugging using")))
+    // v2.122：连接证据两条等价串——① 传统 banner "Remote debugging using"；
+    // ② detach 行 "[Inferior 1 (Remote target) detached]" 里的 "Remote target"。
+    // 真机（gdb 13.2 -batch -nx + pyocd gdbserver）attach 时只打 ② 不打 ①，
+    // 旧判据误报 E063；失败标记已在上面优先拦截，加这一条不会放宽成误判。
+    if (!out.contains(QStringLiteral("remote debugging using"))
+        && !out.contains(QStringLiteral("remote target")))
         return {FlashRunVerdict::NoEvidence,
-                Tr::tr("没看到 gdb 连上 server 的证据（Remote debugging using …）")};
+                Tr::tr("没看到 gdb 连上 server 的证据（Remote debugging using / Remote target）")};
 
     if (loadImage
         && !out.contains(QStringLiteral("loading section"))
