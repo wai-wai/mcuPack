@@ -942,7 +942,7 @@ docs/adr/ docs/plan/ docs/guides # 文档拆分（M4）
 | A10 | P1 | **已处置（2026-11-18）** | 纯函数 `isSafeCMakeDefine` / `isSafeCMakeDir` / `cmakeQuotedString`（renderer，唯一可信边界）接入两套 CMakeLists 模板；UI 源头过滤 + tooltip、生成器过滤并记 warning、JSON 只落过滤后的值（防"重新生成复活"）；头目录统一加引号，升级产物解析器兼容新旧两种格式 |
 | A11 | P1 | **已处置（2026-11-21，v2.101）** | clampAddr/liveBlocks/applyEdgeMove 统一缝隙几何共识（邻接粘连双向跟进 + 缝隙吃进邻居缩到边界 + 拖动中即钳）；+2 回归用例；1KB 对齐沿用 kAlign（页大小驱动属 A12 已闭环面） |
 | A12 | P1 | **已处置**（2026-11-18） | `devicedescriptor.h/.cpp` 增 `flashPageSize()`（从 pdsc `compileDefines` 的 `STM32F10X` 密度宏识别 F1，数值委托 `rtSlotSize`，与驱动 `RT_PAGE_SIZE` 同源；非 F1/未知返回 0）；`partitions.cpp` validator 按 `max(512, 页大小)` 校验起止与长度，文案动态；生成的 F1 驱动增 `RT_FLASH_SR_PGERR/WRPRTERR` + `rt_wait_done()`，擦/写失败返回负值不再无脑 `return 0`。域层 1 例 + 渲染层 1 例回归，门禁 23/23 |
-| A13 | P1 | 未处置 | `ide/peripherals_panel.cpp:166` `s_currentPanel` 全局单例仍在（已用 QPointer，但仍是全局） |
+| A13 | P1 | **已处置（2026-11-26，v2.123）** | `s_currentPanel` 全局单例 → `s_panelByEngine` 引擎→面板映射（connectModelOnce 登记/换引擎摘除/析构移除，hex 切换按 currentEngine 查表取 skip）；排队队列 `QSet<QTreeWidgetItem*>` → `QSet<QString>` 存外设名，出队按名重查不悬空。护栏 `v2123PeripheralsSessionIsolationGuard` |
 | A14 | P1 | **已处置（2026-11-21，v2.101）** | kit 新建守卫补 `!cxx.exists()`（有 gcc 没 g++ 不再注册半残 kit），SetupLog 写 cc/cxx/cmake 三态 |
 | A15 | P1 | **已处置（2026-11-18）** | `adoptPresetBuildConfigurations` 不再无差别 `removeBuildConfiguration` 清空 target；只移除 id 带 `.{preset}` 后缀的插件生成物，用户自建 BC 保留；`test_layering::kitSetupAdoptionIsBounded()` 源码级护栏 |
 | A16 | P2 | **已处置（2026-11-18）** | `attemptAdopt` 的 200 ms 重试改为有界（累计 15 s 上限），超时写日志并退出回调链，不再无限重投；同一护栏断言 `waitedMs >= kMaxWaitMs` |
@@ -951,7 +951,7 @@ docs/adr/ docs/plan/ docs/guides # 文档拆分（M4）
 | A19 | P2 | 已处置（v2.70） | `toU32` 删除；新增纯函数 `readU32Field(U32FieldSpec)`（缺键走 default 兼容旧工程，显式值必须整数 / 非负 / 在字段区间，非法 → `valid=false` + `error` 含 `link.stackSize` 与允许区间），4 个数值字段统一走同一份事实；`test_generator` +1 例（合法回归 / 缺段兼容 / 0 合法语义 / 8 组非法值）。范围上界取保守物理值（64 MiB / 100 MHz），器件级校验留 M4 schema；定盘见 §6.6.16 |
 | A20 | P2 | 已处置 | M58 `core_profile`（v2.37）+ M66 `FamilyTraits`（v2.47），生成器家族硬编码已参数化 |
 
-**计数（2026-11-18 三次更新；2026-11-21 v2.101 增补）**：20 条中已处置 **14**（A1/A4/A6/A8/A9/A10/A11/A12/A14/A15/A16/A17/A19/A20）、部分处置 5（A2/A3/A5/A7/A18）、确认未处置 **1**（A13）。原文（2026-11-15）：20 条中已处置 4、部分处置 5、确认未处置 5、本轮未复核 6。两个 P0 里 A1 关闭、A2 的"必然失败"现象已关闭（**注**：J-Link@F407 `--run` 早在 v2.48 已真机验收，pyOCD 断连 resume 于 2026-11-15 用 DWT CYCCNT 复核通过；但 `--run` 判据仍有残留缺陷，见 §6.6.17 第 2 条）；v2.68 推进 A3、v2.69 关闭 A4 并部分处置 A5、v2.70 关闭 A19 并部分处置 A7（A4 的 CLI 同类残留一并收口）；v2.101 关闭 A6/A11/A14。**剩余确认未处置（2026-11-21）**：A13（外设面板全局单例，涉及多会话架构决策）。A12 已于 2026-11-18 闭环（页对齐校验 + 驱动 SR 错误位，纯离线可验）；A8 于 2026-11-18 事件驱动重构闭环（`BreakpointArmPolicy` 纯决策 + `McuBreakpointArmer` 事件适配 + gdb 脚本瘦身为 stop-hook，真机验停后保持暂停）。
+**计数（2026-11-18 三次更新；2026-11-21 v2.101 增补）**：20 条中已处置 **14**（A1/A4/A6/A8/A9/A10/A11/A12/A14/A15/A16/A17/A19/A20）、部分处置 5（A2/A3/A5/A7/A18）、确认未处置 **1**（A13）。原文（2026-11-15）：20 条中已处置 4、部分处置 5、确认未处置 5、本轮未复核 6。两个 P0 里 A1 关闭、A2 的"必然失败"现象已关闭（**注**：J-Link@F407 `--run` 早在 v2.48 已真机验收，pyOCD 断连 resume 于 2026-11-15 用 DWT CYCCNT 复核通过；但 `--run` 判据仍有残留缺陷，见 §6.6.17 第 2 条）；v2.68 推进 A3、v2.69 关闭 A4 并部分处置 A5、v2.70 关闭 A19 并部分处置 A7（A4 的 CLI 同类残留一并收口）；v2.101 关闭 A6/A11/A14；v2.123 关闭 A13（外设面板全局单例 → engine→panel 映射 + 排队存名，**20 条全部处置完毕**）。**剩余确认未处置（2026-11-26）**：无。A12 已于 2026-11-18 闭环（页对齐校验 + 驱动 SR 错误位，纯离线可验）；A8 于 2026-11-18 事件驱动重构闭环（`BreakpointArmPolicy` 纯决策 + `McuBreakpointArmer` 事件适配 + gdb 脚本瘦身为 stop-hook，真机验停后保持暂停）。
 
 ### E.2 路线图阶段状态
 
@@ -1235,3 +1235,19 @@ M2 最后一个大存量（1605 行）。v2.105 已把 `render` 的 1081 行拆�
 **真机复验 PASS**：`mcupack_debug --attach --target stm32f103rc --backend pyocd --uid <sn> --speed 500 --connect under-reset` → **EXIT=0**，`[result] 已连接到运行中的目标（未下载/未复位/未停 main），server 已回收`；gdb 读到 PC `0x08000228` + detach。配套读 CYCCNT attach 前后均增长（目标持续运行）。**M3 attach 三态至此 F5 + 命令行双路径均真机验收通过。**
 
 **版本锚点**：提交版号 **v2.122**。
+
+## v2.123 处置（2026-11-26）：A13 外设面板多会话隔离（全局单例 → engine→panel 映射）
+
+**触发**：M1 唯一未处置 P1。用户确认按推荐方案实施；只读调研发现原设想「面板从 rc 解析 engine」在 QtC 20 公开 API 不可行（`debuggerengine.h` 只有 `fromRunControl` 静态工厂、`enginemanager.h` 只有 `currentEngine()`/`engines()`，无 rc→engine 映射），故调整为实现规划字面要求且不推翻既有 R-P2「跟随 currentEngine」语义。
+
+**改造两处（规划 A13 修复方向）**：
+1. **格式切换 skip 来源**：删全局 `QPointer<PeripheralsPanel> s_currentPanel`，改 `QHash<DebuggerEngine*, QPointer<PeripheralsPanel>> s_panelByEngine`。面板在 `connectModelOnce()` 连上新引擎时登记「引擎→本面板」并摘除旧键，析构时移除；`applyGlobalValueFormat` 从 `s_panelByEngine.value(currentEngine)` 取 skip 集合——保证 skip 与 model 同会话。QPointer value 防悬空，查表空 = 该引擎无面板（skip 空，语义正确）。**「面板按会话创建」原已实现**（factory 每会话 new panel 挂 dock），本次不动。
+2. **排队队列去裸指针**：`QSet<QTreeWidgetItem*> m_pendingWatch` → `QSet<QString>`（存外设名）；新增 `m_peripheralItems`（名→树 item）供出队按名从当前树重查，面板重建/换会话后旧 item 已销毁则查不到直接跳过，杜绝悬空解引用与往错会话挂。入队/取消排队/healed 判定同步改按名。
+
+**接口决策**：不新增 m_engine 成员绑定（API 不支持，且会推翻 R-P2 既有重连语义）；映射表用引擎键而非面板单例，是「多会话隔离」的最小完备解——单会话行为逐字节不变（映射表只有一项，等价于原单例）。
+
+**护栏**：`test_layering::v2123PeripheralsSessionIsolationGuard` 源码断言（无 s_currentPanel 代码引用 / 映射表类型 QPointer / 三处接线 / 按当前引擎查表 / 队列 QString + 按名重查）。文件 790 行守 800 基线，无需拆 TU。
+
+**验证边界**：离线仅验源码结构 + 单会话行为（映射表单项等价原单例）；双会话 hex 误伤的真机复现需用户配合开两个调试会话（同族 C6 BreakHandler 共享 model 仍开放）。
+
+**版本锚点**：提交版号 **v2.123**。

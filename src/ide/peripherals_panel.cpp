@@ -70,16 +70,18 @@ class PeripheralsPanel;   // 正式定义在下方（非匿名命名空间，避
 
 namespace {
 
-// 外设面板挂进观察的条目（watch.*）：hex/dec 全局切换只管 变量+观察窗口，
-// 外设寄存器保持原样不参与
-QSet<QString> panelTrackedINames();
+// A13：面板→引擎映射取代全局单例。面板连上某个引擎的 watch 模型时登记自己，
+// 换引擎/析构时摘除。hex/dec 全局切换作用于「当前引擎」的 model 时，skip 集合
+// 必须从「同一引擎对应的面板」取——否则第二会话打开后，s_currentPanel 指向
+// 新面板，而 currentEngine 可能是旧会话，两个会话交叉导致外设行被误改成 hex。
+// QPointer 做 value：面板销毁自动置 null，查表返回空 = 该引擎无面板，skip 为空
+// 语义正确（该引擎没有外设面板，切格式本就不该跳过任何行）。
+QHash<Debugger::Internal::DebuggerEngine *, QPointer<PeripheralsPanel>> s_panelByEngine;
 
 // 全局格式切换：对 局部变量（local.*）+ 观察（watch.*，不含外设寄存器条目）套
 // LocalsIndividualFormatRole（WatchModel::setData 里 setIndividualFormat +
 // engine->updateLocals()），和条目右键菜单里的"改变值显示格式"同一通道
 void applyGlobalValueFormat(bool hex);
-
-QPointer<PeripheralsPanel> s_currentPanel;
 
 } // namespace
 
@@ -109,7 +111,6 @@ public:
         : QWidget(parent)
     {
         setFocusPolicy(Qt::NoFocus);
-        s_currentPanel = this;
 
         auto *layout = new QVBoxLayout(this);
         layout->setContentsMargins(4, 4, 4, 4);
@@ -150,6 +151,7 @@ public:
             item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
             item->setCheckState(0, Qt::Unchecked);
             item->setData(0, kAddressRole, QVariant::fromValue<qulonglong>(periph.baseAddress));
+            m_peripheralItems.insert(periph.name, item); // A13：排队按名重查用
         }
         connect(m_tree, &QTreeWidget::itemChanged, this,
                 [this](QTreeWidgetItem *item, int col) {
@@ -158,7 +160,7 @@ public:
                     const bool wantOpen = item->checkState(0) == Qt::Checked;
                     const bool isOpen = !item->data(0, kInameRole).toString().isEmpty();
                     if (!wantOpen)
-                        m_pendingWatch.remove(item); // 排队期间取消勾选：撤销排队
+                        m_pendingWatch.remove(item->text(0)); // 排队期间取消勾选：撤销排队
                     if (wantOpen == isOpen)
                         return;
                     if (wantOpen)
@@ -247,7 +249,7 @@ public:
             QTreeWidgetItem *periphItem = m_tree->topLevelItem(i);
             if (periphItem->checkState(0) == Qt::Checked
                 && periphItem->data(0, kInameRole).toString().isEmpty()
-                && !m_pendingWatch.contains(periphItem))
+                && !m_pendingWatch.contains(periphItem->text(0)))
                 return false;
         }
         return true;
@@ -273,6 +275,12 @@ public:
         m_modelConnections.clear();
         m_connectedModel = model;
         m_modelConnected = true;
+        // A13：映射表跟随当前引擎——新引擎→本面板，旧引擎条目摘除。
+        // 使 hex 切换能按 currentEngine 取到同会话的 skip 集合（不是全局单例）
+        if (m_boundEngine && m_boundEngine != engine)
+            s_panelByEngine.remove(m_boundEngine);
+        m_boundEngine = engine;
+        s_panelByEngine.insert(engine, this);
         // 旧 engine 的 iname 登记全部作废：清 kInameRole 让 healed() 重新判出
         // 「勾着未挂」，currentEngineChanged 重臂自愈后下一拍按新 engine 重挂。
         // 屏蔽 itemChanged，防止清行同步触发 watchPeripheral 重入
@@ -406,8 +414,8 @@ private:
         // 运行中勾选：先排队，等下一个停点（updateFinished -> syncValues）
         // 再真正挂观察。立即挂只会得到永远为 "—" 的死行
         if (engineRunning()) {
-            if (!m_pendingWatch.contains(periphItem)) {
-                m_pendingWatch.insert(periphItem);
+            if (!m_pendingWatch.contains(periphItem->text(0))) {
+                m_pendingWatch.insert(periphItem->text(0));
                 Core::MessageManager::writeFlashing(
                     tr("McuPack：%1 已排队——目标运行中建观察取不到值，"
                        "下一个停点自动打开")
@@ -617,8 +625,11 @@ private:
         if (!m_pendingWatch.isEmpty() && !engineRunning()) {
             const auto pending = m_pendingWatch;
             m_pendingWatch.clear();
-            for (QTreeWidgetItem *item : pending) {
-                if (item->checkState(0) == Qt::Checked)
+            // A13：队列存外设名而非裸指针——面板重建/换会话后旧 item 已销毁，
+            // 按名从当前树重查：查不到（本会话无此外设）就跳过，绝不往错会话挂
+            for (const QString &name : pending) {
+                QTreeWidgetItem *item = m_peripheralItems.value(name);
+                if (item && item->checkState(0) == Qt::Checked)
                     watchPeripheral(item);
             }
         }
@@ -642,6 +653,10 @@ private:
 public:
     ~PeripheralsPanel() override
     {
+        // A13：从引擎映射表摘除自己——QPointer value 会在析构后自动置 null，
+        // 但显式移除更干净，避免查表拿到已置空的陈旧键
+        if (m_boundEngine && s_panelByEngine.value(m_boundEngine) == this)
+            s_panelByEngine.remove(m_boundEngine);
         const auto viewers = m_viewers;
         m_viewers.clear();
         qDeleteAll(viewers);
@@ -657,7 +672,9 @@ private:
     QHash<QString, QTreeWidgetItem *> m_openPeripherals; // watch iname → 外设树条目
     QHash<QString, PeriphViewer *> m_viewers;            // watch iname → 独立外设窗口
     QHash<QString, App::SvdPeripheral> m_peripherals;    // 名称 → 外设数据（弹窗用）
-    QSet<QTreeWidgetItem *> m_pendingWatch;              // 运行中勾选、等停点再挂的外设
+    QHash<QString, QTreeWidgetItem *> m_peripheralItems; // 名称 → 树条目（A13 排队按名重查）
+    QSet<QString> m_pendingWatch;                        // 运行中勾选、等停点再挂的外设名（A13：存名不存指针）
+    QPointer<Debugger::Internal::DebuggerEngine> m_boundEngine; // A13：映射表登记用的引擎键
     bool m_modelConnected = false;   // 当前 engine 的模型已连接（换 engine 重连）
     QList<QMetaObject::Connection> m_modelConnections; // 值镜像信号连接（换 engine 先断再接）
     QPointer<QAbstractItemModel> m_connectedModel;     // 已连接的模型（判重；QPointer 防悬空比较）
@@ -667,11 +684,6 @@ private:
 
 namespace {
 
-QSet<QString> panelTrackedINames()
-{
-    return s_currentPanel ? s_currentPanel->trackedINames() : QSet<QString>{};
-}
-
 void applyGlobalValueFormat(bool hex)
 {
     auto *engine = Debugger::Internal::EngineManager::currentEngine().data();
@@ -680,7 +692,11 @@ void applyGlobalValueFormat(bool hex)
     auto *model = engine->watchHandler()->model();
     const int format = hex ? int(Debugger::Internal::HexadecimalIntegerFormat)
                            : int(Debugger::Internal::DecimalIntegerFormat);
-    const QSet<QString> skip = panelTrackedINames();
+    // A13：skip 集合取自「当前引擎对应的面板」，与 model 同会话。
+    // 全局单例 s_currentPanel 会在第二会话打开时指向新面板，而 currentEngine
+    // 可能还是旧会话——两个会话交叉，导致旧会话的外设行被误改 hex
+    auto *panel = s_panelByEngine.value(engine).data();
+    const QSet<QString> skip = panel ? panel->trackedINames() : QSet<QString>{};
     std::function<void(const QModelIndex &, int)> scan =
         [&](const QModelIndex &parent, int depth) {
             for (int row = 0; row < model->rowCount(parent); ++row) {

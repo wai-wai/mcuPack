@@ -371,6 +371,7 @@ private slots:
     void v2118EnsureLoadedGuard();               // v2.118：修复 ensureLoaded 裸 return——幂等守卫 + 真读盘，disabledReason 不再恒报空 json
     void v2119WriteResultGuard();                // v2.119：write 返回值接线——两处 QSaveFile::write 短写检查 + writeDebugBack 接 error 可见
     void v2120AttachCliChainGuard();             // v2.120：attach CLI 链——--attach→ProbeOptions→GdbSessionOptions→截断判据→RC 命令行
+    void v2123PeripheralsSessionIsolationGuard(); // v2.123：A13 外设面板多会话隔离——engine→panel 映射替代全局单例 + 排队存名
     void c2AutoResumeSettingGuard();             // C2：autoResumeAfterArm 设置页接线（键统一/复选框/实时读）
     void c1InfraStringsI18n();                   // C1：infra 用户可见文案走 Tr::tr（中文 QStringLiteral 清零）
     void c1AppStringsI18n();                     // R-P2：app 层用户可见文案走 Tr::tr（豁免 renderer 落盘内容）
@@ -3199,6 +3200,52 @@ void TestLayering::v2120AttachCliChainGuard()
         QVERIFY2(bodyText.contains(QStringLiteral("!attachOnly && m_data.debug.runAfterFlash")),
                  "v2.120：attach 时须抑制 --run（与 attach 互斥）");
     }
+}
+
+void TestLayering::v2123PeripheralsSessionIsolationGuard()
+{
+    // A13：外设面板全局单例 s_currentPanel 会误伤多会话，改用 engine→panel 映射
+    const QString repo = repoRoot();
+    QFile f(repo + QStringLiteral("/src/ide/peripherals_panel.cpp"));
+    QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "v2.123：读不到 peripherals_panel.cpp");
+    QString src = QString::fromUtf8(f.readAll())
+                      .replace(QLatin1String("\r\n"), QLatin1String("\n"));
+
+    // 1) 全局单例已移除（注释里允许出现历史说明，代码引用不许）
+    int pos = 0;
+    while ((pos = src.indexOf(QStringLiteral("s_currentPanel"), pos)) != -1) {
+        const int lineStart = src.lastIndexOf(QLatin1Char('\n'), pos) + 1;
+        const QString line = src.mid(lineStart, src.indexOf(QLatin1Char('\n'), pos) - lineStart);
+        QVERIFY2(line.trimmed().startsWith(QLatin1String("//")),
+                 "v2.123：不得有 s_currentPanel 代码引用（注释说明除外）");
+        pos += 14;
+    }
+    QVERIFY2(src.contains(QStringLiteral("s_panelByEngine")),
+             "v2.123：须有 engine→panel 映射表");
+    QVERIFY2(src.contains(QStringLiteral("QHash<Debugger::Internal::DebuggerEngine *, QPointer<PeripheralsPanel>>")),
+             "v2.123：映射表 value 须是 QPointer 防悬空");
+
+    // 2) 映射表三处接线：换引擎摘旧、连新登记、析构移除
+    QVERIFY2(src.contains(QStringLiteral("s_panelByEngine.insert(engine, this)")),
+             "v2.123：connectModelOnce 须把当前引擎→本面板登记");
+    QVERIFY2(src.contains(QStringLiteral("s_panelByEngine.remove(m_boundEngine)")),
+             "v2.123：换引擎/析构须从映射表摘除旧键");
+
+    // 3) 格式切换按当前引擎查表取 skip，而非全局单例
+    const int fmt = src.indexOf(QStringLiteral("void applyGlobalValueFormat(bool hex)\n{"));
+    QVERIFY2(fmt >= 0, "v2.123：须存在 applyGlobalValueFormat 定义（非前置声明）");
+    const int fmtEnd = src.indexOf(QLatin1String("\n}"), fmt);
+    const QString fmtBody = src.mid(fmt, fmtEnd - fmt);
+    QVERIFY2(fmtBody.contains(QStringLiteral("s_panelByEngine.value(engine)")),
+             "v2.123：skip 集合须从当前引擎对应的面板取");
+
+    // 4) 排队队列存外设名（字符串），不再存裸指针；出队按名从当前树重查
+    QVERIFY2(src.contains(QStringLiteral("QSet<QString> m_pendingWatch")),
+             "v2.123：排队队列须存 QString（外设名），不存裸 QTreeWidgetItem*");
+    QVERIFY2(src.contains(QStringLiteral("m_pendingWatch.insert(periphItem->text(0))")),
+             "v2.123：入队须存外设名");
+    QVERIFY2(src.contains(QStringLiteral("m_peripheralItems.value(name)")),
+             "v2.123：出队须按名从当前树重查 item（面板重建后不悬空）");
 }
 
 // C2（2026-11-20）：autoResumeAfterArm 接入 SettingsStore 调试组 + 设置页。
