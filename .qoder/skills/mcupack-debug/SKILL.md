@@ -71,6 +71,41 @@ reset halt), `--dry-run` (print plan only — still requires an existing `--elf`
 → PATH (shared `infra::resolveDebugServerExecutable`). Proven evidence: `load size 5724`,
 `Breakpoint 1, main () at main.c:42`, `pc 0x80001b0`, server reaped, exit 0.
 
+### Attach to a running target (no flash / no reset / no halt) — v2.120/v2.122
+
+`--attach` = `startMode=attach` "仅连接不烧录" on the CLI path: gdb connects, reads PC,
+detaches; it never sends `load` / `monitor reset` / `break main` / `continue`. Verified
+real-board EXIT=0 (2026-11-26):
+
+```bash
+D:/Qt/qtcreator-20.0.2/bin/mcupack_debug.exe \
+  --elf "<any-real.elf>" \
+  --gdb tools/sdk/gcc-13.2/bin/arm-none-eabi-gdb.exe \
+  --target stm32f103rc --backend pyocd \
+  --uid 070000011a5a5cc60000000000068909a5a5a5a597969908 \
+  --speed 500 --connect under-reset --attach --timeout 60
+```
+
+Proven output: `[server] ready on 3333` → `[gdb] 0x08000228 in ?? ()` →
+`[gdb] [Inferior 1 (Remote target) detached]` →
+`[result] 已连接到运行中的目标（未下载/未复位/未停 main），server 已回收`, exit 0.
+Target kept running: DWT CYCCNT grew across the attach. `--dry-run` (no probe needed if
+you use `--backend jlink`) proves the sequence: gdb args are only connection preamble +
+elf symbols, no load/reset/break/continue, no `[erase]` line — even with
+`--erase chip --verify --run` also passed.
+
+Three real-board gotchas specific to attach (each cost a run, v2.121/v2.122):
+1. **`--target stm32f103ze` is NOT recognized by the current pyocd** — it only has
+   builtin `stm32f103rc`. Use `--target stm32f103rc` (same CM3 die family) for board tests;
+   real projects put their own device name in `mcu_project.json`.
+2. **100 kHz makes gdbserver ready time out** (>15 s ROM-table scan at that clock).
+   Use `--speed 500`. `pyocd cmd -f 100` connects for register reads, but gdbserver's
+   startup scan is slower — 500 kHz is the sweet spot.
+3. **gdb 13.2 `-batch -nx` prints NO `Remote debugging using` banner** on attach, only
+   the PC line + `[Inferior 1 (Remote target) detached]`. The success judge
+   (`evaluateFlashRun`) accepts **either** banner or `Remote target` as connect evidence
+   (v2.122) — don't add a stricter single-string check again.
+
 ## Workflow C — Custom board verification (board-gdb.sh)
 
 For anything beyond halt-at-main (read RAM/symbols, verify clock, custom breakpoints).
@@ -166,6 +201,12 @@ Launch `D:/Qt/qtcreator-20.0.2/bin/qtcreator.exe`. Screenshot-verification point
 - Generate the board project:
   `mcupack_gen.exe <pack> --device STM32F103ZET6 --out <dir> --hse 12000000 --led E5 --led-active-low`.
 - Hardware acceptance only ever does STM32F103ZET6; STM32F103VCT6 is generate+compile only.
+- **Debug target name**: current pyocd (`tools/sdk/pyocd`, pip 0.46.1) has builtin
+  `stm32f103rc` only — `--target stm32f103ze` fails "Target type not recognized".
+  Board debug/attach uses `--target stm32f103rc` (same CM3 F103 family); the ZET6 name
+  stays for code generation / pack device matching. Attach needs `--speed 500`
+  (100 kHz makes gdbserver miss the 15 s ready window) + `--connect under-reset`
+  (firmware remaps SWD pins to GPIO).
 
 ## Resources
 
