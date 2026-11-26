@@ -3164,6 +3164,11 @@ void TestLayering::v2120AttachCliChainGuard()
                  "v2.120：进程级 pyocd erase 须被 attach 守卫短路（不在 gdb 截断范围）");
         QVERIFY2(main.contains(QStringLiteral("runAfterFlash || attachOnly")),
                  "v2.120：attach 须与 runAfterFlash 共用 evaluateFlashRun 证据判据");
+        // v2.121：prepareGdbOptions 的 [run] 日志须用归一值，attach 下不得误报复位运行
+        const int runLog = main.indexOf(QStringLiteral("out() << \"[run] 烧录完成后复位运行"));
+        QVERIFY2(runLog >= 0, "v2.121：须存在 [run] 复位运行日志");
+        QVERIFY2(main.mid(runLog - 80, 80).contains(QStringLiteral("if (gdbOptions.runAfterFlash)")),
+                 "v2.121：[run] 日志须判断归一后的 gdbOptions.runAfterFlash，而非原始 --run 开关");
     }
     // 4) RC 命令行：startMode=attach → --attach，且抑制冲突开关
     {

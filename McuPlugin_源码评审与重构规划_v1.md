@@ -1211,3 +1211,15 @@ M2 最后一个大存量（1605 行）。v2.105 已把 `render` 的 1081 行拆�
 **护栏**：`test_debugserver::attachOnlyGdbArgumentsTruncate`（状态变更开关全开仍无条件截断 + 连接前置保留 + elf 保留 + 默认 false 逐字节不变）；`test_layering::v2120AttachCliChainGuard`（五层接线文本断言）。main.cpp 799 行守在 800 基线内（合并判据避免拆 TU）。
 
 **版本锚点**：提交版号 **v2.120**。M3 三项（attach/速率/Fault）的 F5 + CLI 双路径均已闭环；余 SWO/RTT（需器件支持）、live watch（暂缓）。
+
+## v2.121 处置（2026-11-26）：attach 真机验收（离线通过 / 硬件阻塞）+ 日志归一
+
+**触发**：用户选真机验收 attach CLI。探针在线（Air32 DAP uid `070000011a5a5cc6…` + J-Link 602717758），F103 匹配 elf 用 m68-hw 真编译 `stm32f103ze.elf`。
+
+**离线 dry-run（不碰真机）通过**：J-Link 后端 `--attach --erase chip --verify --run --dry-run` 证明命令序列语义完全正确——gdb 仅连接前置（`set confirm off`/`pagination off`/`mem inaccessible-by-default off`/`target extended-remote`）+ elf 符号，无 `load`/`monitor reset`/`break main`/`continue`/`verify`；`[erase]` 行不存在（进程级擦除被短路）；speed 透传正确。v2.120 的核心验收目标拿到证据。
+
+**真机被硬件层阻塞（非代码）**：所有 SWD 连接 `Unexpected ACK '0'`（目标不响应），两排查路径全试：两套 pyocd（`tools/sdk/pyocd` 0.46 / `python311`）、cmd + gdbserver 两模式、under-reset + 默认、500k + 100k、target `stm32f103ze`（当前 pyocd 无此内置，仅 `stm32f103rc`）+ `stm32f103rc`。`pyocd list` 显示目标为 `✖ stm32f103rb` / "smaller-F103CC"，与 11-25 能连时的 F103ZET6（LY-M3S）不符——疑换板或固件 SWD 重映射 + nRESET 未接，under-reset 已救不回。真机 attach 留到硬件排查后。**注意**：11-25 日志写"ze 跑通"与当前 pyocd 只有内置 rc 矛盾，推测那套 pyocd 环境已被替换。
+
+**dry-run 暴露的真 bug（已修）**：`main.cpp:525` 的 `if (runAfterFlash)` 用原始 `--run` 开关而非归一后的 `gdbOptions.runAfterFlash`，attach 下实际没发复位命令却打印 `[run] 烧录完成后复位运行`——与 v2.119"用户可见状态 ≠ 实际行为"同类误导。改为判归一值；护栏追加到 `test_layering::v2120AttachCliChainGuard`（`[run]` 日志前 80 字符须含 `if (gdbOptions.runAfterFlash)`）。main.cpp 注释压为行尾，799 行（护栏口径 800）守基线。
+
+**版本锚点**：提交版号 **v2.121**。真机 attach 待硬件排查后补验。

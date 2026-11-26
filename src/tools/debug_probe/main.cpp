@@ -522,7 +522,7 @@ static int prepareGdbOptions(const ProbeOptions &o, DebugBackend backend,
     gdbOptions.preCommands = attachOnly ? QStringList() : debugResetTypeCommands(backend, resetType);
     gdbOptions.runAfterFlash = attachOnly ? false : runAfterFlash;
     gdbOptions.resetRunCommands = gdbOptions.runAfterFlash ? debugResetRunCommands(backend) : QStringList();
-    if (runAfterFlash)
+    if (gdbOptions.runAfterFlash)  // v2.121：用归一值，attach 下不再误报复位运行
         out() << "[run] 烧录完成后复位运行（不停 main 断点）" << Qt::endl;
     if (!gdbOptions.preCommands.isEmpty())
         out() << "[reset-type] " << resetType << " -> "
