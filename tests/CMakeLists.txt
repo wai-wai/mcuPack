@@ -170,6 +170,12 @@ add_executable(test_project_page
 target_link_libraries(test_project_page PRIVATE mcupack_ui Qt6::Test Qt6::Core Qt6::Widgets)
 add_test(NAME project_page COMMAND test_project_page)
 
+# v2.127（M4-3）：P3 模板页板级预设的真控件测试（offscreen）——预设按家族重建、
+# 选中填表、换家族不重置合法选择；顺带补上该页此前零测试的冒烟。
+add_executable(test_template_page test_template_page.cpp)
+target_link_libraries(test_template_page PRIVATE mcupack_ui Qt6::Test Qt6::Core Qt6::Widgets)
+add_test(NAME template_page COMMAND test_template_page)
+
 # §6.8.7 M69-①：Pack 商店全链路（pidx 解析/缓存 → 下载器 → 安装用例 → 落库）。
 # 网络夹具 = 同进程 QTcpServer 本地 HTTP（回环 http 豁免是下载器明说的单测通道）。
 add_executable(test_packstore test_packstore.cpp)
@@ -208,7 +214,8 @@ if (MSVC)
                test_layering test_settings_ui test_partition_page test_project_page
                test_packstore test_toolcenter test_upgrade_dialog test_ota_dialog
                test_partition_upgrade test_file_ops test_upgrade_project
-               test_build_upgrade_artifacts test_project_layout_record test_serial_pane)
+               test_build_upgrade_artifacts test_project_layout_record test_serial_pane
+               test_template_page)
     target_compile_options(${tgt} PRIVATE /utf-8 /W3 /permissive-)
   endforeach ()
 endif ()

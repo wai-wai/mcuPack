@@ -37,7 +37,8 @@ private slots:
     void generationDefaultsResolveNinja();
     void generatedProjectJsonReadsBack();
     void v2124BackfillRoundTrip();  // v2.124：M4-1 生成→解析→回填→再生成逐字节等价
-    void v2125RegeneratePreservesUserCodeAndProtectedRegion(); // v2.125：再生成三段式——保护区/用户代码保留
+    void v2125RegeneratePreservesUserCodeAndProtectedRegion();
+    void v2127BoardPresets();       // v2.127：M4-3 板级预设数据表（key/家族过滤/取值口径） // v2.125：再生成三段式——保护区/用户代码保留
     void updateDebugRewritesOnlyDebugSection();
     void rejectsUnsafeProjectNames_data();
     void rejectsUnsafeProjectNames();

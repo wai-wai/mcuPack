@@ -4,6 +4,7 @@
 #include "mcupacktr.h"
 #include "wizard/template_page.h"
 
+#include "board_presets.h"
 #include "settings_store.h"
 
 #include <QButtonGroup>
@@ -16,6 +17,7 @@
 #include <QLabel>
 #include <QRadioButton>
 #include <QSet>
+#include <QSignalBlocker>
 #include <QSpinBox>
 #include <QVBoxLayout>
 
@@ -58,6 +60,13 @@ TemplatePage::TemplatePage(App::SettingsStore &settings, QWidget *parent)
         m_kindButtons.append(btn);
         kindLayout->addWidget(btn);
     }
+
+    // ---- 板级预设（v2.127 / M4-3）----
+    // 预设只是"填表器"：选中即填充下方既有控件，用户仍可手改任何字段。
+    // 列表按器件家族在 setDevice → rebuildBoardPresets 里重建（家族没变不重入）。
+    m_boardPreset = new QComboBox(this);
+    m_boardPreset->setObjectName(QStringLiteral("mcupackBoardPresetCombo"));
+    m_boardPreset->addItem(tr("自定义（手动填写）"), QString());
 
     // ---- 时钟 ----
     m_hse = new QComboBox(this);
@@ -159,6 +168,7 @@ TemplatePage::TemplatePage(App::SettingsStore &settings, QWidget *parent)
     rebuildPeripheralChecks(QStringLiteral("f1"));
 
     QFormLayout *form = new QFormLayout;
+    form->addRow(tr("板级预设："), m_boardPreset);
     form->addRow(tr("HSE："), hseRow);
     form->addRow(tr("栈："), m_stackKb);
     form->addRow(tr("堆："), m_heapKb);
@@ -201,8 +211,72 @@ TemplatePage::TemplatePage(App::SettingsStore &settings, QWidget *parent)
     connect(m_uart, &QComboBox::currentIndexChanged, this, &TemplatePage::refreshState);
     connect(m_ledPort, &QComboBox::currentIndexChanged, this, &TemplatePage::refreshState);
     connect(m_ledPin, &QSpinBox::valueChanged, this, &TemplatePage::refreshState);
+    // v2.127：activated（用户选定）而非 currentIndexChanged——rebuild 时程序性
+    // setCurrentIndex 不回环触发填表，用户选"自定义"也不清手填值
+    connect(m_boardPreset, &QComboBox::activated, this, [this](int index) {
+        const QString key = m_boardPreset->itemData(index).toString();
+        if (key.isEmpty())
+            return;   // "自定义"：保持手填
+        if (const App::BoardPreset *p = App::boardPresetFor(key))
+            applyBoardPreset(*p);
+    });
 
     refreshState();
+}
+
+void TemplatePage::rebuildBoardPresets(const QString &familyKey)
+{
+    if (m_boardFamily == familyKey)
+        return;
+    m_boardFamily = familyKey;
+    // 保住当前选择（同家族换器件不重置用户已选的板子；家族里没有的自然丢弃）
+    const QString current = m_boardPreset->currentData().toString();
+    QSignalBlocker blocker(m_boardPreset);
+    while (m_boardPreset->count() > 1)
+        m_boardPreset->removeItem(m_boardPreset->count() - 1);
+    int restore = 0;
+    const QVector<const App::BoardPreset *> presets = App::boardPresetsForFamily(familyKey);
+    for (const App::BoardPreset *p : presets) {
+        m_boardPreset->addItem(p->displayName, p->key);
+        if (p->key == current)
+            restore = m_boardPreset->count() - 1;
+    }
+    m_boardPreset->setCurrentIndex(restore);
+}
+
+void TemplatePage::applyBoardPreset(const App::BoardPreset &preset)
+{
+    // LED：空端口 = 不点灯（下拉 userData "-" 对应 index 0）
+    if (preset.ledPort.isEmpty()) {
+        m_ledPort->setCurrentIndex(0);
+    } else {
+        for (int i = 0; i < m_ledPort->count(); ++i) {
+            if (m_ledPort->itemData(i).toString() == preset.ledPort)
+                m_ledPort->setCurrentIndex(i);
+        }
+        m_ledPin->setValue(qBound(0, preset.ledPin, 15));
+        m_ledLow->setChecked(preset.ledActiveLow);
+    }
+    // printf 串口：userData 同域（USART1/2/3/-），不在表里则不动（防静默吞值）
+    for (int i = 0; i < m_uart->count(); ++i) {
+        if (m_uart->itemData(i).toString() == preset.printfUart) {
+            m_uart->setCurrentIndex(i);
+            break;
+        }
+    }
+    // HSE：档位命中直接选；不命中落"自定义"档（与 D61 默认值处理同款）
+    bool hseHit = false;
+    for (int i = 0; i < m_hse->count(); ++i) {
+        if (m_hse->itemData(i).toUInt() == preset.hseHz) {
+            m_hse->setCurrentIndex(i);
+            hseHit = true;
+            break;
+        }
+    }
+    if (!hseHit && preset.hseHz != 0) {
+        m_hse->setCurrentIndex(m_hse->count() - 1);
+        m_hseCustom->setValue(int(preset.hseHz / 1000000));
+    }
 }
 
 void TemplatePage::rebuildPeripheralChecks(const QString &familyKey)
@@ -235,8 +309,11 @@ void TemplatePage::setDevice(const Domain::DeviceDescriptor *device)
 {
     m_ramBytes = device ? device->dataSizeBytes() : 0;
     // v2.47：器件家族变了就重建外设勾选区（F4 没有 SPL/BKP/Flash/DbgMcu/Sdio 行）
-    rebuildPeripheralChecks(device ? App::familyTraitsFor(device->name).key
-                                   : QStringLiteral("f1"));
+    // v2.127：板级预设下拉随同一家族事实重建（f1 → BluePill/NUCLEO-F103 …）
+    const QString familyKey = device ? App::familyTraitsFor(device->name).key
+                                     : QStringLiteral("f1");
+    rebuildPeripheralChecks(familyKey);
+    rebuildBoardPresets(familyKey);
     refreshState();
 }
 

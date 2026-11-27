@@ -13,6 +13,7 @@
 #include "ld_script_builder.h"
 #include "pdsc_reader.h"
 #include "mcu_project_file.h"
+#include "board_presets.h"
 #include "project_document.h"
 #include "project_generator.h"
 #include "use_cases/regenerate_project.h"
@@ -24,6 +25,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QScopeGuard>
+#include <QSet>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -1763,6 +1765,56 @@ void GeneratorTests::v2124BackfillRoundTrip()
 }
 
 // v2.125（M4-1）：再生成三段式——手改的 USER CODE 区与用户代码文件都不被覆盖。
+// v2.127（M4-3）：板级预设数据表 —— key 唯一、按家族过滤、取值口径有人盯
+// （BluePill PC13 低有效 USART1；NUCLEO PA5 高有效 USART2）。写错口径就是
+// 生成后点不亮灯 / printf 没输出，这里钉死。
+void GeneratorTests::v2127BoardPresets()
+{
+    const QVector<App::BoardPreset> all = App::allBoardPresets();
+    QVERIFY2(all.size() >= 4, "板级预设数量骤减——表是不是被误删了？");
+    QSet<QString> keys;
+    for (const App::BoardPreset &p : all) {
+        QVERIFY(!p.key.isEmpty());
+        QVERIFY(!p.displayName.isEmpty());
+        QVERIFY(!p.familyKeys.isEmpty());
+        QVERIFY2(!keys.contains(p.key), qPrintable(QStringLiteral("重复 key：") + p.key));
+        keys.insert(p.key);
+        // HSE 必须落在 P3 的合法区间（1~50 MHz）；串口取值与 P3 下拉 userData 同域
+        QVERIFY(p.hseHz >= 1000000u && p.hseHz <= 50000000u);
+        QVERIFY(p.printfUart == QLatin1String("-")
+                || p.printfUart.startsWith(QLatin1String("USART")));
+        // LED 端口要么空（不点灯）要么单字母 A~G，引脚 0~15
+        QVERIFY(p.ledPort.isEmpty()
+                || (p.ledPort.size() == 1 && p.ledPort >= QLatin1String("A")
+                    && p.ledPort <= QLatin1String("G")));
+        QVERIFY(p.ledPort.isEmpty() || (p.ledPin >= 0 && p.ledPin <= 15));
+    }
+
+    // 家族过滤：f1 → BluePill + NUCLEO-F103RB；f4 → 两块 NUCLEO；未知家族 → 空
+    QCOMPARE(App::boardPresetsForFamily(QStringLiteral("f1")).size(), 2);
+    QCOMPARE(App::boardPresetsForFamily(QStringLiteral("f4")).size(), 2);
+    QVERIFY(App::boardPresetsForFamily(QStringLiteral("nope")).isEmpty());
+
+    // 精确查 + 取值口径
+    const App::BoardPreset *bp = App::boardPresetFor(QStringLiteral("bluepill-f103"));
+    QVERIFY(bp);
+    QCOMPARE(bp->ledPort, QStringLiteral("C"));
+    QCOMPARE(bp->ledPin, 13);
+    QVERIFY(bp->ledActiveLow);   // 阳极接 3.3V：低电平点亮
+    QCOMPARE(bp->printfUart, QStringLiteral("USART1"));
+    QCOMPARE(bp->hseHz, 8000000u);
+
+    const App::BoardPreset *nuc = App::boardPresetFor(QStringLiteral("nucleo-f411re"));
+    QVERIFY(nuc);
+    QCOMPARE(nuc->ledPort, QStringLiteral("A"));
+    QCOMPARE(nuc->ledPin, 5);
+    QVERIFY(!nuc->ledActiveLow);
+    QCOMPARE(nuc->printfUart, QStringLiteral("USART2"));
+    QCOMPARE(nuc->hseHz, 8000000u);
+
+    QVERIFY(App::boardPresetFor(QStringLiteral("nope")) == nullptr);
+}
+
 void GeneratorTests::v2125RegeneratePreservesUserCodeAndProtectedRegion()
 {
     const QString pack = f1Pack();

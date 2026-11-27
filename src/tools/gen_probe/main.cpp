@@ -10,6 +10,7 @@
 //               [--cmsis <Include 目录>] [--cube <STM32Cube 根>] [--cpu cortex-m3]
 //               [--hse 8000000] [--stack 0x400] [--heap 0xC00] [--force]
 
+#include "board_presets.h"
 #include "project_generator.h"
 #include "template_catalog.h"
 #include "toolchain_profile.h"
@@ -67,6 +68,13 @@ int main(int argc, char **argv)
     QString led = QStringLiteral("A5");   // <端口><引脚>，- 表示不生成点灯代码
     bool ledActiveLow = false;
     QString printfUart = QStringLiteral("USART1");
+    // v2.127（M4-3）：--board <key> 取板级预设；显式旗标（--led/--printf-uart/--hse/
+    // --led-active-low）无论先后都覆盖预设——用 seen* 记账，不让参数顺序左右语义
+    QString boardKey;
+    bool seenLed = false;
+    bool seenActiveLow = false;
+    bool seenUart = false;
+    bool seenHse = false;
     QString cStd = QStringLiteral("gnu11");
     bool cpp = false;   // M49：C++ 工程变体
     QString optDebug = QStringLiteral("-O0");
@@ -124,13 +132,18 @@ int main(int argc, char **argv)
             stack = parseSize(next(), &ok);
         else if (a == QLatin1String("--heap"))
             heap = parseSize(next(), &ok);
-        else if (a == QLatin1String("--hse"))
+        else if (a == QLatin1String("--hse")) {
             hse = parseSize(next(), &ok);
-        else if (a == QLatin1String("--led"))
+            seenHse = true;
+        } else if (a == QLatin1String("--led")) {
             led = next();
-        else if (a == QLatin1String("--printf-uart"))
+            seenLed = true;
+        } else if (a == QLatin1String("--printf-uart")) {
             printfUart = next();
-        else if (a == QLatin1String("--cstd"))
+            seenUart = true;
+        } else if (a == QLatin1String("--board")) {
+            boardKey = next();
+        } else if (a == QLatin1String("--cstd"))
             cStd = next();
         else if (a == QLatin1String("--cpp"))
             cpp = true;
@@ -174,9 +187,10 @@ int main(int argc, char **argv)
             partitions << p;
         } else if (a == QLatin1String("--active-image"))
             activeImage = next();
-        else if (a == QLatin1String("--led-active-low"))
+        else if (a == QLatin1String("--led-active-low")) {
             ledActiveLow = true;
-        else if (a == QLatin1String("--force"))
+            seenActiveLow = true;
+        } else if (a == QLatin1String("--force"))
             force = true;
         else if (a == QLatin1String("--regenerate"))
             regenerate = true;
@@ -258,6 +272,8 @@ int main(int argc, char **argv)
                      "[--cmsis <Include>] [--cpu cortex-m3] [--hse N] [--stack N] [--heap N]\n"
                      "                     [--cube <STM32Cube 根>（ll/hal 模板必填）]\n"
                      "                     [--led E5] [--led-active-low] [--force]\n"
+                     "                     [--board <预设key>]（LED/串口/HSE 一组取预设；"
+                     "显式旗标覆盖，v2.127）\n"
                      "                     [--printf-uart USART1|USART2|USART3|-] [--cstd gnu11]\n"
                      "                     [--cpp]（C++ 工程变体：main.cpp + 静态构造，M49）\n"
                      "                     [--opt-debug -O0] [--opt-release -Os] [--ninja <exe>]\n"
@@ -280,6 +296,30 @@ int main(int argc, char **argv)
     req.cubeDir = cube;
     req.cpu = cpu;
     req.stackSize = stack;
+    // v2.127（M4-3）：--board 板级预设 —— 在旗标消费前回填"未被显式给出"的字段，
+    // 显式旗标（--led/--printf-uart/--hse/--led-active-low）无论先后都覆盖预设。
+    if (!boardKey.isEmpty()) {
+        const App::BoardPreset *bp = App::boardPresetFor(boardKey);
+        if (!bp) {
+            std::fprintf(stderr, "[ERR] 未知板级预设：%s（可用：", qPrintable(boardKey));
+            for (const App::BoardPreset &p : App::allBoardPresets())
+                std::fprintf(stderr, "%s ", qPrintable(p.key));
+            std::fprintf(stderr, ")\n");
+            return 2;
+        }
+        if (!seenLed) {
+            led = bp->ledPort.isEmpty()
+                      ? QStringLiteral("-")
+                      : bp->ledPort + QString::number(bp->ledPin);
+        }
+        if (!seenActiveLow)
+            ledActiveLow = bp->ledActiveLow;
+        if (!seenUart)
+            printfUart = bp->printfUart;
+        if (!seenHse)
+            hse = bp->hseHz;
+    }
+
     req.heapSize = heap;
     req.hseHz = hse;
     req.force = force;

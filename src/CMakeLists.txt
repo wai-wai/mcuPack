@@ -204,6 +204,9 @@ add_library(mcupack_app STATIC
   app/toolchain_probe_task.cpp
   app/mcu_project_file.h
   app/mcu_project_file.cpp
+  # v2.127（M4-3）：板级预设纯数据表（UI P3 下拉 + CLI --board 共用）
+  app/board_presets.h
+  app/board_presets.cpp
   # v2.124（M4-1）：工程元数据 → GenerationRequest 回填（再生成地基）
   app/project_document.h
   app/project_document.cpp

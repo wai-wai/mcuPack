@@ -374,6 +374,7 @@ private slots:
     void v2123PeripheralsSessionIsolationGuard(); // v2.123：A13 外设面板多会话隔离——engine→panel 映射替代全局单例 + 排队存名
     void v2124RegenBackfillGuard();                // v2.124：M4-1 回填字段对称 + USER CODE 保护区接线
     void v2126ReleaseSizeVariantGuard();           // v2.126：M4-4 release-size 变体随 nano 探测出没
+    void v2127BoardPresetGuard();                  // v2.127：M4-3 板级预设三件套（数据表/UI/CLI）
     void v2125RegenerateChainGuard();              // v2.125：再生成三段式 + diff + CLI + IDE 接线
     void c2AutoResumeSettingGuard();             // C2：autoResumeAfterArm 设置页接线（键统一/复选框/实时读）
     void c1InfraStringsI18n();                   // C1：infra 用户可见文案走 Tr::tr（中文 QStringLiteral 清零）
@@ -3401,6 +3402,63 @@ void TestLayering::v2126ReleaseSizeVariantGuard()
         const int nanoArg = plan.indexOf(QStringLiteral("useNano)"), cppArg);
         QVERIFY2(cppArg >= 0 && nanoArg > cppArg && nanoArg - cppArg < 200,
                  "v2.126：生成清单须把 nano 探测结果传给 README（清单一致性）");
+    }
+}
+
+// v2.127（M4-3）：板级预设——纯数据 TU + 家族感知 UI + CLI --board，预设只做填表器
+void TestLayering::v2127BoardPresetGuard()
+{
+    const QString repo = repoRoot();
+    const auto readSrc = [](const QString &relPath, QString *out) {
+        QFile f(relPath);
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
+                 qPrintable(QStringLiteral("读不到 %1").arg(relPath)));
+        *out = QString::fromUtf8(f.readAll());
+    };
+
+    // 1) 数据表登记 + 三访问函数（static 表、familyKey 过滤）
+    {
+        QString h, cpp, cmake;
+        readSrc(repo + QStringLiteral("/src/app/board_presets.h"), &h);
+        readSrc(repo + QStringLiteral("/src/app/board_presets.cpp"), &cpp);
+        readSrc(repo + QStringLiteral("/src/CMakeLists.txt"), &cmake);
+        QVERIFY2(h.contains(QStringLiteral("boardPresetsForFamily"))
+                     && h.contains(QStringLiteral("boardPresetFor"))
+                     && h.contains(QStringLiteral("allBoardPresets")),
+                 "v2.127：board_presets 须有全量/精确查/按家族过滤三访问函数");
+        QVERIFY2(cpp.contains(QStringLiteral("ledActiveLow = true"))
+                     && cpp.contains(QStringLiteral("bluepill-f103")),
+                 "v2.127：BluePill 预设须钉住低电平点亮口径（阳极接 3.3V）");
+        QVERIFY2(cmake.contains(QStringLiteral("app/board_presets.cpp")),
+                 "v2.127：数据表须登记进构建");
+    }
+
+    // 2) UI：P3 下拉按家族重建 + activated 语义（程序性改动不回环填表）
+    {
+        QString page;
+        readSrc(repo + QStringLiteral("/src/ui/wizard/template_page.cpp"), &page);
+        QVERIFY2(page.contains(QStringLiteral("rebuildBoardPresets"))
+                     && page.contains(QStringLiteral("applyBoardPreset")),
+                 "v2.127：模板页须有预设重建与填表两步");
+        QVERIFY2(page.contains(QStringLiteral("QComboBox::activated")),
+                 "v2.127：预设必须走 activated（用户选定），currentIndexChanged 会回环");
+        QVERIFY2(page.contains(QStringLiteral("boardPresetsForFamily")),
+                 "v2.127：下拉清单须按器件家族过滤");
+        QVERIFY2(page.contains(QStringLiteral("mcupackBoardPresetCombo")),
+                 "v2.127：objectName 须钉住（offscreen 测试靠它找控件）");
+    }
+
+    // 3) CLI --board：显式旗标覆盖预设（seen* 记账），未知 key 明确报错
+    {
+        QString cli;
+        readSrc(repo + QStringLiteral("/src/tools/gen_probe/main.cpp"), &cli);
+        QVERIFY2(cli.contains(QStringLiteral("QLatin1String(\"--board\")"))
+                     && cli.contains(QStringLiteral("boardPresetFor")),
+                 "v2.127：CLI 须有 --board 且查预设表");
+        QVERIFY2(cli.contains(QStringLiteral("seenLed")) && cli.contains(QStringLiteral("seenHse")),
+                 "v2.127：显式旗标须覆盖预设（seen* 记账），参数顺序不影响语义");
+        QVERIFY2(cli.contains(QStringLiteral("未知板级预设")),
+                 "v2.127：未知 key 须报错并列出可用项，不静默回退默认");
     }
 }
 

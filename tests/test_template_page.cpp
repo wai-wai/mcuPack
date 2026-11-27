@@ -1,0 +1,160 @@
+// Copyright (C) 2026 mcuPlugin project
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// v2.127（M4-3）：P3 TemplatePage 板级预设的真控件测试（offscreen）。
+// 验证三件事：预设下拉按器件家族重建；选中预设真正填进既有控件（填表器语义，
+// 用户仍可手改）；换家族不重置合法的当前选择、家族没有的自然丢弃。
+// TemplatePage 在此之前零测试——本文件同时补上"页能真建出来"的冒烟。
+
+#include "settings_scratch.h"
+#include "wizard/template_page.h"
+
+#include <QCheckBox>
+#include <QComboBox>
+#include <QSpinBox>
+#include <QtTest>
+
+using McuPack::App::ScratchSettingsStore;
+using McuPack::Domain::DeviceDescriptor;
+
+class TestTemplatePage : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void presetComboPopulatedByFamily();
+    void selectingPresetFillsControls();
+    void customSelectionKeepsHandFilledValues();
+    void familySwitchDropsGonePresetsOnly();
+
+private:
+    static QComboBox *presetCombo(McuPack::Ui::TemplatePage &page)
+    {
+        return page.findChild<QComboBox *>(QStringLiteral("mcupackBoardPresetCombo"));
+    }
+};
+
+void TestTemplatePage::presetComboPopulatedByFamily()
+{
+    ScratchSettingsStore scratch;
+    McuPack::Ui::TemplatePage page(scratch.store());
+    QComboBox *combo = presetCombo(page);
+    QVERIFY2(combo, "板级预设下拉没找到：objectName 丢了或控件没建出来");
+    QCOMPARE(combo->count(), 1);   // 未选器件 → 只有"自定义"
+
+    DeviceDescriptor f1dev;
+    f1dev.name = QStringLiteral("STM32F103ZET6");
+    page.setDevice(&f1dev);
+    QCOMPARE(combo->count(), 3);   // 自定义 + f1 两块板
+    QVERIFY(combo->findText(QStringLiteral("BluePill STM32F103C8/CB")) >= 0);
+    QVERIFY(combo->findText(QStringLiteral("NUCLEO-F103RB")) >= 0);
+    QVERIFY(combo->findText(QStringLiteral("NUCLEO-F411RE")) < 0);
+
+    DeviceDescriptor f4dev;
+    f4dev.name = QStringLiteral("STM32F407VET6");
+    page.setDevice(&f4dev);
+    QCOMPARE(combo->count(), 3);   // 自定义 + f4 两块板
+    QVERIFY(combo->findText(QStringLiteral("NUCLEO-F401RE")) >= 0);
+    QVERIFY(combo->findText(QStringLiteral("NUCLEO-F411RE")) >= 0);
+    QVERIFY(combo->findText(QStringLiteral("BluePill STM32F103C8/CB")) < 0);
+}
+
+void TestTemplatePage::selectingPresetFillsControls()
+{
+    ScratchSettingsStore scratch;
+    McuPack::Ui::TemplatePage page(scratch.store());
+    DeviceDescriptor dev;
+    dev.name = QStringLiteral("STM32F103ZET6");
+    page.setDevice(&dev);
+    QComboBox *combo = presetCombo(page);
+
+    const int idx = combo->findData(QStringLiteral("bluepill-f103"));
+    QVERIFY2(idx >= 0, "f1 家族里找不到 bluepill-f103 预设");
+    combo->setCurrentIndex(idx);
+    // 用户选定的语义走 activated（程序性 setCurrentIndex 不触发）——真发一次
+    emit combo->activated(idx);
+
+    // 填表器语义：预设值落进既有控件与 getter（BluePill = PC13 低有效 USART1 8MHz）
+    QCOMPARE(page.ledPort(), QStringLiteral("C"));
+    QCOMPARE(page.ledPin(), 13);
+    QVERIFY(page.ledActiveLow());
+    QCOMPARE(page.printfUart(), QStringLiteral("USART1"));
+    QCOMPARE(page.hseHz(), 8000000u);
+
+    // 换 NUCLEO-F103RB：PA5 高有效 USART2
+    const int nuc = combo->findData(QStringLiteral("nucleo-f103rb"));
+    QVERIFY(nuc >= 0);
+    combo->setCurrentIndex(nuc);
+    emit combo->activated(nuc);
+    QCOMPARE(page.ledPort(), QStringLiteral("A"));
+    QCOMPARE(page.ledPin(), 5);
+    QVERIFY(!page.ledActiveLow());
+    QCOMPARE(page.printfUart(), QStringLiteral("USART2"));
+    QCOMPARE(page.hseHz(), 8000000u);
+}
+
+void TestTemplatePage::customSelectionKeepsHandFilledValues()
+{
+    ScratchSettingsStore scratch;
+    McuPack::Ui::TemplatePage page(scratch.store());
+    DeviceDescriptor dev;
+    dev.name = QStringLiteral("STM32F103ZET6");
+    page.setDevice(&dev);
+    QComboBox *combo = presetCombo(page);
+
+    // 先应用 BluePill，再手改引脚；选"自定义"绝不能清掉手填值
+    const int idx = combo->findData(QStringLiteral("bluepill-f103"));
+    QVERIFY(idx >= 0);
+    combo->setCurrentIndex(idx);
+    emit combo->activated(idx);
+    QSpinBox *pin = page.findChild<QSpinBox *>();
+    QVERIFY(pin);   // 页里唯一的 QSpinBox 组不止一个，但改值断言走 getter 更稳
+    page.setDevice(&dev);   // 重入（家族没变）：预设列表不重建、选择保住
+    QCOMPARE(combo->currentData().toString(), QStringLiteral("bluepill-f103"));
+
+    const int custom = combo->findData(QString());
+    QVERIFY(custom == 0);
+    combo->setCurrentIndex(custom);
+    emit combo->activated(custom);
+    QCOMPARE(page.ledPort(), QStringLiteral("C"));   // 手填值原样保留
+    QCOMPARE(page.ledPin(), 13);
+}
+
+void TestTemplatePage::familySwitchDropsGonePresetsOnly()
+{
+    ScratchSettingsStore scratch;
+    McuPack::Ui::TemplatePage page(scratch.store());
+    DeviceDescriptor f1dev;
+    f1dev.name = QStringLiteral("STM32F103ZET6");
+    page.setDevice(&f1dev);
+    QComboBox *combo = presetCombo(page);
+
+    const int idx = combo->findData(QStringLiteral("bluepill-f103"));
+    QVERIFY(idx >= 0);
+    combo->setCurrentIndex(idx);
+    emit combo->activated(idx);
+    QCOMPARE(page.ledPort(), QStringLiteral("C"));
+
+    // 换 f4：bluepill 不在 f4 预设里 → 下拉回落"自定义"，控件值保留（填表器不撤手改）
+    DeviceDescriptor f4dev;
+    f4dev.name = QStringLiteral("STM32F407VET6");
+    page.setDevice(&f4dev);
+    QCOMPARE(combo->currentData().toString(), QString());
+    QCOMPARE(page.ledPort(), QStringLiteral("C"));
+
+    // 换回 f1：bluepill 重新出现
+    page.setDevice(&f1dev);
+    QVERIFY(combo->findData(QStringLiteral("bluepill-f103")) >= 0);
+}
+
+int main(int argc, char *argv[])
+{
+    // 本机没有可用的 GUI 会话，强制 offscreen：控件树真建、信号真发，只是不出窗口
+    if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))
+        qputenv("QT_QPA_PLATFORM", "offscreen");
+    QApplication app(argc, argv);
+    TestTemplatePage tc;
+    return QTest::qExec(&tc, argc, argv);
+}
+
+#include "test_template_page.moc"

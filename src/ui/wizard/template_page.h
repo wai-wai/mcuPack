@@ -20,6 +20,7 @@ class QSpinBox;
 
 namespace McuPack::App {
 class SettingsStore;
+struct BoardPreset;   // v2.127（M4-3）板级预设，完整定义在 board_presets.h
 }
 
 namespace McuPack::Ui {
@@ -54,6 +55,12 @@ private:
     void refreshState();
     // v2.47：外设勾选区按器件家族重建（家族没变的重入直接返回）
     void rebuildPeripheralChecks(const QString &familyKey);
+    // v2.127（M4-3）：板级预设下拉按器件家族重建；选中即填充既有控件（填表器）
+    void rebuildBoardPresets(const QString &familyKey);
+    void applyBoardPreset(const App::BoardPreset &preset);
+
+    QComboBox *m_boardPreset = nullptr;
+    QString m_boardFamily;               // 预设下拉当前家族（重入去重）
 
     QComboBox *m_hse = nullptr;
     QSpinBox *m_hseCustom = nullptr;
