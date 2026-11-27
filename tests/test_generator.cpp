@@ -13,6 +13,7 @@
 #include "ld_script_builder.h"
 #include "pdsc_reader.h"
 #include "mcu_project_file.h"
+#include "project_document.h"
 #include "project_generator.h"
 #include "svd_cache.h"
 #include "svd_parser.h"
@@ -1569,6 +1570,12 @@ void GeneratorTests::generatedProjectJsonReadsBack()
     req.flashVerify = false;
     req.eraseMode = QStringLiteral("chip");
     req.debugTimeoutSec = 45;
+    // v2.124（M4-1）：四个生成参数回读 + warnLevel（写端落盘、读端此前缺）
+    req.warnLevel = QStringLiteral("werror");
+    req.selectedPeripherals = {QStringLiteral("usart1"), QStringLiteral("gpioa")};
+    req.userDefines = {QStringLiteral("FEATURE_A=1")};
+    req.userIncludeDirs = {QStringLiteral("inc/custom")};
+    req.extraLinkFlags = {QStringLiteral("-Wl,--cref")};
 
     const App::GenerationResult res = App::ProjectGenerator::generate(req);
     QVERIFY2(res.ok, qPrintable(res.message));
@@ -1600,6 +1607,23 @@ void GeneratorTests::generatedProjectJsonReadsBack()
     QVERIFY(!p.debug.flashVerify);
     QCOMPARE(p.debug.eraseMode, QStringLiteral("chip"));
     QCOMPARE(p.debug.timeoutSec, 45);
+    // v2.124（M4-1）：写端落盘的五个字段这次能对称读回（再生成地基）
+    QCOMPARE(p.warnLevel, QStringLiteral("werror"));
+    QCOMPARE(p.selectedPeripherals, QStringList({QStringLiteral("usart1"), QStringLiteral("gpioa")}));
+    QCOMPARE(p.userDefines, QStringList({QStringLiteral("FEATURE_A=1")}));
+    QCOMPARE(p.userIncludeDirs, QStringList({QStringLiteral("inc/custom")}));
+    QCOMPARE(p.extraLinkFlags, QStringList({QStringLiteral("-Wl,--cref")}));
+    // 老工程缺键：空列表 / 默认档（不报错，与生成端默认一致）
+    const auto legacyLists = App::McuProject::parse(
+        QJsonDocument(QJsonObject({
+            {QStringLiteral("schema"), QJsonValue(QStringLiteral("mcupack/1"))},
+            {QStringLiteral("projectName"), QJsonValue(QStringLiteral("legacy"))},
+            {QStringLiteral("device"), QJsonValue(QJsonObject({{QStringLiteral("name"), QJsonValue(QStringLiteral("STM32F103ZE"))}}))},
+        })).toJson());
+    QVERIFY(legacyLists.valid);
+    QVERIFY(legacyLists.selectedPeripherals.isEmpty());
+    QVERIFY(legacyLists.userDefines.isEmpty());
+    QVERIFY(legacyLists.warnLevel == QStringLiteral("all"));
 
     // 坏输入：不是 mcupack/1、不是 JSON、device.name 空 —— 一律 valid=false 且有原因
     const auto badSchema = App::McuProject::parse(QStringLiteral("{\"schema\":\"other/1\"}").toUtf8());
@@ -1621,6 +1645,116 @@ void GeneratorTests::generatedProjectJsonReadsBack()
         QStringLiteral("{\"schema\":\"mcupack/1\",\"device\":{\"name\":\"STM32F103ZE\"}}").toUtf8());
     QVERIFY(!legacy.valid);
     QVERIFY(legacy.error.contains(QStringLiteral("projectName")));
+}
+
+// v2.124（M4-1）：生成 → 解析 → 回填 → 再生成，产物逐字节等价（JSON 除 generatedAt）。
+// 这是"再生成地基"的核心证据：JSON 落了的参数都能回填，回填后生成同一份工程。
+void GeneratorTests::v2124BackfillRoundTrip()
+{
+    const QString pack = f1Pack();
+    QVERIFY2(QFileInfo::exists(pack), qPrintable(QStringLiteral("夹具缺失：") + pack));
+
+    QTemporaryDir first;
+    QTemporaryDir second;
+    QVERIFY(first.isValid() && second.isValid());
+
+    // 首次生成：给一组有辨识度的非默认参数，确认回填不是靠默认值蒙对
+    App::GenerationRequest req;
+    req.packPath = pack;
+    req.deviceName = QStringLiteral("STM32F103ZET6");
+    req.outputDir = first.path();
+    req.projectName = QStringLiteral("roundtrip");
+    req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+    req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+    req.cmsisIncludeDir = cmsisInclude();
+    req.hseHz = 8000000;
+    req.stackSize = 0x600;
+    req.heapSize = 0x800;
+    req.warnLevel = QStringLiteral("werror");
+    req.selectedPeripherals = {QStringLiteral("usart1")};
+    req.userDefines = {QStringLiteral("BOOT_MARK=7")};
+    req.userIncludeDirs = {QStringLiteral("inc/custom")};
+    req.extraLinkFlags = {QStringLiteral("-Wl,--cref")};
+    req.debugBackend = QStringLiteral("jlink");
+    req.probeSerial = QStringLiteral("SN-42");
+    req.portBase = 3344;
+    req.debugSpeedKhz = 500;
+    req.eraseMode = QStringLiteral("chip");
+    req.startMode = QStringLiteral("attach");
+
+    const App::GenerationResult gen1 = App::ProjectGenerator::generate(req);
+    QVERIFY2(gen1.ok, qPrintable(gen1.message));
+
+    // 解析 + 回填：env 用与首次生成相同的本机路径
+    const App::McuProject project =
+        App::McuProject::read(first.path() + QStringLiteral("/mcupack/mcu_project.json"));
+    QVERIFY2(project.valid, qPrintable(project.error));
+
+    App::RegenerationEnvironment env;
+    env.toolchainFile = req.toolchainFile;
+    env.cmsisIncludeDir = req.cmsisIncludeDir;
+    env.cubeDir = req.cubeDir;
+    env.ninjaPath = req.ninjaPath;
+    const App::BackfillOutcome back = App::backfillRequestFromProject(project, env);
+    QVERIFY2(back.ok, qPrintable(back.error));
+
+    // 回填出的请求，工程参数逐项对得上（不是默认值巧合）
+    QCOMPARE(back.request.packPath, req.packPath);
+    QCOMPARE(back.request.deviceName, QStringLiteral("STM32F103ZE"));  // 订购型号→器件名
+    QCOMPARE(back.request.kind, req.kind);
+    QCOMPARE(back.request.projectName, req.projectName);
+    QCOMPARE(back.request.gccDir, req.gccDir);
+    QCOMPARE(back.request.stackSize, req.stackSize);
+    QCOMPARE(back.request.heapSize, req.heapSize);
+    QCOMPARE(back.request.warnLevel, req.warnLevel);
+    QCOMPARE(back.request.userDefines, req.userDefines);
+    QCOMPARE(back.request.userIncludeDirs, req.userIncludeDirs);
+    QCOMPARE(back.request.extraLinkFlags, req.extraLinkFlags);
+    QCOMPARE(back.request.selectedPeripherals, req.selectedPeripherals);
+    QCOMPARE(back.request.debugBackend, req.debugBackend);
+    QCOMPARE(back.request.probeSerial, req.probeSerial);
+    QCOMPARE(back.request.portBase, req.portBase);
+    QCOMPARE(back.request.debugSpeedKhz, req.debugSpeedKhz);
+    QCOMPARE(back.request.startMode, req.startMode);
+
+    // 再生成到第二目录，逐文件比对
+    App::GenerationRequest req2 = back.request;
+    req2.outputDir = second.path();
+    const App::GenerationResult gen2 = App::ProjectGenerator::generate(req2);
+    QVERIFY2(gen2.ok, qPrintable(gen2.message));
+    QCOMPARE(gen2.files.size(), gen1.files.size());
+
+    for (const QString &abs : gen1.files) {
+        // generate() 返回绝对路径；转回相对路径，两边目录各自拼
+        const QString rel = QDir(first.path()).relativeFilePath(abs);
+        QFile f1(first.filePath(rel));
+        QFile f2(second.filePath(rel));
+        QVERIFY2(f1.open(QIODevice::ReadOnly), qPrintable(rel));
+        QVERIFY2(f2.open(QIODevice::ReadOnly), qPrintable(rel));
+        QByteArray a = f1.readAll();
+        QByteArray b = f2.readAll();
+        if (rel == QStringLiteral("mcupack/mcu_project.json")) {
+            // generatedAt 每次生成都不同，抹掉这一行再比
+            const auto stripTimestamp = [](QByteArray &bytes) {
+                const QByteArrayList lines = bytes.split('\n');
+                QByteArrayList kept;
+                for (const QByteArray &line : lines) {
+                    if (!line.contains("generatedAt"))
+                        kept.append(line);
+                }
+                bytes = kept.join('\n');
+            };
+            stripTimestamp(a);
+            stripTimestamp(b);
+        }
+        QVERIFY2(a == b, qPrintable(QStringLiteral("再生成内容不一致：") + rel));
+    }
+
+    // 无效工程 / 不认识模板 id：回填明确拒绝，不静默降级
+    const App::BackfillOutcome invalid = App::backfillRequestFromProject(
+        App::McuProject::parse(QByteArrayLiteral("{ bad")), env);
+    QVERIFY(!invalid.ok);
+    QVERIFY(!invalid.error.isEmpty());
 }
 
 // v2.46-C「Run 页随时换调试器」：updateDebug 只动 debug 段，其余段原样保留；

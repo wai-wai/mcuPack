@@ -9,6 +9,7 @@
 #include "project_renderer.h"
 
 #include "partitions.h"
+#include "project_document.h"   // v2.124：USER CODE BEGIN/END 标记字面量同源
 
 #include <QRegularExpression>
 #include <QString>
@@ -168,6 +169,10 @@ QString mainSource(const Domain::ICoreProfile &profile, const QString &deviceHea
     out << QStringLiteral("    }");
     out << QStringLiteral("}");
     out << QString();
+    // v2.124（M4-1）：用户全局区（自定义变量/函数原型），再生成时保留
+    out << userCodeBeginLine(QStringLiteral("//"), QStringLiteral("UserGlobals"));
+    out << userCodeEndLine(QStringLiteral("//"), QStringLiteral("UserGlobals"));
+    out << QString();
     out << QStringLiteral("int main(void)");
     out << QStringLiteral("{");
     out << QStringLiteral("    SystemClock_Config();");
@@ -199,6 +204,9 @@ QString mainSource(const Domain::ICoreProfile &profile, const QString &deviceHea
         out << QStringLiteral("#endif");
     }
     out << QStringLiteral("        delay(SystemCoreClock / 32u);");
+    // v2.124（M4-1）：循环体内用户区（自定义周期任务），再生成时保留
+    out << userCodeBeginLine(QStringLiteral("        //"), QStringLiteral("UserLoop"));
+    out << userCodeEndLine(QStringLiteral("        //"), QStringLiteral("UserLoop"));
     out << QStringLiteral("    }");
     out << QStringLiteral("}");
     return out.join(kCrLf) + kCrLf;
@@ -247,9 +255,18 @@ void appendMainBody(QStringList &out, const QString &device, bool hasLed, const 
         out << QStringLiteral("    led_init();");
         out << QStringLiteral("    printf(\"[mcupack] LED = P%1%2\\r\\n\");").arg(port).arg(pin);
     }
+    if (hasLed) {
+        out << QString();
+        // v2.124（M4-1）：主循环前用户初始化区（SPL/LL/HAL 共用）
+        out << userCodeBeginLine(QStringLiteral("    //"), QStringLiteral("UserInit"));
+        out << userCodeEndLine(QStringLiteral("    //"), QStringLiteral("UserInit"));
+    }
     out << QString();
     out << QStringLiteral("    for (;;) {");
     out << loopLines;
+    // v2.124（M4-1）：循环体内用户区，与 REG 模板同名同语义
+    out << userCodeBeginLine(QStringLiteral("        //"), QStringLiteral("UserLoop"));
+    out << userCodeEndLine(QStringLiteral("        //"), QStringLiteral("UserLoop"));
     out << QStringLiteral("    }");
     out << QStringLiteral("}");
 }

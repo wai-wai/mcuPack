@@ -9,6 +9,7 @@
 #include "project_renderer.h"
 
 #include "partitions.h"
+#include "project_document.h"   // v2.124：USER CODE BEGIN/END 标记字面量同源
 
 #include <QRegularExpression>
 #include <QString>
@@ -263,6 +264,11 @@ QString cmakeListsSource(const QString &projectName, const QStringList &defines,
     out << QStringLiteral("            ${CMAKE_CURRENT_BINARY_DIR}/${PROJECT_NAME}.bin");
     out << QStringLiteral("    COMMAND ${CMAKE_SIZE} $<TARGET_FILE:${PROJECT_NAME}>");
     out << QStringLiteral("    COMMENT \"生成 hex/bin 并打印 size\")");
+    // v2.124（M4-1）：用户 CMake 保护区——再生成时 mergePreservedRegions 会保留
+    // 这两行之间的内容（如自定义 target / flag），区外内容由生成器权威覆盖。
+    out << QString();
+    out << userCodeBeginLine(QStringLiteral("#"), QStringLiteral("UserCMake"));
+    out << userCodeEndLine(QStringLiteral("#"), QStringLiteral("UserCMake"));
     return out.join(kCrLf) + kCrLf;
 }
 
@@ -546,6 +552,10 @@ QString cmakeListsMultiTargetSource(const QString &projectName, const QStringLis
     out << QStringLiteral("        COMMAND ${CMAKE_SIZE} $<TARGET_FILE:${t}>");
     out << QStringLiteral("        COMMENT \"生成 ${t} 的 hex/bin 并打印 size\")");
     out << QStringLiteral("endforeach()");
+    // v2.124（M4-1）：与单 target 同款用户 CMake 保护区
+    out << QString();
+    out << userCodeBeginLine(QStringLiteral("#"), QStringLiteral("UserCMake"));
+    out << userCodeEndLine(QStringLiteral("#"), QStringLiteral("UserCMake"));
     return out.join(kCrLf) + kCrLf;
 }
 

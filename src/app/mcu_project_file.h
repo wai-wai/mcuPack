@@ -9,6 +9,7 @@
 
 #include <QJsonObject>
 #include <QString>
+#include <QStringList>
 
 namespace McuPack::App {
 
@@ -86,6 +87,14 @@ struct McuProject
     QString ledPort;
     int ledPin = -1;
     bool ledActiveLow = false;
+
+    // v2.124（M4-1 再生成地基）：写端落盘但此前没有回读的生成参数。
+    // 缺键 → 空列表/默认档，老工程兼容；回填 GenerationRequest 与 round-trip 用。
+    QStringList selectedPeripherals;   // 顶层 peripherals（v2.46-B 写入）
+    QStringList userDefines;           // 顶层 userDefines（M64-① 写入，已净化）
+    QStringList userIncludeDirs;       // 顶层 userIncludeDirs（M64-② 写入，已净化）
+    QStringList extraLinkFlags;        // 顶层 extraLinkFlags（M64-⑥ 写入）
+    QString warnLevel;                 // toolchain.warnLevel（M64-③，缺键用默认 all）
 
     McuProjectDebug debug;
 

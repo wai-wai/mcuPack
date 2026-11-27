@@ -372,6 +372,7 @@ private slots:
     void v2119WriteResultGuard();                // v2.119：write 返回值接线——两处 QSaveFile::write 短写检查 + writeDebugBack 接 error 可见
     void v2120AttachCliChainGuard();             // v2.120：attach CLI 链——--attach→ProbeOptions→GdbSessionOptions→截断判据→RC 命令行
     void v2123PeripheralsSessionIsolationGuard(); // v2.123：A13 外设面板多会话隔离——engine→panel 映射替代全局单例 + 排队存名
+    void v2124RegenBackfillGuard();                // v2.124：M4-1 回填字段对称 + USER CODE 保护区接线
     void c2AutoResumeSettingGuard();             // C2：autoResumeAfterArm 设置页接线（键统一/复选框/实时读）
     void c1InfraStringsI18n();                   // C1：infra 用户可见文案走 Tr::tr（中文 QStringLiteral 清零）
     void c1AppStringsI18n();                     // R-P2：app 层用户可见文案走 Tr::tr（豁免 renderer 落盘内容）
@@ -3246,6 +3247,59 @@ void TestLayering::v2123PeripheralsSessionIsolationGuard()
              "v2.123：入队须存外设名");
     QVERIFY2(src.contains(QStringLiteral("m_peripheralItems.value(name)")),
              "v2.123：出队须按名从当前树重查 item（面板重建后不悬空）");
+}
+
+// v2.124（M4-1）：再生成地基护栏——写端落盘的五个字段能对称读回 + 回填函数存在
+// + USER CODE BEGIN/END 保护区接进 CMakeLists/main 模板 + 合并纯函数接线。
+void TestLayering::v2124RegenBackfillGuard()
+{
+    const QString repo = repoRoot();
+    const auto readSrc = [](const QString &relPath, QString *out) {
+        QFile f(relPath);
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
+                 qPrintable(QStringLiteral("读不到 %1").arg(relPath)));
+        *out = QString::fromUtf8(f.readAll());
+    };
+
+    // 1) 写端五个字段都能在 parse 端读回（字段名对称性）
+    {
+        QString cpp;
+        readSrc(repo + QStringLiteral("/src/app/mcu_project_file.cpp"), &cpp);
+        for (const QString &key : {QStringLiteral("peripherals"), QStringLiteral("userDefines"),
+                                   QStringLiteral("userIncludeDirs"),
+                                   QStringLiteral("extraLinkFlags"), QStringLiteral("warnLevel")}) {
+            QVERIFY2(cpp.contains(QStringLiteral("QStringLiteral(\"%1\")").arg(key)),
+                     qPrintable(QStringLiteral("v2.124：parse 须回读写端字段 %1").arg(key)));
+        }
+        QVERIFY2(cpp.contains(QStringLiteral("readStringListField(")),
+                 "v2.124：字符串数组回读须走统一纯函数（缺键/畸形 → 空）");
+    }
+
+    // 2) 回填函数存在且登记进 CMake
+    {
+        QString h, cpp, cmake;
+        readSrc(repo + QStringLiteral("/src/app/project_document.h"), &h);
+        readSrc(repo + QStringLiteral("/src/app/project_document.cpp"), &cpp);
+        readSrc(repo + QStringLiteral("/src/CMakeLists.txt"), &cmake);
+        QVERIFY2(h.contains(QStringLiteral("backfillRequestFromProject")),
+                 "v2.124：须有 ProjectDocument.applyTo 对应的回填函数声明");
+        QVERIFY2(cpp.contains(QStringLiteral("templateKindFromId")),
+                 "v2.124：模板 id 须严格反查，不认识的拒绝而非降级 REG");
+        QVERIFY2(cmake.contains(QStringLiteral("app/project_document.cpp")),
+                 "v2.124：新模块须登记进构建");
+    }
+
+    // 3) USER CODE BEGIN/END 保护区接进两份 CMakeLists 与 main 模板，标记字面量同源
+    {
+        QString cmakeRenderer, mainRenderer;
+        readSrc(repo + QStringLiteral("/src/app/project_renderer_cmake.cpp"), &cmakeRenderer);
+        readSrc(repo + QStringLiteral("/src/app/project_renderer_mains.cpp"), &mainRenderer);
+        QVERIFY2(cmakeRenderer.contains(QStringLiteral("userCodeBeginLine(")),
+                 "v2.124：CMakeLists 模板须生成 USER CODE BEGIN 标记");
+        QVERIFY2(mainRenderer.contains(QStringLiteral("userCodeBeginLine("))
+                     && mainRenderer.contains(QStringLiteral("UserLoop")),
+                 "v2.124：main 模板须生成 UserGlobals/UserLoop 保护区");
+    }
 }
 
 // C2（2026-11-20）：autoResumeAfterArm 接入 SettingsStore 调试组 + 设置页。

@@ -45,6 +45,11 @@ add_executable(test_ota_dialog test_ota_dialog.cpp)
 target_link_libraries(test_ota_dialog PRIVATE mcupack_ui Qt6::Test Qt6::Core Qt6::Widgets)
 add_test(NAME ota_dialog COMMAND test_ota_dialog)
 
+# v2.124（M4-1）：工程文档回填 + USER CODE 保护区合并纯函数（不依赖 pack）
+add_executable(test_project_document test_project_document.cpp)
+target_link_libraries(test_project_document PRIVATE mcupack_app Qt6::Test Qt6::Core)
+add_test(NAME project_document COMMAND test_project_document)
+
 # 生成器端到端用例：用 tests/data 里的 mini pack（缺夹具即失败，不再 skip）
 add_executable(test_generator
   test_generator.cpp

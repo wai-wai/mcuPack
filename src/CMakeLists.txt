@@ -204,6 +204,9 @@ add_library(mcupack_app STATIC
   app/toolchain_probe_task.cpp
   app/mcu_project_file.h
   app/mcu_project_file.cpp
+  # v2.124（M4-1）：工程元数据 → GenerationRequest 回填（再生成地基）
+  app/project_document.h
+  app/project_document.cpp
   # P1 外设寄存器视图：pack 内 SVD 抽到工程缓存（QtC Peripherals 树的原料）
   app/svd_cache.h
   app/svd_cache.cpp

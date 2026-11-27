@@ -6,6 +6,7 @@
 #include "mcupacktr.h"
 
 #include <QFile>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonParseError>
 #include <QJsonObject>
@@ -33,6 +34,52 @@ const U32FieldSpec kRamOverrideField{"ramSizeOverride", 0u, kFieldMaxBytes, 0u};
 // hseHz: 0 = 用 HSI；非零上界放宽到 100 MHz（评审原文 4M..32M，但收紧会误拒
 // 25 MHz 之外合法的老工程时钟配置，理由写进主规划 §6.6.16）。
 const U32FieldSpec kHseField{"hseHz", 0u, 100000000u, 0u};
+
+// v2.124（M4-1）：顶层四个字符串数组字段回读。抽成自由函数而非 parse 内 lambda，
+// 一是守住 parse 的 120 行护栏，二是"键存在但不是数组 → 空"的口径集中一处。
+// 老工程缺键 → 空列表，与生成端"没勾选"同义。
+QStringList readStringListField(const QJsonObject &root, const QString &key)
+{
+    QStringList out;
+    const QJsonValue v = root.value(key);
+    if (!v.isArray())
+        return out;
+    // Qt 6 没有 QJsonArray::toStringList()——逐项取字符串，非字符串项跳过
+    for (const QJsonValue &item : v.toArray()) {
+        if (item.isString())
+            out.append(item.toString());
+    }
+    return out;
+}
+
+// v2.124（M4-1）：debug 段解析抽成自由函数，既内聚又把 parse() 压回 120 行护栏。
+// 老工程没有 debug 段时保留结构体默认值，不报错。
+void parseDebugSection(McuProject &p, const QJsonObject &dbg)
+{
+    if (dbg.isEmpty())
+        return;
+    p.debug.backend = dbg.value(QStringLiteral("backend")).toString(p.debug.backend);
+    p.debug.probeSerial = dbg.value(QStringLiteral("probeSerial")).toString();
+    p.debug.connectMode = dbg.value(QStringLiteral("connectMode")).toString();
+    p.debug.probeKind = dbg.value(QStringLiteral("probeKind")).toString();
+    p.debug.portBase = dbg.value(QStringLiteral("portBase")).toInt(p.debug.portBase);
+    p.debug.freezeWatchdog = dbg.value(QStringLiteral("freezeWatchdog")).toBool(true);
+    p.debug.flashVerify = dbg.value(QStringLiteral("flashVerify")).toBool(true);
+    p.debug.eraseMode = dbg.value(QStringLiteral("eraseMode")).toString(p.debug.eraseMode);
+    p.debug.timeoutSec = dbg.value(QStringLiteral("timeoutSec")).toInt(p.debug.timeoutSec);
+    p.debug.runAfterFlash = dbg.value(QStringLiteral("runAfterFlash")).toBool(false);
+    p.debug.resetType = dbg.value(QStringLiteral("resetType")).toString(p.debug.resetType);
+    // v2.114（M3 attach）：读新键 startMode；老工程没这个键时从 runAfterFlash
+    // 推导（true→run / false→halt），确保老工程行为逐字节不变。
+    const QString mode = dbg.value(QStringLiteral("startMode")).toString();
+    p.debug.startMode = mode.isEmpty()
+                            ? (p.debug.runAfterFlash ? QStringLiteral("run")
+                                                     : QStringLiteral("halt"))
+                            : mode;
+    // v2.115（M3 适配器速率）：缺键 → 0（后端默认，老工程行为不变）。
+    // 非法值不在这里钳——infra 拼命令时过 clampSpeedKhz 统一收口。
+    p.debug.speedKhz = dbg.value(QStringLiteral("speedKhz")).toInt(0);
+}
 
 } // namespace
 
@@ -141,6 +188,8 @@ McuProject McuProject::parse(const QByteArray &json)
     p.cpp = tool.value(QStringLiteral("language")).toString() == QLatin1String("cpp");
     p.optLevelDebug = tool.value(QStringLiteral("optLevelDebug")).toString();
     p.optLevelRelease = tool.value(QStringLiteral("optLevelRelease")).toString();
+    // v2.124（M4-1）：M64-③ 警告等级回读。缺键（老工程）→ all，与生成端默认一致。
+    p.warnLevel = tool.value(QStringLiteral("warnLevel")).toString(QStringLiteral("all"));
 
     // v2.70 评审 A19：四个数值字段统一走带范围校验的读取。任何一个非法值都当场
     // 报人话（含字段全名与允许区间），不再静默变 0 让 HardFault 发生在几步之外。
@@ -176,30 +225,13 @@ McuProject McuProject::parse(const QByteArray &json)
     p.ledActiveLow = led.value(QStringLiteral("activeLow")).toBool();
 
     // v2.22 之前生成的工程没有 debug 段：保留结构体默认值，不报错
-    const QJsonObject dbg = root.value(QStringLiteral("debug")).toObject();
-    if (!dbg.isEmpty()) {
-        p.debug.backend = dbg.value(QStringLiteral("backend")).toString(p.debug.backend);
-        p.debug.probeSerial = dbg.value(QStringLiteral("probeSerial")).toString();
-        p.debug.connectMode = dbg.value(QStringLiteral("connectMode")).toString();
-        p.debug.probeKind = dbg.value(QStringLiteral("probeKind")).toString();
-        p.debug.portBase = dbg.value(QStringLiteral("portBase")).toInt(p.debug.portBase);
-        p.debug.freezeWatchdog = dbg.value(QStringLiteral("freezeWatchdog")).toBool(true);
-        p.debug.flashVerify = dbg.value(QStringLiteral("flashVerify")).toBool(true);
-        p.debug.eraseMode = dbg.value(QStringLiteral("eraseMode")).toString(p.debug.eraseMode);
-        p.debug.timeoutSec = dbg.value(QStringLiteral("timeoutSec")).toInt(p.debug.timeoutSec);
-        p.debug.runAfterFlash = dbg.value(QStringLiteral("runAfterFlash")).toBool(false);
-        p.debug.resetType = dbg.value(QStringLiteral("resetType")).toString(p.debug.resetType);
-        // v2.114（M3 attach）：读新键 startMode；老工程没这个键时从 runAfterFlash
-        // 推导（true→run / false→halt），确保老工程行为逐字节不变。
-        const QString mode = dbg.value(QStringLiteral("startMode")).toString();
-        p.debug.startMode = mode.isEmpty()
-                                ? (p.debug.runAfterFlash ? QStringLiteral("run")
-                                                         : QStringLiteral("halt"))
-                                : mode;
-        // v2.115（M3 适配器速率）：缺键 → 0（后端默认，老工程行为不变）。
-        // 非法值不在这里钳——infra 拼命令时过 clampSpeedKhz 统一收口。
-        p.debug.speedKhz = dbg.value(QStringLiteral("speedKhz")).toInt(0);
-    }
+    parseDebugSection(p, root.value(QStringLiteral("debug")).toObject());
+
+    // v2.124（M4-1）：写端落盘的四个生成参数回读（口径见 readStringListField）
+    p.selectedPeripherals = readStringListField(root, QStringLiteral("peripherals"));
+    p.userDefines = readStringListField(root, QStringLiteral("userDefines"));
+    p.userIncludeDirs = readStringListField(root, QStringLiteral("userIncludeDirs"));
+    p.extraLinkFlags = readStringListField(root, QStringLiteral("extraLinkFlags"));
 
     p.valid = true;
     return p;
