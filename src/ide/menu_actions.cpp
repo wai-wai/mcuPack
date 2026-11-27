@@ -11,6 +11,8 @@
 #include "environment_check_task.h"
 #include "adjust_partitions_dialog.h"
 #include "upgrade_partitions_dialog.h"
+#include "regenerate_preview_dialog.h"
+#include "use_cases/regenerate_project.h"
 #include "ota_update_dialog.h"
 #include "debugger_settings_dialog.h"
 #include "mcurunconfiguration.h"
@@ -216,6 +218,47 @@ void MenuActions::registerActions()
         UpgradePartitionsDialog dialog(project->projectDirectory().toFSPathString(),
                                       Core::ICore::dialogParent());
         dialog.exec();
+    });
+
+    // v2.125（M4-1）：再生成已有工程——读 mcu_project.json 回填、算 diff、预览确认后
+    // 只覆盖生成物（USER CODE 保护区与用户代码零接触）。本机环境从设置页推导。
+    Core::ActionBuilder regenerate(this, "McuPack.RegenerateProject");
+    regenerate.setText(Tr::tr("再生成工程…"));
+    regenerate.setContext(Core::Context(Core::Constants::C_GLOBAL));
+    regenerate.addToContainer(menuId);
+    regenerate.addOnTriggered(this, [this] {
+        const ProjectExplorer::Project *project = ProjectExplorer::ProjectTree::currentProject();
+        if (!project) {
+            QMessageBox::information(Core::ICore::dialogParent(), Tr::tr("再生成"),
+                                     Tr::tr("先打开一个 McuPack 工程（工程目录里有 mcupack/mcu_project.json）。"));
+            return;
+        }
+        const QString projectDir = project->projectDirectory().toFSPathString();
+        App::RegenerationEnvironment env;
+        const QString toolsRoot = m_settings ? m_settings->env().toolsRoot() : QString();
+        env.toolchainFile = QDir(toolsRoot).filePath(QStringLiteral("cmake/arm-none-eabi.cmake"));
+        env.cmsisIncludeDir = m_settings ? m_settings->env().cmsisIncludeDir() : QString();
+        env.cubeDir = m_settings ? m_settings->env().cubeDir() : QString();
+        const App::RegenerationFacts facts = App::readRegenerationFacts(projectDir, env);
+        if (!facts.ok) {
+            QMessageBox::warning(Core::ICore::dialogParent(), Tr::tr("再生成"),
+                                 facts.error);
+            return;
+        }
+        const App::RegenerationPlan plan = App::planRegeneration(facts, true);
+        if (!plan.ok) {
+            QMessageBox::warning(Core::ICore::dialogParent(), Tr::tr("再生成"),
+                                 plan.error);
+            return;
+        }
+        RegeneratePreviewDialog dialog(plan, Core::ICore::dialogParent());
+        if (dialog.exec() != QDialog::Accepted)
+            return;
+        QString err;
+        if (!App::applyRegeneration(projectDir, plan, &err)) {
+            QMessageBox::warning(Core::ICore::dialogParent(), Tr::tr("再生成"),
+                                 Tr::tr("落盘失败：%1").arg(err));
+        }
     });
 
     // §6.x M8：一键导出诊断包（版本 + 平台 + 设置快照 + 诊断缓存 + 日志）。

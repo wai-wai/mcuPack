@@ -13,12 +13,14 @@
 #include "project_generator.h"
 #include "template_catalog.h"
 #include "toolchain_profile.h"
+#include "use_cases/regenerate_project.h"   // v2.125：--regenerate/--diff
 
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
 #include <QStringList>
 
+#include <algorithm>
 #include <cstdio>
 
 using namespace McuPack;
@@ -58,6 +60,10 @@ int main(int argc, char **argv)
     quint32 heap = 0xC00;
     quint32 hse = 8000000;
     bool force = false;
+    // v2.125（M4-1）：--regenerate 再生成已有工程（--out 指向工程根，不需要 pack/device）；
+    // --diff 只预览不落盘。--force 旧语义（全量覆盖）完全不动。
+    bool regenerate = false;
+    bool diffOnly = false;
     QString led = QStringLiteral("A5");   // <端口><引脚>，- 表示不生成点灯代码
     bool ledActiveLow = false;
     QString printfUart = QStringLiteral("USART1");
@@ -172,6 +178,10 @@ int main(int argc, char **argv)
             ledActiveLow = true;
         else if (a == QLatin1String("--force"))
             force = true;
+        else if (a == QLatin1String("--regenerate"))
+            regenerate = true;
+        else if (a == QLatin1String("--diff"))
+            diffOnly = true;
         else if (a == QLatin1String("--list-templates")) {
             for (const auto &t : App::TemplateCatalog::all()) {
                 std::printf("[%s] %-10s implemented=%s %s\n", qPrintable(t.id),
@@ -185,6 +195,57 @@ int main(int argc, char **argv)
             std::fprintf(stderr, "[ERR] 未知参数：%s\n", qPrintable(a));
             return 2;
         }
+    }
+
+    // v2.125：--regenerate 分支——读已有工程元数据回填、算计划、按 --diff 决定落盘与否
+    if (regenerate) {
+        if (out.isEmpty()) {
+            std::fprintf(stderr, "[ERR] --regenerate 需要 --out <已有工程目录>\n");
+            return 2;
+        }
+        App::RegenerationEnvironment env;
+        env.toolchainFile = toolchain;
+        env.cmsisIncludeDir = cmsis;
+        env.cubeDir = cube;
+        env.ninjaPath = ninja;
+        const App::RegenerationFacts facts = App::readRegenerationFacts(out, env);
+        if (!facts.ok) {
+            std::fprintf(stderr, "[ERR] %s\n", qPrintable(facts.error));
+            return 3;
+        }
+        const App::RegenerationPlan plan = App::planRegeneration(facts, diffOnly);
+        if (!plan.ok) {
+            std::fprintf(stderr, "[ERR] %s\n", qPrintable(plan.error));
+            return 3;
+        }
+        if (diffOnly) {
+            for (const App::RegenerationChange &ch : plan.changes) {
+                if (ch.userCodeSkipped) {
+                    std::printf("[skip 用户代码] %s\n", qPrintable(ch.relativePath));
+                } else if (!ch.diffPreview.isEmpty()) {
+                    std::printf("=== %s ===\n%s\n", qPrintable(ch.relativePath),
+                                qPrintable(ch.diffPreview));
+                }
+            }
+            std::printf("[diff] %d 个文件待写，%d 个保护区已回填（未落盘）\n",
+                        plan.writes.size(), plan.preserved.size());
+            return 0;
+        }
+        QString err;
+        if (!App::applyRegeneration(out, plan, &err)) {
+            std::fprintf(stderr, "[ERR] 再生成落盘失败：%s\n", qPrintable(err));
+            return 4;
+        }
+        std::printf("[ok] 已再生成 %s：%d 文件，%d 个保护区回填，%d 条用户代码跳过\n",
+                    qPrintable(facts.project.projectName), plan.writes.size(),
+                    plan.preserved.size(),
+                    static_cast<int>(std::count_if(plan.changes.cbegin(), plan.changes.cend(),
+                                                   [](const App::RegenerationChange &c) {
+                                                       return c.userCodeSkipped;
+                                                   })));
+        for (const QString &w : plan.warnings)
+            std::printf("[warn] %s\n", qPrintable(w));
+        return 0;
     }
 
     if (pack.isEmpty() || device.isEmpty() || out.isEmpty()) {
@@ -202,6 +263,8 @@ int main(int argc, char **argv)
                      "                     [--opt-debug -O0] [--opt-release -Os] [--ninja <exe>]\n"
                      "                     [--partition 名:boot|app|param:start:size ...]\n"
                      "                     [--active-image 名]（分区时必填，须为 boot/app 分区）\n"
+                     "      mcupack_gen --regenerate --out <已有工程目录> [--diff] "
+                     "（--diff 只预览不落盘；--force 旧语义不变）\n"
                      "      mcupack_gen --list-templates\n");
         return 2;
     }

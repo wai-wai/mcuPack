@@ -373,6 +373,7 @@ private slots:
     void v2120AttachCliChainGuard();             // v2.120：attach CLI 链——--attach→ProbeOptions→GdbSessionOptions→截断判据→RC 命令行
     void v2123PeripheralsSessionIsolationGuard(); // v2.123：A13 外设面板多会话隔离——engine→panel 映射替代全局单例 + 排队存名
     void v2124RegenBackfillGuard();                // v2.124：M4-1 回填字段对称 + USER CODE 保护区接线
+    void v2125RegenerateChainGuard();              // v2.125：再生成三段式 + diff + CLI + IDE 接线
     void c2AutoResumeSettingGuard();             // C2：autoResumeAfterArm 设置页接线（键统一/复选框/实时读）
     void c1InfraStringsI18n();                   // C1：infra 用户可见文案走 Tr::tr（中文 QStringLiteral 清零）
     void c1AppStringsI18n();                     // R-P2：app 层用户可见文案走 Tr::tr（豁免 renderer 落盘内容）
@@ -3299,6 +3300,65 @@ void TestLayering::v2124RegenBackfillGuard()
         QVERIFY2(mainRenderer.contains(QStringLiteral("userCodeBeginLine("))
                      && mainRenderer.contains(QStringLiteral("UserLoop")),
                  "v2.124：main 模板须生成 UserGlobals/UserLoop 保护区");
+    }
+}
+
+// v2.125（M4-1）：再生成完整链护栏——三段式 use case + diff 纯函数 + CLI --regenerate
+// + IDE 菜单/预览对话框接线。--force 旧语义不得被改动。
+void TestLayering::v2125RegenerateChainGuard()
+{
+    const QString repo = repoRoot();
+    const auto readSrc = [](const QString &relPath, QString *out) {
+        QFile f(relPath);
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
+                 qPrintable(QStringLiteral("读不到 %1").arg(relPath)));
+        *out = QString::fromUtf8(f.readAll());
+    };
+
+    // 1) use case 三段式 + 用户代码硬保护 + diff 纯函数
+    {
+        QString uc, diff;
+        readSrc(repo + QStringLiteral("/src/app/use_cases/regenerate_project.cpp"), &uc);
+        readSrc(repo + QStringLiteral("/src/app/project_diff.cpp"), &diff);
+        QVERIFY2(uc.contains(QStringLiteral("readRegenerationFacts"))
+                     && uc.contains(QStringLiteral("planRegeneration"))
+                     && uc.contains(QStringLiteral("applyRegeneration")),
+                 "v2.125：须有读事实/算计划/落盘三段式");
+        QVERIFY2(uc.contains(QStringLiteral("isUserCodePath"))
+                     && uc.contains(QStringLiteral("src/user/")),
+                 "v2.125：用户代码目录须硬保护，绝不进 writes");
+        QVERIFY2(uc.contains(QStringLiteral("mergePreservedRegions")),
+                 "v2.125：再生成须逐文件合并 USER CODE 保护区");
+        QVERIFY2(diff.contains(QStringLiteral("@@ -"))
+                     && diff.contains(QStringLiteral("diffLines")),
+                 "v2.125：diff 须是 LCS + @@ hunk 的 unified 格式，不是摘要");
+    }
+
+    // 2) CLI --regenerate/--diff，且不改 --force 旧语义
+    {
+        QString cli;
+        readSrc(repo + QStringLiteral("/src/tools/gen_probe/main.cpp"), &cli);
+        QVERIFY2(cli.contains(QStringLiteral("--regenerate"))
+                     && cli.contains(QStringLiteral("--diff")),
+                 "v2.125：CLI 须有 --regenerate/--diff");
+        QVERIFY2(cli.contains(QStringLiteral("planRegeneration(facts, diffOnly)")),
+                 "v2.125：--diff 才逐文件算 diff，落盘路径不算（省成本）");
+        QVERIFY2(cli.contains(QStringLiteral("else if (a == QLatin1String(\"--force\"))\n            force = true;")),
+                 "v2.125：--force 旧语义（force=true）不得改动");
+    }
+
+    // 3) IDE 菜单 + 预览对话框接线
+    {
+        QString menu, dlg;
+        readSrc(repo + QStringLiteral("/src/ide/menu_actions.cpp"), &menu);
+        readSrc(repo + QStringLiteral("/src/ui/regenerate_preview_dialog.cpp"), &dlg);
+        QVERIFY2(menu.contains(QStringLiteral("McuPack.RegenerateProject")),
+                 "v2.125：IDE 菜单须注册再生成动作");
+        QVERIFY2(menu.contains(QStringLiteral("RegeneratePreviewDialog"))
+                     && menu.contains(QStringLiteral("applyRegeneration")),
+                 "v2.125：菜单须经预览对话框确认后才落盘");
+        QVERIFY2(dlg.contains(QStringLiteral("setReadOnly(true)")),
+                 "v2.125：预览对话框 diff 须只读");
     }
 }
 

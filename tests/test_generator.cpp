@@ -15,6 +15,7 @@
 #include "mcu_project_file.h"
 #include "project_document.h"
 #include "project_generator.h"
+#include "use_cases/regenerate_project.h"
 #include "svd_cache.h"
 #include "svd_parser.h"
 #include "template_catalog.h"
@@ -1755,6 +1756,75 @@ void GeneratorTests::v2124BackfillRoundTrip()
         App::McuProject::parse(QByteArrayLiteral("{ bad")), env);
     QVERIFY(!invalid.ok);
     QVERIFY(!invalid.error.isEmpty());
+}
+
+// v2.125（M4-1）：再生成三段式——手改的 USER CODE 区与用户代码文件都不被覆盖。
+void GeneratorTests::v2125RegeneratePreservesUserCodeAndProtectedRegion()
+{
+    const QString pack = f1Pack();
+    QVERIFY2(QFileInfo::exists(pack), qPrintable(QStringLiteral("夹具缺失：") + pack));
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+
+    App::GenerationRequest req;
+    req.packPath = pack;
+    req.deviceName = QStringLiteral("STM32F103ZET6");
+    req.outputDir = tmp.path();
+    req.projectName = QStringLiteral("regen");
+    req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+    req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+    req.cmsisIncludeDir = cmsisInclude();
+    req.hseHz = 8000000;
+    const App::GenerationResult gen = App::ProjectGenerator::generate(req);
+    QVERIFY2(gen.ok, qPrintable(gen.message));
+
+    // 手改：在 CMakeLists 的 UserCMake 保护区里塞自定义行；改 src/user/main.c
+    const QString cmakePath = tmp.filePath(QStringLiteral("CMakeLists.txt"));
+    QFile cf(cmakePath);
+    QVERIFY(cf.open(QIODevice::ReadOnly));
+    QString cmakeText = QString::fromUtf8(cf.readAll());
+    cf.close();
+    QVERIFY(cmakeText.contains(QStringLiteral("USER CODE BEGIN UserCMake")));
+    // 生成器落 CRLF，锚点不带换行，插在 BEGIN 行之后（新行用 \n 无所谓，合并按行处理）
+    cmakeText.replace(QStringLiteral("# USER CODE BEGIN UserCMake"),
+                      QStringLiteral("# USER CODE BEGIN UserCMake\nadd_library(mylib STATIC extra.c)"));
+    QVERIFY(writeFixtureFile(cmakePath, cmakeText.toUtf8()));
+    const QString userMain = tmp.filePath(QStringLiteral("src/user/main.c"));
+    QVERIFY(writeFixtureFile(userMain,
+                             QStringLiteral("/* 我的代码，不许被覆盖 */\nint mine(void){return 1;}\n")
+                                 .toUtf8()));
+
+    // 读事实 + 算计划（不落盘）：此时盘上文件还是手改后的
+    App::RegenerationEnvironment env;
+    env.toolchainFile = req.toolchainFile;
+    env.cmsisIncludeDir = req.cmsisIncludeDir;
+    const App::RegenerationFacts facts = App::readRegenerationFacts(tmp.path(), env);
+    QVERIFY2(facts.ok, qPrintable(facts.error));
+    const App::RegenerationPlan plan = App::planRegeneration(facts);
+    QVERIFY2(plan.ok, qPrintable(plan.error));
+    // 用户代码文件即使出现在 render 清单里也被标记跳过
+    bool sawUserSkip = false;
+    for (const App::RegenerationChange &ch : plan.changes) {
+        if (ch.relativePath.endsWith(QStringLiteral("src/user/main.c"))) {
+            QVERIFY(ch.userCodeSkipped);
+            sawUserSkip = true;
+        }
+    }
+    QVERIFY(sawUserSkip);
+    QVERIFY(plan.preserved.contains(QStringLiteral("CMakeLists.txt")));
+
+    // 落盘
+    QString err;
+    QVERIFY2(App::applyRegeneration(tmp.path(), plan, &err), qPrintable(err));
+
+    // 断言：保护区内用户行还在，用户代码逐字节没动
+    QFile cf2(cmakePath);
+    QVERIFY(cf2.open(QIODevice::ReadOnly));
+    const QString cmakeAfter = QString::fromUtf8(cf2.readAll());
+    QVERIFY(cmakeAfter.contains(QStringLiteral("add_library(mylib STATIC extra.c)")));
+    QFile uf(userMain);
+    QVERIFY(uf.open(QIODevice::ReadOnly));
+    QVERIFY(QString::fromUtf8(uf.readAll()).contains(QStringLiteral("我的代码，不许被覆盖")));
 }
 
 // v2.46-C「Run 页随时换调试器」：updateDebug 只动 debug 段，其余段原样保留；

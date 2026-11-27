@@ -5,6 +5,7 @@
 // 不建工程目录、不需要 pack —— 全部喂字符串断言。
 
 #include "project_document.h"
+#include "project_diff.h"
 
 #include <QCoreApplication>
 #include <QTest>
@@ -22,6 +23,8 @@ private slots:
     void mergeLineCountChange();
     void mergeRejectsMalformedMarkers();
     void markerLinesShareLiteral();
+    void unifiedDiffShowsHunkAndSigns();
+    void unifiedDiffIdenticalReturnsEmpty();
 };
 
 void TestProjectDocument::mergeRestoresUserLinesBetweenMarkers()
@@ -133,6 +136,26 @@ void TestProjectDocument::markerLinesShareLiteral()
              QStringLiteral("# USER CODE BEGIN UserCMake"));
     QCOMPARE(userCodeEndLine(QStringLiteral("//"), QStringLiteral("UserGlobals")),
              QStringLiteral("// USER CODE END UserGlobals"));
+}
+
+void TestProjectDocument::unifiedDiffShowsHunkAndSigns()
+{
+    const QString oldText = QStringLiteral("a\nb\nc\nd\n");
+    const QString newText = QStringLiteral("a\nB\nc\nd\n");
+    const QString diff = unifiedDiffText(oldText, newText,
+                                         QStringLiteral("old.txt"), QStringLiteral("new.txt"));
+    QVERIFY(diff.contains(QStringLiteral("--- old.txt")));
+    QVERIFY(diff.contains(QStringLiteral("+++ new.txt")));
+    QVERIFY(diff.contains(QStringLiteral("@@ -")));
+    QVERIFY(diff.contains(QStringLiteral("-b")));
+    QVERIFY(diff.contains(QStringLiteral("+B")));
+    // 未变行作上下文保留
+    QVERIFY(diff.contains(QStringLiteral(" a")));
+}
+
+void TestProjectDocument::unifiedDiffIdenticalReturnsEmpty()
+{
+    QVERIFY(unifiedDiffText(QStringLiteral("same\n"), QStringLiteral("same\n")).isEmpty());
 }
 
 QTEST_MAIN(TestProjectDocument)

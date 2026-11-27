@@ -222,6 +222,11 @@ add_library(mcupack_app STATIC
   # v2.36：向导工厂的 generateFiles 必须无副作用 —— 渲染进内存，写盘交给 Qt Creator
   app/use_cases/render_project.h
   app/use_cases/render_project.cpp
+  # v2.125（M4-1）：工程再生成三段式（读事实 / 算计划 / 事务落盘）+ diff 纯函数
+  app/project_diff.h
+  app/project_diff.cpp
+  app/use_cases/regenerate_project.h
+  app/use_cases/regenerate_project.cpp
   app/use_cases/scan_devices.h
   app/use_cases/scan_devices.cpp
   # v2.51 M69-①：pack 安装用例（校验链 + 解压落库 + 登记）
@@ -294,6 +299,9 @@ add_library(mcupack_ui STATIC
   # Trae 需求⑦：单 App → Boot+双 App 独立入口（清单预览 + 二次确认，不复用老对话框）
   ui/upgrade_partitions_dialog.h
   ui/upgrade_partitions_dialog.cpp
+  # v2.125（M4-1）：再生成预览对话框（只读 diff + 二次确认）
+  ui/regenerate_preview_dialog.h
+  ui/regenerate_preview_dialog.cpp
   ui/wizard/project_page.h
   ui/wizard/project_page.cpp
   ui/wizard/pack_device_page.h

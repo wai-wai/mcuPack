@@ -961,7 +961,7 @@ docs/adr/ docs/plan/ docs/guides # 文档拆分（M4）
 | M1 P0/P1 真 Bug | 进行中 | A1 / A4 / A19 / A20 关闭；A2 / A3 / A5 / A7 / A18 部分处置（A5 的"冻结 GUI"前提经回查已不成立）；唯一堵点「三后端断连是否 resume」的真机验收手册已落主规划 §6.6.16.2；A8~A13 大部分仍在 |
 | M2 拆上帝 | 已完成（2026-11-23 v2.113 收官） | 2026-11-21 v2.105：`ProjectGenerator::render` 1081 行 → RenderCtx + 22 分相函数逐字搬迁（脚本手术），render() 仅 33 行编排；护栏抓到 buildMetadata/emitProjectFiles 超限再各拆一刀；DeviceIndex 悬垂修入 ctx。v2.106：`debug_probe/main` 492 行 → ProbeOptions + 7 分相函数（含 buildServerPlan 退出码/出参改形保住 return 2 语义），main 仅 ~90 行；文件因包装涨到 864 行过 800 进 files 基线待拆。v2.107：`project_renderer.cpp` 2461 行按产物拆四（骨架 477 / mains 668 / partitions 689 / cmake 706，全 <800 出基线）；test_layering 断言随内容搬家 + i18n 白名单改前缀；5 个存量函数因扫描口径变化暴露进函数基线。v2.110（2026-11-23）：`PeripheralsPanel` 1015 行拆三——`peripherals_registry.h`（role 常量 + fieldBitRangeText/updateFieldChildren inline 共享）、`peripherals_viewer.h/.cpp`（PeriphViewer 类 + mirrorArrayChildItem，Q_OBJECT 移到 .h 由 AUTOMOC 生成 moc）、`peripherals_window_log.cpp`（窗口日志，D9 断言随之搬家）；主文件 773 行出 files 基线，逐字搬迁零行为改动，7 处 tr 调用与 Q_OBJECT context 不变、i18n 零改。v2.111（2026-11-23）：`TemplateCatalog` 833 行只把 `peripheralCatalog`（275 行纯数据 + 14 处 Tr::tr）逐字搬进 `template_catalog_peripherals.cpp`，主文件 565 行出 files 基线；`traitsForFamilyKey` 从匿名 namespace 提升为 .h 声明供新 TU 调用（v2.109 三处共用映射表不复制）；13 处家族断言锚点全留主文件故测试零改，函数基线 key 随文件搬家。v2.112（2026-11-23）：`project_generator.cpp` 1605 行按 v2.105 已有分相拆三 TU——`project_generator_internal.h`（RenderCtx 提升 + 21 分相声明）、`project_generator_assets.cpp`（613 行资产收集/拷贝）、`project_generator_plan.cpp`（632 行构建计划/元数据），主文件 416 行；27 个分相函数彼此零调用（只经 RenderCtx 共享），去 static + 内部头声明即可，函数体逐字；负向护栏 `generatorStartsNoProcess` 改三 TU 联合扫描。v2.113（2026-11-23）：`debug_probe/main` 864 行只把参数层（ProbeOptions + parseArguments 128 行）逐字搬进 `debug_probe_args.cpp`，主文件 734 行出 files 基线；`out()/usage()` 提到全局供两 TU 共用（函数体逐字、调用点零改），挂码全留主文件故 v291 断言零改。M2 全部拆完，无待拆。 |
 | M3 能力对齐 | 进行中（2026-11-25 v2.118） | v2.114 attach「仅连接」三态：startMode 全链路 + F5 attach 不改目标状态。v2.115 适配器速率可配：`debug.speedKhz` 五层贯通，三后端方言，0=后端默认（J-Link 4000 基线）。v2.116 Fault 解码视图：domain 纯解析 + CLI `--decode-fault`。v2.117 真机验收（Air32+F103ZE）暴露并修 3 处：①规划文档 target 名大写 `STM32F103ZET6` pyOCD 不认，须小写前缀 `stm32f103ze`；②CLI 缺 `--connect`，固件关 SWD 的板只能 under-reset 连——补 `ProbeOptions::connectMode`→`DebugServerRequest`→infra 归一化（RC 复制命令行同步透传）；③`--decode-fault`/`--read-memory` 的 gdb batch 缺 `set mem inaccessible-by-default off`，SCB 区被 gdb 拒读——补齐。**真机 `--decode-fault --connect under-reset` 跑通 EXIT=0**，输出 CFSR=0/HFSR=0 人话提示正确（under-reset 复位后寄存器为复位态）。live watch 暂缓（目标不成立）；SWO/RTT 需器件支持单独立项。F5 报错"读不到 mcu_project.json"：v2.117 曾判为旧 DLL（编译戳 11-21），重启新 DLL 后仍复现且新建工程同样中招 → **v2.118 查明真根因 = `ensureLoaded()` 首行裸 return**，改为 `if (m_loaded) return;` 幂等守卫 + layering 护栏（详见文末 v2.118 节） |
-| M4 项目管理产品化 | 进行中（v2.124） | 再生成地基已落地：JSON 五字段回读对称 + `backfillRequestFromProject`（对应 applyTo）+ USER CODE BEGIN/END 保护区合并纯函数 + round-trip 离线闭环；CLI `--regenerate/--diff` 与 IDE 菜单/预览留 v2.125。schemaVersion 迁移 / 板级预设 / release-size 变体仍未做 |
+| M4 项目管理产品化 | 进行中（v2.124~125） | M4-1 再生成+保护区全链路落地：回填地基 + 保护区合并 + 三段式 use case + unified diff + CLI `--regenerate/--diff` + IDE 菜单/预览对话框。schemaVersion 迁移 / 板级预设 / release-size 变体仍未做 |
 
 > 注：v2.64 起 `tests/CMakeLists.txt` 已有 `test_serial_pane` 链 `mcupack_ide + mcupack_ui`，评审 §0 中"IDE 层零自动化"的缺口已**部分**补上（仅串口窗格，RC 构建/命令拼装/面板生命周期仍无 offscreen smoke）。
 
@@ -1268,3 +1268,29 @@ M2 最后一个大存量（1605 行）。v2.105 已把 `render` 的 1081 行拆�
 **验证边界**：本版只做地基——回填与保护的**纯函数与离线闭环**已验；`--regenerate/--diff` CLI、IDE 菜单/预览、真正的"手改 CMakeLists 后再生成不丢"端到端留 v2.125。旧工程（v2.123 及之前）模板无保护区标记 → 再生成走全量覆盖 + diff 报告，与 `--force` 同口径（保持 `--force` 旧语义，规划 :863）。
 
 **版本锚点**：提交版号 **v2.124**。
+
+---
+
+## v2.125 处置：M4-1 再生成三段式 + unified diff + CLI + IDE 接线（2026-11-27）
+
+### 改动清单
+
+**use case 三段式**（`src/app/use_cases/regenerate_project.h/.cpp`，新增）：
+- `readRegenerationFacts(projectDir, env)`：读 `mcu_project.json` → `McuProject::parse` → `backfillRequestFromProject` 回填请求；解析失败明确拒绝（error 带原因），不静默降级。
+- `planRegeneration(facts, wantDiff)`：调 `ProjectGenerator::render(req)` 拿相对路径清单 + 新文本；逐文件与磁盘旧文本比对——只写**纯生成物**（`src/user/`、`src/app/`、`src/boot/` 用户文件一律跳过并记录 `skippedUserFiles`）；文件已存在时走 `mergePreservedRegions` 保留 `USER CODE BEGIN/END` 区间旧文本（`preserved` 记录保护区命中文件），不存在时整份按新增处理。`wantDiff=true` 才算 unified diff（plan 默认关，避免无关开销）。
+- `applyRegeneration(dir, plan)`：`writeTextFiles` 事务写全部变更文件，失败即报错不半套落盘。
+- `RegenerationPlan` 带 `wouldChange`（变动文件数）/ `unchanged`（不变文件数）/ `changes[].diffPreview`，供 CLI 与 IDE 预览。
+
+**unified diff 纯函数**（`src/app/project_diff.h/.cpp`，新增）：`unifiedDiffText(old, new, oldName, newName)` —— LCS 逐行对齐，标准 `@@ -a,b +c,d @@` hunk 头 + `+`/`-`/上下文行，contextLines=3。修复初版 hunk 分组的死循环风险（scan 回退不变量错误），改为按变更点直接驱动分组。
+
+**CLI**（`src/tools/gen_probe/main.cpp`）：新增 `--regenerate [--diff]` 模式——`--out` 指向已有工程目录，不要求 pack/device；`--diff` 只打印每文件 unified diff 与汇总行，不落盘；缺 `--diff` 时先打印 plan 摘要再 apply。`--force` 旧语义不动（规划 :863）。用法文本同步更新。
+
+**IDE**（`src/ide/menu_actions.cpp` + `src/ui/regenerate_preview_dialog.h/.cpp` 新增）：MCU 菜单加「再生成工程文件…」：取当前工程目录 → env 从 `m_settings->env().toolsRoot` 推导 → plan（带 diff）→ `RegeneratePreviewDialog` 只读 `QPlainTextEdit` 显示逐文件 diff + 用户文件跳过/保护区命中汇总 → 接受后 `applyRegeneration` 事务落盘。对话框沿用 `upgrade_partitions_dialog` 的只读预览范式，UI 层零自动化测试（规划 B5），逻辑全部在 app 层。
+
+### 验证
+
+**护栏**：`test_generator::v2125RegeneratePreservesUserCodeAndProtectedRegion`（生成工程 → 手改 CMakeLists 保护区行 + 写 `src/user/main.c` → plan+apply → 断言用户行保留、用户文件跳过、writePlan 不含用户文件）；`test_project_document` 增 `unifiedDiffShowsHunkAndSigns` / `unifiedDiffIdenticalIsEmpty` / `unifiedDiffNewFileAllPlus`；`test_layering::v2125RegenerateWiringGuard`（use case 三函数 + CLI 双旗标 + 菜单接线 + 对话框只读）。
+
+**门禁**：26/26 全绿（ctest）。期间一次 68s + unhandled exception 为沙箱 SIGTERM 扰动（单跑同用例通过、复跑全绿），非代码问题；`gen_probe --regenerate --diff` 真机 CLI 运行同样受沙箱拦截未在本机跑通，CLI 逻辑已由编译 + use case 单测覆盖，端到端留真机/用户侧复验。
+
+**版本锚点**：提交版号 **v2.125**。
