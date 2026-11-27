@@ -479,10 +479,13 @@ void GeneratorTests::m64TargetOptions()
     // A10：注入载荷不能进 CMakeLists（宏与目录两处都要挡住）
     QVERIFY(!cmakeLists.contains(QStringLiteral("FATAL_ERROR injected")));
 
-    // M64-③⑥：警告等级 + 附加链接参数进 preset（debug/release 两份都要有）
+    // M64-③⑥：警告等级 + 附加链接参数进 preset（每个 preset 都要带——v2.126 起
+    // preset 数随 nano 探测在 2~3 之间浮动，按 binaryDir 计数对齐，不写死）
     const QString presets = readFile(out + QStringLiteral("/CMakePresets.json"));
-    QCOMPARE(presets.count(QStringLiteral("\"MCU_WARN_LEVEL\": \"werror\"")), 2);
-    QCOMPARE(presets.count(QStringLiteral("\"MCU_EXTRA_LINK_FLAGS\": \"-Wl,--cref\"")), 2);
+    QCOMPARE(presets.count(QStringLiteral("\"MCU_WARN_LEVEL\": \"werror\"")),
+             presets.count(QStringLiteral("\"binaryDir\"")));
+    QCOMPARE(presets.count(QStringLiteral("\"MCU_EXTRA_LINK_FLAGS\": \"-Wl,--cref\"")),
+             presets.count(QStringLiteral("\"binaryDir\"")));
     // M64-⑥：main.c 尾注给 .noinit 用法示例
     const QString mainC = readFile(out + QStringLiteral("/src/user/main.c"));
     QVERIFY(mainC.contains(QStringLiteral("section(\".noinit\")")));
@@ -538,9 +541,10 @@ void GeneratorTests::m64TargetOptions()
     const App::GenerationResult res2 = App::ProjectGenerator::generate(req);
     QVERIFY2(res2.ok, qPrintable(res2.message));
     QVERIFY(res2.warnings.join(QLatin1Char('\n')).contains(QStringLiteral("已回落 all")));
-    QCOMPARE(readFile(tmp2.path() + QStringLiteral("/CMakePresets.json"))
-                 .count(QStringLiteral("\"MCU_WARN_LEVEL\": \"all\"")),
-             2);
+    const QString presets2 = readFile(tmp2.path() + QStringLiteral("/CMakePresets.json"));
+    // v2.126：preset 数随 nano 探测浮动（2~3），按 binaryDir 计数对齐，不写死
+    QCOMPARE(presets2.count(QStringLiteral("\"MCU_WARN_LEVEL\": \"all\"")),
+             presets2.count(QStringLiteral("\"binaryDir\"")));
 }
 
 void GeneratorTests::generateVct6UsesSmallerMemory()

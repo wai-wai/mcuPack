@@ -961,7 +961,7 @@ docs/adr/ docs/plan/ docs/guides # 文档拆分（M4）
 | M1 P0/P1 真 Bug | 进行中 | A1 / A4 / A19 / A20 关闭；A2 / A3 / A5 / A7 / A18 部分处置（A5 的"冻结 GUI"前提经回查已不成立）；唯一堵点「三后端断连是否 resume」的真机验收手册已落主规划 §6.6.16.2；A8~A13 大部分仍在 |
 | M2 拆上帝 | 已完成（2026-11-23 v2.113 收官） | 2026-11-21 v2.105：`ProjectGenerator::render` 1081 行 → RenderCtx + 22 分相函数逐字搬迁（脚本手术），render() 仅 33 行编排；护栏抓到 buildMetadata/emitProjectFiles 超限再各拆一刀；DeviceIndex 悬垂修入 ctx。v2.106：`debug_probe/main` 492 行 → ProbeOptions + 7 分相函数（含 buildServerPlan 退出码/出参改形保住 return 2 语义），main 仅 ~90 行；文件因包装涨到 864 行过 800 进 files 基线待拆。v2.107：`project_renderer.cpp` 2461 行按产物拆四（骨架 477 / mains 668 / partitions 689 / cmake 706，全 <800 出基线）；test_layering 断言随内容搬家 + i18n 白名单改前缀；5 个存量函数因扫描口径变化暴露进函数基线。v2.110（2026-11-23）：`PeripheralsPanel` 1015 行拆三——`peripherals_registry.h`（role 常量 + fieldBitRangeText/updateFieldChildren inline 共享）、`peripherals_viewer.h/.cpp`（PeriphViewer 类 + mirrorArrayChildItem，Q_OBJECT 移到 .h 由 AUTOMOC 生成 moc）、`peripherals_window_log.cpp`（窗口日志，D9 断言随之搬家）；主文件 773 行出 files 基线，逐字搬迁零行为改动，7 处 tr 调用与 Q_OBJECT context 不变、i18n 零改。v2.111（2026-11-23）：`TemplateCatalog` 833 行只把 `peripheralCatalog`（275 行纯数据 + 14 处 Tr::tr）逐字搬进 `template_catalog_peripherals.cpp`，主文件 565 行出 files 基线；`traitsForFamilyKey` 从匿名 namespace 提升为 .h 声明供新 TU 调用（v2.109 三处共用映射表不复制）；13 处家族断言锚点全留主文件故测试零改，函数基线 key 随文件搬家。v2.112（2026-11-23）：`project_generator.cpp` 1605 行按 v2.105 已有分相拆三 TU——`project_generator_internal.h`（RenderCtx 提升 + 21 分相声明）、`project_generator_assets.cpp`（613 行资产收集/拷贝）、`project_generator_plan.cpp`（632 行构建计划/元数据），主文件 416 行；27 个分相函数彼此零调用（只经 RenderCtx 共享），去 static + 内部头声明即可，函数体逐字；负向护栏 `generatorStartsNoProcess` 改三 TU 联合扫描。v2.113（2026-11-23）：`debug_probe/main` 864 行只把参数层（ProbeOptions + parseArguments 128 行）逐字搬进 `debug_probe_args.cpp`，主文件 734 行出 files 基线；`out()/usage()` 提到全局供两 TU 共用（函数体逐字、调用点零改），挂码全留主文件故 v291 断言零改。M2 全部拆完，无待拆。 |
 | M3 能力对齐 | 进行中（2026-11-25 v2.118） | v2.114 attach「仅连接」三态：startMode 全链路 + F5 attach 不改目标状态。v2.115 适配器速率可配：`debug.speedKhz` 五层贯通，三后端方言，0=后端默认（J-Link 4000 基线）。v2.116 Fault 解码视图：domain 纯解析 + CLI `--decode-fault`。v2.117 真机验收（Air32+F103ZE）暴露并修 3 处：①规划文档 target 名大写 `STM32F103ZET6` pyOCD 不认，须小写前缀 `stm32f103ze`；②CLI 缺 `--connect`，固件关 SWD 的板只能 under-reset 连——补 `ProbeOptions::connectMode`→`DebugServerRequest`→infra 归一化（RC 复制命令行同步透传）；③`--decode-fault`/`--read-memory` 的 gdb batch 缺 `set mem inaccessible-by-default off`，SCB 区被 gdb 拒读——补齐。**真机 `--decode-fault --connect under-reset` 跑通 EXIT=0**，输出 CFSR=0/HFSR=0 人话提示正确（under-reset 复位后寄存器为复位态）。live watch 暂缓（目标不成立）；SWO/RTT 需器件支持单独立项。F5 报错"读不到 mcu_project.json"：v2.117 曾判为旧 DLL（编译戳 11-21），重启新 DLL 后仍复现且新建工程同样中招 → **v2.118 查明真根因 = `ensureLoaded()` 首行裸 return**，改为 `if (m_loaded) return;` 幂等守卫 + layering 护栏（详见文末 v2.118 节） |
-| M4 项目管理产品化 | 进行中（v2.124~125） | M4-1 再生成+保护区全链路落地：回填地基 + 保护区合并 + 三段式 use case + unified diff + CLI `--regenerate/--diff` + IDE 菜单/预览对话框。schemaVersion 迁移 / 板级预设 / release-size 变体仍未做 |
+| M4 项目管理产品化 | 进行中（v2.124~125） | M4-1 再生成+保护区全链路落地：回填地基 + 保护区合并 + 三段式 use case + unified diff + CLI `--regenerate/--diff` + IDE 菜单/预览对话框。release-size 变体已落地（v2.126：-Os 固定 + nano 探测条件生成 + emitPreset 共用 helper）。schemaVersion 迁移 / 板级预设仍未做 |
 
 > 注：v2.64 起 `tests/CMakeLists.txt` 已有 `test_serial_pane` 链 `mcupack_ide + mcupack_ui`，评审 §0 中"IDE 层零自动化"的缺口已**部分**补上（仅串口窗格，RC 构建/命令拼装/面板生命周期仍无 offscreen smoke）。
 
@@ -1294,3 +1294,27 @@ M2 最后一个大存量（1605 行）。v2.105 已把 `render` 的 1081 行拆�
 **门禁**：26/26 全绿（ctest）。期间一次 68s + unhandled exception 为沙箱 SIGTERM 扰动（单跑同用例通过、复跑全绿），非代码问题；`gen_probe --regenerate --diff` 真机 CLI 运行同样受沙箱拦截未在本机跑通，CLI 逻辑已由编译 + use case 单测覆盖，端到端留真机/用户侧复验。
 
 **版本锚点**：提交版号 **v2.125**。
+
+---
+
+## v2.126 处置：M4-4 release-size 构建变体（2026-11-27）
+
+### 设计与实现
+
+- **语义**：`release-size` preset = `MCU_OPT_LEVEL "-Os"`（固定，不随 `optLevelRelease` 用户调档漂移）+ `MCU_USE_NANO ON`（newlib-nano / `nano.specs`）+ 独立 `binaryDir build/release-size` + 独立 buildPreset。与 debug/release 并列（规划 M4 第 4 条"preset 自动带 size"由 CMakeLists 既有 post-build size 打印覆盖）。
+- **宁缺毋错**：只在工具链探测支持 newlib-nano（`useNano=true`）时生成该 preset——探测说没有却硬给，用户一切到该变体就链接失败。README 同步条件化（`readmeSource` 增 `sizeVariant` 尾参，生成清单把 `useNano` 传过去），不给用户不存在的 preset。
+- **结构重构**：`presetsSource` 三块 preset 抽 `emitPreset` 共用 helper（arch 段按 nano 值现拼、无 LD_SCRIPT 时吃尾逗号），消除复制粘贴漂移；函数 102 行（护栏 120 内）。
+
+### 踩坑与修复
+
+- **尾逗号坑（m68-rt 同款）**：`release` preset 的 `last` 参数最初硬编码 `false`——`useNano=false`（不生成 release-size）时 release 后多一个逗号，`CMakePresets.json` 非法 JSON。修复为 `last = !useNano`，renderer 测试用 `QJsonDocument::fromJson` 双向（有/无变体）抓合法性。
+- **计数断言写死 2**：`m64TargetOptions` / warnLevel 回落测试按 `QCOMPARE(count, 2)` 写死 preset 数——release-size 加入后变 3。改为 `count(值) == count("\"binaryDir\"")`（每个 preset 一份），消除对探测结果的机器依赖。
+- layering 护栏的空白精确断言两次翻车（`\n` 后空格数、`useNano})` 子串顺序），改为 `lastIndexOf + indexOf` 位置断言（delta < 200）。
+
+### 验证与部署
+
+- 门禁 26/26 全绿（ctest 100%）。新护栏：`test_renderer::presetsReleaseSizeFollowsNanoProbe`（有变体 → JSON 合法 + `-Os`/`-O2` 不串；无变体 → 无 release-size 且 JSON 合法）、`readmeSizeVariantFollowsPreset`、`test_layering::v2126ReleaseSizeVariantGuard`（共用 helper + 条件生成 + README 一致性）。
+- DLL 已部署（16:11），SHA256 与构建产物一致。
+- **验证边界**：release-size preset 未做真交叉编译验证（`-NoCompile` 路径；`nano.specs` 链接由既有 host_sim/真编译门覆盖基础设施），首次真机用 `-Os` + nano 构建时建议跑一次 `cmake --preset release-size && cmake --build --preset release-size` 确认链接产物。
+
+**版本锚点**：提交版号 **v2.126**。

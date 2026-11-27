@@ -569,22 +569,6 @@ QString presetsSource(const QString &projectName, const GenerationRequest &req,
 
     // M58 / D27：内核开关来自档案的 ProcessorProfile（-mcpu/-mfpu/-mfloat-abi/-mthumb），
     // newlib 开关来自 ToolchainProbe 的探测结果 —— 换内核/换工具链只改数据，不改这里。
-    QStringList arch;
-    arch << QStringLiteral("        \"MCU_CPU\": \"%1\",").arg(jsonEscape(cpu));
-    arch << QStringLiteral("        \"MCU_FPU\": \"%1\",").arg(jsonEscape(proc.fpu));
-    arch << QStringLiteral("        \"MCU_FLOAT_ABI\": \"%1\",")
-                .arg(jsonEscape(proc.floatAbi.isEmpty() ? QStringLiteral("soft") : proc.floatAbi));
-    arch << QStringLiteral("        \"MCU_THUMB\": \"%1\",").arg(proc.thumb ? QStringLiteral("ON")
-                                                                          : QStringLiteral("OFF"));
-    arch << QStringLiteral("        \"MCU_USE_NANO\": \"%1\",").arg(useNano ? QStringLiteral("ON")
-                                                                             : QStringLiteral("OFF"));
-    arch << QStringLiteral("        \"MCU_USE_NOSYS\": \"%1\",").arg(useNosys ? QStringLiteral("ON")
-                                                                               : QStringLiteral("OFF"));
-    const QString archCache = arch.join(kCrLf);
-    // Ninja 路径只在用户显式给了才写死进 preset；否则交给 CMake 从 PATH 找（换机器不会崩）
-    const QString ninjaLine = req.ninjaPath.isEmpty()
-        ? QString()
-        : QStringLiteral("        \"CMAKE_MAKE_PROGRAM\": \"%1\",").arg(jsonEscape(toSlash(req.ninjaPath)));
     // M64-③ 警告等级 / M64-⑥ 附加链接参数（空格连接成一个串，进工具链文件展开）。
     const QString warnLine = QStringLiteral("        \"MCU_WARN_LEVEL\": \"%1\",")
                                  .arg(jsonEscape(req.warnLevel.isEmpty() ? QStringLiteral("all")
@@ -593,72 +577,88 @@ QString presetsSource(const QString &projectName, const GenerationRequest &req,
         ? QString()
         : QStringLiteral("        \"MCU_EXTRA_LINK_FLAGS\": \"%1\",")
               .arg(jsonEscape(req.extraLinkFlags.join(QLatin1Char(' '))));
+    // Ninja 路径只在用户显式给了才写死进 preset；否则交给 CMake 从 PATH 找（换机器不会崩）
+    const QString ninjaLine = req.ninjaPath.isEmpty()
+        ? QString()
+        : QStringLiteral("        \"CMAKE_MAKE_PROGRAM\": \"%1\",").arg(jsonEscape(toSlash(req.ninjaPath)));
 
     QStringList out;
+    // 一个 preset 块 = 公共头 + cacheVariables（arch 段按 nano 值现拼，尾逗号在无 LD_SCRIPT
+    // 时吃掉）。debug/release/release-size 三块共用，避免复制粘贴漂移。
+    const auto emitPreset = [&](const QString &name_, const QString &displaySuffix,
+                                const QString &buildType, const QString &optLevel,
+                                bool last)
+    {
+        QStringList arch;
+        arch << QStringLiteral("        \"MCU_CPU\": \"%1\",").arg(jsonEscape(cpu));
+        arch << QStringLiteral("        \"MCU_FPU\": \"%1\",").arg(jsonEscape(proc.fpu));
+        arch << QStringLiteral("        \"MCU_FLOAT_ABI\": \"%1\",")
+                    .arg(jsonEscape(proc.floatAbi.isEmpty() ? QStringLiteral("soft")
+                                                            : proc.floatAbi));
+        arch << QStringLiteral("        \"MCU_THUMB\": \"%1\",").arg(proc.thumb ? QStringLiteral("ON")
+                                                                                : QStringLiteral("OFF"));
+        arch << QStringLiteral("        \"MCU_USE_NANO\": \"%1\",").arg(useNano ? QStringLiteral("ON")
+                                                                                : QStringLiteral("OFF"));
+        arch << QStringLiteral("        \"MCU_USE_NOSYS\": \"%1\",").arg(useNosys ? QStringLiteral("ON")
+                                                                                  : QStringLiteral("OFF"));
+        const QString archCache = arch.join(kCrLf);
+
+        out << QStringLiteral("    {");
+        out << QStringLiteral("      \"name\": \"%1\",").arg(name_);
+        out << QStringLiteral("      \"displayName\": \"%1 (%2)\",").arg(name, displaySuffix);
+        out << QStringLiteral("      \"binaryDir\": \"${sourceDir}/build/%1\",").arg(name_);
+        out << QStringLiteral("      \"generator\": \"Ninja\",");
+        out << QStringLiteral("      \"cacheVariables\": {");
+        out << QStringLiteral("        \"CMAKE_BUILD_TYPE\": \"%1\",").arg(buildType);
+        out << QStringLiteral("        \"CMAKE_TOOLCHAIN_FILE\": \"${sourceDir}/cmake/arm-none-eabi.cmake\",");
+        if (!ninjaLine.isEmpty())
+            out << ninjaLine;
+        out << QStringLiteral("        \"MCU_GCC_DIR\": \"%1\",").arg(gcc);
+        out << QStringLiteral("        \"MCU_C_STD\": \"%1\",").arg(jsonEscape(req.cStd));
+        out << QStringLiteral("        \"MCU_OPT_LEVEL\": \"%1\",").arg(jsonEscape(optLevel));
+        out << warnLine;
+        if (!extraLinkLine.isEmpty())
+            out << extraLinkLine;
+        // 多 target（M70-④）不挂全局 MCU_LD_SCRIPT：三个目标各挂各的 ld（CMakeLists 里
+        // target_link_options），preset 挂一份会把 boot.ld 串到 app 的链接参数上。
+        if (ldScriptName.isEmpty()) {
+            out << archCache.left(archCache.lastIndexOf(QLatin1Char(',')));
+            out << QStringLiteral("      }");
+        } else {
+            out << archCache;
+            out << QStringLiteral("        \"MCU_LD_SCRIPT\": \"${sourceDir}/ld/%1\"")
+                    .arg(jsonEscape(ldScriptName));
+            out << QStringLiteral("      }");
+        }
+        out << (last ? QStringLiteral("    }") : QStringLiteral("    },"));
+    };
+
     out << QStringLiteral("{");
     out << QStringLiteral("  \"version\": 3,");
     out << QStringLiteral("  \"cmakeMinimumRequired\": { \"major\": 3, \"minor\": 20, \"patch\": 0 },");
     out << QStringLiteral("  \"configurePresets\": [");
-    out << QStringLiteral("    {");
-    out << QStringLiteral("      \"name\": \"debug\",");
-    out << QStringLiteral("      \"displayName\": \"%1 (Debug)\",").arg(name);
-    out << QStringLiteral("      \"binaryDir\": \"${sourceDir}/build/debug\",");
-    out << QStringLiteral("      \"generator\": \"Ninja\",");
-    out << QStringLiteral("      \"cacheVariables\": {");
-    out << QStringLiteral("        \"CMAKE_BUILD_TYPE\": \"Debug\",");
-    out << QStringLiteral("        \"CMAKE_TOOLCHAIN_FILE\": \"${sourceDir}/cmake/arm-none-eabi.cmake\",");
-    if (!ninjaLine.isEmpty())
-        out << ninjaLine;
-    out << QStringLiteral("        \"MCU_GCC_DIR\": \"%1\",").arg(gcc);
-    out << QStringLiteral("        \"MCU_C_STD\": \"%1\",").arg(jsonEscape(req.cStd));
-    out << QStringLiteral("        \"MCU_OPT_LEVEL\": \"%1\",").arg(jsonEscape(req.optLevelDebug));
-    out << warnLine;
-    if (!extraLinkLine.isEmpty())
-        out << extraLinkLine;
-    // 多 target（M70-④）不挂全局 MCU_LD_SCRIPT：三个目标各挂各的 ld（CMakeLists 里
-    // target_link_options），preset 挂一份会把 boot.ld 串到 app 的链接参数上。
-    // arch 段每行都带尾逗号——没有 LD_SCRIPT 行时，最后一行的尾逗号要吃掉，
-    // 否则 cacheVariables 是非法 JSON（m68-rt 门抓到过）。
-    if (ldScriptName.isEmpty()) {
-        out << archCache.left(archCache.lastIndexOf(QLatin1Char(',')));
-        out << QStringLiteral("      }");
-    } else {
-        out << archCache;
-        out << QStringLiteral("        \"MCU_LD_SCRIPT\": \"${sourceDir}/ld/%1\"")
-                .arg(jsonEscape(ldScriptName));
-        out << QStringLiteral("      }");
-    }
-    out << QStringLiteral("    },");
-    out << QStringLiteral("    {");
-    out << QStringLiteral("      \"name\": \"release\",");
-    out << QStringLiteral("      \"displayName\": \"%1 (Release)\",").arg(name);
-    out << QStringLiteral("      \"binaryDir\": \"${sourceDir}/build/release\",");
-    out << QStringLiteral("      \"generator\": \"Ninja\",");
-    out << QStringLiteral("      \"cacheVariables\": {");
-    out << QStringLiteral("        \"CMAKE_BUILD_TYPE\": \"Release\",");
-    out << QStringLiteral("        \"CMAKE_TOOLCHAIN_FILE\": \"${sourceDir}/cmake/arm-none-eabi.cmake\",");
-    if (!ninjaLine.isEmpty())
-        out << ninjaLine;
-    out << QStringLiteral("        \"MCU_GCC_DIR\": \"%1\",").arg(gcc);
-    out << QStringLiteral("        \"MCU_C_STD\": \"%1\",").arg(jsonEscape(req.cStd));
-    out << QStringLiteral("        \"MCU_OPT_LEVEL\": \"%1\",").arg(jsonEscape(req.optLevelRelease));
-    out << warnLine;
-    if (!extraLinkLine.isEmpty())
-        out << extraLinkLine;
-    if (ldScriptName.isEmpty()) {
-        out << archCache.left(archCache.lastIndexOf(QLatin1Char(',')));
-        out << QStringLiteral("      }");
-    } else {
-        out << archCache;
-        out << QStringLiteral("        \"MCU_LD_SCRIPT\": \"${sourceDir}/ld/%1\"")
-                .arg(jsonEscape(ldScriptName));
-        out << QStringLiteral("      }");
-    }
-    out << QStringLiteral("    }");
+    emitPreset(QStringLiteral("debug"), QStringLiteral("Debug"), QStringLiteral("Debug"),
+               req.optLevelDebug, false);
+    // release 是否最后一个 preset 取决于有没有 release-size——useNano=false 时
+    // release 收尾不能带逗号，否则 cacheVariables 之后是非法 JSON（m68-rt 门同款坑）
+    emitPreset(QStringLiteral("release"), QStringLiteral("Release"), QStringLiteral("Release"),
+               req.optLevelRelease, !useNano);
+    // v2.126（M4-4）：release-size 变体 —— -Os 固定 + nano.specs（MCU_USE_NANO 沿用
+    // 探测结果）。只在工具链探测支持 newlib-nano 时生成：探测说没有却硬给 preset，
+    // 用户一切到该变体就链接失败——宁缺毋错。MCU_OPT_LEVEL 固定 -Os 不随
+    // optLevelRelease 用户调档漂移（这正是"尺寸变体"的语义）。
+    if (useNano)
+        emitPreset(QStringLiteral("release-size"), QStringLiteral("Release (Size)"),
+                   QStringLiteral("Release"), QStringLiteral("-Os"), true);
     out << QStringLiteral("  ],");
     out << QStringLiteral("  \"buildPresets\": [");
     out << QStringLiteral("    { \"name\": \"debug\", \"configurePreset\": \"debug\" },");
-    out << QStringLiteral("    { \"name\": \"release\", \"configurePreset\": \"release\" }");
+    if (useNano) {
+        out << QStringLiteral("    { \"name\": \"release\", \"configurePreset\": \"release\" },");
+        out << QStringLiteral("    { \"name\": \"release-size\", \"configurePreset\": \"release-size\" }");
+    } else {
+        out << QStringLiteral("    { \"name\": \"release\", \"configurePreset\": \"release\" }");
+    }
     out << QStringLiteral("  ]");
     out << QStringLiteral("}");
     return out.join(kCrLf) + kCrLf;
@@ -666,7 +666,7 @@ QString presetsSource(const QString &projectName, const GenerationRequest &req,
 
 QString readmeSource(const QString &projectName, const QString &device, const QString &pack,
                      const QString &templateName, int interrupts, bool ledDirectRegister,
-                     bool cpp)
+                     bool cpp, bool sizeVariant)
 {
     QStringList out;
     out << QStringLiteral("# %1").arg(projectName);
@@ -682,6 +682,19 @@ QString readmeSource(const QString &projectName, const QString &device, const QS
     out << QStringLiteral("```");
     out << QString();
     out << QStringLiteral("产物在 `build/debug/`：`.elf`、`.hex`、`.bin`。");
+    if (sizeVariant) {
+        // v2.126（M4-4）：release-size 变体只在工具链探测支持 newlib-nano 时生成，
+        // README 与 CMakePresets.json 的实际清单保持一致，不给用户不存在的 preset。
+        out << QString();
+        out << QStringLiteral("## 尺寸优化构建");
+        out << QString();
+        out << QStringLiteral("```powershell");
+        out << QStringLiteral("cmake --preset release-size");
+        out << QStringLiteral("cmake --build --preset release-size");
+        out << QStringLiteral("```");
+        out << QString();
+        out << QStringLiteral("`-Os` + newlib-nano（`nano.specs`），产物在 `build/release-size/`，适合 Flash 紧张时用。");
+    }
     out << QString();
     out << QStringLiteral("> 换机器构建：把 `CMakePresets.json` 里的 `MCU_GCC_DIR` 指到本机的 arm-none-eabi 根目录，");
     out << QStringLiteral("> 或设置环境变量 `MCU_GCC_DIR`（工具链文件会回退到它）。");

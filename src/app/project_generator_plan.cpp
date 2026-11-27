@@ -489,7 +489,8 @@ bool emitProjectFiles(RenderCtx &c, const QString &mainSrc)
                   ProjectRenderer::readmeSource(projectName, dev->name,
                                                 dev->packName + QLatin1Char('@') + dev->packVersion,
                                                 spec.displayName, peripheralCount,
-                                                spec.kind == TemplateKind::Reg, req.cpp)});
+                                                spec.kind == TemplateKind::Reg, req.cpp,
+                                                useNano)});
     files += vendorFiles;
     appendPartitionRuntimeFiles(c, files);
     c.files = files;

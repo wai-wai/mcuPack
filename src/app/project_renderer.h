@@ -185,8 +185,10 @@ QString presetsSource(const QString &projectName, const GenerationRequest &req,
 
 // ledDirectRegister：reg 模板为 true —— README 里说明 LED 直写寄存器是设计使然（v2.46-D）。
 // cpp：C++ 变体（M49）—— README 的 main 扩展名与用户区添加文件的提示随语言走。
+// sizeVariant（v2.126 / M4-4）：CMakePresets 里有没有 release-size preset——只在
+// 工具链探测支持 newlib-nano 时为 true，README 与实际 preset 清单保持一致。
 QString readmeSource(const QString &projectName, const QString &device, const QString &pack,
                      const QString &templateName, int interruptCount, bool ledDirectRegister,
-                     bool cpp = false);
+                     bool cpp = false, bool sizeVariant = false);
 
 } // namespace McuPack::App::ProjectRenderer

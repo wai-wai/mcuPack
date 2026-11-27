@@ -373,6 +373,7 @@ private slots:
     void v2120AttachCliChainGuard();             // v2.120：attach CLI 链——--attach→ProbeOptions→GdbSessionOptions→截断判据→RC 命令行
     void v2123PeripheralsSessionIsolationGuard(); // v2.123：A13 外设面板多会话隔离——engine→panel 映射替代全局单例 + 排队存名
     void v2124RegenBackfillGuard();                // v2.124：M4-1 回填字段对称 + USER CODE 保护区接线
+    void v2126ReleaseSizeVariantGuard();           // v2.126：M4-4 release-size 变体随 nano 探测出没
     void v2125RegenerateChainGuard();              // v2.125：再生成三段式 + diff + CLI + IDE 接线
     void c2AutoResumeSettingGuard();             // C2：autoResumeAfterArm 设置页接线（键统一/复选框/实时读）
     void c1InfraStringsI18n();                   // C1：infra 用户可见文案走 Tr::tr（中文 QStringLiteral 清零）
@@ -3359,6 +3360,47 @@ void TestLayering::v2125RegenerateChainGuard()
                  "v2.125：菜单须经预览对话框确认后才落盘");
         QVERIFY2(dlg.contains(QStringLiteral("setReadOnly(true)")),
                  "v2.125：预览对话框 diff 须只读");
+    }
+}
+
+// v2.126（M4-4）：release-size 构建变体——preset 三块共用 helper，变体随 nano 探测出没
+void TestLayering::v2126ReleaseSizeVariantGuard()
+{
+    const QString repo = repoRoot();
+    const auto readSrc = [](const QString &relPath, QString *out) {
+        QFile f(relPath);
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
+                 qPrintable(QStringLiteral("读不到 %1").arg(relPath)));
+        *out = QString::fromUtf8(f.readAll());
+    };
+
+    // 1) preset 生成端：release-size 走 emitPreset 共用块，且只在探测支持 nano 时生成
+    {
+        QString cpp;
+        readSrc(repo + QStringLiteral("/src/app/project_renderer_cmake.cpp"), &cpp);
+        QVERIFY2(cpp.contains(QStringLiteral("release-size")),
+                 "v2.126：CMakePresets 须有 release-size 变体");
+        QVERIFY2(cpp.contains(QStringLiteral("emitPreset(")),
+                 "v2.126：三个 preset 块须走共用 helper，避免复制粘贴漂移");
+        QVERIFY2(cpp.contains(QStringLiteral("if (useNano)\n        emitPreset(")),
+                 "v2.126：探测不支持 newlib-nano 时不得生成 release-size（链接必败，宁缺毋错）");
+        QVERIFY2(cpp.contains(QStringLiteral("QStringLiteral(\"-Os\"), true")),
+                 "v2.126：尺寸变体优化档固定 -Os，不随 optLevelRelease 调档漂移");
+    }
+
+    // 2) README 与 preset 清单一致：sizeVariant 参数贯通调用点
+    {
+        QString plan, h;
+        readSrc(repo + QStringLiteral("/src/app/project_generator_plan.cpp"), &plan);
+        readSrc(repo + QStringLiteral("/src/app/project_renderer.h"), &h);
+        QVERIFY2(h.contains(QStringLiteral("bool sizeVariant")),
+                 "v2.126：readmeSource 须有 sizeVariant 参数");
+        // 生成清单把 nano 探测结果传给 README（readmeSource 尾参 = useNano）；
+        // 用 lastIndexOf 锚定最后一处调用（req.cpp, 在本文件更早处还有别的调用点）
+        const int cppArg = plan.lastIndexOf(QStringLiteral("req.cpp,"));
+        const int nanoArg = plan.indexOf(QStringLiteral("useNano)"), cppArg);
+        QVERIFY2(cppArg >= 0 && nanoArg > cppArg && nanoArg - cppArg < 200,
+                 "v2.126：生成清单须把 nano 探测结果传给 README（清单一致性）");
     }
 }
 

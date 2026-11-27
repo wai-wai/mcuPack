@@ -27,6 +27,8 @@ private slots:
     void cmakeListsCarriesElfSuffix();
     void presetsToggleNanoAndNosys();
     void presetsOmitNinjaWhenNotGiven();
+    void presetsReleaseSizeFollowsNanoProbe();   // v2.126 / M4-4：release-size 变体随探测结果出没
+    void readmeSizeVariantFollowsPreset();       // v2.126：README 与 preset 清单一致
     void mainSkipsLedWhenPortEmpty();
     void systemClockCarriesHse();
     void readmeCountsInterrupts();
@@ -191,6 +193,52 @@ void TestRenderer::presetsOmitNinjaWhenNotGiven()
                                            profile.processor(), true, true,
                                            QStringLiteral("p"))
                 .contains(QStringLiteral("CMAKE_MAKE_PROGRAM")));
+}
+
+// v2.126（M4-4）：release-size 变体（-Os + nano.specs）随 newlib-nano 探测结果出没——
+// 探测说支持才有这个 preset（强制给只会链接失败），且 MCU_OPT_LEVEL 固定 -Os
+// 不随 optLevelRelease 调档漂移。
+void TestRenderer::presetsReleaseSizeFollowsNanoProbe()
+{
+    GenerationRequest req;
+    req.gccDir = QStringLiteral("C:/gcc");
+    req.optLevelRelease = QStringLiteral("-O2");   // 用户把 release 调成速度档
+    const Domain::CM3F1Profile profile;
+
+    const QString withNano = ProjectRenderer::presetsSource(
+        QStringLiteral("p"), req, QStringLiteral("cortex-m3"), profile.processor(), true, true,
+        QStringLiteral("p"));
+    QVERIFY(withNano.contains(QStringLiteral("\"name\": \"release-size\"")));
+    QVERIFY(withNano.contains(QStringLiteral("\"displayName\": \"p (Release (Size))\"")));
+    QVERIFY(withNano.contains(QStringLiteral("\"binaryDir\": \"${sourceDir}/build/release-size\"")));
+    QVERIFY(withNano.contains(
+        QStringLiteral("{ \"name\": \"release-size\", \"configurePreset\": \"release-size\" }")));
+    // 尺寸变体的优化档固定 -Os，release preset 仍用用户调的档——两者不串
+    QVERIFY(withNano.contains(QStringLiteral("\"MCU_OPT_LEVEL\": \"-Os\"")));
+    QVERIFY(withNano.contains(QStringLiteral("\"MCU_OPT_LEVEL\": \"-O2\"")));
+    const QJsonDocument doc1 = QJsonDocument::fromJson(withNano.toUtf8());
+    QVERIFY2(doc1.isObject(), "带 release-size 的 CMakePresets.json 不是合法 JSON");
+
+    const QString noNano = ProjectRenderer::presetsSource(
+        QStringLiteral("p"), req, QStringLiteral("cortex-m3"), profile.processor(), false, true,
+        QStringLiteral("p"));
+    QVERIFY(!noNano.contains(QStringLiteral("release-size")));
+    const QJsonDocument doc2 = QJsonDocument::fromJson(noNano.toUtf8());
+    QVERIFY2(doc2.isObject(), "不带 release-size 的 CMakePresets.json 不是合法 JSON");
+}
+
+void TestRenderer::readmeSizeVariantFollowsPreset()
+{
+    const QString with = ProjectRenderer::readmeSource(
+        QStringLiteral("p"), QStringLiteral("STM32F103ZE"), QStringLiteral("Keil.STM32F1xx_DFP@2.4.0"),
+        QStringLiteral("Cube HAL"), 3, false, false, true);
+    QVERIFY(with.contains(QStringLiteral("cmake --preset release-size")));
+    QVERIFY(with.contains(QStringLiteral("build/release-size/")));
+
+    const QString without = ProjectRenderer::readmeSource(
+        QStringLiteral("p"), QStringLiteral("STM32F103ZE"), QStringLiteral("Keil.STM32F1xx_DFP@2.4.0"),
+        QStringLiteral("Cube HAL"), 3, false, false, false);
+    QVERIFY(!without.contains(QStringLiteral("release-size")));
 }
 
 void TestRenderer::mainSkipsLedWhenPortEmpty()
