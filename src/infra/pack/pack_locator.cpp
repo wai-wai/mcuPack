@@ -11,6 +11,7 @@
 #include <QDir>
 #include <QDirIterator>
 #include <QFileInfo>
+#include <QThread>
 
 #include <algorithm>
 
@@ -58,8 +59,24 @@ void PackLocator::ensureScanned()
     m_packs.clear();
     m_lastError.clear();
 
+    // v2.128：worker 线程（PackScanTask）打断时提前收场。GUI / CLI 线程永远
+    // 不会被 requestInterruption，这里恒 false，无副作用。契约：只有 worker
+    // 线程会打断本调用（PackScanTask::stopThread 链路）。
+    const auto interrupted = [] {
+        return QThread::currentThread()->isInterruptionRequested();
+    };
+    // 半截结果不入缓存：m_scanned 保持 false，解除打断后 packs(true) 重扫全量
+    const auto abandonScan = [this] {
+        m_packs.clear();
+        m_lastError += Tr::tr("扫描被打断，未完成；");
+    };
+
     QStringList seen;
     for (const QString &root : m_roots) {
+        if (interrupted()) {
+            abandonScan();
+            return;
+        }
         const QFileInfo rootInfo(root);
         if (!rootInfo.isDir()) {
             m_lastError += Tr::tr("%1 不是目录；").arg(root);
@@ -68,6 +85,10 @@ void PackLocator::ensureScanned()
         QDirIterator it(rootInfo.absoluteFilePath(), {QStringLiteral("*.pack")},
                         QDir::Files | QDir::Readable, QDirIterator::Subdirectories);
         while (it.hasNext()) {
+            if (interrupted()) {
+                abandonScan();
+                return;
+            }
             const QString path = QFileInfo(it.next()).absoluteFilePath();
             if (seen.contains(path))
                 continue;

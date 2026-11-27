@@ -46,6 +46,9 @@ public:
     QStringList roots() const { return m_roots; }
 
     // 扫全部根目录下的 *.pack（递归）。refresh=false 时复用上次结果。
+    // v2.128：当前线程被打断（QThread::isInterruptionRequested）时提前返回空
+    // 清单、且不缓存半截状态（m_scanned 保持 false，可重扫）；GUI/CLI 线程
+    // 恒不打断，行为不变。
     QVector<PackEntry> packs(bool refresh = false);
 
     // 器件索引（懒加载 + 缓存）；失败返回 nullptr，原因见 lastError()。

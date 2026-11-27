@@ -42,6 +42,11 @@ public:
     // 工程文件或构建目录变了：重读
     void refresh();
 
+    // v2.128：有未落盘的防抖改动就立刻写盘并停表（幂等）。
+    // 「调试器设置…」对话框 exec 前调用：对话框构造读 json 填表，若带着旧值
+    // 进对话框，Save 的重读合并会以框里的旧值覆盖用户刚在 Run 页改的键入。
+    void flushPendingWrite();
+
 private:
     void ensureLoaded() const;
 

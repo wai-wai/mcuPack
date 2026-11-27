@@ -19,6 +19,11 @@ void ChipCatalogTask::run()
     // 编排在用例层（scan_devices / chip_catalog），本类只管串起来带回去
     QVector<QPair<QString, Domain::DeviceIndex>> parsed;
     for (const QString &path : m_packPaths) {
+        // v2.128：逐包打断检查。loadDeviceIndex 每包至少一次 zip 读（QProcess
+        // 兜底解压时 200ms 起步），几十个 pack 时关向导若不在这里短路，
+        // stopThread 的 20s wait 会吃满、落到 terminate 兜底（unsafe 路径）。
+        if (isInterruptionRequested())
+            break;
         const DeviceIndexOutcome outcome = loadDeviceIndex(path);
         if (!outcome.ok) {
             m_parseErrors.append({path, outcome.error});

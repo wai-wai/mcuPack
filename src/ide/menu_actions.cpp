@@ -135,6 +135,16 @@ void MenuActions::registerActions()
         Ui::DebuggerSettingsDialog dialog(*m_settings,
                                       project->projectDirectory().toFSPathString(),
                                       Core::ICore::dialogParent());
+        // v2.128：exec 前先冲掉 Run 页未落盘的防抖键入。对话框构造时读 json 填表，
+        // 若带着旧值进对话框，Save 的重读合并会以框里的旧值覆盖刚在 Run 页改的键入。
+        for (const ProjectExplorer::Target *target : project->targets()) {
+            for (const ProjectExplorer::BuildConfiguration *bc : target->buildConfigurations()) {
+                for (ProjectExplorer::RunConfiguration *rc : bc->runConfigurations()) {
+                    if (auto *mrc = qobject_cast<McuRunConfiguration *>(rc))
+                        mrc->flushPendingWrite();
+                }
+            }
+        }
         if (dialog.exec() != QDialog::Accepted)
             return;
         for (const ProjectExplorer::Target *target : project->targets()) {

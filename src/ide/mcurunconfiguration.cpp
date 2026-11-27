@@ -91,6 +91,11 @@ McuRunConfiguration::McuRunConfiguration(ProjectExplorer::BuildConfiguration *bc
 McuRunConfiguration::~McuRunConfiguration()
 {
     // json 是单一事实来源：销毁时若有未到期的防抖写回，强制刷一次
+    flushPendingWrite();
+}
+
+void McuRunConfiguration::flushPendingWrite()
+{
     if (m_writeDebounce && m_writeDebounce->isActive()) {
         m_writeDebounce->stop();
         writeDebugBack();
@@ -286,7 +291,12 @@ App::McuProject McuRunConfiguration::projectData() const
 
 void McuRunConfiguration::refresh()
 {
-    // 未落盘的旧值作废：马上要重读 json，别把陈年防抖写回去
+    // refresh 的语义是「json 已被外部（调试器设置对话框 save）改写，以盘上为准」。
+    // 未落盘的防抖改动这里**不能**写回：writeDebugBack 是整段覆盖 debug 段，
+    // 而此刻 m_data 还没见过对话框的四项改动，写回会把它们冲掉——丢弃才对。
+    // 「键入会不会丢」由入口侧保证：menu_actions 在对话框 exec 前
+    // flushPendingWrite()，对话框读到的就是最新值；且模态 exec 的事件循环
+    // 会把 pending 防抖正常触发落盘，refresh 被调时防抖实际不可能仍 active。
     if (m_writeDebounce && m_writeDebounce->isActive())
         m_writeDebounce->stop();
     m_loaded = false;

@@ -10,9 +10,11 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
+#include <QThread>
 #include <QtTest>
 
 using McuPack::Infra::PackArchive;
+using McuPack::Infra::PackEntry;
 using McuPack::Infra::PackLocator;
 
 namespace {
@@ -35,6 +37,24 @@ QString packPath()
 }
 } // namespace
 
+// v2.128：打断扫描的一次性载具。打断标志只能置不能清（Qt 无
+// clearInterruption），在 worker 自己的 run 里置标志并跑扫描，主测试线程不受污染；
+// 结果在 finished 后读（线程收尾 → 主线程读，happens-before）。
+class InterruptedScanThread : public QThread
+{
+public:
+    QStringList roots;
+    QVector<PackEntry> result;
+    QString lastError;
+    void run() override
+    {
+        QThread::currentThread()->requestInterruption();
+        PackLocator locator(roots);
+        result = locator.packs(/*refresh=*/true);
+        lastError = locator.lastError();
+    }
+};
+
 class TestPackLocator : public QObject
 {
     Q_OBJECT
@@ -42,6 +62,7 @@ class TestPackLocator : public QObject
 private slots:
     void listsPacksFromRoot();
     void resolvesKnownDevice();
+    void interruptedScanKeepsStateRescanable();
     void cachesIndexUntilPackChanges();
     void pointerStableAcrossCacheHitReads();
     void findsPackByDeviceName();
@@ -71,6 +92,27 @@ void TestPackLocator::listsPacksFromRoot()
         }
     }
     QVERIFY(found);
+}
+
+void TestPackLocator::interruptedScanKeepsStateRescanable()
+{
+    const QString path = packPath();
+    QVERIFY2(QFileInfo(path).isFile(), qPrintable(QStringLiteral("夹具缺失：") + path));
+
+    // v2.128 契约：当前线程被打断时扫描提前收场——零结果、有原因说明。
+    // 打断标志只能置不能清（Qt 无 clearInterruption），用一次性 worker 线程驱动。
+    InterruptedScanThread t;
+    t.roots = {QFileInfo(path).absolutePath()};
+    t.start();
+    QVERIFY(t.wait());
+    QVERIFY(t.result.isEmpty());
+    QVERIFY2(!t.lastError.isEmpty(), qPrintable(t.lastError));
+
+    // 半截状态没污染：换一个没打断的线程上下文重扫要能拿到完整清单
+    PackLocator locator({QFileInfo(path).absolutePath()});
+    const auto again = locator.packs(/*refresh=*/true);
+    QVERIFY(again.size() >= 1);
+    QVERIFY(locator.lastError().isEmpty());   // 重扫成功后不再残留打断说明
 }
 
 void TestPackLocator::resolvesKnownDevice()

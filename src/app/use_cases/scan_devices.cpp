@@ -11,6 +11,7 @@
 #include <QDir>
 #include <QDirIterator>
 #include <QFileInfo>
+#include <QThread>
 
 namespace McuPack::App {
 
@@ -22,6 +23,10 @@ PackScanOutcome scanDevicePacks(const QStringList &roots)
     // 而不是"一个 pack 都没扫到"（后者会让人去查 pack 是不是坏了）。
     QStringList existing;
     for (const QString &root : roots) {
+        // v2.128：worker 打断快速短路（逐包循环在 PackLocator::ensureScanned，
+        // 那里同样有检查；这里让最外层不再做无谓的目录存在性检查）
+        if (QThread::currentThread()->isInterruptionRequested())
+            return out;
         if (QFileInfo(root).isDir())
             existing << root;
         else

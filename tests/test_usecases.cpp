@@ -25,6 +25,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QTemporaryDir>
+#include <QThread>
 #include <QtCore/private/qzipreader_p.h>
 #include <QtTest>
 
@@ -46,6 +47,21 @@ QString packsDir()
     return mcupackRepoRoot() + QStringLiteral("/tests/data/packs");
 }
 
+// v2.128：打断短路测试的载具。在 worker 自己的 run 里置打断标志——打断标志
+// 只能置不能清（Qt 无 clearInterruption），用一次性线程天然隔离，主测试线程
+// 的标志永远干净。outcome 在 finished 后读（线程收尾 → 主线程读，happens-before）。
+class InterruptedScanThread : public QThread
+{
+public:
+    QStringList roots;
+    App::PackScanOutcome outcome;
+    void run() override
+    {
+        QThread::currentThread()->requestInterruption();
+        outcome = App::scanDevicePacks(roots);
+    }
+};
+
 } // namespace
 
 class TestUseCases : public QObject
@@ -61,6 +77,7 @@ private slots:
     void renderProjectRejectsMissingPack();
     void scanFindsMiniPack();
     void scanReportsBadRoot();
+    void scanInterruptedShortCircuits();
     void loadIndexFindsDeviceByVariant();
     void loadIndexFailsOnMissingPack();
     void selfCheckHeadlineAgreesWithCounts();
@@ -245,6 +262,20 @@ void TestUseCases::scanReportsBadRoot()
     QVERIFY(outcome.packs.isEmpty());
     // 根目录问题和"包坏了"必须分开：否则用户会去查 pack
     QVERIFY(!outcome.rootErrors.isEmpty());
+}
+
+void TestUseCases::scanInterruptedShortCircuits()
+{
+    // v2.128：worker 线程打断时用例层要快速短路，不进定位器重扫。
+    // 打断标志只能置不能清（Qt 无 clearInterruption），所以用一次性
+    // worker 线程在自身 run 里置打断，主测试线程不受污染。
+    InterruptedScanThread t;
+    t.roots = {packsDir()};
+    t.start();
+    QVERIFY(t.wait());
+
+    QVERIFY(t.outcome.packs.isEmpty());
+    QVERIFY(t.outcome.rootErrors.isEmpty());   // 短路路径不产生伪错误
 }
 
 void TestUseCases::loadIndexFindsDeviceByVariant()

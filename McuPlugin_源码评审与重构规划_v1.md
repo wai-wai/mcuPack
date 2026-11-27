@@ -1346,3 +1346,37 @@ M4 四子项收口：M4-1 ✅（v2.124~125）、M4-2 暂缓（本裁定）、M4-
 - **验证边界**：预设板子的 LED/串口/晶振取值按公开板卡资料钉死并写进测试口径；NUCLEO 系 HSE 来自 ST-LINK MCO 8 MHz——若用户外接晶振频率不同，预设仍可手改（填表器语义兜底）。
 
 **版本锚点**：提交版号 **v2.127**。
+
+---
+
+## v2.128 处置：并发/生命周期专项修复 #1 打断链路 + #2 防抖 flush 入口前移（2026-11-28）
+
+### 背景
+
+换角度源码审核（并发与生命周期专项）产出 6 项发现，按用户指令实施 #1 与 #2。**#2 实施前复核推翻了审核原方案**，记录如下。
+
+### #1 任务级打断链路缺口（已修复）
+
+- `ChipCatalogTask::run` 逐包循环头加 `isInterruptionRequested()` 检查（src/app/chip_catalog_task.cpp）。
+- `PackLocator::ensureScanned` 外层 root 循环 + 内层逐包循环头各加检查（src/infra/pack/pack_locator.cpp）；**打断时半截结果不入缓存**：`m_scanned` 保持 false、清 m_packs、lastError 追加"扫描被打断"，解除打断后 `packs(true)` 可重扫全量。GUI/CLI 线程恒不打断，检查恒 false 无副作用（契约写进 pack_locator.h 注释）。
+- `scanDevicePacks` roots 循环头快速短路（src/app/use_cases/scan_devices.cpp）。
+- 效果：关向导/关对话框时 worker 不再逐包空转 200ms+，stopThread 的 20s wait 打回"几乎不可达"，terminate 兜底同降。
+
+### #2 refresh 丢防抖键入：复核推翻原方案，改为入口侧 flush（已修复）
+
+- **复核结论**：审核原判断"refresh 静默丢弃 400ms 内防抖键入"在现实调用链上**不可达**——refresh 唯一调用方是「调试器设置…」对话框 Accepted 之后（menu_actions.cpp:140-147），而模态 exec() 的事件循环会把 pending 防抖 timer 正常触发落盘，refresh 被调时防抖实际不可能 active。
+- **原方案有害**：审核建议的"refresh 先 writeDebugBack 再重读"方向反了——writeDebugBack 是整段覆盖 debug 段，此刻 m_data 还没见过对话框 save 写入的四项改动（save 本身已是"重读+只覆盖自己四项"的选择性合并，debugger_settings_dialog.cpp:204-231），flush 会把对话框改动冲掉。
+- **正确修复（入口侧）**：新增 `McuRunConfiguration::flushPendingWrite()`（public，幂等），menu_actions 在对话框 **exec 前**对全部 McuRunConfiguration flush——对话框构造读 json 填表时拿到的就是用户最新键入，Save 合并不再覆盖；析构强刷改用同一函数。
+- refresh() 保持"丢弃防抖"语义并补精确注释（为什么丢弃是对的、flush 为什么有害、键入由入口侧保证）。
+
+### 验证
+
+- 门禁 ctest 27/27 全绿（generator 首跑 0xe06d7363 崩溃复跑即绿，与既往一致属环境扰动）。
+- 新用例：`test_pack_locator::interruptedScanKeepsStateRescanable`、`test_usecases::scanInterruptedShortCircuits`。**实现注记**：Qt 无 `clearInterruption()`（打断标志只能置不能清），测试用一次性 QThread 子类在自身 run 里置标志驱动，主测试线程不受污染——首版直接在测试主线程置/清标志编译失败（C2039），已改。
+- 未补 ide 层单测：McuRunConfiguration 构造依赖 ProjectExplorer::BuildConfiguration，离线不可构造，flushPendingWrite 逻辑与析构强刷逐字相同（抽公共函数），靠门禁回归。
+
+### 暂缓项（审核 #3/#4/#5/#6）
+
+menu_actions 双任务析构串行 wait（#3）、peripherals_panel s_panelByEngine 陈旧键（#4）、debug_toolbar 顶层悬浮条进程退出前泄漏（#5）、toolchain_probe_task.h 过期注释（#6）——登记暂缓，#6 与 #3 在下次触碰对应文件时顺手处理。
+
+**版本锚点**：提交版号 **v2.128**。
