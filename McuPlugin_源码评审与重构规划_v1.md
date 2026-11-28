@@ -1380,3 +1380,14 @@ M4 四子项收口：M4-1 ✅（v2.124~125）、M4-2 暂缓（本裁定）、M4-
 menu_actions 双任务析构串行 wait（#3）、peripherals_panel s_panelByEngine 陈旧键（#4）、debug_toolbar 顶层悬浮条进程退出前泄漏（#5）、toolchain_probe_task.h 过期注释（#6）——登记暂缓，#6 与 #3 在下次触碰对应文件时顺手处理。
 
 **版本锚点**：提交版号 **v2.128**。
+
+---
+
+## v2.129 处置：并发专项 #6 过期注释修正 + v2.128 部署收尾（2026-11-28）
+
+- **#6**（`toolchain_probe_task.h:4` 注释过期）：原注释声称"内部是 QProcess::waitForFinished（单次默认 15s）"，实际实现（`toolchain_probe.cpp:30-44`）早已是 `waitFinishedInterruptible` 200ms 分片 + 打断/超时 kill 收尸，且 `runCapture` 起子进程前还查打断（:77）。注释改为与 infra 实现对齐，并标注默认 15s 口径出处（`toolchain_probe.h:43`、任务层显式传 15000）。纯注释改动，无行为变化。
+- **v2.128 部署**：`build.ps1 -Install`（增量构建 no work to do），McuPack.dll（5957120B）+ `McuPack\cmake\arm-none-eabi.cmake` + `McuPack\bin\ninja.exe` + `bin\mcupack_debug.exe` 安装至 `D:/Qt/qtcreator-20.0.2`；DLL SHA256（043BD1AD…3F7AA）源/目标一致。
+- **门禁退出码注记**：`build.ps1 -Test` 实际退出码 0（包装脚本实测 GATE_EXIT=0），任务监控显示 "failed" 是末尾 reg.exe 沙箱拦截所致（2026-11-18 已登记的已知环境问题，非致命）。判断门禁真伪看 ctest 计数与 GATE_EXIT，不看任务 Status。
+- 暂缓项余量：审核 #3（menu_actions 双任务析构串行 wait）、#4（s_panelByEngine 陈旧键）、#5（debug_toolbar 顶层悬浮条退出泄漏）。
+
+**版本锚点**：提交版号 **v2.129**。
