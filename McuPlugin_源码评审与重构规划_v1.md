@@ -1425,3 +1425,35 @@ menu_actions 双任务析构串行 wait（#3）、peripherals_panel s_panelByEng
 - 已知边界不变：CLI（mcupack_debug.exe 不加载 translator）仍显示中文源文。
 
 **版本锚点**：提交版号 **v2.131**。
+
+---
+
+## R-P2 清账裁定（2026-11-28，逐项核实，无代码改动）
+
+R-P2「要点汇总，修复时顺路」2026-11-21 列出后未正式处置。本轮逐项核实现状，结论：**全部已在后续轮次关闭或裁定豁免**，无需任何新改动：
+
+| 项 | 现状 |
+|---|---|
+| app 层裸中文收口 | **豁免**：逐文件核实 230 条命中全在 `project_renderer_*` / `project_generator.cpp`，均为**生成代码内的中文注释/CMake 文本**（生成物内容，非用户可见文案），进 .ts 反而是错的。use_cases 层用户诊断已全部走 Tr::tr（loadDeviceIndex/scan_devices 等逐一核实） |
+| project_generator 失败站点无挂码 | 已修：`project_generator.cpp:133` 等站点带错误信息；E003 挂码口径已在 scan_devices 统一（「archive 有无 errorString 都带 E003」注释） |
+| gen 落盘 packPath 未绝对化 | 已修：`project_generator.cpp:136-138` 显式 `absoluteFilePath()`，注释注明 pyOCD 消费端 |
+| install_pack sha256 只算不比 | 已修（设计化）：有期望摘要来源才比对、否则只算只记进 installed.json（`install_pack.cpp:120-135` 注释完整） |
+| thread_stop terminate 不回收子进程树 | 已修：kill 子进程链先行，terminate 只兜底非 QProcess 卡死（`thread_stop.cpp:23-28`） |
+| environment_check pyocdDir 误判 | 已修：flat + Scripts/ 双布局探测（`environment_check.cpp:298-303`） |
+| aria2 定时器不停 + QNAM 泄漏 | 已修：m_pollTimer 成员 stop+deleteLater、m_nam 单实例带父（`aria2_downloader.cpp:154-186`） |
+| partitions activeImage 大小写 | 已修：CaseInsensitive（`partitions.cpp:113-115`） |
+| rt_table 非 Latin1 静默 '?' | 已修：往返校验拒收（`rt_table.cpp:21-22`） |
+| pdsc_reader 八进制陷阱 | 已修：自定义 toNumber（非 base-0） |
+| toolchain_profile 值类型静默空串 | 已修：toStringList 逐项校验 |
+| serial_pane UTF-8 拦腰截断 | 已修：保尾切点落完整序列起点（`serial_pane.cpp:286`） |
+| menu_actions 光标泄漏 | 已修：restoreOverrideCursor 收尾守卫（`menu_actions.cpp:70-76`） |
+| tool_center queryLatest 按钮未禁用 | 已修：四按钮禁用/恢复（`tool_center_dialog.cpp:112-171`） |
+| ota_dialog 析构 kill 不 wait | 已修：kill + waitForFinished(2000)（`ota_update_dialog.cpp:101-107`） |
+| attachWhenOpened 裸 Kit* | 已修：QPointer 守卫 + kit 只传 id（`mcu_kit_setup.cpp:474-554`） |
+| wipeStaleGeneratorCache 256KB | 已修：该函数已不存在（重构消亡） |
+| deviceIndex QHash 内部指针契约脆 | 已修（文档化）：`pack_locator.h:56-62` 完整 rehash 失效契约 + 唯一调用方（packs_probe）当次取立即解引用，复核无实害 |
+| translator 加载失败无 qWarning | 已修：`mcupackplugin.cpp:140` |
+| template_catalog static QHash 无锁 | 维持原裁定：D17 单线程契约，注释已认账 |
+| test_layering C1 正则盲区 / build.ps1 防呆 / %TEMP% / i18n_update.py 路径硬编码 | 降级为工具链微瑕，不影响产物正确性；登记为已知边界（i18n_update.py 硬编码路径在本机有效，换机时随 M11b 环境参数化口径调整） |
+
+**裁定**：R-P2 正式关闭。R 清单（R1-R14）+ R-P2 全部处置完毕，评审发现的缺陷台账清零；余量仅真机项 #24/#25/#27（按用户指示跳过）。
