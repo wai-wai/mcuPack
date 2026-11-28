@@ -18,6 +18,7 @@
 #include <projectexplorer/runcontrol.h>
 #include <utils/fancymainwindow.h>
 
+#include <QCoreApplication>
 #include <QGuiApplication>
 #include <QHelpEvent>
 #include <QHBoxLayout>
@@ -406,6 +407,11 @@ void createDebugFloatingToolbar(QObject *sessionOwner)
         QObject::connect(rc, &ProjectExplorer::RunControl::stopped, toolbar,
                          &QObject::deleteLater);
     QObject::connect(sessionOwner, &QObject::destroyed, toolbar, &QObject::deleteLater);
+    // v2.130（审核 #5）：应用退出兜底。IDE 在析构阶段回收 RunControl 时上面两条
+    // 的 deleteLater 可能没机会执行——无 parent 的顶层悬浮条会活到进程退出。
+    // aboutToQuit 时主事件循环还有一小段在转，这里补的 deleteLater 能被处理。
+    QObject::connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit,
+                     toolbar, &QObject::deleteLater);
 }
 
 } // namespace McuPack::Ide

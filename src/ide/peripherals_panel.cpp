@@ -19,6 +19,7 @@
 
 #include <QAbstractItemModel>
 #include <QAction>
+#include <QCoreApplication>
 #include <QCursor>
 #include <QDockWidget>
 #include <QFont>
@@ -279,8 +280,22 @@ public:
         // 使 hex 切换能按 currentEngine 取到同会话的 skip 集合（不是全局单例）
         if (m_boundEngine && m_boundEngine != engine)
             s_panelByEngine.remove(m_boundEngine);
+        // v2.130（审核 #4）：顺带清扫面板已销毁的陈旧键。value 是 QPointer，
+        // 面板销毁自动置 null，但裸指针键不会自己消失——挂表靠本函数触发时
+        // 周期清一次即可，不必为每个键挂 destroyed。
+        for (auto it = s_panelByEngine.begin(); it != s_panelByEngine.end();) {
+            if (it.value().isNull())
+                it = s_panelByEngine.erase(it);
+            else
+                ++it;
+        }
         m_boundEngine = engine;
         s_panelByEngine.insert(engine, this);
+        // v2.130（审核 #4）：引擎先于面板销毁（不经历"换引擎"）时键也要摘。
+        // context 必须是 qApp 而不是 engine：接收者=发送者时 destroyed 回调
+        // 永远不会执行（Qt 经典坑）。lambda 只拿指针值做 key 比较，不解引用。
+        QObject::connect(engine, &QObject::destroyed, QCoreApplication::instance(),
+                         [engine] { s_panelByEngine.remove(engine); });
         // 旧 engine 的 iname 登记全部作废：清 kInameRole 让 healed() 重新判出
         // 「勾着未挂」，currentEngineChanged 重臂自愈后下一拍按新 engine 重挂。
         // 屏蔽 itemChanged，防止清行同步触发 watchPeripheral 重入
@@ -728,34 +743,8 @@ void applyGlobalValueFormat(bool hex)
 
 } // namespace
 
-// 外设面板 dock：常驻 QtC 主窗的空壳（未启动调试时显示占位提示）。
-// createPeripheralsPanel 解析 SVD 成功后把正式面板内容塞进去
-QDockWidget *ensurePeripheralsDock()
-{
-    QDockWidget *dock = ensureMcuDock(QStringLiteral("peripherals"),
-                                      Tr::tr("外设寄存器"));
-    if (!dock || dock->widget())
-        return dock;
-    auto *hint = new QLabel(Tr::tr("F5 启动调试后自动载入外设列表"));
-    hint->setStyleSheet(QStringLiteral("color: gray;"));
-    hint->setAlignment(Qt::AlignCenter);
-    dock->setWidget(hint);
-    return dock;
-}
-
-QAction *peripheralsPanelAction()
-{
-    // 直接用 dock 的 toggleViewAction：显隐状态全走 Qt 原生通道，不做任何
-    // 手动同步（被拼页盖住也发 visibilityChanged(false)，手动同步会重入布局）
-    QDockWidget *dock = ensurePeripheralsDock();
-    if (!dock)
-        return nullptr;
-    QAction *action = dock->toggleViewAction();
-    action->setText(Tr::tr("外设"));
-    action->setToolTip(Tr::tr("显示/隐藏外设寄存器面板（展开外设即把它的寄存器"
-                              "挂进观察，收起自动移除）"));
-    return action;
-}
+// v2.130：ensurePeripheralsDock / peripheralsPanelAction（dock 壳装配）已拆至
+// debug_views.cpp（护栏 800 行纪律），声明见 debug_views.h。
 
 bool createPeripheralsPanel(QObject *sessionOwner, const QString &svdPath)
 {

@@ -32,4 +32,12 @@ void createDebugViews(QObject *sessionOwner, const QString &cpu);
 // name = "locals" / "watch" / "registers" / "stack"
 QAction *debugViewAction(const QString &name);
 
+// 外设面板 dock 壳（v2.130 自 peripherals_panel.cpp 拆来，护栏 800 行纪律）：
+// 常驻 QtC 主窗的空壳，未启动调试时显示占位提示。
+// createPeripheralsPanel（peripherals_panel.cpp）解析 SVD 后把正式面板塞进去。
+QDockWidget *ensurePeripheralsDock();
+
+// 「外设」开关 = dock 的 toggleViewAction（Qt 原生通道；显隐全走原生行为）。
+QAction *peripheralsPanelAction();
+
 } // namespace McuPack::Ide

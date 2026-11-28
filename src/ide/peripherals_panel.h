@@ -20,8 +20,9 @@ namespace McuPack::Ide {
 // 通过 peripheralsPanelAction() 的「外设」开关按需显示/隐藏
 bool createPeripheralsPanel(QObject *sessionOwner, const QString &svdPath);
 
-// 「外设」开关（checkable）：显示/隐藏当前会话的外设寄存器面板
-QAction *peripheralsPanelAction();
+// 「外设」开关（checkable）：显示/隐藏当前会话的外设寄存器面板。
+// v2.130 声明挪至 debug_views.h（实现随之拆去；此处不再重复声明）
+// QAction *peripheralsPanelAction();
 
 // 十六进制/十进制 全局切换（checkable）：作用于 局部变量 + 观察窗口的值。
 // 工具条也挂同一个动作，两处状态天然同步。

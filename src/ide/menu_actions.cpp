@@ -78,6 +78,16 @@ MenuActions::~MenuActions()
 
 void MenuActions::stopTasks()
 {
+    // v2.130（审核 #3）：先给两个任务都发打断、再逐个收尾。此前串行 stopThread
+    // 的最坏路径是 2×(20+2)s：第一个任务吃满 20s wait + 2s terminate 兜底后，
+    // 第二个任务才开始收尾。并行发打断后两个任务体同时开始退出，总时长
+    // ≈ 最慢一个。requestInterruption 幂等，stopThread 里的 isFinished 短路
+    // 与重复打断都不受影响；#1（v2.128）修复后任务体打断响应都快，
+    // wait 吃满只是理论最坏路径。
+    if (m_diagTask)
+        m_diagTask->requestInterruption();
+    if (m_parseTask)
+        m_parseTask->requestInterruption();
     App::stopThread(m_diagTask);
     App::stopThread(m_parseTask);
 }

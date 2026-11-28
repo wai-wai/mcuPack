@@ -1391,3 +1391,15 @@ menu_actions 双任务析构串行 wait（#3）、peripherals_panel s_panelByEng
 - 暂缓项余量：审核 #3（menu_actions 双任务析构串行 wait）、#4（s_panelByEngine 陈旧键）、#5（debug_toolbar 顶层悬浮条退出泄漏）。
 
 **版本锚点**：提交版号 **v2.129**。
+
+---
+
+## v2.130 处置：并发专项暂缓项 #3/#4/#5 全部落地（2026-11-28）
+
+- **#3**（menu_actions 双任务析构串行 wait）：`stopTasks()` 改为**先对两个任务并行发打断、再逐个 stopThread**——两任务体同时开始收尾，最坏时长从 2×(20+2)s 的"和"降为 ≈ 最慢一个。requestInterruption 幂等，stopThread 的 isFinished 短路与重复打断不受影响。
+- **#4**（peripherals_panel `s_panelByEngine` 陈旧键）两路清理：换引擎登记处顺带 erase 所有 value 已 null 的键（面板销毁后 QPointer 自动置 null，裸指针键不自己消失）；引擎 `destroyed` 挂 remove——**context 必须用 qApp**，接收者=发送者时 destroyed 回调永不执行（Qt 经典坑，注释已钉死）。
+- **#5**（debug_toolbar 顶层悬浮条退出泄漏）：`createDebugFloatingToolbar` 补 `qApp aboutToQuit → deleteLater` 兜底；IDE 析构阶段 RunControl 回收导致前两条 deleteLater 不执行时，aboutToQuit 时主循环还有一小段在转，能处理掉。
+- **护栏回归（拆分合规）**：#4 的 17 行新增把 peripherals_panel.cpp 推到 804 行，触发 noGiantFiles（纪律：不许新增基线，先拆再合）。拆 `ensurePeripheralsDock`/`peripheralsPanelAction`（dock 壳装配，与 ensureMcuDock 同族）至 debug_views.cpp，声明挪 debug_views.h；面板本体留在原地。804→778 行，debug_views.cpp 554→585 行。peripherals_panel.h 的 peripheralsPanelAction 声明移除（debug_views.h 接管），debug_toolbar 经既有 debug_views.h include 拿到声明，对外契约不变。
+- 门禁 27/27 全绿（GATE_EXIT=0，第一次跑 layering 红即本护栏，拆分后绿）。ide 层生命周期胶水离线不可测，靠门禁回归 + 注释论证。
+
+**版本锚点**：提交版号 **v2.130**。并发专项至此全部收口（#1/#2 v2.128、#6 v2.129、#3/#4/#5 v2.130），暂缓项清零（真机项 #24/#25/#27 除外，按用户指示跳过）。

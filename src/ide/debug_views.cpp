@@ -22,6 +22,7 @@
 #include <QDockWidget>
 #include <QHash>
 #include <QHeaderView>
+#include <QLabel>
 #include <QMainWindow>
 #include <QPointer>
 #include <QSet>
@@ -428,6 +429,36 @@ QDockWidget *ensureMcuDock(const QString &name, const QString &title)
     QObject::connect(dock->toggleViewAction(), &QAction::toggled, dock, save);
     QObject::connect(qApp, &QCoreApplication::aboutToQuit, dock, save);
     return dock;
+}
+
+// v2.130：自 peripherals_panel.cpp 拆来（护栏 800 行纪律）。这两个函数是
+// 「dock 壳装配」，与 ensureMcuDock 同族；面板本体（PeripheralsPanel）仍留在
+// peripherals_panel.cpp，解析 SVD 后经 dock->setWidget() 塞进来。
+QDockWidget *ensurePeripheralsDock()
+{
+    QDockWidget *dock = ensureMcuDock(QStringLiteral("peripherals"),
+                                      Tr::tr("外设寄存器"));
+    if (!dock || dock->widget())
+        return dock;
+    auto *hint = new QLabel(Tr::tr("F5 启动调试后自动载入外设列表"));
+    hint->setStyleSheet(QStringLiteral("color: gray;"));
+    hint->setAlignment(Qt::AlignCenter);
+    dock->setWidget(hint);
+    return dock;
+}
+
+QAction *peripheralsPanelAction()
+{
+    // 直接用 dock 的 toggleViewAction：显隐状态全走 Qt 原生通道，不做任何
+    // 手动同步（被拼页盖住也发 visibilityChanged(false)，手动同步会重入布局）
+    QDockWidget *dock = ensurePeripheralsDock();
+    if (!dock)
+        return nullptr;
+    QAction *action = dock->toggleViewAction();
+    action->setText(Tr::tr("外设"));
+    action->setToolTip(Tr::tr("显示/隐藏外设寄存器面板（展开外设即把它的寄存器"
+                              "挂进观察，收起自动移除）"));
+    return action;
 }
 
 namespace {
