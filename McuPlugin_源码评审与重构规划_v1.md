@@ -1587,3 +1587,39 @@ R-P2「要点汇总，修复时顺路」2026-11-21 列出后未正式处置。�
 - DLL 部署：QtC 关闭后部署，SHA256 双端一致 `953125bec69ac4590ee0f64a2dcff7e80e0f206139fad81a9c5418d765048d27`（5,991,424 字节）。
 - **F5-2 真机闭环**（wiz_v2132）：首轮预览 diff 显示 `+ "CMAKE_MAKE_PROGRAM": "E:/work/mcuPlugin/tools/ninja-win/ninja.exe"`（把旧版抹掉的行加回），落盘后 3 个 preset 块均有该行、doubleCR=0；次轮预览 CMakePresets 转 `[Unchanged]`，仅 mcu_project.json 因 generatedAt 刷新待写——修复生效且幂等。验证后已关闭 QtC。
 - 方法论注记：审核结论落地前必须再读一遍实现signature与字段填充点——F5-3 就是靠实施前复核才发现方向写反；照原结论改会把「正常的新增区」误报成告警，同时继续漏掉真正的丢弃路径。
+
+## 第 6 轮全面审核（2026-11-29，v2.135 基线，只审不改）
+
+用户诉求：以 v2.135 为基线再审流程/框架遗漏、缺陷、bug，审后更新规划。范围：v2.135 三项改动回归复核 + domain/infra 层（partitions / devicedescriptor / rt_table / partition_upgrade / file_writer / pack_archive / diagnostic_bundle / aria2）+ 向导全链 + 设置/串口/任务生命周期 + JSON 写入与回填字段交叉核对。**代码零改动**。
+
+### 总判定
+
+v2.135 三项改动自身**无回归**（ QMutex 未被 `peripheralCatalog` 回调重入、`plan.warnings` 在预览对话框 `[警告]` 行可见、诊断任务置空顺序正确）。发现 **1 个中风险 + 2 个低风险**，其中中风险是第 5 轮审核的一处误判遗留。
+
+### 中风险清单
+
+| 编号 | 问题 | 文件/位置 | 触发路径与后果 | 建议修复 |
+|---|---|---|---|---|
+| **F6-1** | **再生成丢失 toolchain 探测结果 → newlib 开关与 release-size 变体漂移（第 5 轮"toolchainProbed 不消费"判定错误）** | 生成侧 `src/app/project_generator_plan.cpp:216-222`（`tcProbed` 决定 `useNano/useNosys`）+ `:585-587`（JSON 留档 `useNano/useNosys/capabilities/version`）；读侧 `src/app/mcu_project_file.h:59-95`（`McuProject` **无这些字段**）、`mcu_project_file.cpp:184-192`（parse 不读）、`project_document.cpp:160-162`（只从 env 取 `toolchainReport/toolchainProbed`）；调用侧 `menu_actions.cpp:436-446`、`tools/gen_probe/main.cpp:220-224`（env 都不填 `toolchainProbed`） | 向导首次生成若探测到工具链缺 `nano.specs`（`useNano=false`），JSON 虽留档 `useNano:false` 但回填不读；再生成时 `toolchainProbed=false` → renderer 强制 `useNano/useNosys=true` → ① `CMakePresets.json` 的 `MCU_USE_NANO` 由 OFF 翻 ON（`project_renderer_cmake.cpp:600-603`）；② release-size preset 块凭空出现/消失（`:642-648`：仅 `useNano=true` 才生成）——构建变体丢失，用户切过去直接链接失败。与刚修的 F5-2（ninjaPath）同类漂移，且后果更重。CLI `--regenerate` 同样中招。第 5 轮审核明确判"toolchainProbed 未填是有意的——renderer 里没消费、探测结果不落 preset"，**该判定错误**：renderer 通过 `useNano/useNosys` 间接消费且 JSON 确实落档。 | ① `McuProject` 增 `useNano/useNosys/capabilities`，`McuProject::parse` 读回 `toolchain` 段；② `backfillRequestFromProject` 由 JSON 的 `capabilities` 重建 `toolchainReport.capabilities` 并置 `req.toolchainProbed=true`（缺键的老工程保持默认 true、行为不变）；③ IDE/CLI env 不再需要探测（探测结果由工程事实权威还原）；④ 回归：把 `v2124BackfillRoundTrip` 首次生成改成注入假报告 `toolchainProbed=true` 且 `capabilities` 缺 nanoSpecs，断言 round-trip 后 `CMakePresets.json` 逐字节一致（现测试首次也未探测，正是它掩盖了漂移）。 |
+
+### 低风险清单
+
+| 编号 | 问题 | 文件/位置 | 说明 | 建议 |
+|---|---|---|---|---|
+| **F6-2** | `droppedFromNew` 只告警不保留用户代码 | `src/app/use_cases/regenerate_project.cpp:94-100` + `src/ui/regenerate_preview_dialog.cpp:43-44` | v2.135 的 F5-3 修复让"旧有新区无"的保护区在预览里显示 `[警告]`，但落盘时该区用户行仍随新模板丢弃——告警可见却无保留手段。属模板演进的固有取舍（新模板没有锚点可回填），非现网 bug。 | 未来可考虑把丢弃区内容另存为备份文件并在 plan 里列出路径；或在预览中提供"保留旧区到文件末尾"选项。当前维持告警即可。 |
+| **F6-3** | 门禁脚本交叉编译段长期失效 | `build.ps1:354-360`（GenArgs 有 `--gcc` 无 `--cmsis`）；CLI 默认 `src/tools/gen_probe/main.cpp:50,57`（`MCUPACK_TOOLS_ROOT` 未设 → cmsis 回退 `./sdk/cmsis/Include`） | 26 个真编译模板门的 `arm-none-eabi-gcc` 步骤因找不到 `core_cm3.h` 全数失败，长期被归入"GATE_EXIT=1 沙箱噪声"未细究；ctest 27/27 仍全绿，故真编译回归实际上无门。非插件代码缺陷。 | `build.ps1` GenArgs 补 `--cmsis <SrcDir>/tools/sdk/cmsis/Include`（或脚本内设 `$env:MCUPACK_TOOLS_ROOT=$SrcDir/tools`），重跑确认 26 个模板真编译门恢复。 |
+
+### 已复核确认无问题的点（不重复登记）
+
+- **v2.135 三项改动**：`peripheralFor` 的 QMutex 不与 `peripheralCatalog` 互相回调（后者不调用前者），无自旋死锁；optional 值拷贝 7 处调用点 `operator->`/`operator bool` 语义一致；`plan.warnings` 经 `RegeneratePreviewDialog:43-44` 显示 `[警告]`，F5-3 告警链路端到端可达；诊断框置空在 `box.exec()` 前，与 parse/regen 统一。
+- **domain 纯函数**：`PartitionLayoutValidator::validate` 溢出安全包含判断（`p.start - code->start > code->size - p.size`）+ 名称/保留名/对齐/重叠/双槽上限全齐；`rt_table` CRC 校验 + 带符号 seq 差回绕比较 + `active` NUL 截断正确；`partition_upgrade` 归一化顺序单点（boot/appA/appB/param）+ 迁移名路径分隔符检查。
+- **infra 边界**：`file_writer` 双事务（覆盖写 / Write-Move-Delete）预检齐备 + TOCTOU 重验 + 回滚文件身份核对 + staging 保留兜底；`pack_archive` 条目数/总量/单条双预检 + zip-slip 拒绝 + 外部解压兜底 8s/20s 有界；`diagnostic_bundle` 路径白名单（含 D75 盘符拒绝）+ 敏感键脱敏 + 重复/保留名拒绝；`aria2` URL 独立参数无 shell 拼接 + 回环 RPC + 随机 secret + 进程三段回收。
+- **生命周期**：`~MenuActions` 先 stopTasks 再按成员计数还原光标；`McuRunConfiguration` QTimer 防抖 + 析构 flush；`aboutToShutdown` 先摘工厂/窗格再停线程；设置页诊断用 `ScratchSettingsStore` 不污染真实设置，快照主线程取。
+- **JSON 字段交叉核对**：生成侧写入字段与 `McuProject::parse` 读取字段逐项对齐——除 F6-1 的 `toolchain.useNano/useNosys/capabilities/version` 孤儿字段外无遗漏；两侧序列化同源（Indented + CRLF），`updateDebug` 只替换 debug 段不重排其余段。
+
+### 后续规划（按优先级，本轮不实施）
+
+1. **P0**：F6-1 探测结果回填——`McuProject` 加字段 + parse 读回 + backfill 置 `toolchainProbed` + round-trip 注入假报告回归；改后真机确认 `CMakePresets.json` 在"缺 nano 工具链"场景逐字节一致。
+2. **P1**：F6-3 门禁脚本补 `--cmsis`，重跑 26 个模板真编译门（脚本改动，不动插件逻辑）。
+3. **P2**：F6-2 丢弃保护区内容备份（设计取舍，可暂缓）。
+4. **验证口径**：F6-1 改后门禁 ctest 27 + 真机缺 nano 场景比对；F6-3 改后确认交叉编译段全绿、GATE_EXIT=0。
