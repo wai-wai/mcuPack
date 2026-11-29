@@ -1517,3 +1517,40 @@ R-P2「要点汇总，修复时顺路」2026-11-21 列出后未正式处置。�
 
 - v2.125 再生成链护栏（test_layering）断言全部仍成立（三段式/硬保护/合并保护区/@@ hunk/菜单接线）。
 - 门禁：编译 + ctest 全绿（见下轮记录）；构建后 DLL 部署 QtC。
+
+## 第 5 轮全面审核（2026-11-29，v2.134 基线，只审不改）
+
+用户诉求：全面审核 + 重点分析流程/框架的遗漏、缺陷、bug，审后更新规划。审核范围：`src/` 全量（domain/app/infra/ide/ui）+ 向导/再生成/CLI 三条流程 + 任务调度/生命周期 + i18n/测试护栏。**不修改任何代码**；本节为判定与后续规划。
+
+### 总判定
+
+无高危崩溃/数据丢失路径。发现 **2 个中风险（其中 1 个是 v2.134 引入的回归）**、**2 个低风险**。历轮认账项（task 无打断检查靠 stopThread 兜底、static const 只读表、GeneratedFile 双标志）本轮复核仍成立，不重复登记。
+
+### 中风险清单
+
+| 编号 | 问题 | 文件/位置 | 触发路径与后果 | 建议修复 |
+|---|---|---|---|---|
+| **F5-1** | **再生成 render 挪进 worker 后，`peripheralFor` 的无锁 static QHash 契约被打破（v2.134 引入的回归）** | `src/app/template_catalog.cpp:320-337`（注释 323-327 明文写「若生成动作挪进 worker，这里必须先加锁」）；`src/app/regenerate_plan_task.cpp:24-26`；`src/app/project_generator.cpp:74-75` | worker 跑 `planRegeneration→render→peripheralExamplesComment→peripheralFor` 首次插入；同时主线程向导 P3 勾选外设 `TemplatePage::setDevice→peripheralCatalog`（`template_page.cpp:296`）或摘要页 `summary_page.cpp:95` 并发调用 → QHash 并发写 + `peripheralCatalog` 内 static 表，轻则数据竞争，重则 rehash 写坏、迭代器失效。首次调用竞争窗口小但真实存在（新会话/新家族 key）。 | 最小改动：`peripheralFor` 的 cache 换 `QReadWriteLock`（读锁覆盖返回指针的用法不可能——返回裸指针后锁必释放，rehash 会失效）。**稳妥方案**：缓存改为「预填充全家族、运行期只读」（构造期单线程塞满所有 familyKey），或让 `peripheralFor` 返回 `PeripheralModule` 值拷贝而非指针（调用点 5 处，均可改），彻底消除共享可变状态。建议后者。回归：新增「主线程+worker 并发 peripheralFor」压力用例（ctest 可离线跑）。 |
+| **F5-2** | **IDE 再生成丢 Ninja 路径 → CMakePresets 配置漂移** | `src/ide/menu_actions.cpp:436-440`（env 只填 toolchainFile/cmsisIncludeDir/cubeDir，漏 `ninjaPath`）；对比 `wizard_factory_adapter.cpp:131`（向导用 `GenerationDefaults::resolveNinja()`）；消费端 `project_renderer_cmake.cpp:581-584` | 向导首次生成写死 `CMAKE_MAKE_PROGRAM`；再生成时 env 空 → 渲染层抹掉该行 → 工程 preset 变更（真机 wiz_v2132 首轮 diff 即此）。若机器 PATH 无 ninja，再生成后构建从可用变不可用。CLI `--regenerate` 同理（未传 `--ninja` 即抹掉）。 | IDE 侧补 `env.ninjaPath = GenerationDefaults::resolveNinja(toolsRoot)`（注释与向导同口径）；CLI 侧 `--regenerate` 分支在未显式 `--ninja` 时按 toolsRoot 推导或保留 JSON 现值（新增字段回读）。回归：`v2134RegenerateSkipsUpToDateWrites` 扩断言——传入 ninjaPath 后再生成 CMakePresets 应 upToDate。 |
+
+### 低风险清单
+
+| 编号 | 问题 | 文件/位置 | 说明 | 建议 |
+|---|---|---|---|---|
+| **F5-3** | `missingInNew` 字段无消费端：旧工程保护区在新模板里被删时，用户代码静默丢弃 | `src/app/project_document.h:59`、`src/app/project_document.cpp:228`（仅 append，plan 层没读） | 模板演进删保护区是合法场景，但当前无任何告警。属设计缺口非现网 bug（当前模板未删区）。 | `planRegeneration` 把 `merged.missingInNew` 汇入 `plan.warnings`，预览对话框已有 `[警告]` 行能显示。 |
+| **F5-4** | 诊断结果模态框停留期间 `m_diagTask` 未置空 → 退出时光标重复还原 | `src/ide/menu_actions.cpp:355-374`：`box.exec()` 在 `m_diagTask = nullptr`（371）之前；对比 parse/regen 都在弹框前置空 | lambda 开头已 `restoreOverrideCursor()`；若用户在结果框停留时关 IDE，析构按成员非空再 restore 一次 → 光标栈失衡（Qt 警告，不崩）。 | 把 `if (m_diagTask == task) m_diagTask = nullptr;` 提到 `box.exec()` 之前，与另两个 lambda 统一。 |
+
+### 已复核确认无问题的点（不重复登记）
+
+- **线程/生命周期**：`aboutToShutdown` 先摘工厂/窗格再 stopTasks；`~MenuActions` 三重 stop + 光标按成员计数还原；`stopThread` 先并行打断再逐收尾 + terminate 兜底；`selectMcuRunConfiguration`/`attemptAdopt` 全链 QPointer + kit 只传 id + 15s 上限；`adoptPresetBuildConfigurations` 有 `if (!target) return`；debugserver 三段回收 + 先摘 `m_process` 再 deleteLater 防信号重入。
+- **再生成正确性**：upToDate 不写盘（真机两轮 mtime 已验）；保护区畸形整份拒绝不吞用户代码；`isUserCodePath` 硬保护 src/user + src/app + src/boot；`writeTextFiles` 暂存+备份+TOCTOU 重验+回滚；`applyFileOps` 预检齐备。
+- **diff 护栏**：kMaxLcsCells 2e6 + kMaxLcsDim 20000 双护栏；hunk 聚合回退 `probe-equalRun+1` 已修（v2.132）；真机两轮幂等收敛。
+- **i18n/测试**：1153 条 0 unfinished / 0 vanished；ctest 27 用例注册完整；layering 护栏含 v2.125 全链断言。
+- **隐私/路径**：诊断快照 `redactSettingsSnapshot` 按敏感键脱敏 + 无分隔符异常记录不吞；`packPath` 落盘强制 absoluteFilePath；`safeRelativePath` 挡 `..`/保留名/控制字符。
+
+### 后续规划（按优先级，本轮不实施）
+
+1. **P0（先修回归）**：F5-1 并发契约——`peripheralFor` 返回值拷贝化 + 并发压力回归。这是 v2.134 把 render 挪进 worker 的附带债务，优先级最高。
+2. **P1（配置正确性）**：F5-2 Ninja 路径回填（IDE + CLI 两侧）+ 回归断言扩写。
+3. **P2（顺路清账）**：F5-3 missingInNew 告警、F5-4 诊断框置空顺序。两条都是几行改动，可在 P0/P1 实施时一并带走。
+4. **验证口径**：修改后走完整门禁（ctest 27 + 新增 1 并发用例 = 28），DLL 部署 SHA 校验；F5-2 需真机复验向导生成 vs 再生成的 CMakePresets 逐字节一致（含 `CMAKE_MAKE_PROGRAM`）。
