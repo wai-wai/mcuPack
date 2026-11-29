@@ -249,6 +249,11 @@ void TestProjectDocument::mergeReportsDroppedAndNewRegions()
              "旧有新区无的保护区必须记入 droppedFromNew 才能告警");
     QVERIFY2(!r.droppedFromNew.contains(QStringLiteral("BrandNew")),
              "新模板新增的区不是丢弃，不得混入 droppedFromNew");
+    // v2.137（F6-2）：除名字外必须带出原始用户行，否则 plan 层无法抢救备份
+    QCOMPARE(r.droppedRegions.size(), 1);
+    QCOMPARE(r.droppedRegions.at(0).name, QStringLiteral("GoneInNew"));
+    QCOMPARE(r.droppedRegions.at(0).lines,
+             QStringList{QStringLiteral("int precious = 42;")});
     QVERIFY2(r.missingInNew.contains(QStringLiteral("BrandNew")),
              "新有旧无的区记入 missingInNew（保留新默认内部，非缺陷）");
     QVERIFY(!r.text.contains(QStringLiteral("int precious = 42;")));

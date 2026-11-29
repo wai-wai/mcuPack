@@ -2812,4 +2812,76 @@ void GeneratorTests::v2136RegenerateKeepsNewlibSwitches()
     QVERIFY(legacy.useNano && legacy.useNosys);
 }
 
+void GeneratorTests::v2137RegenerateBacksUpDroppedRegions()
+{
+    // v2.137 / F6-2：模板升级删掉旧保护区时，用户行必须抢救到备份文件；
+    // 第二轮再生成不得重复写入/追加（幂等），备份不冒充生成物。
+    const QString pack = f1Pack();
+    QVERIFY2(QFileInfo::exists(pack), qPrintable(QStringLiteral("夹具缺失：") + pack));
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+
+    App::GenerationRequest req;
+    req.packPath = pack;
+    req.deviceName = QStringLiteral("STM32F103ZET6");
+    req.outputDir = tmp.path();
+    req.projectName = QStringLiteral("dropbackup");
+    req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+    req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+    req.cmsisIncludeDir = cmsisInclude();
+    const App::GenerationResult gen = App::ProjectGenerator::generate(req);
+    QVERIFY2(gen.ok, qPrintable(gen.message));
+
+    // 在 CMakeLists.txt 里塞一个"旧工程有、新模板无"的保护区 + 自定义用户行
+    const QString cmPath = tmp.filePath(QStringLiteral("CMakeLists.txt"));
+    QFile cm(cmPath);
+    QVERIFY(cm.open(QIODevice::ReadOnly));
+    QString cmText = QString::fromUtf8(cm.readAll());
+    cm.close();
+    const QString anchor = QStringLiteral("# USER CODE END UserCMake");
+    QVERIFY(cmText.contains(anchor));
+    cmText.replace(anchor, anchor + QStringLiteral("\n# USER CODE BEGIN LegacyCustom\n")
+                               + QStringLiteral("add_compile_definitions(LEGACY_KEEP=1)\n")
+                               + QStringLiteral("# USER CODE END LegacyCustom\n"));
+    QVERIFY(cm.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    QCOMPARE(cm.write(cmText.toUtf8()), static_cast<qint64>(cmText.toUtf8().size()));
+    cm.close();
+
+    App::RegenerationEnvironment env;
+    env.toolchainFile = req.toolchainFile;
+    env.cmsisIncludeDir = req.cmsisIncludeDir;
+    const App::RegenerationFacts facts = App::readRegenerationFacts(tmp.path(), env);
+    QVERIFY2(facts.ok, qPrintable(facts.error));
+    const App::RegenerationPlan plan = App::planRegeneration(facts, /*computeDiff=*/false);
+    QVERIFY2(plan.ok, qPrintable(plan.error));
+
+    const QString backupRel = QStringLiteral("mcupack/dropped_CMakeLists.txt.txt");
+    bool inWrites = false;
+    for (const Infra::TextFile &w : plan.writes) {
+        if (w.relativePath == backupRel)
+            inWrites = true;
+    }
+    QVERIFY2(inWrites, "丢弃区未进入备份写入计划");
+    QString err;
+    QVERIFY2(App::applyRegeneration(tmp.path(), plan, &err), qPrintable(err));
+
+    QFile bf(tmp.filePath(backupRel));
+    QVERIFY(bf.open(QIODevice::ReadOnly));
+    const QString backup = QString::fromUtf8(bf.readAll());
+    QVERIFY(backup.contains(QStringLiteral("USER CODE BEGIN LegacyCustom")));
+    QVERIFY(backup.contains(QStringLiteral("add_compile_definitions(LEGACY_KEEP=1)")));
+    QFile outCm(cmPath);
+    QVERIFY(outCm.open(QIODevice::ReadOnly));
+    QVERIFY(!QString::fromUtf8(outCm.readAll()).contains(QStringLiteral("LegacyCustom")));
+
+    // 第二轮：旧区已随上一轮落盘消失，备份不应再写、也不应重复追加
+    const App::RegenerationFacts facts2 = App::readRegenerationFacts(tmp.path(), env);
+    const App::RegenerationPlan plan2 = App::planRegeneration(facts2, /*computeDiff=*/false);
+    for (const Infra::TextFile &w : plan2.writes)
+        QVERIFY2(w.relativePath != backupRel, "第二轮又写了备份，抢救备份不幂等");
+    QFile bf2(tmp.filePath(backupRel));
+    QVERIFY(bf2.open(QIODevice::ReadOnly));
+    QCOMPARE(QString::fromUtf8(bf2.readAll()), backup);
+}
+
 QTEST_MAIN(GeneratorTests)

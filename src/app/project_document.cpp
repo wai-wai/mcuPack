@@ -257,8 +257,11 @@ MergePreservedOutcome mergePreservedRegions(const QString &newText, const QStrin
     // 单趟重建只按新文本走，这类区不会进 restored/missingInNew，必须单独记下让
     // plan 层告警（原审核把 missingInNew 误认成此语义，实际它记的是新有旧无）。
     for (const Region &r : oldRegions) {
-        if (!newRegionNames.contains(r.name))
+        if (!newRegionNames.contains(r.name)) {
             out.droppedFromNew.append(r.name);
+            // v2.137（F6-2）：连同行内容一起带出，plan 层才能把用户代码抢救到备份文件
+            out.droppedRegions.append({r.name, oldInner.value(r.name)});
+        }
     }
 
     out.text = merged.join(QLatin1Char('\n'));

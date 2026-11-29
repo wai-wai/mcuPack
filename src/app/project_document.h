@@ -20,6 +20,7 @@
 
 #include <QString>
 #include <QStringList>
+#include <QVector>
 
 namespace McuPack::App {
 
@@ -48,6 +49,13 @@ BackfillOutcome backfillRequestFromProject(const McuProject &project,
                                            const RegenerationEnvironment &env);
 
 // ---- v2.124（M4-1）USER CODE 保护区合并 ----
+// v2.137（F6-2）：旧有新区无的区，除名字外还要带出原始用户行，供 plan 层抢救备份。
+struct DroppedRegion
+{
+    QString name;
+    QStringList lines;   // 旧文本该区内部行（不含 BEGIN/END 标记行）
+};
+
 // 生成文件里成对出现 `USER CODE BEGIN <name>` / `USER CODE END <name>` 注释行。
 // 再生成时用本函数把"旧文本里保护区之间的用户行"搬回"新文本"的对应保护区，
 // 保护区之外一律采用新文本（生成器权威）。纯字符串处理，不认识语言/编译器。
@@ -60,6 +68,7 @@ struct MergePreservedOutcome
                                   // 没有旧用户代码可回填，保留新默认内部即可，非缺陷）
     QStringList droppedFromNew;   // v2.135（F5-3）：旧文本有、新文本无的区（模板升级删了
                                   // 保护区）——这些用户行无处回填，必须告警让人检查
+    QVector<DroppedRegion> droppedRegions;  // v2.137（F6-2）：同上但附原始行，供备份抢救
     QString error;                // 畸形标记（BEGIN/END 不配对、顺序颠倒）时给人话
 };
 

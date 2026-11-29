@@ -5497,7 +5497,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/use_cases/regenerate_project.cpp" line="37" />
+            <location filename="../app/use_cases/regenerate_project.cpp" line="75" />
             <source>读不到工程元数据</source>
             <translation>Cannot read project metadata</translation>
         </message>
@@ -5505,7 +5505,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/use_cases/regenerate_project.cpp" line="85" />
+            <location filename="../app/use_cases/regenerate_project.cpp" line="123" />
             <source>%1 的保护区标记畸形，本文件跳过：%2</source>
             <translation>Malformed protected-region markers in %1; skipping this file: %2</translation>
         </message>
@@ -5513,7 +5513,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/use_cases/regenerate_project.cpp" line="130" />
+            <location filename="../app/use_cases/regenerate_project.cpp" line="179" />
             <source>再生成计划无效</source>
             <translation>Invalid regeneration plan</translation>
         </message>
@@ -5545,7 +5545,6 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/use_cases/regenerate_project.cpp" line="97" />
             <source>%1 的保护区 %2 在新模板中已不存在，原用户代码未回填，请人工检查</source>
             <translation>Protected region %2 in %1 no longer exists in the new template; custom code there was not restored. Please review manually.</translation>
         </message>
@@ -5556,6 +5555,48 @@ Review before sending (sensitive settings are redacted).</translation>
             <location filename="../app/project_document.cpp" line="173" />
             <source>工具链 nano/nosys 开关按工程 JSON 还原（本机未探测）</source>
             <translation>Toolchain nano/nosys switches restored from the project JSON (no local probe result).</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <source># McuPack 再生成抢救的用户代码（模板升级后保护区已不存在）
+</source>
+            <translation># McuPack recovered user code (protected region no longer exists in the new template)
+</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <source># 来源：%1  保护区：%2
+</source>
+            <translation># Source: %1  Region: %2
+</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/regenerate_project.cpp" line="145" />
+            <source>%1 的保护区 %2 在新模板中已不存在，原用户代码已抢救到 %3，请人工检查</source>
+            <translation>Protected region %2 in %1 no longer exists in the new template; the original user code was recovered to %3. Please review manually.</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/regenerate_project.cpp" line="50" />
+            <source># McuPack 再生成抢救的用户代码（模板升级后保护区已不存在）</source>
+            <translation># McuPack recovered user code (protected region no longer exists in the new template)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/regenerate_project.cpp" line="51" />
+            <source># 来源：%1  保护区：%2</source>
+            <translation># Source: %1  Region: %2</translation>
         </message>
     </context>
     <context>

@@ -1651,4 +1651,25 @@ v2.135 三项改动自身**无回归**（ QMutex 未被 `peripheralCatalog` 回�
 
 ### 遗留
 
-P2/F6-2（丢弃区内容备份）维持暂缓；F6-1 的本机探测优先级保持"本机探测 > 工程 JSON > 默认 true"，跨机器换工具链时以本机实际能力为准（diff 可见）。
+F6-1 的本机探测优先级保持"本机探测 > 工程 JSON > 默认 true"，跨机器换工具链时以本机实际能力为准（diff 可见）。P2/F6-2 已在下一节实施（下述"维持暂缓"由该节覆盖）。
+
+## 第 6 轮审核 P2 补做（v2.137，2026-11-29）
+
+用户"提交并推送，然后继续"——推送完成后把唯一遗留 F6-2 一并落地。
+
+### 设计决策
+
+- **接口分离**：`MergePreservedOutcome` 新增 `QVector<DroppedRegion>`（区名 + 原始用户行），保留 `droppedFromNew` 名字列表兼容既有告警/测试；merge 层只负责"带出内容"，不碰 IO。
+- **备份路径**：`mcupack/dropped_<来源相对路径 /→_>.txt`，落在已存在的 `mcupack/` 下（不新建目录层级）；该路径不在 render 清单里，再生成不会覆盖备份。
+- **追加 + 去重**：以 `# === USER CODE BEGIN <name> ===` 为去重标记，已有备份只追加新区；重复再生成不重复写，用户手工改过的备份不会被覆盖。
+- **EOL**：备份文本统一 CRLF（旧文本按 `\n` 切分留下的尾随 `\r` 先归一再写），与生成物一致。
+- **告警**：原 warning 改为带备份路径，预览直接显示抢救落点。
+
+### 验证
+
+- 门禁：ctest 27/27 + 26 模板真编译全绿，GATE_EXIT=0；i18n 1160 条 0 unfinished。
+- 新增 `v2137RegenerateBacksUpDroppedRegions`（注入旧有新区无保护区→备份内容保真→第二轮幂等）与 `mergeReportsDroppedAndNewRegions` 的内容断言。
+- 真机 CLI 闭环（`build/wiz_v2138`）：注入 `LegacyCustom` 区 → 再生成 warning 显示"已抢救到 mcupack/dropped_CMakeLists.txt.txt" → 备份含原始行与标记、CRLF=5/bareLF=0/doubleCR=0、生成物已无该区 → 第二轮 `--diff` 0 文件待写。
+- DLL 部署 SHA256 双端一致 `2efe7d28…5122`。
+
+至此第 6 轮审核 F6-1/F6-2/F6-3 全部闭环。

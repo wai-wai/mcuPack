@@ -23,6 +23,44 @@ bool isUserCodePath(const QString &rel)
         || p.startsWith(QStringLiteral("src/boot/"));
 }
 
+// v2.137（F6-2）：抢救备份落在已存在的 mcupack/ 下（不新建目录层级）；路径里的
+// / 换成 _ 与来源生成物一一对应。此路径不在 render 清单里，再生成不会覆盖它。
+QString backupRelativePath(const QString &sourceRel)
+{
+    QString flat = sourceRel;
+    flat.replace(QLatin1Char('/'), QLatin1Char('_'));
+    return QStringLiteral("mcupack/dropped_") + flat + QStringLiteral(".txt");
+}
+
+// v2.137（F6-2）：把旧有新区无的区追加进备份文本。已有备份按 BEGIN 标记去重——
+// 重复再生成不重复追加，用户手工改过的备份也不会被覆盖。返回原串 = 无需写入。
+QString buildBackupText(const QString &existing, const QString &sourceRel,
+                        const QVector<DroppedRegion> &regions)
+{
+    const QString kCrLf = QStringLiteral("\r\n");   // 与生成物统一 CRLF
+    QString text = existing;
+    for (const DroppedRegion &r : regions) {
+        const QString marker = QStringLiteral("# === USER CODE BEGIN ") + r.name
+                               + QStringLiteral(" ===");
+        if (text.contains(marker))
+            continue;
+        if (!text.isEmpty() && !text.endsWith(QLatin1Char('\n')))
+            text.append(kCrLf);
+        if (text.isEmpty())
+            text.append(Tr::tr("# McuPack 再生成抢救的用户代码（模板升级后保护区已不存在）") + kCrLf);
+        text.append(Tr::tr("# 来源：%1  保护区：%2").arg(sourceRel, r.name) + kCrLf);
+        text.append(marker + kCrLf);
+        for (QString line : r.lines) {
+            // 旧文本按 '\n' 切分，CRLF 文件会给每行留个尾随 '\r'——归一后再统一写 CRLF
+            if (line.endsWith(QLatin1Char('\r')))
+                line.chop(1);
+            text.append(line + kCrLf);
+        }
+        text.append(QStringLiteral("# === USER CODE END ") + r.name + QStringLiteral(" ===") + kCrLf);
+    }
+    return text;
+}
+
 } // namespace
 
 RegenerationFacts readRegenerationFacts(const QString &projectDir,
@@ -91,12 +129,23 @@ RegenerationPlan planRegeneration(const RegenerationFacts &facts, bool computeDi
             newText = merged.text;
             if (!merged.restored.isEmpty())
                 plan.preserved.append(file.relativePath);
-            // v2.135（F5-3）：模板升级删掉旧保护区时，用户行无处回填——显式告警，
-            // 不再静默丢弃。missingInNew 是「新有旧无」，无需告警。
-            if (!merged.droppedFromNew.isEmpty()) {
-                plan.warnings << Tr::tr("%1 的保护区 %2 在新模板中已不存在，原用户代码未回填，请人工检查")
+            // v2.135（F5-3）：模板升级删掉旧保护区——显式告警；v2.137（F6-2）：
+            // 不再只告警，把原用户行抢救到 mcupack/dropped_* 并走同一事务落盘。
+            // missingInNew 是「新有旧无」，无用户代码可丢，不告警。
+            if (!merged.droppedRegions.isEmpty()) {
+                const QString backupRel = backupRelativePath(file.relativePath);
+                QFile bf(facts.projectDir + QLatin1Char('/') + backupRel);
+                QString oldBackup;
+                if (bf.open(QIODevice::ReadOnly))
+                    oldBackup = QString::fromUtf8(bf.readAll());
+                const QString newBackup =
+                    buildBackupText(oldBackup, file.relativePath, merged.droppedRegions);
+                if (newBackup != oldBackup)
+                    plan.writes.append({backupRel, newBackup});
+                plan.warnings << Tr::tr("%1 的保护区 %2 在新模板中已不存在，原用户代码已抢救到 %3，请人工检查")
                                      .arg(file.relativePath,
-                                          merged.droppedFromNew.join(QLatin1String(", ")));
+                                          merged.droppedFromNew.join(QLatin1String(", ")),
+                                          backupRel);
             }
             if (computeDiff) {
                 ch.diffPreview = unifiedDiffText(oldText, newText,
