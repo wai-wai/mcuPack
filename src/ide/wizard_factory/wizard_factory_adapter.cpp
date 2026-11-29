@@ -173,11 +173,15 @@ Utils::Result<Core::GeneratedFiles> WizardFactoryAdapter::generateFiles(const QW
     Core::GeneratedFiles files;
     for (const App::RenderedFile &file : std::as_const(rendered.files)) {
         Core::GeneratedFile generated{Utils::FilePath::fromString(file.path)};
-        // v2.132：必须走 setBinaryContents 字节直写。setContents 存的是 QString，
-        // writeFiles 落盘时按平台把 \n 转成 \r\n（Windows），而渲染层内容本身已带
-        // \r\n —— 二次转换产出 \r\r\n，再生成时与盘上文件逐行全不同，直接喂爆
-        // diff 的 LCS 全量表（见 project_diff.cpp）。字节直写内容原样落盘。
+        // v2.132：字节直写必须 setBinaryContents + setBinary(true) 成对。QtC 的
+        // GeneratedFilePrivate::writeContents 只有 binary==true 才走 FileSaver 原样落盘；
+        // 否则走 TextFileFormat，其 CRLF 模式对 QString 做 naive 替换 \n→\r\n
+        // （qtcreator src/libs/utils/textfileformat.cpp writeFile）——渲染层已带
+        // \r\n 的文件被再转一层产出 \r\r\n，再生成时逐行全不同，曾喂出 diff 挂死。
+        // 渲染层对模板拼组文件输出 \r\n、对拷贝的 CMSIS 头输出 LF，故此前只有
+        // CMakeLists/README/ld 三个模板文件被污染、CMSIS 头反而"正常"。
         generated.setBinaryContents(file.contents.toUtf8());
+        generated.setBinary(true);
         // 不能带 CustomGeneratorAttribute：writeFiles 把它当作"自定义向导已自己写好盘"
         // 而跳过写盘，文件就真的一个都不写了。
         if (file.path == rendered.projectFile)

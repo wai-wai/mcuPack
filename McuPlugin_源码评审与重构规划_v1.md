@@ -1481,3 +1481,12 @@ R-P2「要点汇总，修复时顺路」2026-11-21 列出后未正式处置。�
 - 门禁 27/27 全绿（100% tests passed；日志末尾 reg.exe 沙箱拦截为已知环境噪声，真实判定看 ctest 计数）。
 - CLI 终验：污染工程（ld+CMakeLists 双 CR）`--regenerate --diff` **241ms 完成**（此前 120s+ 挂死）；落盘后二次 `--diff` 污染清零、幂等收敛，仅剩 `generatedAt` 时间戳固有刷新（既有行为，非本次范围）。
 - DLL 已 `-Install` 部署至 D:/Qt/qtcreator-20.0.2；QtC 侧向导落盘 EOL 的 GUI 复验待下次真机启动（字节直写代码路径已由 CLI 同口径佐证）。
+
+## v2.133 处置：真机 GUI 复验揪出 binary 标志缺失——v2.132 修复①补全（2026-11-29）
+
+- **复验发现**：v2.132 的 `setBinaryContents(toUtf8())` 落盘后仍出 \r\r\n（向导新建 wiz_v2132 实测 3 个模板文件污染）。QtC 进程加载的 DLL 哈希与构建一致，排除部署问题。
+- **源码级根因**（qtcreator v20.0.2 实读）：`GeneratedFilePrivate::writeContents()` 只有 `binary==true` 才走 `FileSaver` 字节直写；`setBinaryContents` **只存字节不设标志**（默认 false），仍走 `TextFileFormat::writeFile`——其 CRLF 模式对 QString 做 naive 替换 `\n→"\r\n"`（textfileformat.cpp 实锤），已有 \r\n 被再转一层。
+- **"只有 3 个文件污染"之谜**：渲染层对模板拼组文件（CMakeLists/README/ld）输出 \r\n、对拷贝的 CMSIS 头输出 LF——LF 文件被转成干净 CRLF 反而"正常"，CRLF 文件变 \r\r\n。这也解释了 v2.129 污染面。
+- **修复**：`setBinaryContents + setBinary(true)` 成对调用，注释引用 QtC 源码机制。
+- **真机 GUI 复验（修复版 DLL）**：向导新建 wiz_v2132 → 落盘 22 文本文件 **0 双重 CR**（11 CRLF + 11 LF 与渲染产物逐字节一致）；Tools→MCU Pack→Regenerate Project **预览秒开**（v2.129 同场景 90s+ 冻结），[Unchanged] 含 ld 文件=落盘与再生成幂等；CMakePresets 仅剩绝对路径/时间戳类固有 diff。修复①②真机双双闭环。
+- 门禁复验通过（27/27），DLL 已重新部署（SHA256 一致）。
