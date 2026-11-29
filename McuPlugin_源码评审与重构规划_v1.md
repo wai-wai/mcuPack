@@ -1457,3 +1457,27 @@ R-P2「要点汇总，修复时顺路」2026-11-21 列出后未正式处置。�
 | test_layering C1 正则盲区 / build.ps1 防呆 / %TEMP% / i18n_update.py 路径硬编码 | 降级为工具链微瑕，不影响产物正确性；登记为已知边界（i18n_update.py 硬编码路径在本机有效，换机时随 M11b 环境参数化口径调整） |
 
 **裁定**：R-P2 正式关闭。R 清单（R1-R14）+ R-P2 全部处置完毕，评审发现的缺陷台账清零；余量仅真机项 #24/#25/#27（按用户指示跳过）。
+
+## v2.132 处置：真机验证缺陷双修——向导 EOL 直写 + diff 挂死根因（2026-11-29）
+
+真机验证（QtC 20.0.2）抓到两个严重缺陷，本轮全部修复：
+
+### 缺陷①：向导落盘 \r\r\n（治本）
+
+- **根因**：`wizard_factory_adapter.cpp` 用 `setContents(QString)` 交清单，QtC `writeFiles` 在 Windows 按 `\n`→`\r\n` 转换落盘，而渲染层内容已带 `\r\n` → 双重 CR 污染所有生成文件。
+- **修复**：改 `setBinaryContents(file.contents.toUtf8())` 字节直写，内容原样落盘（与 CLI 路径 `file_writer.cpp` 同口径）。
+
+### 缺陷②：再生成 --diff 挂死（真根因与初判不同！）
+
+- **表象**：Regenerate Project UI 冻结 90s+，工作集 9GB；CLI `--diff` 挂 180s。
+- **排查弯路**：初判为 LCS 全量 DP 表内存爆炸。但探针实测显示全部文件的 LCS 均**瞬间完成**，卡点在 LCS 之后、无探针覆盖的 hunk 聚合循环；CPU 满转 + 工作集持续增长 = 无限 append。
+- **真根因**：v2.125 起潜伏的 hunk 聚合**差一错误**——`c = probe - equalRun` 应为 `probe - equalRun + 1`。当 edit script 呈「变更段 + 恰好 >2×context 的等于段 + 尾部内容」（如 mcu_project.json 单行变更：33 行同文 + 改 1 行 + 46 行同文），回退起点精确落回变更行 → c 永不前进 → hunks 无限 append → GB 级内存爆炸。
+- **修复**：`project_diff.cpp` 回退起点改 `probe - equalRun + 1`，附触发机理注释。
+- **顺手加固**（保留）：① diffLines 先修剪公共前缀/后缀（再生成场景核心区趋近零）；② 核心区 n×m > 2e6 格护栏退化为整段删除+添加——LCS 内存从此有 8MB 上界，巨型文件也不再失控。初判的"滚动 DP"未采纳：滚动无法回溯出 edit script（需 Hirschberg），护栏+修剪已覆盖其全部收益，更简单。
+- **回归测试**：`unifiedDiffTwoChangesSeparatedByContext`——复刻 mcu_project.json 触发形态（33 同文+改 1+46 同文）与「两变更隔 9 行同文」双 hunk 形态。注记：hunk 头 `@@ … @@` 首尾各含一次 "@@"，计数断言按 2/头。
+
+### 验证
+
+- 门禁 27/27 全绿（100% tests passed；日志末尾 reg.exe 沙箱拦截为已知环境噪声，真实判定看 ctest 计数）。
+- CLI 终验：污染工程（ld+CMakeLists 双 CR）`--regenerate --diff` **241ms 完成**（此前 120s+ 挂死）；落盘后二次 `--diff` 污染清零、幂等收敛，仅剩 `generatedAt` 时间戳固有刷新（既有行为，非本次范围）。
+- DLL 已 `-Install` 部署至 D:/Qt/qtcreator-20.0.2；QtC 侧向导落盘 EOL 的 GUI 复验待下次真机启动（字节直写代码路径已由 CLI 同口径佐证）。

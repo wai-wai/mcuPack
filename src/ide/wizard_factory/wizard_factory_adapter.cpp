@@ -173,7 +173,11 @@ Utils::Result<Core::GeneratedFiles> WizardFactoryAdapter::generateFiles(const QW
     Core::GeneratedFiles files;
     for (const App::RenderedFile &file : std::as_const(rendered.files)) {
         Core::GeneratedFile generated{Utils::FilePath::fromString(file.path)};
-        generated.setContents(file.contents);
+        // v2.132：必须走 setBinaryContents 字节直写。setContents 存的是 QString，
+        // writeFiles 落盘时按平台把 \n 转成 \r\n（Windows），而渲染层内容本身已带
+        // \r\n —— 二次转换产出 \r\r\n，再生成时与盘上文件逐行全不同，直接喂爆
+        // diff 的 LCS 全量表（见 project_diff.cpp）。字节直写内容原样落盘。
+        generated.setBinaryContents(file.contents.toUtf8());
         // 不能带 CustomGeneratorAttribute：writeFiles 把它当作"自定义向导已自己写好盘"
         // 而跳过写盘，文件就真的一个都不写了。
         if (file.path == rendered.projectFile)

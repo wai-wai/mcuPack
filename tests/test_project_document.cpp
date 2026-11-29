@@ -25,6 +25,7 @@ private slots:
     void markerLinesShareLiteral();
     void unifiedDiffShowsHunkAndSigns();
     void unifiedDiffIdenticalReturnsEmpty();
+    void unifiedDiffTwoChangesSeparatedByContext();   // v2.132：hunk 聚合差一死循环回归
 };
 
 void TestProjectDocument::mergeRestoresUserLinesBetweenMarkers()
@@ -156,6 +157,45 @@ void TestProjectDocument::unifiedDiffShowsHunkAndSigns()
 void TestProjectDocument::unifiedDiffIdenticalReturnsEmpty()
 {
     QVERIFY(unifiedDiffText(QStringLiteral("same\n"), QStringLiteral("same\n")).isEmpty());
+}
+
+// v2.132 回归：「变更段 + 恰好 >2*context 的等于段 + 尾部内容」曾把 hunk 聚合的
+// 回退起点算到变更行上（probe-equalRun 差一），c 永不前进、hunks 无限 append，
+// 真机再生成 mcu_project.json 单行变更即工作集 9GB 挂死。此用例若回退即超时/爆内存。
+void TestProjectDocument::unifiedDiffTwoChangesSeparatedByContext()
+{
+    // 33 行同文 → 改 1 行 → 46 行同文（复刻 mcu_project.json 的触发形态）
+    QString oldText, newText;
+    for (int i = 0; i < 33; ++i) {
+        oldText += QStringLiteral("common%1\n").arg(i);
+        newText += QStringLiteral("common%1\n").arg(i);
+    }
+    oldText += QStringLiteral("packPath: old\n");
+    newText += QStringLiteral("packPath: new\n");
+    for (int i = 0; i < 46; ++i) {
+        oldText += QStringLiteral("tail%1\n").arg(i);
+        newText += QStringLiteral("tail%1\n").arg(i);
+    }
+    const QString diff = unifiedDiffText(oldText, newText);
+    QVERIFY(!diff.isEmpty());
+    // 恰一个 hunk 头（"@@ … @@" 首尾各含一次 "@@" → 计 2），且只动那一行
+    QCOMPARE(diff.count(QStringLiteral("@@")), 2);
+    QVERIFY(diff.contains(QStringLiteral("-packPath: old")));
+    QVERIFY(diff.contains(QStringLiteral("+packPath: new")));
+
+    // 两处变更被 7 行等于段隔开（> 2*3 上下文）：应切成两个独立 hunk，不崩不挂
+    QString o2 = QStringLiteral("a\nx\n");
+    QString n2 = QStringLiteral("A\nx\n");
+    for (int i = 0; i < 7; ++i) { o2 += QStringLiteral("m%1\n").arg(i); n2 += QStringLiteral("m%1\n").arg(i); }
+    o2 += QStringLiteral("y\nb\n");
+    n2 += QStringLiteral("y\nB\n");
+    const QString diff2 = unifiedDiffText(o2, n2, QStringLiteral("o"), QStringLiteral("n"), 1);
+    // 两处变更相距 9 行同文（> 2*1 上下文）→ 两个独立 hunk（2 头 × 2 = 4 次 "@@"）
+    QCOMPARE(diff2.count(QStringLiteral("@@")), 4);
+    QVERIFY(diff2.contains(QStringLiteral("-a")));
+    QVERIFY(diff2.contains(QStringLiteral("+A")));
+    QVERIFY(diff2.contains(QStringLiteral("-b")));
+    QVERIFY(diff2.contains(QStringLiteral("+B")));
 }
 
 QTEST_MAIN(TestProjectDocument)

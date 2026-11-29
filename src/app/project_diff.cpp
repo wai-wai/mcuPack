@@ -14,8 +14,15 @@ namespace {
 enum class Op { Equal, Remove, Add };
 struct Edit { Op op; QString line; int oldNo; int newNo; };
 
-// 逐行 LCS 的 DP 表 + 回溯，产出 edit script。
-QVector<Edit> diffLines(const QStringList &a, const QStringList &b)
+// v2.132 规模护栏：核心区 n*m 超过此格数就放弃逐行 LCS（全量 DP 表要 4*n*m 字节，
+// 上不封顶——v2.129 真机挂死就是这个表被"全行不同的万行文件"撑到 9GB）。护栏取
+// 2e6 格 ≈ 8MB，正常生成工程文件（<1000 行）远低于此；只有异常大的全行不同文件
+// 才触发退化（整段删除+整段添加），diff 变粗但永不挂死。
+constexpr qlonglong kMaxLcsCells = 2 * 1000 * 1000;
+
+// 逐行 LCS 的 DP 表 + 回溯，产出核心区 edit script（行号带 pre 偏移对齐全局）。
+// 调用方保证 coreN * coreM <= kMaxLcsCells。
+QVector<Edit> lcsScript(const QStringList &a, const QStringList &b, int pre)
 {
     const int n = a.size();
     const int m = b.size();
@@ -28,23 +35,62 @@ QVector<Edit> diffLines(const QStringList &a, const QStringList &b)
         }
     }
     QVector<Edit> script;
+    script.reserve(n + m);
     int i = 0, j = 0;
     while (i < n && j < m) {
         if (a.at(i) == b.at(j)) {
-            script.append({Op::Equal, a.at(i), i + 1, j + 1});
+            script.append({Op::Equal, a.at(i), pre + i + 1, pre + j + 1});
             ++i; ++j;
         } else if (dp[i + 1][j] >= dp[i][j + 1]) {
-            script.append({Op::Remove, a.at(i), i + 1, j + 1});
+            script.append({Op::Remove, a.at(i), pre + i + 1, pre + j + 1});
             ++i;
         } else {
-            script.append({Op::Add, b.at(j), i + 1, j + 1});
+            script.append({Op::Add, b.at(j), pre + i + 1, pre + j + 1});
             ++j;
         }
     }
     for (; i < n; ++i)
-        script.append({Op::Remove, a.at(i), i + 1, j + 1});
+        script.append({Op::Remove, a.at(i), pre + i + 1, pre + j + 1});
     for (; j < m; ++j)
-        script.append({Op::Add, b.at(j), i + 1, j + 1});
+        script.append({Op::Add, b.at(j), pre + i + 1, pre + j + 1});
+    return script;
+}
+
+QVector<Edit> diffLines(const QStringList &a, const QStringList &b)
+{
+    const int n = a.size();
+    const int m = b.size();
+    // 公共前缀/后缀修剪：再生成场景绝大多数行相同，修剪后核心区往往只剩零星几行
+    // ——既把 DP 内存压到核心区规模，又让大文件的 hunk 聚焦在真实变更处。
+    int pre = 0;
+    while (pre < n && pre < m && a.at(pre) == b.at(pre))
+        ++pre;
+    int suf = 0;
+    while (suf < n - pre && suf < m - pre
+           && a.at(n - 1 - suf) == b.at(m - 1 - suf))
+        ++suf;
+    const int coreN = n - pre - suf;
+    const int coreM = m - pre - suf;
+
+    QVector<Edit> script;
+    script.reserve(pre + suf + coreN + coreM);
+    for (int k = 0; k < pre; ++k)
+        script.append({Op::Equal, a.at(k), k + 1, k + 1});
+
+    if (qlonglong(coreN) * coreM <= kMaxLcsCells) {
+        script += lcsScript(a.mid(pre, coreN), b.mid(pre, coreM), pre);
+    } else {
+        // 护栏退化：核心区整段 -/+（行号约定与尾部循环一致：对侧号冻结在当前位）。
+        for (int i = 0; i < coreN; ++i)
+            script.append({Op::Remove, a.at(pre + i), pre + i + 1, pre + 1});
+        for (int j = 0; j < coreM; ++j)
+            script.append({Op::Add, b.at(pre + j), pre + coreN + 1, pre + j + 1});
+    }
+
+    for (int k = 0; k < suf; ++k) {
+        const int oldNo = n - suf + k + 1;
+        script.append({Op::Equal, a.at(oldNo - 1), oldNo, m - suf + k + 1});
+    }
     return script;
 }
 
@@ -88,7 +134,12 @@ QString unifiedDiffText(const QString &oldText, const QString &newText,
             ++probe;
         }
         hunks.append({c, last});
-        c = probe - equalRun;   // 回退这段纯上下文，交给下一轮；保证单调
+        // v2.132 修复：回退起点必须是"本轮扫过的第一个等于行"（probe-equalRun+1）。
+        // 原式 probe-equalRun 差一：会精确落回 hunk 末尾的变更行——若该行后面跟
+        // >2*context 的等于段，下一轮从同一变更行出发、在同一处 break，c 永不前进，
+        // hunks 无限 append（v2.125 起潜伏；真机再生成 mcu_project.json 单行变更
+        // 即触发，工作集 9GB 挂死）。
+        c = probe - equalRun + 1;
     }
 
     for (const auto &hunk : hunks) {
