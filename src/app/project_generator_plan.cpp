@@ -214,12 +214,19 @@ void probeToolchainCaps(RenderCtx &c)
     c.tcReport = &req.toolchainReport;
     const Infra::ToolchainReport &tcReport = *c.tcReport;
     const bool tcProbed = req.toolchainProbed;
-    c.useNano = tcProbed
-                             ? tcReport.capabilities.contains(QStringLiteral("nanoSpecs"))
-                             : true;
-    c.useNosys = tcProbed
-                              ? tcReport.capabilities.contains(QStringLiteral("nosysSpecs"))
-                              : true;
+    if (req.useNanoNosysFromProject) {
+        // v2.136（F6-1）：工程 JSON 是权威——首次生成探测出的开关必须原样还原。
+        // 不能用 capabilities 反推：未探测工程 useNano=true 但 capabilities=[]。
+        c.useNano = req.projectUseNano;
+        c.useNosys = req.projectUseNosys;
+    } else {
+        c.useNano = tcProbed
+                                 ? tcReport.capabilities.contains(QStringLiteral("nanoSpecs"))
+                                 : true;
+        c.useNosys = tcProbed
+                                  ? tcReport.capabilities.contains(QStringLiteral("nosysSpecs"))
+                                  : true;
+    }
     if (tcProbed) {
         if (!useNano)
             res.warnings << Tr::tr("工具链没有 nano.specs：preset 里 MCU_USE_NANO=OFF（退回全量 newlib）");

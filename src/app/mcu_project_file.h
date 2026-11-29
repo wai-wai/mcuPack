@@ -96,6 +96,16 @@ struct McuProject
     QStringList extraLinkFlags;        // 顶层 extraLinkFlags（M64-⑥ 写入）
     QString warnLevel;                 // toolchain.warnLevel（M64-③，缺键用默认 all）
 
+    // v2.136（F6-1）：首次生成探测出的 newlib 开关与留档。写端 project_generator_plan
+    // 落 tool.useNano/useNosys/version/capabilities；再生成据此原样还原，避免"未探测
+    // 默认 true"覆盖掉「工具链缺 nano.specs」的既有配置（连 release-size preset 都会漂移）。
+    // 缺 useNano/useNosys 键 → hasNanoNosysInJson=false，老工程保持历史行为。
+    bool useNano = true;
+    bool useNosys = true;
+    bool hasNanoNosysInJson = false;
+    QString toolchainVersion;
+    QStringList toolchainCapabilities;
+
     McuProjectDebug debug;
 
     bool valid = false;

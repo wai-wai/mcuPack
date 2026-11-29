@@ -2723,4 +2723,93 @@ void GeneratorTests::v2135PeripheralForConcurrentValueSemantics()
     QCOMPARE(mismatches.load(), 0);
 }
 
+void GeneratorTests::v2136RegenerateKeepsNewlibSwitches()
+{
+    // v2.136 / F6-1：首次探测发现工具链缺 nano.specs（useNano=false）的工程，
+    // 再生成必须保持 OFF、release-size preset 变体不出现；version/capabilities
+    // 也要原样保真，否则 JSON 被抹空、preset 变体漂移（第 6 轮审核发现）。
+    const QString pack = f1Pack();
+    QVERIFY2(QFileInfo::exists(pack), qPrintable(QStringLiteral("夹具缺失：") + pack));
+    QTemporaryDir first;
+    QTemporaryDir second;
+    QVERIFY(first.isValid() && second.isValid());
+
+    App::GenerationRequest req;
+    req.packPath = pack;
+    req.deviceName = QStringLiteral("STM32F103ZET6");
+    req.outputDir = first.path();
+    req.projectName = QStringLiteral("nonano");
+    req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+    req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+    req.cmsisIncludeDir = cmsisInclude();
+    req.toolchainProbed = true;                                    // 模拟探测过
+    req.toolchainReport.compilerVersion = QStringLiteral("12.3.1-no-nano");
+    req.toolchainReport.capabilities = {QStringLiteral("nosysSpecs")};  // 没有 nanoSpecs
+
+    const App::GenerationResult gen1 = App::ProjectGenerator::generate(req);
+    QVERIFY2(gen1.ok, qPrintable(gen1.message));
+
+    const auto readBytes = [](const QString &path) -> QByteArray {
+        QFile f(path);
+        return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+    };
+    const QByteArray preset1 = readBytes(first.filePath(QStringLiteral("CMakePresets.json")));
+    QVERIFY2(!preset1.isEmpty(), "读不到首次生成的 CMakePresets.json");
+    QVERIFY(preset1.contains("\"MCU_USE_NANO\": \"OFF\""));
+    QVERIFY(!preset1.contains("\"name\": \"release-size\""));   // F6-1 后果之一
+
+    const App::McuProject project =
+        App::McuProject::read(first.filePath(QStringLiteral("mcupack/mcu_project.json")));
+    QVERIFY2(project.valid, qPrintable(project.error));
+    QVERIFY(project.hasNanoNosysInJson);
+    QVERIFY(!project.useNano);
+    QVERIFY(project.useNosys);
+    QCOMPARE(project.toolchainVersion, QStringLiteral("12.3.1-no-nano"));
+    QCOMPARE(project.toolchainCapabilities, QStringList{QStringLiteral("nosysSpecs")});
+
+    // IDE/CLI 再生成的真实路径：env 未探测，只能靠 JSON 留档还原
+    App::RegenerationEnvironment env;
+    env.toolchainFile = req.toolchainFile;
+    env.cmsisIncludeDir = req.cmsisIncludeDir;
+    const App::BackfillOutcome back = App::backfillRequestFromProject(project, env);
+    QVERIFY2(back.ok, qPrintable(back.error));
+    QVERIFY(back.request.useNanoNosysFromProject);
+    QVERIFY(!back.request.projectUseNano);
+    QCOMPARE(back.request.toolchainReport.compilerVersion, project.toolchainVersion);
+    QCOMPARE(back.request.toolchainReport.capabilities, project.toolchainCapabilities);
+
+    App::GenerationRequest req2 = back.request;
+    req2.outputDir = second.path();
+    const App::GenerationResult gen2 = App::ProjectGenerator::generate(req2);
+    QVERIFY2(gen2.ok, qPrintable(gen2.message));
+    const QByteArray preset2 = readBytes(second.filePath(QStringLiteral("CMakePresets.json")));
+    QCOMPARE(preset2, preset1);   // 逐字节：OFF 与无 release-size 变体都保持
+
+    // JSON 除 generatedAt 外逐字节一致（version/capabilities 未被抹空）
+    const auto stripTimestamp = [](QByteArray &bytes) {
+        QByteArrayList kept;
+        for (const QByteArray &line : bytes.split('\n')) {
+            if (!line.contains("generatedAt"))
+                kept.append(line);
+        }
+        bytes = kept.join('\n');
+    };
+    QByteArray json1 = readBytes(first.filePath(QStringLiteral("mcupack/mcu_project.json")));
+    QByteArray json2 = readBytes(second.filePath(QStringLiteral("mcupack/mcu_project.json")));
+    stripTimestamp(json1);
+    stripTimestamp(json2);
+    QCOMPARE(json2, json1);
+
+    // 老工程（缺 useNano/useNosys 键）不误判为 OFF：回退历史默认 true
+    QByteArrayList legacyLines;
+    for (const QByteArray &line : json1.split('\n')) {
+        if (!line.contains("useNano") && !line.contains("useNosys"))
+            legacyLines.append(line);
+    }
+    const App::McuProject legacy = App::McuProject::parse(legacyLines.join('\n'));
+    QVERIFY2(legacy.valid, qPrintable(legacy.error));
+    QVERIFY(!legacy.hasNanoNosysInJson);
+    QVERIFY(legacy.useNano && legacy.useNosys);
+}
+
 QTEST_MAIN(GeneratorTests)

@@ -352,7 +352,8 @@ if ($Test) {
                 $GenArgs = @($tpl.pack, '--device', $tpl.dev, '--out', $XcOut,
                     '--hse', '8000000', '--led', $(if ($tpl.led) { $tpl.led } else { 'E5' }), '--led-active-low',
                     '--template', $tplId, '--gcc', $GccDir,
-                    '--toolchain', (Join-Path $SrcDir 'cmake\arm-none-eabi.cmake'), '--force')
+                    '--toolchain', (Join-Path $SrcDir 'cmake\arm-none-eabi.cmake'),
+                    '--cmsis', (Join-Path $SrcDir 'tools\sdk\cmsis\Include'), '--force')
                 if ($tpl.cube) { $GenArgs += @('--cube', $tpl.cube) }
                 if ($tpl.peri) { $GenArgs += @('--peripherals', $tpl.peri) }
                 if ($tpl.defs) { foreach ($d in $tpl.defs) { $GenArgs += @('--define', $d) } }

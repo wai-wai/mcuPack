@@ -191,6 +191,20 @@ McuProject McuProject::parse(const QByteArray &json)
     // v2.124（M4-1）：M64-③ 警告等级回读。缺键（老工程）→ all，与生成端默认一致。
     p.warnLevel = tool.value(QStringLiteral("warnLevel")).toString(QStringLiteral("all"));
 
+    // v2.136（F6-1）：newlib 开关与留档回读。两个 bool 必须同时显式存在才算
+    // "工程事实"；缺一个按老工程处理（回退默认 true，行为逐字节不变）。
+    const QJsonValue nanoV = tool.value(QStringLiteral("useNano"));
+    const QJsonValue nosysV = tool.value(QStringLiteral("useNosys"));
+    p.hasNanoNosysInJson = nanoV.isBool() && nosysV.isBool();
+    if (p.hasNanoNosysInJson) {
+        p.useNano = nanoV.toBool();
+        p.useNosys = nosysV.toBool();
+    }
+    // version/capabilities 是写端的留档字段，回读保真——再生成若不填会让
+    // JSON 里这两项被抹成空串/空数组（同一类配置漂移）。
+    p.toolchainVersion = tool.value(QStringLiteral("version")).toString();
+    p.toolchainCapabilities = readStringListField(tool, QStringLiteral("capabilities"));
+
     // v2.70 评审 A19：四个数值字段统一走带范围校验的读取。任何一个非法值都当场
     // 报人话（含字段全名与允许区间），不再静默变 0 让 HardFault 发生在几步之外。
     const auto readField = [&p](const QJsonObject &obj, const U32FieldSpec &spec,

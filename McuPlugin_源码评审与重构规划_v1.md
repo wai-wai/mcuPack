@@ -1623,3 +1623,32 @@ v2.135 三项改动自身**无回归**（ QMutex 未被 `peripheralCatalog` 回�
 2. **P1**：F6-3 门禁脚本补 `--cmsis`，重跑 26 个模板真编译门（脚本改动，不动插件逻辑）。
 3. **P2**：F6-2 丢弃保护区内容备份（设计取舍，可暂缓）。
 4. **验证口径**：F6-1 改后门禁 ctest 27 + 真机缺 nano 场景比对；F6-3 改后确认交叉编译段全绿、GATE_EXIT=0。
+
+## 第 6 轮审核实施（v2.136，2026-11-29）
+
+用户授权按 P0→P1 实施 F6-1 与 F6-3（P2/F6-2 属模板演进固有取舍，本轮不动）。
+
+### P0 / F6-1：toolchain 探测结果再生成漂移
+
+**方案调整（相对本节上方原始建议）**：原建议"由 JSON 的 capabilities 重建 toolchainReport 并置 toolchainProbed=true"。实施前复核发现该方案会误判——未探测工程（首次 `toolchainProbed=false`）写出的是 `useNano=true` 但 `capabilities=[]`，反推会把再生成的开关翻成 OFF。故改为**显式字段权威**：
+
+- `McuProject` 新增 `useNano/useNosys/hasNanoNosysInJson/toolchainVersion/toolchainCapabilities`；`McuProject::parse` 读回 `toolchain` 段。两个 bool 必须同时显式存在才算工程事实，缺键的老工程保持历史默认 true。
+- `GenerationRequest` 新增 `useNanoNosysFromProject/projectUseNano/projectUseNosys`；向导/CLI 首次生成不填（默认 false，行为不变）。
+- `backfillRequestFromProject`：本机未探测时，用 JSON 的 `useNano/useNosys` 置显式还原开关，并把 `version/capabilities` 原样填回 `toolchainReport`（避免再生成把这两项抹成空串/空数组）；本机已探测时仍以本机为准。
+- `probeToolchainCaps` 优先采用显式还原值，不再从 capabilities 反推。
+- i18n 新增 1 条说明性 warning（1155 条 0 unfinished）。
+
+### P1 / F6-3：交叉编译门恢复
+
+`build.ps1` GenArgs 补 `'--cmsis', (Join-Path $SrcDir 'tools\sdk\cmsis\Include')`；未改插件逻辑、未设环境变量。
+
+### 验证
+
+- **门禁**：编译 + ctest **27/27 全绿**；新增 `v2136RegenerateKeepsNewlibSwitches` 在既有 exe 内（不增 ctest 注册数），断言 `useNano=false` 工程再生成后 CMakePresets 逐字节一致、JSON 除 generatedAt 外逐字节一致、老工程缺键不误判。
+- **真交叉编译**：**26/26 模板全部真编译 OK**，GATE_EXIT=0（此前长期失败的门恢复）。
+- **真机 CLI 闭环**（工程副本 `build/wiz_v2136`）：把 JSON 的 `useNano` 改为 false 模拟缺 nano 工具链的既有工程 → `--diff` 预览显示 `MCU_USE_NANO: ON→OFF` 且 release-size preset 块被移除 → 落盘后 `MCU_USE_NANO=OFF` ×2、release-size 不存在、CMAKE_MAKE_PROGRAM 保留、doubleCR=0 → 第二轮 `--diff` 为 **0 个文件待写**（完全幂等）。
+- DLL 已部署，SHA256 双端一致 `5c7caaa8…0738`。
+
+### 遗留
+
+P2/F6-2（丢弃区内容备份）维持暂缓；F6-1 的本机探测优先级保持"本机探测 > 工程 JSON > 默认 true"，跨机器换工具链时以本机实际能力为准（diff 可见）。

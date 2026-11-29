@@ -3315,7 +3315,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/mcu_project_file.cpp" line="291" />
+            <location filename="../app/mcu_project_file.cpp" line="305" />
             <source>写不开 %1</source>
             <translation>Cannot open %1 for writing</translation>
         </message>
@@ -3323,7 +3323,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/mcu_project_file.cpp" line="298" />
+            <location filename="../app/mcu_project_file.cpp" line="312" />
             <source>提交 %1 失败</source>
             <translation>Failed to commit %1</translation>
         </message>
@@ -3557,7 +3557,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/project_generator_plan.cpp" line="225" />
+            <location filename="../app/project_generator_plan.cpp" line="232" />
             <source>工具链没有 nano.specs：preset 里 MCU_USE_NANO=OFF（退回全量 newlib）</source>
             <translation>Toolchain has no nano.specs: MCU_USE_NANO=OFF in the preset (falls back to full newlib)</translation>
         </message>
@@ -3565,7 +3565,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/project_generator_plan.cpp" line="227" />
+            <location filename="../app/project_generator_plan.cpp" line="234" />
             <source>工具链没有 nosys.specs：preset 里 MCU_USE_NOSYS=OFF（靠模板自带 syscalls.c）</source>
             <translation>Toolchain has no nosys.specs: MCU_USE_NOSYS=OFF in the preset (relies on the template's syscalls.c)</translation>
         </message>
@@ -3573,7 +3573,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/project_generator_plan.cpp" line="229" />
+            <location filename="../app/project_generator_plan.cpp" line="236" />
             <source>工具链缺程序：%1</source>
             <translation>Toolchain is missing programs: %1</translation>
         </message>
@@ -3581,7 +3581,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/project_generator_plan.cpp" line="286" />
+            <location filename="../app/project_generator_plan.cpp" line="293" />
             <source>用户宏 %1 含非法字符，已忽略（只允许 NAME 或 NAME=VALUE）</source>
             <translation>User define %1 contains illegal characters and was ignored (only NAME or NAME=VALUE allowed)</translation>
         </message>
@@ -3589,7 +3589,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/project_generator_plan.cpp" line="297" />
+            <location filename="../app/project_generator_plan.cpp" line="304" />
             <source>用户宏 %1 与器件/模板宏重复，已合并为一</source>
             <translation>User define %1 duplicates a device/template define; merged into one</translation>
         </message>
@@ -3597,7 +3597,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/project_generator_plan.cpp" line="309" />
+            <location filename="../app/project_generator_plan.cpp" line="316" />
             <source>警告等级 %1 认不出（可用 none/normal/all/werror），已回落 all</source>
             <translation>Warning level %1 unrecognized (available: none/normal/all/werror); fell back to all</translation>
         </message>
@@ -5433,7 +5433,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/mcu_project_file.cpp" line="296" />
+            <location filename="../app/mcu_project_file.cpp" line="310" />
             <source>写入 %1 失败：%2</source>
             <translation>Failed to write %1: %2</translation>
         </message>
@@ -5481,7 +5481,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/project_document.cpp" line="167" />
+            <location filename="../app/project_document.cpp" line="180" />
             <source>工程 JSON 不含工具链文件，已用调用方提供的空路径</source>
             <translation>Project JSON has no toolchain file; using the empty path provided by the caller</translation>
         </message>
@@ -5489,7 +5489,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/project_document.cpp" line="170" />
+            <location filename="../app/project_document.cpp" line="183" />
             <source>probeKind 属运行配置、不参与生成，保持工程现状</source>
             <translation>probeKind belongs to the run configuration and is not generated; keeping the project as-is</translation>
         </message>
@@ -5548,6 +5548,14 @@ Review before sending (sensitive settings are redacted).</translation>
             <location filename="../app/use_cases/regenerate_project.cpp" line="97" />
             <source>%1 的保护区 %2 在新模板中已不存在，原用户代码未回填，请人工检查</source>
             <translation>Protected region %2 in %1 no longer exists in the new template; custom code there was not restored. Please review manually.</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/project_document.cpp" line="173" />
+            <source>工具链 nano/nosys 开关按工程 JSON 还原（本机未探测）</source>
+            <translation>Toolchain nano/nosys switches restored from the project JSON (no local probe result).</translation>
         </message>
     </context>
     <context>

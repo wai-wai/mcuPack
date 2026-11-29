@@ -160,6 +160,19 @@ BackfillOutcome backfillRequestFromProject(const McuProject &project,
     req.ninjaPath = env.ninjaPath;
     req.toolchainReport = env.toolchainReport;
     req.toolchainProbed = env.toolchainProbed;
+    if (!env.toolchainProbed) {
+        // v2.136（F6-1）：本机没有探测结果时，JSON 的 toolchain 留档就是事实来源。
+        // version/capabilities 原样填回，避免再生成把这两项抹成空串/空数组；
+        // 两个开关用显式值还原（不反推 capabilities，理由见 GenerationRequest 注释）。
+        req.toolchainReport.compilerVersion = project.toolchainVersion;
+        req.toolchainReport.capabilities = project.toolchainCapabilities;
+        if (project.hasNanoNosysInJson) {
+            req.useNanoNosysFromProject = true;
+            req.projectUseNano = project.useNano;
+            req.projectUseNosys = project.useNosys;
+            out.warnings << Tr::tr("工具链 nano/nosys 开关按工程 JSON 还原（本机未探测）");
+        }
+    }
     // outputDir 是"再生成写到哪"，由调用方另设（不属于工程事实）；force 保持
     // 默认 false —— 再生成走新的合并路径，绝不使用全量覆盖语义。
 

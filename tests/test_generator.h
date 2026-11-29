@@ -74,4 +74,5 @@ private slots:
     void mcuProjectRejectsInvalidNumericFields();
     void v2135PeripheralForConcurrentValueSemantics();   // v2.135 / F5-1：worker 与主线程并发查目录
     void v2135RegenerateKeepsNinjaPath();   // v2.135 / F5-2：再生成保真 CMAKE_MAKE_PROGRAM
+    void v2136RegenerateKeepsNewlibSwitches();  // v2.136 / F6-1：再生成保持 useNano=OFF、保真 version/capabilities
 };

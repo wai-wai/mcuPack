@@ -34,6 +34,14 @@ struct GenerationRequest
     // 生成器本身不再起进程——toolchainProbed=false 时保持历史默认（nano/nosys 都开）。
     Infra::ToolchainReport toolchainReport;
     bool toolchainProbed = false;
+    // v2.136（F6-1）：再生成时由工程 JSON 的 tool.useNano/useNosys 显式还原。
+    // 默认 false = 走既有探测/未探测默认逻辑（向导与 CLI 首次生成不用改）。
+    // true 时直接使用下面两项，不再从 capabilities 反推——未探测工程会写出
+    // useNano=true 但 capabilities=[] 的组合，反推会误把开关翻成 OFF，且
+    // release-size preset 变体随之消失。
+    bool useNanoNosysFromProject = false;
+    bool projectUseNano = true;
+    bool projectUseNosys = true;
     QString toolchainFile; // 仓库的 cmake/arm-none-eabi.cmake（会拷进工程）
     QString cmsisIncludeDir; // tools/sdk/cmsis/Include
     QString cubeDir;       // tools/sdk/cube（LL/HAL 模板的 STM32Cube 资产根，空 = 缺失）
