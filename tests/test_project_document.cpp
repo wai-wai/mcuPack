@@ -25,7 +25,8 @@ private slots:
     void markerLinesShareLiteral();
     void unifiedDiffShowsHunkAndSigns();
     void unifiedDiffIdenticalReturnsEmpty();
-    void unifiedDiffTwoChangesSeparatedByContext();   // v2.132：hunk 聚合差一死循环回归
+    void unifiedDiffTwoChangesSeparatedByContext();
+    void unifiedDiffTallCoreDegradesGracefully();   // v2.134：维度护栏——细高核心退化不挂   // v2.132：hunk 聚合差一死循环回归
 };
 
 void TestProjectDocument::mergeRestoresUserLinesBetweenMarkers()
@@ -196,6 +197,34 @@ void TestProjectDocument::unifiedDiffTwoChangesSeparatedByContext()
     QVERIFY(diff2.contains(QStringLiteral("+A")));
     QVERIFY(diff2.contains(QStringLiteral("-b")));
     QVERIFY(diff2.contains(QStringLiteral("+B")));
+}
+
+// v2.134 回归：核心区细高（任一维度 > 20000 行）时走护栏退化（整段 -/+），
+// 不允许退回去分配 O(n) 个 DP 行对象。此用例若回退即显著变慢/爆内存。
+void TestProjectDocument::unifiedDiffTallCoreDegradesGracefully()
+{
+    // 前 5 行同文 + 20010 行逐行不同 + 后 5 行同文 → 核心 20010×20010 全行不同：
+    // cells 与维度护栏双双超限，必须秒级退化完成且 diff 结构合法
+    QString oldText, newText;
+    for (int i = 0; i < 5; ++i) {
+        oldText += QStringLiteral("head%1\n").arg(i);
+        newText += QStringLiteral("head%1\n").arg(i);
+    }
+    for (int i = 0; i < 20010; ++i) {
+        oldText += QStringLiteral("old%1\n").arg(i);
+        newText += QStringLiteral("new%1\n").arg(i);
+    }
+    for (int i = 0; i < 5; ++i) {
+        oldText += QStringLiteral("tail%1\n").arg(i);
+        newText += QStringLiteral("tail%1\n").arg(i);
+    }
+    const QString diff = unifiedDiffText(oldText, newText);
+    QVERIFY(!diff.isEmpty());
+    // 退化 = 整段删除+整段添加：至少含一条删除与一条新增
+    QVERIFY(diff.contains(QLatin1Char('\n')) && diff.contains(QStringLiteral("-old0")));
+    QVERIFY(diff.contains(QStringLiteral("+new0")));
+    QVERIFY(diff.contains(QStringLiteral("-old20009")));
+    QVERIFY(diff.contains(QStringLiteral("+new20009")));
 }
 
 QTEST_MAIN(TestProjectDocument)

@@ -19,6 +19,9 @@ struct Edit { Op op; QString line; int oldNo; int newNo; };
 // 2e6 格 ≈ 8MB，正常生成工程文件（<1000 行）远低于此；只有异常大的全行不同文件
 // 才触发退化（整段删除+整段添加），diff 变粗但永不挂死。
 constexpr qlonglong kMaxLcsCells = 2 * 1000 * 1000;
+// v2.134 维度上限：cells 上界不约束长宽比——极端形态（如 200 万行 × 1 行核心）会
+// 分配 200 万个 QVector 行对象，仅 Qt 分配开销就百 MB 级。任一维度超限同样退化。
+constexpr int kMaxLcsDim = 20000;
 
 // 逐行 LCS 的 DP 表 + 回溯，产出核心区 edit script（行号带 pre 偏移对齐全局）。
 // 调用方保证 coreN * coreM <= kMaxLcsCells。
@@ -77,7 +80,8 @@ QVector<Edit> diffLines(const QStringList &a, const QStringList &b)
     for (int k = 0; k < pre; ++k)
         script.append({Op::Equal, a.at(k), k + 1, k + 1});
 
-    if (qlonglong(coreN) * coreM <= kMaxLcsCells) {
+    if (qlonglong(coreN) * coreM <= kMaxLcsCells
+        && qMax(coreN, coreM) <= kMaxLcsDim) {
         script += lcsScript(a.mid(pre, coreN), b.mid(pre, coreM), pre);
     } else {
         // 护栏退化：核心区整段 -/+（行号约定与尾部循环一致：对侧号冻结在当前位）。

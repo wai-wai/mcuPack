@@ -95,6 +95,14 @@ RegenerationPlan planRegeneration(const RegenerationFacts &facts, bool computeDi
                 ch.diffPreview = unifiedDiffText(oldText, newText,
                                                  file.relativePath, file.relativePath);
             }
+            // v2.134：内容一致就不写。全量重写虽无害，但会 touch 所有生成物的
+            // mtime，零 diff 再生成也拖 CMake 重新配置——预览对话框对这类文件
+            // 本来就显示"[未变]"，writes 只留真实变更，口径一致。
+            if (newText == oldText) {
+                ch.upToDate = true;
+                plan.changes.append(ch);
+                continue;
+            }
         } else if (computeDiff) {
             ch.diffPreview = unifiedDiffText(QString(), newText,
                                              QStringLiteral("/dev/null"), file.relativePath);

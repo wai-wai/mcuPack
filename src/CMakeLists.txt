@@ -200,6 +200,9 @@ add_library(mcupack_app STATIC
   app/generation_defaults.cpp
   app/thread_stop.h
   app/thread_stop.cpp
+  # v2.134（审核 M1）：再生成规划 worker 壳（读事实 + 算计划离开 UI 线程）
+  app/regenerate_plan_task.h
+  app/regenerate_plan_task.cpp
   app/toolchain_probe_task.h
   app/toolchain_probe_task.cpp
   app/mcu_project_file.h

@@ -17,6 +17,7 @@ namespace McuPack::App {
 class SettingsStore;
 class EnvironmentCheckTask;
 class PackParseTask;
+class RegeneratePlanTask;
 }
 
 namespace McuPack::Internal {
@@ -45,11 +46,13 @@ private:
     void parseSelectedPack();
     void checkPackUpdates();
     void exportDiagnosticBundle();   // M8：一键导出诊断包
+    void regenerateProject();        // v2.125 再生成；v2.134 规划挪 worker
 
     App::SettingsStore *m_settings = nullptr;
     QPointer<WizardFactoryAdapter> m_wizard;
     QPointer<App::EnvironmentCheckTask> m_diagTask;
     QPointer<App::PackParseTask> m_parseTask;
+    QPointer<App::RegeneratePlanTask> m_regenTask;
 };
 
 } // namespace McuPack::Internal

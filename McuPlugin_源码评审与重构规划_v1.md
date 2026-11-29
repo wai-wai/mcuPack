@@ -1490,3 +1490,30 @@ R-P2「要点汇总，修复时顺路」2026-11-21 列出后未正式处置。�
 - **修复**：`setBinaryContents + setBinary(true)` 成对调用，注释引用 QtC 源码机制。
 - **真机 GUI 复验（修复版 DLL）**：向导新建 wiz_v2132 → 落盘 22 文本文件 **0 双重 CR**（11 CRLF + 11 LF 与渲染产物逐字节一致）；Tools→MCU Pack→Regenerate Project **预览秒开**（v2.129 同场景 90s+ 冻结），[Unchanged] 含 ld 文件=落盘与再生成幂等；CMakePresets 仅剩绝对路径/时间戳类固有 diff。修复①②真机双双闭环。
 - 门禁复验通过（27/27），DLL 已重新部署（SHA256 一致）。
+
+## v2.134 处置：全面审核三建议落地（2026-11-29）
+
+2026-11-29 全面审核（v2.133 基线，只审不改）结论"无高危，3 中 4 低"，本轮按 M3 → M2 → M1 顺序实施三项中风险建议：
+
+### M3：零改动再生成不再白 touch 生成物 mtime
+
+- `regenerate_project.cpp`：内容与盘上文件一致的生成物标记 `RegenerationChange::upToDate` 且**不进 plan.writes**。此前全量重写虽内容无害，但 touch 所有生成物 mtime → 零 diff 再生成也拖 CMake 重新配置。
+- 预览对话框对这类文件本就显示"[未变]"，writes 只留真实变更后口径一致；CLI `--regenerate` 落盘路径同样受益（只写变更文件）。
+- `writeTextFiles` 刻意未动（头注纪律：生成器/调整分区链已真机验收）。
+- 回归：`v2134RegenerateSkipsUpToDateWrites`——零手改工程再生成，CMakeLists 标 upToDate、不进 writes、落盘后逐字节不变。
+
+### M2：LCS 护栏补维度上限
+
+- `project_diff.cpp`：新增 `kMaxLcsDim = 20000`。cells 上界（2e6）不约束长宽比——极端形态（200 万行 × 1 行核心）会分配 200 万个 QVector 行对象，仅 Qt 分配开销即百 MB 级。任一维度超限与 cells 超限同样退化为整段 -/+。
+- 回归：`unifiedDiffTallCoreDegradesGracefully`——20010×20010 全行不同核心秒级退化完成，断言首尾删除/新增行齐全。
+
+### M1：再生成规划挪 worker 线程
+
+- 新增 `app/regenerate_plan_task.{h,cpp}`（QThread 壳，沿用 EnvironmentCheckTask 模式：主线程取环境快照→worker 跑 `readRegenerationFacts + planRegeneration`→finished 后主线程读结果弹预览）。护栏后内存有界，但极端输入下 LCS 逐格比较仍可能让 UI 卡数秒——挂死事故同款路径，按诊断/解析任务既有模式收进后台。
+- `menu_actions.cpp`：lambda 内联改 `regenerateProject()` 方法；忙守卫（"上一次再生成还在计算"）；`stopTasks()` 与析构光标还原计数纳入第三任务（`requestInterruption` 对纯计算不生效，靠 stopThread wait 兜底）。
+- i18n：新增 1 条串（`上一次再生成还在计算，请稍等。` → "Previous regeneration still computing, please wait."），管线全流程走完（i18n_update 归一化 1153 条 → i18n_en.py 新序整体重生成 → apply 回填 → 0 unfinished、占位符校验全过）。
+
+### 验证
+
+- v2.125 再生成链护栏（test_layering）断言全部仍成立（三段式/硬保护/合并保护区/@@ hunk/菜单接线）。
+- 门禁：编译 + ctest 全绿（见下轮记录）；构建后 DLL 部署 QtC。

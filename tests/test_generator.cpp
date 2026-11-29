@@ -1883,6 +1883,65 @@ void GeneratorTests::v2125RegeneratePreservesUserCodeAndProtectedRegion()
     QVERIFY(QString::fromUtf8(uf.readAll()).contains(QStringLiteral("我的代码，不许被覆盖")));
 }
 
+// v2.134：零改动再生成时，内容与渲染产物一致的盘上文件标记 upToDate 且不进
+// plan.writes——全量重写会 touch 所有生成物 mtime，零 diff 也拖 CMake 重新配置。
+void GeneratorTests::v2134RegenerateSkipsUpToDateWrites()
+{
+    const QString pack = f1Pack();
+    QVERIFY2(QFileInfo::exists(pack), qPrintable(QStringLiteral("夹具缺失：") + pack));
+
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+
+    App::GenerationRequest req;
+    req.packPath = pack;
+    req.deviceName = QStringLiteral("STM32F103ZET6");
+    req.outputDir = tmp.path();
+    req.projectName = QStringLiteral("regen");
+    req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+    req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+    req.cmsisIncludeDir = cmsisInclude();
+    req.hseHz = 8000000;
+    const App::GenerationResult gen = App::ProjectGenerator::generate(req);
+    QVERIFY2(gen.ok, qPrintable(gen.message));
+
+    // 手不改任何文件：马上算再生成计划。只有 mcu_project.json 因 generatedAt
+    // 时间戳每次渲染必变而进 writes，其余生成物都应 upToDate 跳过。
+    App::RegenerationEnvironment env;
+    env.toolchainFile = req.toolchainFile;
+    env.cmsisIncludeDir = req.cmsisIncludeDir;
+    const App::RegenerationFacts facts = App::readRegenerationFacts(tmp.path(), env);
+    QVERIFY2(facts.ok, qPrintable(facts.error));
+    const App::RegenerationPlan plan = App::planRegeneration(facts);
+    QVERIFY2(plan.ok, qPrintable(plan.error));
+
+    bool sawCmakeUpToDate = false;
+    for (const App::RegenerationChange &ch : plan.changes) {
+        if (ch.relativePath == QLatin1String("CMakeLists.txt")) {
+            QVERIFY(ch.existed);
+            QVERIFY2(ch.upToDate, "CMakeLists 零改动却没标 upToDate——跳过写盘逻辑失效？");
+            QVERIFY(ch.diffPreview.isEmpty());
+            sawCmakeUpToDate = true;
+        }
+    }
+    QVERIFY(sawCmakeUpToDate);
+    bool cmakeInWrites = false;
+    for (const Infra::TextFile &w : plan.writes) {
+        if (w.relativePath == QLatin1String("CMakeLists.txt"))
+            cmakeInWrites = true;
+    }
+    QVERIFY2(!cmakeInWrites, "upToDate 文件混进了 plan.writes——mtime 会白 touch");
+    // 落盘后 CMakeLists 逐字节不变
+    QFile cf(tmp.filePath(QStringLiteral("CMakeLists.txt")));
+    QVERIFY(cf.open(QIODevice::ReadOnly));
+    const QString before = QString::fromUtf8(cf.readAll());
+    cf.close();
+    QString err;
+    QVERIFY2(App::applyRegeneration(tmp.path(), plan, &err), qPrintable(err));
+    QVERIFY(cf.open(QIODevice::ReadOnly));
+    QVERIFY2(QString::fromUtf8(cf.readAll()) == before, "跳过写盘后 CMakeLists 反而变了？");
+}
+
 // v2.46-C「Run 页随时换调试器」：updateDebug 只动 debug 段，其余段原样保留；
 // 字段映射与生成器写盘共用 debugSectionToJson——这边跑一遍闭环，改名漏改会红。
 void GeneratorTests::updateDebugRewritesOnlyDebugSection()

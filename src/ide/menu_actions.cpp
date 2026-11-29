@@ -17,6 +17,7 @@
 #include "debugger_settings_dialog.h"
 #include "mcurunconfiguration.h"
 #include "pack_parse_task.h"
+#include "regenerate_plan_task.h"
 #include "settings_store.h"
 #include "thread_stop.h"
 #include "mcupack_version.h"
@@ -71,16 +72,17 @@ MenuActions::~MenuActions()
     // 先于回调销毁（排队信号随接收者丢弃），光标就永久停在转圈——按仍在跑的
     // 任务数逐个还原（每个任务启动时各压了一层 override）。
     stopTasks();
-    const int pendingRestores = (m_diagTask ? 1 : 0) + (m_parseTask ? 1 : 0);
+    const int pendingRestores = (m_diagTask ? 1 : 0) + (m_parseTask ? 1 : 0)
+                                + (m_regenTask ? 1 : 0);
     for (int i = 0; i < pendingRestores; ++i)
         QApplication::restoreOverrideCursor();
 }
 
 void MenuActions::stopTasks()
 {
-    // v2.130（审核 #3）：先给两个任务都发打断、再逐个收尾。此前串行 stopThread
+    // v2.130（审核 #3）：先给任务都发打断、再逐个收尾。此前串行 stopThread
     // 的最坏路径是 2×(20+2)s：第一个任务吃满 20s wait + 2s terminate 兜底后，
-    // 第二个任务才开始收尾。并行发打断后两个任务体同时开始退出，总时长
+    // 第二个任务才开始收尾。并行发打断后任务体同时开始退出，总时长
     // ≈ 最慢一个。requestInterruption 幂等，stopThread 里的 isFinished 短路
     // 与重复打断都不受影响；#1（v2.128）修复后任务体打断响应都快，
     // wait 吃满只是理论最坏路径。
@@ -88,8 +90,11 @@ void MenuActions::stopTasks()
         m_diagTask->requestInterruption();
     if (m_parseTask)
         m_parseTask->requestInterruption();
+    if (m_regenTask)
+        m_regenTask->requestInterruption();   // 纯计算不查打断位，等 stopThread 兜底
     App::stopThread(m_diagTask);
     App::stopThread(m_parseTask);
+    App::stopThread(m_regenTask);
 }
 
 void MenuActions::registerActions()
@@ -246,40 +251,7 @@ void MenuActions::registerActions()
     regenerate.setText(Tr::tr("再生成工程…"));
     regenerate.setContext(Core::Context(Core::Constants::C_GLOBAL));
     regenerate.addToContainer(menuId);
-    regenerate.addOnTriggered(this, [this] {
-        const ProjectExplorer::Project *project = ProjectExplorer::ProjectTree::currentProject();
-        if (!project) {
-            QMessageBox::information(Core::ICore::dialogParent(), Tr::tr("再生成"),
-                                     Tr::tr("先打开一个 McuPack 工程（工程目录里有 mcupack/mcu_project.json）。"));
-            return;
-        }
-        const QString projectDir = project->projectDirectory().toFSPathString();
-        App::RegenerationEnvironment env;
-        const QString toolsRoot = m_settings ? m_settings->env().toolsRoot() : QString();
-        env.toolchainFile = QDir(toolsRoot).filePath(QStringLiteral("cmake/arm-none-eabi.cmake"));
-        env.cmsisIncludeDir = m_settings ? m_settings->env().cmsisIncludeDir() : QString();
-        env.cubeDir = m_settings ? m_settings->env().cubeDir() : QString();
-        const App::RegenerationFacts facts = App::readRegenerationFacts(projectDir, env);
-        if (!facts.ok) {
-            QMessageBox::warning(Core::ICore::dialogParent(), Tr::tr("再生成"),
-                                 facts.error);
-            return;
-        }
-        const App::RegenerationPlan plan = App::planRegeneration(facts, true);
-        if (!plan.ok) {
-            QMessageBox::warning(Core::ICore::dialogParent(), Tr::tr("再生成"),
-                                 plan.error);
-            return;
-        }
-        RegeneratePreviewDialog dialog(plan, Core::ICore::dialogParent());
-        if (dialog.exec() != QDialog::Accepted)
-            return;
-        QString err;
-        if (!App::applyRegeneration(projectDir, plan, &err)) {
-            QMessageBox::warning(Core::ICore::dialogParent(), Tr::tr("再生成"),
-                                 Tr::tr("落盘失败：%1").arg(err));
-        }
-    });
+    regenerate.addOnTriggered(this, [this] { regenerateProject(); });
 
     // §6.x M8：一键导出诊断包（版本 + 平台 + 设置快照 + 诊断缓存 + 日志）。
     // 采集与打包分离：这里只采磁盘/设置数据，打包走 infra 纯函数（离线可测）。
@@ -438,6 +410,61 @@ void MenuActions::parseSelectedPack()
         qDebug().noquote() << "[McuPack] parsed" << r.packName << r.packVersion
                            << "devices =" << r.deviceCount;
         task->deleteLater();
+    });
+    task->start();
+}
+
+// v2.125（M4-1）菜单入口 → v2.134（审核 M1）：读事实 + 算规划整体挪 worker 线程。
+// 护栏后内存有界，但极端输入下 LCS 逐格比较仍可能让 UI 卡数秒——挂死事故的
+// 同款路径，按诊断/解析任务的既有模式收进后台；预览与落盘仍在主线程。
+void MenuActions::regenerateProject()
+{
+    const ProjectExplorer::Project *project = ProjectExplorer::ProjectTree::currentProject();
+    if (!project) {
+        QMessageBox::information(Core::ICore::dialogParent(), Tr::tr("再生成"),
+                                 Tr::tr("先打开一个 McuPack 工程（工程目录里有 mcupack/mcu_project.json）。"));
+        return;
+    }
+    if (m_regenTask) {
+        QMessageBox::information(nullptr, Tr::tr("再生成"),
+                                 Tr::tr("上一次再生成还在计算，请稍等。"));
+        return;
+    }
+
+    const QString projectDir = project->projectDirectory().toFSPathString();
+    // 环境快照在主线程取（SettingsStore 非线程安全），worker 只吃值拷贝
+    App::RegenerationEnvironment env;
+    const QString toolsRoot = m_settings ? m_settings->env().toolsRoot() : QString();
+    env.toolchainFile = QDir(toolsRoot).filePath(QStringLiteral("cmake/arm-none-eabi.cmake"));
+    env.cmsisIncludeDir = m_settings ? m_settings->env().cmsisIncludeDir() : QString();
+    env.cubeDir = m_settings ? m_settings->env().cubeDir() : QString();
+
+    QApplication::setOverrideCursor(Qt::BusyCursor);
+    auto *task = new App::RegeneratePlanTask(projectDir, env, true, this);
+    m_regenTask = task;
+    connect(task, &QThread::finished, this, [this, task] {
+        QApplication::restoreOverrideCursor();
+        if (m_regenTask == task)
+            m_regenTask = nullptr;
+        const App::RegenerationFacts facts = task->facts();
+        const App::RegenerationPlan plan = task->plan();
+        task->deleteLater();
+        if (!facts.ok) {
+            QMessageBox::warning(Core::ICore::dialogParent(), Tr::tr("再生成"), facts.error);
+            return;
+        }
+        if (!plan.ok) {
+            QMessageBox::warning(Core::ICore::dialogParent(), Tr::tr("再生成"), plan.error);
+            return;
+        }
+        RegeneratePreviewDialog dialog(plan, Core::ICore::dialogParent());
+        if (dialog.exec() != QDialog::Accepted)
+            return;
+        QString err;
+        if (!App::applyRegeneration(facts.projectDir, plan, &err)) {
+            QMessageBox::warning(Core::ICore::dialogParent(), Tr::tr("再生成"),
+                                 Tr::tr("落盘失败：%1").arg(err));
+        }
     });
     task->start();
 }

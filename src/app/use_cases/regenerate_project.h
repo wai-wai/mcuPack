@@ -40,6 +40,8 @@ struct RegenerationChange
     QString relativePath;
     bool existed = false;      // 盘上已有（会被覆盖/合并）
     bool userCodeSkipped = false;  // 命中用户区，跳过不写
+    bool upToDate = false;     // v2.134：内容与渲染产物一致，跳过写盘（不 touch mtime，
+                               // 避免零 diff 再生成也拖 CMake 重新配置）；不进 plan.writes
     QString diffPreview;       // 该文件的逐行 diff 文本（新增/修改）
 };
 
