@@ -91,6 +91,13 @@ RegenerationPlan planRegeneration(const RegenerationFacts &facts, bool computeDi
             newText = merged.text;
             if (!merged.restored.isEmpty())
                 plan.preserved.append(file.relativePath);
+            // v2.135（F5-3）：模板升级删掉旧保护区时，用户行无处回填——显式告警，
+            // 不再静默丢弃。missingInNew 是「新有旧无」，无需告警。
+            if (!merged.droppedFromNew.isEmpty()) {
+                plan.warnings << Tr::tr("%1 的保护区 %2 在新模板中已不存在，原用户代码未回填，请人工检查")
+                                     .arg(file.relativePath,
+                                          merged.droppedFromNew.join(QLatin1String(", ")));
+            }
             if (computeDiff) {
                 ch.diffPreview = unifiedDiffText(oldText, newText,
                                                  file.relativePath, file.relativePath);

@@ -56,7 +56,10 @@ struct MergePreservedOutcome
     bool ok = false;
     QString text;                 // 合并后的文本
     QStringList restored;         // 成功回填的保护区 name
-    QStringList missingInNew;     // 旧文本有、新文本无的保护区（结构变了，无法回填）
+    QStringList missingInNew;     // v2.135 校正注释：新文本有、旧文本无的区（新模板新增，
+                                  // 没有旧用户代码可回填，保留新默认内部即可，非缺陷）
+    QStringList droppedFromNew;   // v2.135（F5-3）：旧文本有、新文本无的区（模板升级删了
+                                  // 保护区）——这些用户行无处回填，必须告警让人检查
     QString error;                // 畸形标记（BEGIN/END 不配对、顺序颠倒）时给人话
 };
 

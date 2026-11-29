@@ -71,8 +71,7 @@ QString peripheralExamplesComment(const QStringList &keys, const FamilyTraits &f
     out << QString();
     out << QStringLiteral("/* ===== McuPack 外设导入（向导 P3 勾选）=====");
     for (const QString &key : keys) {
-        const App::PeripheralModule *m =
-            App::TemplateCatalog::peripheralFor(key, fam.key);
+        const auto m = App::TemplateCatalog::peripheralFor(key, fam.key);
         if (!m)
             continue;
         QString line;

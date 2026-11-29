@@ -64,8 +64,7 @@ bool collectSplAssets(RenderCtx &c)
                               family.splPrefix + QStringLiteral("usart.c")};
     QStringList confHeaders;
     for (const QString &key : req.selectedPeripherals) {
-        const App::PeripheralModule *m =
-            App::TemplateCatalog::peripheralFor(key, family.key);
+        const auto m = App::TemplateCatalog::peripheralFor(key, family.key);
         if (!m) {
             res.warnings << Tr::tr("勾选的外设 %1 不在外设目录里，已跳过").arg(key);
             continue;
@@ -193,8 +192,7 @@ bool collectLlSources(RenderCtx &c, const CubeDirs &cube)
     }
     // v2.46-B：勾选外设的 ll_*.c（目录里 LL 无的模块跳过并记 warning）
     for (const QString &key : req.selectedPeripherals) {
-        const App::PeripheralModule *m =
-            App::TemplateCatalog::peripheralFor(key, family.key);
+        const auto m = App::TemplateCatalog::peripheralFor(key, family.key);
         if (!m) {
             res.warnings << Tr::tr("勾选的外设 %1 不在外设目录里，已跳过").arg(key);
             continue;
@@ -236,8 +234,7 @@ bool collectHalSources(RenderCtx &c, const CubeDirs &cube)
     // v2.46-B：勾选外设的 hal_*.c + 硬依赖随行（rtc→pwr(+pwr_ex@F4)、_ex 配套）
     QStringList confMacros;
     for (const QString &key : req.selectedPeripherals) {
-        const App::PeripheralModule *m =
-            App::TemplateCatalog::peripheralFor(key, family.key);
+        const auto m = App::TemplateCatalog::peripheralFor(key, family.key);
         if (!m) {
             res.warnings << Tr::tr("勾选的外设 %1 不在外设目录里，已跳过").arg(key);
             continue;

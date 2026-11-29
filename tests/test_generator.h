@@ -72,4 +72,6 @@ private slots:
     void svdParserRejectsMissingFile();
     // v2.70（评审 A19 / P2）：工程 JSON 非法数值不再静默变 0
     void mcuProjectRejectsInvalidNumericFields();
+    void v2135PeripheralForConcurrentValueSemantics();   // v2.135 / F5-1：worker 与主线程并发查目录
+    void v2135RegenerateKeepsNinjaPath();   // v2.135 / F5-2：再生成保真 CMAKE_MAKE_PROGRAM
 };

@@ -27,6 +27,7 @@ private slots:
     void unifiedDiffIdenticalReturnsEmpty();
     void unifiedDiffTwoChangesSeparatedByContext();
     void unifiedDiffTallCoreDegradesGracefully();   // v2.134：维度护栏——细高核心退化不挂   // v2.132：hunk 聚合差一死循环回归
+    void mergeReportsDroppedAndNewRegions();   // v2.135 / F5-3：旧有新区无告警、新有旧无不告警
 };
 
 void TestProjectDocument::mergeRestoresUserLinesBetweenMarkers()
@@ -225,6 +226,33 @@ void TestProjectDocument::unifiedDiffTallCoreDegradesGracefully()
     QVERIFY(diff.contains(QStringLiteral("+new0")));
     QVERIFY(diff.contains(QStringLiteral("-old20009")));
     QVERIFY(diff.contains(QStringLiteral("+new20009")));
+}
+
+void TestProjectDocument::mergeReportsDroppedAndNewRegions()
+{
+    // v2.135 / F5-3：旧文本有、新模板没有的区 → droppedFromNew（必须告警）；
+    // 新模板新增、旧文本没有的区 → missingInNew（正常，无用户代码可丢）。
+    const QString oldText = QStringLiteral(
+        "line1\n"
+        "// USER CODE BEGIN GoneInNew\n"
+        "int precious = 42;\n"
+        "// USER CODE END GoneInNew\n"
+        "line2\n");
+    const QString newText = QStringLiteral(
+        "line1-new\n"
+        "// USER CODE BEGIN BrandNew\n"
+        "// USER CODE END BrandNew\n"
+        "line2-new\n");
+    const MergePreservedOutcome r = mergePreservedRegions(newText, oldText);
+    QVERIFY2(r.ok, qPrintable(r.error));
+    QVERIFY2(r.droppedFromNew.contains(QStringLiteral("GoneInNew")),
+             "旧有新区无的保护区必须记入 droppedFromNew 才能告警");
+    QVERIFY2(!r.droppedFromNew.contains(QStringLiteral("BrandNew")),
+             "新模板新增的区不是丢弃，不得混入 droppedFromNew");
+    QVERIFY2(r.missingInNew.contains(QStringLiteral("BrandNew")),
+             "新有旧无的区记入 missingInNew（保留新默认内部，非缺陷）");
+    QVERIFY(!r.text.contains(QStringLiteral("int precious = 42;")));
+    QVERIFY(r.text.contains(QStringLiteral("line1-new")));
 }
 
 QTEST_MAIN(TestProjectDocument)

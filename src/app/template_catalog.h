@@ -12,6 +12,8 @@
 #include <QString>
 #include <QStringList>
 
+#include <optional>
+
 namespace McuPack::App {
 
 enum class TemplateKind
@@ -121,8 +123,11 @@ public:
     static QVector<PeripheralModule> peripheralCatalog(
         const QString &familyKey = QStringLiteral("f1"));
 
-    // 按 key 找目录项；找不到返回 nullptr
-    static const PeripheralModule *peripheralFor(
+    // 按 key 找目录项；找不到返回 nullopt。
+    // v2.135（F5-1）：返回值拷贝（QString 隐式共享，浅拷贝廉价），不再返回静态缓存
+    // 内部指针——v2.134 起 render 在 worker 线程跑，主线程向导并发调用时指针所指
+    // 缓存条目可能 rehash 失效。调用方用 optional 的 operator-> / operator bool。
+    static std::optional<PeripheralModule> peripheralFor(
         const QString &key, const QString &familyKey = QStringLiteral("f1"));
 
     // 对指定器件，检查该模板的必需资产是否齐全：

@@ -211,6 +211,7 @@ MergePreservedOutcome mergePreservedRegions(const QString &newText, const QStrin
     // 单趟重建：按新文本行走，命中新 BEGIN 就把旧区内部行接上去，跳到新 END 之后。
     // 不原地改行号，行数增减天然正确（旧区行数就是回填后的行数）。
     QStringList merged;
+    QStringList newRegionNames;  // v2.135（F5-3）：新模板里的保护区名全集
     int i = 0;
     while (i < newLines.size()) {
         const QRegularExpressionMatch b = beginMarker().match(newLines.at(i));
@@ -219,6 +220,7 @@ MergePreservedOutcome mergePreservedRegions(const QString &newText, const QStrin
             continue;
         }
         const QString name = b.captured(1);
+        newRegionNames.append(name);
         merged.append(newLines.at(i++));   // BEGIN 行用新文本（注释前缀跟随生成器）
         const auto it = oldInner.constFind(name);
         if (it != oldInner.constEnd()) {
@@ -236,6 +238,14 @@ MergePreservedOutcome mergePreservedRegions(const QString &newText, const QStrin
             }
             ++i;   // 新区内部丢弃（有 old 时已被替换，无 old 时旧工程本就没有用户代码）
         }
+    }
+
+    // v2.135（F5-3）：旧文本有、新模板没有的保护区——用户行无处回填，静默丢弃风险。
+    // 单趟重建只按新文本走，这类区不会进 restored/missingInNew，必须单独记下让
+    // plan 层告警（原审核把 missingInNew 误认成此语义，实际它记的是新有旧无）。
+    for (const Region &r : oldRegions) {
+        if (!newRegionNames.contains(r.name))
+            out.droppedFromNew.append(r.name);
     }
 
     out.text = merged.join(QLatin1Char('\n'));

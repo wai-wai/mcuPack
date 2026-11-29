@@ -366,8 +366,7 @@ QStringList TemplatePage::selectedPeripherals() const
     for (const QCheckBox *cb : m_periphChecks) {
         if (!cb->isChecked())
             continue;
-        const App::PeripheralModule *m =
-            App::TemplateCatalog::peripheralFor(cb->property("key").toString());
+        const auto m = App::TemplateCatalog::peripheralFor(cb->property("key").toString());
         if (!m)
             continue;
         const bool available = (m_kind == TemplateKind::Spl && !m->splSource.isEmpty())
@@ -404,8 +403,7 @@ void TemplatePage::refreshState()
     m_periphBox->setVisible(m_kind != TemplateKind::Reg);
     int availableCount = 0;
     for (QCheckBox *cb : m_periphChecks) {
-        const App::PeripheralModule *m =
-            App::TemplateCatalog::peripheralFor(cb->property("key").toString());
+        const auto m = App::TemplateCatalog::peripheralFor(cb->property("key").toString());
         const bool available = m
             && ((m_kind == TemplateKind::Spl && !m->splSource.isEmpty())
                 || (m_kind == TemplateKind::Ll && !m->llSource.isEmpty())

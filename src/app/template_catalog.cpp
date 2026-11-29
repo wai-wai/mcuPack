@@ -9,6 +9,8 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QHash>
+#include <QMutex>
+#include <QMutexLocker>
 #include <QRegularExpression>
 #include <QVector>
 
@@ -317,23 +319,24 @@ FamilyTraits traitsForFamilyKey(const QString &familyKey)
     return familyTraitsFor(kProbe.value(familyKey, familyKey));
 }
 
-const PeripheralModule *TemplateCatalog::peripheralFor(const QString &key,
-                                                       const QString &familyKey)
+std::optional<PeripheralModule> TemplateCatalog::peripheralFor(const QString &key,
+                                                               const QString &familyKey)
 {
-    // D17（2026-11-18 验证降级 P4）：函数级 static 缓存无锁。当前全仓单线程——
-    // 生成只从向导 UI（主线程）与 CLI 工具（单线程 main）进入，src 里没有
-    // QtConcurrent/QThreadPool/moveToThread，唯一 QThread（PackStoreTask）只做
-    // 下载不碰目录。**约束：若未来生成动作挪进 worker 线程，这里必须先加锁**
-    //（或改为 QThreadStorage / 调用方传入缓存），否则并发首次插入会写坏 QHash。
+    // D17 旧约束「若生成挪进 worker 必须先加锁」在 v2.134 已触发（render 进
+    // RegeneratePlanTask worker）。v2.135（F5-1）：QMutex 覆盖首次插入 + 查询全程，
+    // 返回值拷贝而非缓存内部指针（别处 insert/rehash 不会让返回值失效）。
+    // QString 隐式共享，按值返回只是浅拷贝，开销可忽略。
+    static QMutex mutex;
     static QHash<QString, QVector<PeripheralModule>> cache;
+    QMutexLocker locker(&mutex);
     auto it = cache.find(familyKey);
     if (it == cache.end())
         it = cache.insert(familyKey, peripheralCatalog(familyKey));
     for (const PeripheralModule &m : it.value()) {
         if (m.key == key)
-            return &m;
+            return m;
     }
-    return nullptr;
+    return std::nullopt;
 }
 
 namespace {

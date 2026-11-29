@@ -7,6 +7,7 @@
 #include "pack_report.h"
 #include "peripherals_panel.h"
 
+#include "generation_defaults.h"
 #include "environment_check.h"
 #include "environment_check_task.h"
 #include "adjust_partitions_dialog.h"
@@ -354,6 +355,11 @@ void MenuActions::runSelfCheck()
     QApplication::setOverrideCursor(Qt::BusyCursor);
     connect(task, &QThread::finished, this, [this, task] {
         QApplication::restoreOverrideCursor();
+        // v2.135（F5-4）：与 parse/regen 统一——模态框前置空任务指针。
+        // 原来在 box.exec() 后置空，用户停留在结果框期间退出 IDE 时，
+        // 析构按成员数再次 restoreOverrideCursor，光标栈失衡（Qt 警告）。
+        if (m_diagTask == task)
+            m_diagTask = nullptr;
         // 结论与落盘文本都来自用例（app/use_cases/run_selfcheck），这里只负责弹窗与图标
         const App::SelfCheckOutcome outcome = task->outcome();
         {
@@ -368,8 +374,6 @@ void MenuActions::runSelfCheck()
         else if (outcome.warnings > 0)
             box.setIcon(QMessageBox::Information);
         box.exec();
-        if (m_diagTask == task)
-            m_diagTask = nullptr;
         task->deleteLater();
     });
     task->start();
@@ -438,6 +442,10 @@ void MenuActions::regenerateProject()
     env.toolchainFile = QDir(toolsRoot).filePath(QStringLiteral("cmake/arm-none-eabi.cmake"));
     env.cmsisIncludeDir = m_settings ? m_settings->env().cmsisIncludeDir() : QString();
     env.cubeDir = m_settings ? m_settings->env().cubeDir() : QString();
+    // v2.135（F5-2）：向导首次生成走 resolveNinja() 写死 CMAKE_MAKE_PROGRAM，
+    // 这里不补同一路径的话，再生成会把该行抹掉——PATH 无 ninja 的机器上
+    // 原本可构建的工程再生成后构建即刻失效。与向导来源一致（同一 toolsRoot）。
+    env.ninjaPath = App::GenerationDefaults::resolveNinja(toolsRoot);
 
     QApplication::setOverrideCursor(Qt::BusyCursor);
     auto *task = new App::RegeneratePlanTask(projectDir, env, true, this);

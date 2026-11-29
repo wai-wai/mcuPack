@@ -1137,12 +1137,11 @@ void GeneratorTests::generateF407Ve()
         QVERIFY2(m.splSource.isEmpty() && m.splHeader.isEmpty()
                      && m.splExtraSources.isEmpty(),
                  qPrintable(QStringLiteral("F4 目录行 %1 不应带 SPL 字段").arg(m.key)));
-    QVERIFY(App::TemplateCatalog::peripheralFor(QStringLiteral("bkp"), QStringLiteral("f4"))
-            == nullptr);
-    const App::PeripheralModule *fsmc =
+    QVERIFY(!App::TemplateCatalog::peripheralFor(QStringLiteral("bkp"), QStringLiteral("f4")));
+    const auto fsmc =
         App::TemplateCatalog::peripheralFor(QStringLiteral("fsmc"), QStringLiteral("f4"));
     QVERIFY(fsmc && fsmc->llSource == QStringLiteral("Src/stm32f4xx_ll_fsmc.c"));
-    const App::PeripheralModule *i2c =
+    const auto i2c =
         App::TemplateCatalog::peripheralFor(QStringLiteral("i2c"), QStringLiteral("f4"));
     QVERIFY(i2c && i2c->halExtraSources.contains(QStringLiteral("Src/stm32f4xx_hal_i2c_ex.c")));
     QVERIFY(App::TemplateCatalog::peripheralFor(QStringLiteral("cec"), QStringLiteral("f4"))
@@ -1261,19 +1260,19 @@ void GeneratorTests::generateSelectedPeripherals()
     for (const App::PeripheralModule &m : catalog)
         keys.insert(m.key);
     QCOMPARE(keys.size(), catalog.size());   // key 唯一
-    const App::PeripheralModule *adc = App::TemplateCatalog::peripheralFor(QStringLiteral("adc"));
+    const auto adc = App::TemplateCatalog::peripheralFor(QStringLiteral("adc"));
     QVERIFY(adc && !adc->splSource.isEmpty() && !adc->llSource.isEmpty() && !adc->halSource.isEmpty());
     QVERIFY(App::TemplateCatalog::peripheralFor(QStringLiteral("can"))->llSource.isEmpty());
     QVERIFY(App::TemplateCatalog::peripheralFor(QStringLiteral("dma"))->halSource.isEmpty());
     QVERIFY(App::TemplateCatalog::peripheralFor(QStringLiteral("rtc"))
                 ->halExtraSources.join(QLatin1Char(','))
                 .contains(QStringLiteral("hal_pwr.c")));
-    QVERIFY(App::TemplateCatalog::peripheralFor(QStringLiteral("nope")) == nullptr);
+    QVERIFY(!App::TemplateCatalog::peripheralFor(QStringLiteral("nope")).has_value());
     // B+ 补收：SPL 全集收口（flash/dbgmcu/cec/sdio），cec 顺带给 HAL
-    const App::PeripheralModule *flash = App::TemplateCatalog::peripheralFor(QStringLiteral("flash"));
+    const auto flash = App::TemplateCatalog::peripheralFor(QStringLiteral("flash"));
     QVERIFY(flash && !flash->splSource.isEmpty() && flash->halSource.isEmpty());
-    QVERIFY(App::TemplateCatalog::peripheralFor(QStringLiteral("dbgmcu")) != nullptr);
-    const App::PeripheralModule *cec = App::TemplateCatalog::peripheralFor(QStringLiteral("cec"));
+    QVERIFY(App::TemplateCatalog::peripheralFor(QStringLiteral("dbgmcu")).has_value());
+    const auto cec = App::TemplateCatalog::peripheralFor(QStringLiteral("cec"));
     QVERIFY(cec && !cec->splSource.isEmpty() && !cec->halSource.isEmpty()
             && cec->halConfMacro == QStringLiteral("HAL_CEC_MODULE_ENABLED"));
     QVERIFY(!App::TemplateCatalog::peripheralFor(QStringLiteral("sdio"))->splSource.isEmpty());
@@ -2640,6 +2639,88 @@ void GeneratorTests::mcuProjectRejectsInvalidNumericFields()
     QVERIFY(stackBad.error.contains(QStringLiteral("-1")));
     const auto hseBad = parseWith(QStringLiteral(",\"runtime\":{\"hseHz\":100000001}"));
     QVERIFY(hseBad.error.contains(QStringLiteral("runtime.hseHz")));
+}
+
+void GeneratorTests::v2135RegenerateKeepsNinjaPath()
+{
+    // v2.135 / F5-2：env.ninjaPath 必须贯穿回填→渲染→再生成，CMAKE_MAKE_PROGRAM 不丢。
+    const QString pack = f1Pack();
+    QVERIFY2(QFileInfo::exists(pack), qPrintable(QStringLiteral("夹具缺失：") + pack));
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString ninja = QStringLiteral("D:/tools/ninja/ninja.exe");
+    App::GenerationRequest req;
+    req.packPath = pack;
+    req.deviceName = QStringLiteral("STM32F103ZET6");
+    req.outputDir = tmp.path();
+    req.projectName = QStringLiteral("regen_ninja");
+    req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+    req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+    req.cmsisIncludeDir = cmsisInclude();
+    req.hseHz = 8000000;
+    req.ninjaPath = ninja;
+    const App::GenerationResult gen = App::ProjectGenerator::generate(req);
+    QVERIFY2(gen.ok, qPrintable(gen.message));
+
+    const QString presetPath = tmp.filePath(QStringLiteral("CMakePresets.json"));
+    auto readPreset = [&presetPath]() -> QString {
+        QFile f(presetPath);
+        if (!f.open(QIODevice::ReadOnly))
+            return QString();
+        return QString::fromUtf8(f.readAll());
+    };
+    const QString before = readPreset();
+    QVERIFY2(!before.isEmpty(), "读不到首次生成的 CMakePresets.json");
+    QVERIFY2(before.contains(QStringLiteral("CMAKE_MAKE_PROGRAM")),
+             "首次生成未写 CMAKE_MAKE_PROGRAM——夹具前提不成立");
+
+    App::RegenerationEnvironment env;
+    env.toolchainFile = req.toolchainFile;
+    env.cmsisIncludeDir = req.cmsisIncludeDir;
+    env.ninjaPath = ninja;   // IDE 修复后的行为：与首次生成同一来源
+    const App::RegenerationFacts facts = App::readRegenerationFacts(tmp.path(), env);
+    QVERIFY2(facts.ok, qPrintable(facts.error));
+    QCOMPARE(facts.request.ninjaPath, ninja);
+    const App::RegenerationPlan plan = App::planRegeneration(facts, /*computeDiff=*/false);
+    QVERIFY2(plan.ok, qPrintable(plan.error));
+    QString err;
+    QVERIFY2(App::applyRegeneration(tmp.path(), plan, &err), qPrintable(err));
+    const QString after = readPreset();
+    QVERIFY2(!after.isEmpty(), "读不到再生成后的 CMakePresets.json");
+    QVERIFY2(after.contains(QStringLiteral("CMAKE_MAKE_PROGRAM")),
+             "再生成抹掉 CMAKE_MAKE_PROGRAM——ninjaPath 未回填（F5-2）");
+    QVERIFY2(after.contains(ninja), "再生成后的 ninja 路径与首次生成不一致");
+}
+
+void GeneratorTests::v2135PeripheralForConcurrentValueSemantics()
+{
+    // v2.135 / F5-1：v2.134 把 render 挪进 worker 后，peripheralFor 会被 worker
+    // 与主线程向导（P3/摘要页）并发调用。旧实现（无锁 static QHash 缓存 + 返回
+    // 缓存内部指针）在首次插入时可能写坏缓存 / 让指针失效。用全新 familyKey
+    // 强制首次插入发生在并发窗口内；每个线程独立校验值拷贝内容。
+    const QString family = QStringLiteral("stress_concurrent_f1");
+    std::atomic<int> mismatches(0);
+    const auto worker = [&family, &mismatches](int seed) {
+        const QStringList keys = {QStringLiteral("adc"), QStringLiteral("can"),
+                                  QStringLiteral("rtc"), QStringLiteral("__absent__")};
+        for (int i = 0; i < 400; ++i) {
+            const QString key = keys.at((i + seed) % keys.size());
+            const auto m = App::TemplateCatalog::peripheralFor(key, family);
+            if (key == QStringLiteral("__absent__")) {
+                if (m.has_value())
+                    ++mismatches;
+            } else if (!m.has_value() || m->key != key || m->displayName.isEmpty()) {
+                ++mismatches;
+            }
+        }
+    };
+    std::thread t1(worker, 0), t2(worker, 1), t3(worker, 2), t4(worker, 3);
+    worker(4);   // 主线程参与，模拟向导与 worker 并发
+    t1.join();
+    t2.join();
+    t3.join();
+    t4.join();
+    QCOMPARE(mismatches.load(), 0);
 }
 
 QTEST_MAIN(GeneratorTests)

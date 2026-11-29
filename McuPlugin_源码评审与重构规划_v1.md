@@ -1554,3 +1554,36 @@ R-P2「要点汇总，修复时顺路」2026-11-21 列出后未正式处置。�
 2. **P1（配置正确性）**：F5-2 Ninja 路径回填（IDE + CLI 两侧）+ 回归断言扩写。
 3. **P2（顺路清账）**：F5-3 missingInNew 告警、F5-4 诊断框置空顺序。两条都是几行改动，可在 P0/P1 实施时一并带走。
 4. **验证口径**：修改后走完整门禁（ctest 27 + 新增 1 并发用例 = 28），DLL 部署 SHA 校验；F5-2 需真机复验向导生成 vs 再生成的 CMakePresets 逐字节一致（含 `CMAKE_MAKE_PROGRAM`）。
+
+## 第 5 轮审核实施（2026-11-29，v2.135，P0→P1→P2 全落地）
+
+用户授权「按 P0→P1→P2 顺序实施」。三项全部完成，代码与规划同步。
+
+### P0 — F5-1 并发契约（中风险，v2.134 回归）
+
+- `template_catalog.h`：`peripheralFor` 由 `const PeripheralModule *` 改为 `std::optional<PeripheralModule>`，返回**值拷贝**（QString 隐式共享，浅拷贝廉价）。
+- `template_catalog.cpp`：保留函数级 QHash 缓存但加 `QMutex` + `QMutexLocker`，覆盖首次插入与查询全程；删掉已过期的「当前全仓单线程」旧注释，换成 v2.134 触发说明。
+- 调用点 7 处适配 optional（`project_generator.cpp` ×1、`project_generator_assets.cpp` ×3、`summary_page.cpp` ×1、`template_page.cpp` ×2），主体逻辑不变（operator-> / operator bool）。
+- 回归：`test_generator::v2135PeripheralForConcurrentValueSemantics`——5 线程（4 worker + 主线程）用**全新 familyKey** 强制首次插入落在并发窗口内，各 400 次查 adc/can/rtc/不存在的 key，断言零不一致。
+
+### P1 — F5-2 Ninja 路径回填（中风险）
+
+- `menu_actions.cpp` 环境快照补 `env.ninjaPath = App::GenerationDefaults::resolveNinja(toolsRoot)`，与向导 `wizard_factory_adapter.cpp:131` 同源同口径。
+- CLI 侧核实：`gen_probe/main.cpp:224` 已有 `env.ninjaPath = ninja`（`--ninja` 显式参数），"不传即用 PATH 找"是 renderer 的有意设计（`project_renderer_cmake.cpp:580`），**不改 CLI**；审核原文"CLI 同理"判定为过宽，收敛为 IDE 单侧修复。
+- 回归：`test_generator::v2135RegenerateKeepsNinjaPath`（生成带 ninjaPath 的工程→回填→再生成→断言 CMAKE_MAKE_PROGRAM 仍在且路径一致）+ `test_layering` 源码断言 IDE 必须调用 resolveNinja。
+
+### P2 — F5-3 / F5-4（低风险）
+
+- **F5-3 审核结论纠正（重要）**：实施时复核发现第 5 轮审核把 `missingInNew` 语义写反了——实现（`project_document.cpp:223-229`）记的是「**新模板有、旧文件无**」的保护区（新模板新增，保留新默认内部，**没有用户代码可丢，非缺陷**）；头文件 `project_document.h:59` 原注释「旧文本有、新文本无」写反。真正静默丢用户代码的是「**旧有、新区无**」——单趟重建只按新文本走，这类区既不在 restored 也不在 missingInNew，**无任何字段记录**。
+  - 修正头文件注释；新增 `MergePreservedOutcome::droppedFromNew`（旧有新区无），merge 用 `newRegionNames` 全集反查填充；
+  - `planRegeneration` 把 `merged.droppedFromNew` 汇入 `plan.warnings`（人话告警，预览对话框可见）；
+  - 回归 `test_project_document::mergeReportsDroppedAndNewRegions` 同时锁两个方向语义。
+- **F5-4**：`menu_actions.cpp` 诊断 finished lambda 把 `m_diagTask = nullptr` 提到 `box.exec()` 前，与 parse/regen 统一，消除模态框停留期退出的光标重复还原。
+
+### 验证与部署
+
+- 门禁：编译 + ctest **27/27 全绿**（新增 3 个 slot 在既有 test_generator/test_project_document 可执行文件内，不增加 ctest 注册数——第 5 轮规划里「27+1=28」的预估口径有误，实际仍是 27）。`build.ps1` 末尾真交叉编译步骤报 `CMSIS Core 必需头缺失（./sdk/cmsis/Include）`：**该脚本从未传 `--cmsis`**（`build.ps1:354-360` GenArgs），生成器回退相对路径才失败，与本轮改动无关，属既有脚本问题，另案处理。
+- i18n：新增 1 条告警译文走全管线，1154 条 0 unfinished、占位符校验全过。
+- DLL 部署：QtC 关闭后部署，SHA256 双端一致 `953125bec69ac4590ee0f64a2dcff7e80e0f206139fad81a9c5418d765048d27`（5,991,424 字节）。
+- **F5-2 真机闭环**（wiz_v2132）：首轮预览 diff 显示 `+ "CMAKE_MAKE_PROGRAM": "E:/work/mcuPlugin/tools/ninja-win/ninja.exe"`（把旧版抹掉的行加回），落盘后 3 个 preset 块均有该行、doubleCR=0；次轮预览 CMakePresets 转 `[Unchanged]`，仅 mcu_project.json 因 generatedAt 刷新待写——修复生效且幂等。验证后已关闭 QtC。
+- 方法论注记：审核结论落地前必须再读一遍实现signature与字段填充点——F5-3 就是靠实施前复核才发现方向写反；照原结论改会把「正常的新增区」误报成告警，同时继续漏掉真正的丢弃路径。

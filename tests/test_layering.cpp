@@ -3356,6 +3356,8 @@ void TestLayering::v2125RegenerateChainGuard()
         readSrc(repo + QStringLiteral("/src/ui/regenerate_preview_dialog.cpp"), &dlg);
         QVERIFY2(menu.contains(QStringLiteral("McuPack.RegenerateProject")),
                  "v2.125：IDE 菜单须注册再生成动作");
+        QVERIFY2(menu.contains(QStringLiteral("env.ninjaPath = App::GenerationDefaults::resolveNinja")),
+                 "v2.135 / F5-2：IDE 再生成须回填 ninjaPath，否则抹掉 CMAKE_MAKE_PROGRAM");
         QVERIFY2(menu.contains(QStringLiteral("RegeneratePreviewDialog"))
                      && menu.contains(QStringLiteral("applyRegeneration")),
                  "v2.125：菜单须经预览对话框确认后才落盘");
