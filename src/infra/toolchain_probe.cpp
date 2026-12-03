@@ -82,8 +82,15 @@ QString ToolchainProbe::runCapture(const QString &exe, const QStringList &args, 
     p.setArguments(args);
     p.setProcessChannelMode(QProcess::MergedChannels);
     p.start();
-    if (!p.waitForStarted(timeoutMs))
+    if (!p.waitForStarted(timeoutMs)) {
+        // F9-5：超时返回前必须收尸——waitForStarted 超时只说明还没进 Running，
+        // 进程可能正在启动，栈上 QProcess 析构会留下 gcc 孤儿 + Qt 运行期警告。
+        if (p.state() != QProcess::NotRunning) {
+            p.kill();
+            p.waitForFinished(2000);
+        }
         return {};
+    }
     if (!waitFinishedInterruptible(p, timeoutMs))
         return {};
     if (p.exitStatus() != QProcess::NormalExit)

@@ -318,8 +318,15 @@ QString runCapture(const QString &exe, const QStringList &args, int timeoutMs, i
     p.setArguments(args);
     p.setProcessChannelMode(QProcess::MergedChannels);
     p.start();
-    if (!p.waitForStarted(timeoutMs))
+    if (!p.waitForStarted(timeoutMs)) {
+        // F9-5：同 toolchain_probe——启动超时也要 kill + 收尸，别把 pyOCD/J-Link
+        // 枚举进程留在后台占住探针，栈上 QProcess 析构时还会打运行期警告。
+        if (p.state() != QProcess::NotRunning) {
+            p.kill();
+            p.waitForFinished(2000);
+        }
         return {};
+    }
     if (!waitFinishedInterruptible(p, timeoutMs))
         return {};
     if (exitCodeOut)

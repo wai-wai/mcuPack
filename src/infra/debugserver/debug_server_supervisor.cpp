@@ -202,6 +202,13 @@ QString openocdFlashDriver(const QString &deviceName)
         return QStringLiteral("stm32l%1x").arg(digit);
     if (series == QLatin1String("H") && digit == 7)
         return QStringLiteral("stm32h7x");
+    // F9-3：WBA 是 WB 的独立系列，正则捕获到的是 "WBA" 而不是 "WB"，
+    // 此前两条都不命中 → mass_erase 命令表为空 → CLI 只打印"回退区域擦除"
+    // 仍继续烧录，用户要的全片擦除静默降级。本地 xpack 0.12 自带 stm32wbax.cfg，
+    // flash driver 名与之一致。H5 不在本表：随包 OpenOCD 无 stm32h5x.cfg，
+    // buildDebugServerPlan 会在 plan 层明确报"不支持"，不在这里假装支持。
+    if (series == QLatin1String("WBA"))
+        return QStringLiteral("stm32wbax");
     if (series == QLatin1String("WB"))
         return QStringLiteral("stm32wbx");
     return {};
@@ -457,9 +464,13 @@ QStringList buildOpenocdFlashArguments(const QString &deviceName, const QString 
         return fail(Tr::tr("%1认不出的器件家族（%2），没有对应的 OpenOCD target 配置")
                         .arg(Domain::errorTag(QStringLiteral("MCU-E031")), deviceName));
     // A6：-c 的内容是整条 Tcl 命令，路径/序列号裸拼会被空格切词、被 $/[ 展开
-    const QString bin = tclBracedLiteral(binPath, error);
+    // F9-4：error 是可选出参，tclBracedLiteral 也允许 nullptr；此前失败分支
+    // 直接 *error 会在调用方不关心理由时空指针解引用。走局部错误串，fail()
+    // 内部再按 if (error) 回填，行为对现有调用方逐字不变。
+    QString literalError;
+    const QString bin = tclBracedLiteral(binPath, &literalError);
     if (bin.isEmpty())
-        return fail(*error);
+        return fail(literalError);
     const QString addr = QStringLiteral("0x%1").arg(address, 8, 16, QLatin1Char('0'));
     QStringList args{QStringLiteral("-f"), iface};
     if (!probeUid.isEmpty()) {
@@ -771,6 +782,24 @@ bool killProcessTreeBounded(qint64 pid, int waitMs)
 #endif
 }
 
+// F9-1：stop() 与 finishFailure() 必须用同一套有界回收。此前失败路径只做了
+// taskkill + 单次 waitForFinished(500)，taskkill 失败（PID 失效/权限不足）时
+// QProcess 仍带着活进程被 deleteLater —— 孤儿 GDB server 继续占探针和端口，
+// 下次 start() 报"端口被占用"。这里把三段窗口收敛成一份事实，两条路径都调它。
+void reapDebugServerProcess(QProcess *proc)
+{
+    if (!proc || proc->state() == QProcess::NotRunning)
+        return;
+    killProcessTreeBounded(proc->processId(), 500);
+    if (!proc->waitForFinished(800)) {
+        proc->terminate();
+        if (!proc->waitForFinished(500)) {
+            proc->kill();
+            proc->waitForFinished(300);
+        }
+    }
+}
+
 } // namespace
 
 // v2.69（评审 A4）：字节层切行，保证一个多字节字符不会跨块被劈开。
@@ -978,21 +1007,10 @@ void DebugServerSupervisor::stop()
     // 那时 m_stopping=false 就被当成真异常补发 failed。摘除即断开，彻底解耦。
     disconnect(proc, nullptr, this, nullptr);
 
-    if (proc->state() != QProcess::NotRunning) {
-        // M40b：GDB server 常是个壳（cmd / python launcher 之类），杀壳子会留下真占探针的
-        // 子进程，所以先 taskkill /T 整棵树。v2.69（评审 A5）：QProcess::execute 没有超时，
-        // taskkill 卡住会把整条回收链挂在调用线程上；改成有界等待，三段窗口也从 6 s 收到
-        // 约 2.1 s。这里**仍保持同步回收**——CLI 退出前必须确认子进程没了，否则留孤儿
-        // （见 §6.6.15 的重新定性：IDE 侧未实例化本类，"冻结 GUI"的前提不成立）。
-        killProcessTreeBounded(proc->processId(), 500);
-        if (!proc->waitForFinished(800)) {
-            proc->terminate();
-            if (!proc->waitForFinished(500)) {
-                proc->kill();
-                proc->waitForFinished(300);
-            }
-        }
-    }
+    // M40b：GDB server 常是个壳（cmd / python launcher），杀壳会留下真占探针的子进程，
+    // 所以先 taskkill /T 整棵树。v2.69 有界三段 + F9-1 共用化见 reapDebugServerProcess。
+    // **仍保持同步回收**——CLI 退出前必须确认子进程没了；IDE 侧未实例化本类。
+    reapDebugServerProcess(proc);
     proc->deleteLater();
     m_stopping = false;
     m_gdbPort = 0;
@@ -1065,10 +1083,8 @@ void DebugServerSupervisor::finishFailure(const QString &reason)
         m_process = nullptr;
         m_stopping = true;
         disconnect(proc, nullptr, this, nullptr);   // D39：同 stop()，摘除即断开迟到信号
-        // v2.69（评审 A5）：与 stop() 同一套有界回收，失败路径不再单独留一个无超时的 execute
-        if (proc->state() != QProcess::NotRunning)
-            killProcessTreeBounded(proc->processId(), 500);
-        proc->waitForFinished(500);
+        // F9-1：与 stop() 调用同一个三段有界回收，失败路径不再只做 taskkill + 单次 wait
+        reapDebugServerProcess(proc);
         proc->deleteLater();
         m_stopping = false;
     }

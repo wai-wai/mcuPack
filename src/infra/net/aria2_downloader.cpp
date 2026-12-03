@@ -235,8 +235,10 @@ void Aria2Downloader::startRpc(const QVector<QUrl> &urls, const QString &destPat
         args << QStringLiteral("--all-proxy=http://%1:%2").arg(m_options.proxyHost)
                                                                   .arg(m_options.proxyPort);
     // 不加 --rpc-allow-origin-all / --rpc-listen-all：只绑回环（§6.8.6 规范 5）
-    m_proc->start(exe, args);
 
+    // F9-2：先挂槽再 start。R1 已证 Windows 上 FailedToStart 在 start() 内同步发
+    // errorOccurred；此前 connect 在 start 之后，信号丢失后只能等 addUri 25×300ms
+    // 超时才报"RPC 无响应"，真实原因（进程起不来）被掩盖。
     connect(m_proc, &QProcess::errorOccurred, this, [this](QProcess::ProcessError) {
         if (!m_running || m_done || m_cliMode)
             return;
@@ -249,6 +251,7 @@ void Aria2Downloader::startRpc(const QVector<QUrl> &urls, const QString &destPat
         if (m_running && !m_done && !m_cliMode && m_gid.isEmpty())
             rpcFailed(Tr::tr("aria2c 进程提前退出"));
     });
+    m_proc->start(exe, args);
 
     // RPC 就绪探测：addUri 一次提交全部 URL（多源同一文件，§6.8.6 规范 1）
     QJsonArray uriList;
@@ -428,8 +431,8 @@ void Aria2Downloader::startCli(const QVector<QUrl> &urls, const QString &destPat
                                                                   .arg(m_options.proxyPort);
     for (const QUrl &u : urls)
         args << u.toString();   // URL 一律独立参数（§6.8.6 规范 4）
-    m_proc->start(exe, args);
 
+    // F9-2：同 RPC 路径——先挂槽再 start，保证 FailedToStart 同步信号不丢。
     connect(m_proc, &QProcess::readyReadStandardOutput, this, [this] {
         const QString out = QString::fromLocal8Bit(m_proc->readAllStandardOutput());
         for (const QString &line : out.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
@@ -457,6 +460,7 @@ void Aria2Downloader::startCli(const QVector<QUrl> &urls, const QString &destPat
             finish(Tr::tr("下载失败（aria2c 退出码 %1）").arg(code));
         }
     });
+    m_proc->start(exe, args);
 }
 
 void Aria2Downloader::finish(const QString &error)

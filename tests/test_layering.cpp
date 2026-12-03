@@ -382,6 +382,7 @@ private slots:
     void c2AutoResumeSettingGuard();             // C2：autoResumeAfterArm 设置页接线（键统一/复选框/实时读）
     void c1InfraStringsI18n();                   // C1：infra 用户可见文案走 Tr::tr（中文 QStringLiteral 清零）
     void c1AppStringsI18n();                     // R-P2：app 层用户可见文案走 Tr::tr（豁免 renderer 落盘内容）
+    void f9InfraAuditGuard();                    // F9 轮：进程回收/家族映射/信号顺序/可选出参/启动收尸
 
 private:
     QString repoRoot() const;
@@ -3742,6 +3743,80 @@ void TestLayering::c1AppStringsI18n()
             QVERIFY2(false, qPrintable(QStringLiteral("R-P2：%1 代码区仍有中文 QStringLiteral（用户可见文案应走 Tr::tr）→ 命中：%2")
                                            .arg(fi.fileName(), m.captured(0).left(120))));
         }
+    }
+}
+
+void TestLayering::f9InfraAuditGuard()
+{
+    auto source = [this](const QString &rel) {
+        QFile f(repoRoot() + rel);
+        return f.open(QIODevice::ReadOnly | QIODevice::Text)
+            ? QString::fromUtf8(f.readAll()).replace(QLatin1String("\r\n"), QLatin1String("\n"))
+            : QString();
+    };
+    const QString supervisor = source(QStringLiteral("/src/infra/debugserver/debug_server_supervisor.cpp"));
+
+    // F9-1：stop()/finishFailure() 必须共用同一份三段有界回收，失败路径不得退化
+    {
+        QVERIFY2(!supervisor.isEmpty(), "F9-1：读不到 debug_server_supervisor.cpp");
+        QVERIFY2(supervisor.count(QStringLiteral("void reapDebugServerProcess(QProcess *proc)")) == 1,
+                 "F9-1：共用回收函数必须有且仅有一份");
+        QVERIFY2(supervisor.count(QStringLiteral("reapDebugServerProcess(proc);")) >= 2,
+                 "F9-1：stop 与 finishFailure 两条路径都必须调用共用回收");
+        const int start = supervisor.indexOf(QStringLiteral("void reapDebugServerProcess"));
+        const int end = supervisor.indexOf(QStringLiteral("\n}"), start);
+        QVERIFY2(start > 0 && end > start, "F9-1：找不到共用回收函数体");
+        const QString body = supervisor.mid(start, end - start);
+        QVERIFY2(body.contains(QStringLiteral("killProcessTreeBounded")),
+                 "F9-1：回收第一步必须 taskkill /T 整棵树");
+        QVERIFY2(body.contains(QStringLiteral("proc->terminate()"))
+                 && body.contains(QStringLiteral("proc->kill()"))
+                 && body.contains(QStringLiteral("waitForFinished(300)")),
+                 "F9-1：三段窗口 taskkill→terminate→kill 缺一不可");
+    }
+
+    // F9-3：WBA 家族必须有独立 flash driver（否则 --erase chip 降级为区域擦除）
+    {
+        QVERIFY2(supervisor.contains(QStringLiteral("series == QLatin1String(\"WBA\")")),
+                 "F9-3：openocdFlashDriver 必须显式识别 WBA 系列");
+        QVERIFY2(supervisor.contains(QStringLiteral("stm32wbax")),
+                 "F9-3：WBA 的 mass_erase 驱动名须与自带 stm32wbax.cfg 一致");
+    }
+
+    // F9-2：aria2 两条路径都必须先挂槽再 start（FailedToStart 在 start() 内同步发）
+    {
+        const QString aria2 = source(QStringLiteral("/src/infra/net/aria2_downloader.cpp"));
+        QVERIFY2(!aria2.isEmpty(), "F9-2：读不到 aria2_downloader.cpp");
+        const int rpcConnect = aria2.indexOf(QStringLiteral("connect(m_proc, &QProcess::errorOccurred"));
+        const int rpcStart = aria2.indexOf(QStringLiteral("m_proc->start(exe, args);"), rpcConnect);
+        QVERIFY2(rpcConnect > 0 && rpcStart > rpcConnect,
+                 "F9-2：RPC 路径 errorOccurred 槽必须在 start 之前连接");
+        const int cliConnect = aria2.indexOf(QStringLiteral("connect(m_proc, &QProcess::readyReadStandardOutput"));
+        const int cliStart = aria2.indexOf(QStringLiteral("m_proc->start(exe, args);"), cliConnect);
+        QVERIFY2(cliConnect > 0 && cliStart > cliConnect,
+                 "F9-2：CLI 路径输出槽必须在 start 之前连接");
+    }
+
+    // F9-4：可选出参不得裸解引用（锚语句而非注释）
+    {
+        QVERIFY2(!supervisor.contains(QStringLiteral("return fail(*error);")),
+                 "F9-4：buildOpenocdFlashArguments 不得裸解引用 error 出参");
+        const QString selector = source(QStringLiteral("/src/infra/probe/probe_selector.cpp"));
+        // 锚失败分支的具体文案：正常成功分支的 *reason 都有 if (reason) 保护，不能一刀切。
+        QVERIFY2(selector.contains(QStringLiteral("why = Tr::tr(\"探针扫描失败")),
+                 "F9-4：selectProbe 失败原因必须先算局部串");
+        QVERIFY2(!selector.contains(QStringLiteral("reason = Tr::tr(\"探针扫描失败")),
+                 "F9-4：selectProbe 失败分支不得裸解引用 reason 出参");
+    }
+
+    // F9-5：两处 runCapture 的启动超时分支都要 kill + 收尸（waitFinishedInterruptible 已有一处）
+    {
+        const QString toolchain = source(QStringLiteral("/src/infra/toolchain_probe.cpp"));
+        const QString detector = source(QStringLiteral("/src/infra/probe/probe_detector.cpp"));
+        QVERIFY2(toolchain.count(QStringLiteral("p.kill();")) >= 2,
+                 "F9-5：toolchain_probe.runCapture 启动超时也要 kill 收尸");
+        QVERIFY2(detector.count(QStringLiteral("p.kill();")) >= 2,
+                 "F9-5：probe_detector.runCapture 启动超时也要 kill 收尸");
     }
 }
 

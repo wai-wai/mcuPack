@@ -95,15 +95,20 @@ bool selectProbe(const QList<ProbeScanResult> &results,
             ++failed;
             errors << Tr::tr("%1：%2").arg(probeKindName(r.kind), r.error);
         }
+        // F9-4：reason 是可选出参（本函数其余分支都写了 if (reason)），
+        // 这里此前裸解引用会在只关心布尔结果的调用方崩溃。先算局部串再按需回填。
+        QString why;
         if (failed > 0 && noProbes == 0)
-            *reason = Tr::tr("探针扫描失败：%1").arg(errors.join(Tr::tr("；")));
+            why = Tr::tr("探针扫描失败：%1").arg(errors.join(Tr::tr("；")));
         else if (noProbes > 0 && failed == 0)
-            *reason = Tr::tr("本机没有插探针（工具都正常回答了“没有”）");
+            why = Tr::tr("本机没有插探针（工具都正常回答了“没有”）");
         else if (noProbes > 0)
-            *reason = Tr::tr("%1；另有 %2 个后端扫描失败")
-                          .arg(Tr::tr("本机没有插探针"), QString::number(failed));
+            why = Tr::tr("%1；另有 %2 个后端扫描失败")
+                      .arg(Tr::tr("本机没有插探针"), QString::number(failed));
         else
-            *reason = Tr::tr("列出了探针但没有一个带序列号，无法按 D30 选择");
+            why = Tr::tr("列出了探针但没有一个带序列号，无法按 D30 选择");
+        if (reason)
+            *reason = why;
         return false;
     }
 
