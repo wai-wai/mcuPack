@@ -51,9 +51,13 @@ $buildRc = $LASTEXITCODE
 Pop-Location
 if ($buildRc -ne 0) { Get-Content -LiteralPath (Join-Path $LogDir 'build.log'); throw 'build 失败' }
 
-$Firmware = Get-ChildItem -LiteralPath (Join-Path $OutDir 'build\debug') -Filter $Device.ToLower() -ErrorAction SilentlyContinue |
+# F7-3：产物实际名是 <工程名>.elf（target 属性 SUFFIX ".elf"），而 -Filter 无
+# 通配符时是精确匹配——传 'stm32f100rb' 命中 0 个文件，脚本必抛"找不到固件"。
+# 用通配符后优先挑 .elf（另有同名 .bin/.hex，QEMU -kernel 只吃 ELF）。
+$Firmware = Get-ChildItem -LiteralPath (Join-Path $OutDir 'build\debug') -Filter "$($Device.ToLower())*" -ErrorAction SilentlyContinue |
+            Where-Object { $_.Extension -eq '.elf' } |
             Select-Object -First 1
-if (-not $Firmware) { throw "找不到编译产物（期望 build\debug\$($Device.ToLower())）" }
+if (-not $Firmware) { throw "找不到 ELF 编译产物（期望 build\debug\$($Device.ToLower()).elf）" }
 Write-Host ("[3/4] 固件: {0}  {1} KB" -f $Firmware.FullName, [math]::Round($Firmware.Length / 1KB, 1)) -ForegroundColor Cyan
 
 Write-Host "[4/4] QEMU -M $Machine 运行 $Seconds 秒" -ForegroundColor Cyan

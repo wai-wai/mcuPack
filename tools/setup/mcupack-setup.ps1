@@ -166,20 +166,37 @@ function Test-Extracted($Rule) { return (Test-Path -LiteralPath (Join-Path (Get-
 
 function Expand-ToolPackage([string]$ZipPath, $Rule) {
     $target = Get-TargetPath $Rule
-    if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Recurse -Force }
+    # F7-5：旧实现直接 Remove-Item -Recurse -Force 目标目录。用户若往已解压
+    # 的工具目录里放过自定义文件（配置/补丁/授权文件），-Force 重解压会静默
+    # 抹掉。改为先改名留备份（可逆），解压失败时也能退回。
+    if (Test-Path -LiteralPath $target) {
+        $bak = $target + '.bak-' + (Get-Date -Format 'yyyyMMdd-HHmmss')
+        Move-Item -LiteralPath $target -Destination $bak -Force
+        Write-Line ('  [备份] 旧目录保留为 ' + $bak) 'DarkGray'
+    }
     $tmp = Join-Path $SdkRoot ('_tmp-' + $Rule.Key)
     if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force }
     New-Item -ItemType Directory -Force -Path $SdkRoot | Out-Null
 
-    try { Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction Stop } catch { }
-    [System.IO.Compression.ZipFile]::ExtractToDirectory($ZipPath, $tmp)
+    try {
+        try { Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction Stop } catch { }
+        [System.IO.Compression.ZipFile]::ExtractToDirectory($ZipPath, $tmp)
 
-    $entries = @(Get-ChildItem -LiteralPath $tmp -Force)
-    if (($entries.Count -eq 1) -and $entries[0].PSIsContainer) {
-        Move-Item -LiteralPath $entries[0].FullName -Destination $target
-        Remove-Item -LiteralPath $tmp -Recurse -Force
-    } else {
-        Move-Item -LiteralPath $tmp -Destination $target
+        $entries = @(Get-ChildItem -LiteralPath $tmp -Force)
+        if (($entries.Count -eq 1) -and $entries[0].PSIsContainer) {
+            Move-Item -LiteralPath $entries[0].FullName -Destination $target
+            Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
+        } else {
+            Move-Item -LiteralPath $tmp -Destination $target
+        }
+    } catch {
+        # 解压/移动失败：把旧目录改名退回，不留"目标缺失 + 只有备份"的半截状态
+        if ($bak -and (Test-Path -LiteralPath $bak) -and -not (Test-Path -LiteralPath $target)) {
+            Move-Item -LiteralPath $bak -Destination $target -Force
+            Write-Line ('  [回滚] 解压失败，已恢复旧目录 ' + $target) 'Yellow'
+        }
+        if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+        throw
     }
 }
 

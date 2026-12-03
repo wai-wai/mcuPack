@@ -397,6 +397,46 @@ if ($Test) {
                 $XcSize = (Get-Item -LiteralPath $XcElf).Length
                 Write-Host ('[test] 真编译 OK [' + $tpl.id + ']  ' + [math]::Round($XcSize / 1KB, 1) + ' KB  ' + $XcElf) -ForegroundColor Green
             }
+
+            # F7-1：release-size 变体真编译门——上面的模板门只跑 --preset debug，
+            # 优化等级 bug（-Os 被 CMake 默认 -O3 覆盖）在 debug 下不可见。这里
+            # 用 C++ 变体工程跑 release-size，并直接读 build.ninja 的 FLAGS 断言
+            # 最终编译命令是 -Os、且没有 -O3，避免只验 preset 文本（老用例只验 JSON）。
+            $RsOut = Join-Path $env:TEMP 'mcupack-build-xc-release-size'
+            if (Test-Path -LiteralPath $RsOut) { Remove-Item -LiteralPath $RsOut -Recurse -Force }
+            $RsGen = @($RealPack, '--device', 'STM32F103ZE', '--out', $RsOut,
+                '--hse', '8000000', '--led', 'E5', '--led-active-low',
+                '--template', 'reg', '--gcc', $GccDir,
+                '--toolchain', (Join-Path $SrcDir 'cmake\arm-none-eabi.cmake'),
+                '--cmsis', (Join-Path $SrcDir 'tools\sdk\cmsis\Include'), '--cpp', '--force')
+            & $GenExe @RsGen *> (Join-Path $BuildDir 'xc-gen-release-size.log')
+            if ($LASTEXITCODE -ne 0) { throw "release-size 工程生成失败（见 build\xc-gen-release-size.log）" }
+            $RsPresets = Join-Path $RsOut 'CMakePresets.json'
+            if (-not (Test-Path -LiteralPath $RsPresets)) { throw "release-size 工程缺 CMakePresets.json" }
+            if (-not ((Get-Content -LiteralPath $RsPresets -Raw) -match '"name"\s*:\s*"release-size"')) {
+                throw "release-size 工程无 release-size preset（本机工具链应支持 nano）"
+            }
+            Push-Location $RsOut
+            try {
+                & $CMake --preset release-size *> (Join-Path $BuildDir 'xc-cfg-release-size.log')
+                if ($LASTEXITCODE -ne 0) { throw "release-size configure 失败（见 build\xc-cfg-release-size.log）" }
+                $RsNinja = Join-Path $RsOut 'build\release-size\build.ninja'
+                if (-not (Test-Path -LiteralPath $RsNinja)) { throw "release-size 缺 build.ninja" }
+                $flagsLines = @(Get-Content -LiteralPath $RsNinja | Where-Object { $_ -match '^\s*FLAGS = ' })
+                if ($flagsLines.Count -eq 0) { throw "release-size 的 build.ninja 无 FLAGS 行" }
+                $cxxFlags = @($flagsLines | Where-Object { $_ -match 'gnu\+\+' })
+                $cFlags   = @($flagsLines | Where-Object { $_ -match 'gnu11' })
+                if ($cxxFlags.Count -eq 0 -or $cFlags.Count -eq 0) { throw "release-size build.ninja 缺 C/CXX 编译 FLAGS 行" }
+                foreach ($line in ($cxxFlags + $cFlags)) {
+                    if ($line -notmatch '\-Os') { throw ("release-size 优化等级不是 -Os：" + $line) }
+                    if ($line -match '\-O[0-3]') { throw ("release-size 出现多余 -O 覆盖（F7-1）：" + $line) }
+                }
+                & $CMake --build --preset release-size --parallel 2 *> (Join-Path $BuildDir 'xc-build-release-size.log')
+                if ($LASTEXITCODE -ne 0) { throw "release-size 真编译失败（见 build\xc-build-release-size.log）" }
+            } finally { Pop-Location }
+            $RsElf = Join-Path $RsOut 'build\release-size\stm32f103ze.elf'
+            if (-not (Test-Path -LiteralPath $RsElf)) { throw "release-size 真编译未产出 elf" }
+            Write-Host ('[test] 真编译 OK [release-size]  C/CXX FLAGS 均为 -Os 无 -O3  ' + [math]::Round((Get-Item -LiteralPath $RsElf).Length / 1KB, 1) + ' KB') -ForegroundColor Green
         }
     }
 

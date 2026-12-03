@@ -134,7 +134,23 @@ list(JOIN _mcu_warn_flags " " _mcu_warn_str)
 set(CMAKE_C_FLAGS_INIT
     "${_mcu_arch} -std=${MCU_C_STD} ${MCU_OPT_LEVEL} -gdwarf-4 -ffunction-sections -fdata-sections -fno-common ${_mcu_warn_str} -finput-charset=UTF-8 -fexec-charset=UTF-8")
 set(CMAKE_CXX_FLAGS_INIT
-    "${_mcu_arch} -std=gnu++17 -gdwarf-4 -fno-exceptions -fno-rtti -fno-use-cxa-atexit -ffunction-sections -fdata-sections -fno-common ${_mcu_warn_str} -finput-charset=UTF-8 -fexec-charset=UTF-8")
+    "${_mcu_arch} -std=gnu++17 ${MCU_OPT_LEVEL} -gdwarf-4 -fno-exceptions -fno-rtti -fno-use-cxa-atexit -ffunction-sections -fdata-sections -fno-common ${_mcu_warn_str} -finput-charset=UTF-8 -fexec-charset=UTF-8")
+
+# ---- F7-1：优化等级由 MCU_OPT_LEVEL 唯一决定 --------------------------------
+# CMake 默认给每种 build type 追加 -O3/-O2/-Os（CMAKE_<LANG>_FLAGS_<CONFIG>），
+# 它排在 CMAKE_<LANG>_FLAGS_INIT 之后，gcc 取最后一个 -O → preset 传来的
+# -Os 会被 -O3 吃掉（实测 release-size：INIT 有 -Os，最终命令行 -Os … -O3）。
+# 这里显式重设各 build type，只留调试符号与 NDEBUG；优化等级一律走 INIT 里的
+# MCU_OPT_LEVEL。FORCE 是必要的：工具链文件在 project() 之前 include，不给
+# FORCE 时 CMake 的默认值会回填 cache（try_compile 子工程同样 include 本文件）。
+set(CMAKE_C_FLAGS_DEBUG           "-g"          CACHE STRING "C debug flags" FORCE)
+set(CMAKE_CXX_FLAGS_DEBUG         "-g"          CACHE STRING "CXX debug flags" FORCE)
+set(CMAKE_C_FLAGS_RELEASE         "-DNDEBUG"    CACHE STRING "C release flags" FORCE)
+set(CMAKE_CXX_FLAGS_RELEASE       "-DNDEBUG"    CACHE STRING "CXX release flags" FORCE)
+set(CMAKE_C_FLAGS_RELWITHDEBINFO  "-g -DNDEBUG" CACHE STRING "C relwithdebinfo flags" FORCE)
+set(CMAKE_CXX_FLAGS_RELWITHDEBINFO "-g -DNDEBUG" CACHE STRING "CXX relwithdebinfo flags" FORCE)
+set(CMAKE_C_FLAGS_MINSIZEREL      "-DNDEBUG"    CACHE STRING "C minsizerel flags" FORCE)
+set(CMAKE_CXX_FLAGS_MINSIZEREL    "-DNDEBUG"    CACHE STRING "CXX minsizerel flags" FORCE)
 
 set(_mcu_specs "")
 if (MCU_USE_NANO)

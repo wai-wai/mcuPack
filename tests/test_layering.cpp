@@ -374,6 +374,8 @@ private slots:
     void v2123PeripheralsSessionIsolationGuard(); // v2.123：A13 外设面板多会话隔离——engine→panel 映射替代全局单例 + 排队存名
     void v2124RegenBackfillGuard();                // v2.124：M4-1 回填字段对称 + USER CODE 保护区接线
     void v2126ReleaseSizeVariantGuard();           // v2.126：M4-4 release-size 变体随 nano 探测出没
+    void f71ReleaseOptimizationGuard();            // F7-1：优化等级由 MCU_OPT_LEVEL 唯一决定（release-size 的 -Os 不再被 -O3 覆盖）
+    void f72CiGateDocGuard();                      // F7-2：CI 门禁注释口径与实际用例数一致（23/19 陈旧值不得复活）
     void v2127BoardPresetGuard();                  // v2.127：M4-3 板级预设三件套（数据表/UI/CLI）
     void v2125RegenerateChainGuard();              // v2.125：再生成三段式 + diff + CLI + IDE 接线
     void c2AutoResumeSettingGuard();             // C2：autoResumeAfterArm 设置页接线（键统一/复选框/实时读）
@@ -3405,6 +3407,84 @@ void TestLayering::v2126ReleaseSizeVariantGuard()
         QVERIFY2(cppArg >= 0 && nanoArg > cppArg && nanoArg - cppArg < 200,
                  "v2.126：生成清单须把 nano 探测结果传给 README（清单一致性）");
     }
+}
+
+// F7-1：release-size 变体的 -Os 曾被 CMake 默认 CMAKE_*_FLAGS_RELEASE="-O3 -DNDEBUG"
+// 覆盖（gcc 取最后一个 -O），实测 C/CXX 最终都是 -O3；CXX_FLAGS_INIT 还漏了
+// MCU_OPT_LEVEL。修法是工具链文件显式重设各 build type 剥掉 -O，并让 CXX 也接
+// 优化档；build.ps1 加 release-size 真编译 + FLAGS 断言（老用例只验 preset JSON）。
+void TestLayering::f71ReleaseOptimizationGuard()
+{
+    const QString repo = repoRoot();
+    const auto read = [&repo](const QString &rel, QString *out) {
+        QFile f(repo + rel);
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
+                 qPrintable(QStringLiteral("读不到 %1").arg(rel)));
+        *out = QString::fromUtf8(f.readAll());
+    };
+
+    QString tc;
+    read(QStringLiteral("/cmake/arm-none-eabi.cmake"), &tc);
+    // CXX 必须和 C 一样吃 MCU_OPT_LEVEL
+    const int cxxInit = tc.indexOf(QStringLiteral("CMAKE_CXX_FLAGS_INIT"));
+    const int cxxEnd = tc.indexOf(QStringLiteral("set(_mcu_specs"), cxxInit);
+    QVERIFY2(cxxInit >= 0 && cxxEnd > cxxInit, "F7-1：缺 CMAKE_CXX_FLAGS_INIT 块");
+    QVERIFY2(tc.mid(cxxInit, cxxEnd - cxxInit).contains(QStringLiteral("${MCU_OPT_LEVEL}")),
+             "F7-1：CXX_FLAGS_INIT 必须接 MCU_OPT_LEVEL，否则 C++ 变体无优化档");
+    // 各 build type 的 -O 必须被剥掉（保留 -DNDEBUG / -g）
+    for (const char *v : { "CMAKE_C_FLAGS_RELEASE", "CMAKE_CXX_FLAGS_RELEASE",
+                           "CMAKE_C_FLAGS_RELWITHDEBINFO", "CMAKE_CXX_FLAGS_RELWITHDEBINFO",
+                           "CMAKE_C_FLAGS_MINSIZEREL", "CMAKE_CXX_FLAGS_MINSIZEREL" }) {
+        int pos = tc.indexOf(QLatin1String(v));
+        // 跳过注释里的提及，锚定 set(...) 那一行
+        while (pos >= 0 && tc.lastIndexOf(QLatin1Char('\n'), pos - 1) >= 0
+               && tc.mid(tc.lastIndexOf(QLatin1Char('\n'), pos - 1) + 1, pos - tc.lastIndexOf(QLatin1Char('\n'), pos - 1) - 1).trimmed().startsWith(QLatin1Char('#')))
+            pos = tc.indexOf(QLatin1String(v), pos + 1);
+        QVERIFY2(pos >= 0, qPrintable(QStringLiteral("F7-1：工具链未显式重设 %1").arg(v)));
+        const int eol = tc.indexOf(QLatin1Char('\n'), pos);
+        const QString line = tc.mid(pos, eol - pos);
+        QVERIFY2(!line.contains(QStringLiteral("-O3")) && !line.contains(QStringLiteral("-O2"))
+                 && !line.contains(QStringLiteral("-Os")),
+                 qPrintable(QStringLiteral("F7-1：%1 仍带默认 -O，会覆盖 MCU_OPT_LEVEL：%2").arg(v, line)));
+    }
+    // build.ps1 必须有 release-size 真编译门与 FLAGS 断言（不能只验 preset JSON）
+    QString ps;
+    read(QStringLiteral("/build.ps1"), &ps);
+    QVERIFY2(ps.contains(QStringLiteral("--preset release-size")),
+             "F7-1：build.ps1 缺 release-size 真编译门");
+    QVERIFY2(ps.contains(QStringLiteral("-Os")) && ps.contains(QStringLiteral("F7-1")),
+             "F7-1：build.ps1 缺 release-size 的 -Os FLAGS 断言");
+}
+
+// F7-2：CI 门禁注释曾写 ctest 23 组 / 19 项真编译（实际 27/26），且默认
+// -NoCompile -NoSim 让 CI 永远跳过真编译与 host_sim——两条 --cmsis 漏检
+// （F6-3、v2.138）都是这么溜过去的。断言注释口径与源码实际数量同步，
+// 并保留"本地交付必须全量门"的警告。
+void TestLayering::f72CiGateDocGuard()
+{
+    const QString repo = repoRoot();
+    QString yml, ps;
+    const auto read = [&repo](const QString &rel, QString *out) {
+        QFile f(repo + rel);
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
+                 qPrintable(QStringLiteral("读不到 %1").arg(rel)));
+        *out = QString::fromUtf8(f.readAll());
+    };
+    read(QStringLiteral("/.workflow/MasterPipeline.yml"), &yml);
+    read(QStringLiteral("/build.ps1"), &ps);
+
+    QVERIFY2(yml.contains(QStringLiteral("27 组")), "F7-2：CI 注释须写 ctest 27 组");
+    QVERIFY2(yml.contains(QStringLiteral("32 组")), "F7-2：CI 注释须写 32 组真编译");
+    QVERIFY2(!yml.contains(QStringLiteral("23 组")) && !yml.contains(QStringLiteral("19 组")),
+             "F7-2：CI 注释出现陈旧的 23/19 组口径");
+    QVERIFY2(yml.contains(QStringLiteral("build.ps1 -Test")),
+             "F7-2：CI 注释须保留本地全量门提醒");
+    // 注释口径必须与源码实际吻合：build.ps1 的 $Templates 数组里 26 个 @{ id = ... }
+    const int tplStart = ps.indexOf(QStringLiteral("$Templates = @("));
+    const int tplEnd = ps.indexOf(QStringLiteral("            )"), tplStart);
+    QVERIFY2(tplStart >= 0 && tplEnd > tplStart, "F7-2：build.ps1 找不到 $Templates 数组");
+    const int count = ps.mid(tplStart, tplEnd - tplStart).count(QStringLiteral("@{ id = "));
+    QVERIFY2(count == 32, qPrintable(QStringLiteral("F7-2：真编译模板数变成 %1（CI 注释需同步）").arg(count)));
 }
 
 // v2.127（M4-3）：板级预设——纯数据 TU + 家族感知 UI + CLI --board，预设只做填表器

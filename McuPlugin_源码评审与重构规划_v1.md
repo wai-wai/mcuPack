@@ -1743,3 +1743,43 @@ F6-1 的本机探测优先级保持"本机探测 > 工程 JSON > 默认 true"，
 ### 后续规划（按优先级，本轮不实施）
 
 P0 = F7-1（release-size 优化失效，影响交付固件尺寸）→ P1 = F7-2/F7-3（CI 口径与辅助脚本）→ P2 = F7-4/F7-5（i18n 契约与安装脚本健壮性）。
+
+## 第 7 轮审核实施（v2.139，2026-12-03，P0→P1→P2 全落地）
+
+用户"继续"——授权按优先级实施第 7 轮 5 项。
+
+### P0 / F7-1：优化等级唯一化 + release-size 真编译门
+
+- `cmake/arm-none-eabi.cmake`：`CMAKE_CXX_FLAGS_INIT` 补 `${MCU_OPT_LEVEL}`（此前 C++ 变体完全没有优化档）；显式重设 `CMAKE_{C,CXX}_FLAGS_{DEBUG,RELEASE,RELWITHDEBINFO,MINSIZEREL}`，剥掉 CMake 默认的 `-O3/-O2/-Os`，只留 `-g`/`-DNDEBUG`，让 preset 传来的 `MCU_OPT_LEVEL` 成为唯一优化开关。FORCE 必要（工具链文件在 project() 前 include，try_compile 子工程同样 include）。
+- `build.ps1`：新增 **release-size 变体真编译门**（此前 32 项模板门只跑 `--preset debug`）——生成 C++ 工程 → configure release-size → 读 `build.ninja` 的 FLAGS 逐条断言 C/CXX 均含 `-Os` 且无 `-O3/-O2/-O1` → 真编译产出 elf。文本断言层（`presetsReleaseSizeFollowsNanoProbe` 只验 JSON）从此不再单独冒充验证。
+- 实测（生成工程 configure + build.ninja）：修复前 C=`... -Os ... -O3 -DNDEBUG`、CXX=`... -O3 -DNDEBUG`；修复后 C/CXX 均 `... -Os ... -DNDEBUG`，`-O3` 归零。
+- `test_layering::f71ReleaseOptimizationGuard`：源码断言 CXX 接 MCU_OPT_LEVEL、6 个 build-type 变量无默认 -O、build.ps1 有 release-size 门。
+
+### P1 / F7-2：CI 口径同步
+
+- `.workflow/MasterPipeline.yml`：注释 23/19 → **27/32**（实测模板数组 32 项；此前"26"是旧口径），明确 `-NoCompile -NoSim` 只是最小门、本地交付必须跑不带 `-NoX` 的全量门。
+- `test_layering::f72CiGateDocGuard`：断言注释无陈旧 23/19、保留全量门提醒、`$Templates` 条目数==32。
+
+### P1 / F7-3：QEMU 固件过滤
+
+- `scripts/qemu-run.ps1:54`：`-Filter $Device.ToLower()` 无通配符时精确匹配，命中 0 个带后缀文件；改为 `-Filter "<device>*" | Where-Object Extension -eq '.elf'`。实测命中 `stm32f100rb.elf`。
+
+### P2 / F7-4：i18n 顺序契约
+
+- 新增提交物 `src/i18n/mcupack_en.sources.txt`：归一化 source 顺序的 index+base64 清单（源串可含换行，按行切分无歧义，1160 条）。
+- `tools/i18n_update.py`：归一化时同步写出契约，与重建循环同一 `merged` 顺序。
+- `tools/i18n_apply.py`：回填前逐条比对 `.ts` 的 source 与契约，索引/条数/内容任一漂移即红灯（原实现只校验数量，顺序漂移会静默错位挂载译文）。验证：正常回填 1160/1160 且 .ts SHA 不变；人为交换契约两条即报错。
+
+### P2 / F7-5：setup 解压保护
+
+- `tools/setup/mcupack-setup.ps1::Expand-ToolPackage`：解压前不再 `Remove-Item -Recurse -Force`，改为把旧目录改名备份（`*.bak-<stamp>`），解压/移动失败时回滚改名，避免静默抹掉用户放进工具目录的自定义文件。
+
+### 验证
+
+- **全量门禁 `build.ps1 -Test`：GATE_EXIT=0**（日志 `build/gate-v2139.log`）：
+  - ctest **27/27**（含新增 F7-1/F7-2 两条源码断言）；
+  - CLI 冒烟 1/1；
+  - 真交叉编译 **32 模板 + release-size 门 = 33 项全 OK**；
+  - host_sim 全分支（main.c / system_clock 两分支 / USART1@apb2 / USART2×3 / main.cpp /TP）通过；
+  - 错误行 0。
+- i18n 1160 条 0 unfinished；契约校对正常、漂移可检。
