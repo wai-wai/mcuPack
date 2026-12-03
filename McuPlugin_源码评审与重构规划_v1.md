@@ -1921,3 +1921,22 @@ file_writer 双事务预检 / TOCTOU 重验 / 回滚文件身份核对、pack_ar
 - 护栏 `test_layering::f11UsecasesAuditGuard`：锚注释行排除×2、marker 行首匹配、`jsonChanged` 比较、F1 头校验、溢出标志与几何校验。
 - 单测：`test_usecases` 新增「只改几何同步 layout 段 / 无变化不写 JSON」、溢出表拒收、参数区过小/基址 0/App 基址 0 三类拒绝。
 - 全量门禁 `build.ps1 -Test`（`build/gate-v2143.log`）**GATE_EXIT=0**：ctest 27/27（usecases 28 项）、CLI 冒烟 1/1、真编译 33 项、host_sim 全分支，错误行 0。
+
+## 第 12 轮审核（2026-12-03，tools/ CLI 层，只审不改）
+
+- 范围：前 11 轮只点状修过、从未整层审的 **CLI tools 层**（8 个 TU / 1928 行：debug_probe main/args/fault/internal、gen_probe、pdsc_probe、packs_probe、toolchain_probe）。
+- 判定：**1 个 P2 + 3 个 P3**。
+- F12-1（P2）：`gen_probe/main.cpp` 的 `--ram-size/--stack/--heap/--hse` 调 `parseSize(next(), &ok)`，但 `ok` 声明后从未被消费；非法值/缺值静默变 0，`ld_script_builder.cpp:97` 直接写 `__STACK_SIZE = 0x0;` 且无零值拒绝，CLI 仍返回 0 → 规划漏项。
+- F12-2（P3）：`packs_probe/main.cpp` `--find`/`--devices` 缺值时旗标落入 roots 被当扫描根目录，只报"pack 数 0"。
+- F12-3（P3）：`toolchain_probe/main.cpp` `-profile` 缺值时不消费旗标，被当 gccRoot 误读为"目录不存在"。
+- F12-4（P3）：`debug_probe_args.cpp` `next()` 缺值返空串且数值分支 `toInt()` 不查 ok；值若是另一旗标会被 `++i` 吞掉。
+- 取证排除：packs_probe 的 `args.at(++i)` 前置有 `i+1<size` 无越界；pdsc_probe `args.at(1)` 有 size 检查；debug_probe_fault 临时文件关后由 gdb 写路径再重开不截断。
+
+## 第 12 轮实施（v2.144，2026-12-03）
+
+- **F12-1**：四个数值旗标各加 `ok` 消费分支——非法/缺值（next() 返空串）立即 `fprintf(stderr) + return 2`，与既有 `--partition` 口径一致；`--ram-size` 的 0 值"不覆写"语义只许显式传 `--ram-size 0`。
+- **F12-4**：`debug_probe_args.cpp` 重构——`next(bool numOnly)` 统一取值（数值旗标拒绝把 `--xxx` 吞成值）、五个数值旗标合并为一个分支 + `applyNumericFlag` 辅助赋值、`toInt(&ok)` 全检、循环末统一报"参数 X 缺少取值"；28 行局部引用别名改为 `o->` 直访，拆分后 `parseArguments` 106 行（原 165，守住 noGiantFunctions ≤120 护栏）。
+- **F12-2**：`--find`/`--devices` 缺取值时明确报"参数 X 缺少取值"并返回 2，不再落进 roots。
+- **F12-3**：`-profile` 处理提取为 `applyProfileArg()`（缺值/取值又是 `-profile` 报"缺少取值"、重复出现报"只能出现一次"），main 拆分后回到 120 行以内。
+- 护栏 `test_layering::f12CliAuditGuard`：锚 gen_probe 四条错误文案、debug_probe 的 `next(bool numOnly)`/吞旗标检查/`applyNumericFlag`/缺值末检、packs 与 toolchain 的人话诊断文案；同步更新 v2.117 护栏锚点（`o->connectMode = next(false)`）。
+- 全量门禁 `build.ps1 -Test`（`build/gate-v2144.log`）**GATE_EXIT=0**：ctest 27/27、CLI 冒烟 1/1、真编译 33 项（32 模板 + release-size 门）、host_sim 全分支，错误行 0。
