@@ -1673,3 +1673,26 @@ F6-1 的本机探测优先级保持"本机探测 > 工程 JSON > 默认 true"，
 - DLL 部署 SHA256 双端一致 `2efe7d28…5122`。
 
 至此第 6 轮审核 F6-1/F6-2/F6-3 全部闭环。
+
+## 全量门禁复验与 F6-3 补漏（v2.137 后，2026-12-02）
+
+用户要求"再跑一遍全量门禁，确认没漏项"。按 `build.ps1 -Test` 的四段口径（ctest → CLI 冒烟 → 26 项真交叉编译 → host_sim）复跑，发现并修复一处长期漏检。
+
+### 发现：F6-3 遗漏 host_sim 段
+
+- 首轮全量门禁：ctest 27/27、CLI 冒烟 1/1、26 项真编译全绿，但在 host_sim 生成临时工程时报 `MCU-E004 CMSIS Core 必需头缺失：core_cm3.h（目录 ./sdk/cmsis/Include）`，退出。
+- 根因：v2.136 的 F6-3 只在真交叉编译段的 GenArgs 补了 `--cmsis <SrcDir>/tools/sdk/cmsis/Include`（第 356 行），host_sim 的 3 处生成器调用（第 410/435/448 行）未补；生成器已强制校验 CMSIS 必需头，相对路径 `./sdk/cmsis/Include` 在非仓库根工作目录下解析失败。
+- 为何长期漏检：此前门禁一直带 `-NoSim` 跳过 host_sim，故此门从未跑到；ctest 全绿掩盖了脚本层的这一段。
+- 修复：对第 410/435/448 行三处 `$GenExe` 调用各补 `--cmsis (Join-Path $SrcDir 'tools\sdk\cmsis\Include')`，与真编译段一致。仅改 build.ps1，未动插件逻辑。
+
+### 复验：四段全绿
+
+- ctest **27/27**（含 i18n `.ts` 完备性，i18n 当前 1160 条 0 unfinished）。
+- CLI 冒烟 **1/1**（mini-f1.pack 95 器件可用）。
+- 真交叉编译 **26/26 模板 OK**（reg/spl/ll/hal + peri + F4/F2/F0/G0/C0/L0/H7/F7/L5/U5/H5/GD32E23x/GD32F4x/Air001 + m64/m68/m70/v266 + C++ 变体）。
+- host_sim 全分支通过：main.c（samples=0101 bad=0 clockFailed=0）、system_clock.c 两条超时分支、syscalls.c USART1@apb2 + USART2@apb2/apb1div2/fallback、main.cpp C++ 变体 /TP。
+- GATE_EXIT=0。build.ps1 改动尚未提交。
+
+### 方法论
+
+门禁口径里的每个 `-NoXxx` 开关都是一条被跳过的门；"全量"必须核实所有跳过开关都关闭。审核脚本层修复时，要 grep 同一参数的所有出现点（本例 `--cmsis` 有 4 处调用，只补了 1 处），不能只改报错的那一处就收工。

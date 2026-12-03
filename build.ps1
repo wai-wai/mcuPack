@@ -407,7 +407,7 @@ if ($Test) {
         if (Test-Path -LiteralPath $SimOut) { Remove-Item -LiteralPath $SimOut -Recurse -Force }
 
         Write-Host '[test] host_sim 生成临时工程 ...' -ForegroundColor Cyan
-        & $GenExe $SimPack --device STM32F103ZET6 --out $SimOut --hse 8000000 --led E5 --led-active-low --force *> (Join-Path $BuildDir 'sim-gen.log')
+        & $GenExe $SimPack --device STM32F103ZET6 --out $SimOut --hse 8000000 --led E5 --led-active-low --cmsis (Join-Path $SrcDir 'tools\sdk\cmsis\Include') --force *> (Join-Path $BuildDir 'sim-gen.log')
         if ($LASTEXITCODE -ne 0) { throw "host_sim 工程生成失败（退出码 $LASTEXITCODE，见 build\sim-gen.log）" }
 
         $SimScript = Join-Path $SrcDir 'tests\host_sim\run-sim.ps1'
@@ -432,7 +432,7 @@ if ($Test) {
         # fallback 场景即「降级写回 HSI 后 CFGR 仍 ÷2，按主频硬算差 2 倍」的旧 bug。
         $SimOut2 = Join-Path $env:TEMP 'mcupack-build-sim-usart2'
         if (Test-Path -LiteralPath $SimOut2) { Remove-Item -LiteralPath $SimOut2 -Recurse -Force }
-        & $GenExe $SimPack --device STM32F103ZET6 --out $SimOut2 --hse 8000000 --printf-uart USART2 --force *> (Join-Path $BuildDir 'sim-gen-usart2.log')
+        & $GenExe $SimPack --device STM32F103ZET6 --out $SimOut2 --hse 8000000 --printf-uart USART2 --cmsis (Join-Path $SrcDir 'tools\sdk\cmsis\Include') --force *> (Join-Path $BuildDir 'sim-gen-usart2.log')
         if ($LASTEXITCODE -ne 0) { throw "host_sim USART2 工程生成失败（退出码 $LASTEXITCODE，见 build\sim-gen-usart2.log）" }
         foreach ($simMode in 'apb2', 'apb1div2', 'fallback') {
             Write-Host ('[test] host_sim syscalls.c（USART2 BRR @ ' + $simMode + '）...') -ForegroundColor Cyan
@@ -445,7 +445,7 @@ if ($Test) {
         $SimOutCpp = Join-Path $env:TEMP 'mcupack-build-sim-cpp'
         if (Test-Path -LiteralPath $SimOutCpp) { Remove-Item -LiteralPath $SimOutCpp -Recurse -Force }
         Write-Host '[test] host_sim main.cpp（C++ 变体 /TP）...' -ForegroundColor Cyan
-        & $GenExe $SimPack --device STM32F103ZET6 --out $SimOutCpp --hse 8000000 --led E5 --led-active-low --cpp --force *> (Join-Path $BuildDir 'sim-gen-cpp.log')
+        & $GenExe $SimPack --device STM32F103ZET6 --out $SimOutCpp --hse 8000000 --led E5 --led-active-low --cpp --cmsis (Join-Path $SrcDir 'tools\sdk\cmsis\Include') --force *> (Join-Path $BuildDir 'sim-gen-cpp.log')
         if ($LASTEXITCODE -ne 0) { throw "host_sim C++ 工程生成失败（退出码 $LASTEXITCODE，见 build\sim-gen-cpp.log）" }
         & $SimInvoke -Project $SimOutCpp -ScriptDir $SimHere
         if ($LASTEXITCODE -ne 0) { throw "host_sim C++ 变体失败（退出码 $LASTEXITCODE）" }
