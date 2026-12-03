@@ -376,6 +376,7 @@ private slots:
     void v2126ReleaseSizeVariantGuard();           // v2.126：M4-4 release-size 变体随 nano 探测出没
     void f71ReleaseOptimizationGuard();            // F7-1：优化等级由 MCU_OPT_LEVEL 唯一决定（release-size 的 -Os 不再被 -O3 覆盖）
     void f72CiGateDocGuard();                      // F7-2：CI 门禁注释口径与实际用例数一致（23/19 陈旧值不得复活）
+    void f81HseFallbackFlagGuard();                // F8-1：五个 ST 家族 HSE 起振失败分支必须置降级标志（+ host_sim 场景 C）
     void v2127BoardPresetGuard();                  // v2.127：M4-3 板级预设三件套（数据表/UI/CLI）
     void v2125RegenerateChainGuard();              // v2.125：再生成三段式 + diff + CLI + IDE 接线
     void c2AutoResumeSettingGuard();             // C2：autoResumeAfterArm 设置页接线（键统一/复选框/实时读）
@@ -3485,6 +3486,43 @@ void TestLayering::f72CiGateDocGuard()
     QVERIFY2(tplStart >= 0 && tplEnd > tplStart, "F7-2：build.ps1 找不到 $Templates 数组");
     const int count = ps.mid(tplStart, tplEnd - tplStart).count(QStringLiteral("@{ id = "));
     QVERIFY2(count == 32, qPrintable(QStringLiteral("F7-2：真编译模板数变成 %1（CI 注释需同步）").arg(count)));
+}
+
+// F8-1（2026-12-03）：F1/F2/F4/F7/H7 的 HSE 起振失败早退分支漏置 g_mcupack_clock_failed，
+// 导致 SystemCoreClockUpdate() 把 HSI 主频报回目标频率（串口差 9 倍 + 降级提示不打印）。
+// 源码级断言守住五个档案，host_sim 场景 C 守住运行时行为，两层缺一不可。
+void TestLayering::f81HseFallbackFlagGuard()
+{
+    const QString repo = repoRoot();
+    const auto read = [&repo](const QString &rel) -> QString {
+        QFile f(repo + rel);
+        if (!f.open(QIODevice::ReadOnly | QIODevice::Text))
+            return QString();
+        return QString::fromUtf8(f.readAll());
+    };
+
+    // 五个 ST 家族：每个 HSE 失败早退块（HSERDY==0 到 return）都必须置标志
+    const QStringList families = {
+        QStringLiteral("cm3_f1_clock"), QStringLiteral("cm3_f2_clock"),
+        QStringLiteral("cm4_f4_clock"), QStringLiteral("cm7_f7_clock"),
+        QStringLiteral("cm7_h7_clock")
+    };
+    for (const QString &name : families) {
+        const QString src = read(QStringLiteral("/src/domain/%1.cpp").arg(name));
+        const int pos = src.indexOf(QStringLiteral("HSERDY) == 0u) {"));
+        QVERIFY2(pos >= 0, qPrintable(QStringLiteral("F8-1：%1 找不到 HSE 失败分支").arg(name)));
+        const int end = src.indexOf(QStringLiteral("return;"), pos);
+        QVERIFY2(end > pos, qPrintable(QStringLiteral("F8-1：%1 HSE 分支无 return").arg(name)));
+        const QString block = src.mid(pos, end - pos);
+        QVERIFY2(block.contains(QStringLiteral("g_mcupack_clock_failed = 1u")),
+                 qPrintable(QStringLiteral("F8-1：%1 HSE 失败分支未置降级标志").arg(name)));
+    }
+
+    // host_sim 场景 C：CR=0（HSE 不起振）+ Update 后保持 HSI 的断言都必须在
+    const QString sim = read(QStringLiteral("/tests/host_sim/sim_clock.c"));
+    QVERIFY2(sim.contains(QStringLiteral("sim_rcc.CR = 0u")), "F8-1：host_sim 缺 HSE 不起振场景");
+    QVERIFY2(sim.contains(QStringLiteral("SystemCoreClockUpdate()")), "F8-1：host_sim 未断言 Update 后保持 HSI");
+    QVERIFY2(sim.contains(QStringLiteral("hse-never-ready")), "F8-1：host_sim 缺场景 C 断言标签");
 }
 
 // v2.127（M4-3）：板级预设——纯数据 TU + 家族感知 UI + CLI --board，预设只做填表器

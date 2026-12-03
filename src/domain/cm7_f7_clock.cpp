@@ -119,6 +119,7 @@ QString CM7F7Profile::systemClockSource(const QString &deviceHeader, quint32 hse
     out << QStringLiteral("    if ((RCC->CR & RCC_CR_HSERDY) == 0u) {");
     out << QStringLiteral("        /* 晶振没起振：退回 HSI，保证程序还能跑（串口打印会提示） */");
     out << QStringLiteral("        RCC->CFGR &= ~RCC_CFGR_SW;");
+    out << QStringLiteral("        g_mcupack_clock_failed = 1u;   /* F8-1：晶振没起振也是降级，标志必须置——否则 SystemCoreClockUpdate() 报回 216 MHz */");
     out << QStringLiteral("        SystemCoreClock = 16000000u;");
     out << QStringLiteral("        return;");
     out << QStringLiteral("    }");

@@ -1817,3 +1817,14 @@ P0 = F7-1（release-size 优化失效，影响交付固件尺寸）→ P1 = F7-2
 ### 后续规划（按优先级，本轮不实施）
 
 P0 = F8-1（5 家族补降级标志 + host_sim 场景 C）→ 与 F8-2 合并为一次实施。修完需重跑全量门禁（ctest 27 + 冒烟 + 33 真编译 + host_sim 三场景）。
+
+## 第 8 轮审核实施（v2.140，2026-12-03，P0→P1 全落地）
+
+用户"开始推进"——授权实施 F8-1/F8-2。
+
+### P0 / F8-1 + P1 / F8-2：五家族 HSE 失败降级标志 + host_sim 场景 C
+
+- **修复**（5 个档案）：`cm3_f1_clock.cpp` / `cm3_f2_clock.cpp` / `cm4_f4_clock.cpp` / `cm7_f7_clock.cpp` / `cm7_h7_clock.cpp` 的 `HSERDY==0` 早退块补 `g_mcupack_clock_failed = 1u;`，与同文件两处等待超时的口径一致。F1 因函数贴着 120 行护栏（`noGiantFunctions` 源码行数统计），把 3 条 `out <<` 合并为 2 条（内嵌 `\r\n`），生成文本逐字节不变、doubleCR=0/bareLF=0，已实测生成产物确认。
+- **回归**（host_sim）：`tests/host_sim/sim_clock.c` 加场景 C——`sim_rcc.CR = 0`（HSE 不起振）→ 断言 flag=1、core=HSI、SW=HSI，并额外调用 `SystemCoreClockUpdate()` 后断言 core 仍是 8 MHz（这是 F8-1 的核心故障链路：旧代码一调就被改回 72 MHz）。文件头注释与结尾 SIM OK 文案同步更新。
+- **源码断言**：`test_layering::f81HseFallbackFlagGuard` 逐家族读源码，截取 `HSERDY==0` 到 `return` 的块，断言含 `g_mcupack_clock_failed = 1u`；同时断言 host_sim 有场景 C 的 `CR = 0`、`SystemCoreClockUpdate()`、`hse-never-ready` 标签。五家族 + 两层断言（生成文本/运行时）缺一即红灯。
+- **验证**：单跑 layering/generator/renderer 3 项全绿；生成工程文本 EOL 正确；全量门禁 `build.ps1 -Test`（`build/gate-v2140.log`）**GATE_EXIT=0**：ctest 27/27、CLI 冒烟 1/1、真编译 33 项（32 模板 + release-size 门）、host_sim 全分支含新增场景 C，错误行 0。host_sim 输出：`SIM OK: 两条超时分支 + HSE 不起振早退均回退 HSI 且置降级标志（含 Update 后保持）`。

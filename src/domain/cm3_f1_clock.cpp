@@ -92,8 +92,8 @@ QString CM3F1Profile::systemClockSource(const QString &deviceHeader, quint32 hse
     out << QStringLiteral("    if ((RCC->CR & RCC_CR_HSERDY) == 0u) {");
     out << QStringLiteral("        /* 晶振没起振：退回 HSI，保证程序还能跑（串口打印会提示） */");
     out << QStringLiteral("        RCC->CFGR &= ~RCC_CFGR_SW;");
-    out << QStringLiteral("        SystemCoreClock = 8000000u;");
-    out << QStringLiteral("        return;");
+    out << QStringLiteral("        g_mcupack_clock_failed = 1u;   /* F8-1：HSE 失败也是降级，否则 Update 报回 72 MHz */\r\n"
+                          "        SystemCoreClock = 8000000u;\r\n        return;");
     out << QStringLiteral("    }");
     out << QString();
     out << QStringLiteral("    FLASH->ACR = FLASH_ACR_PRFTBE | FLASH_ACR_LATENCY_2;");

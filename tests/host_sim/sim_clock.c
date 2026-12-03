@@ -4,14 +4,16 @@
  *       RCC_CFGR 的 SW 位写回 HSI** —— 否则硬件稍后真正锁定时实际跑 72 MHz，
  *       软件仍按 8 MHz 算波特率/延时，串口与延时全差 9 倍，现象像"芯片坏了"。
  *
- * 两个场景（都不需要真硬件，靠预置假 RCC 的位来制造故障）：
+ * 三个场景（都不需要真硬件，靠预置假 RCC 的位来制造故障）：
  *   A. PLL 永不锁定      CR 只有 HSERDY          → 第一处等待超时
  *   B. PLL 锁了但切不过   CR 有 HSERDY|PLLRDY，SWS 恒 0 → 第二处等待超时
+ *   C. HSE 根本不起振     CR 无 HSERDY            → 直接早退（F8-1：必须也置降级标志）
  *
  * 判定（全部满足才算通过）：
  *   - g_mcupack_clock_failed == 1
  *   - SystemCoreClock == 8000000
  *   - RCC->CFGR 的 SW 位 == HSI（B 场景是修复的回归点：旧代码这里残留 SW=PLL）
+ *   - 场景 C 再调 SystemCoreClockUpdate() 后 core 仍是 HSI（F8-1 的核心断言）
  * 失败退出码 2；编译不过退出码 4（见 run-sim.ps1）。
  */
 #include <stdio.h>
@@ -30,6 +32,7 @@ DBGMCU_TypeDef sim_dbgmcu;
 extern uint32_t SystemCoreClock;
 extern volatile unsigned char g_mcupack_clock_failed;
 extern void SystemClock_Config(void);
+extern void SystemCoreClockUpdate(void);
 extern void SystemInit(void);
 
 /* M65：ld 符号的主机桩定义（单镜像 = Flash 起始）。放这里既满足链接器，
@@ -83,6 +86,20 @@ int main(void)
     check("sws-never-pll", sw_bits() == RCC_CFGR_SW_HSI,
           "超时后 SW 必须写回 HSI（旧代码残留 SW=PLL，会 72/8 MHz 不一致）");
 
+    /* ---- 场景 C：HSE 根本不起振，Config 直接早退（F8-1 回归） ---- */
+    reset_state();
+    sim_rcc.CR = 0u;               /* HSERDY 恒 0：晶振没焊/坏了 */
+    SystemClock_Config();
+    check("hse-never-ready", g_mcupack_clock_failed == 1u,
+          "HSE 不起振也必须置 g_mcupack_clock_failed=1");
+    check("hse-never-ready", SystemCoreClock == 8000000u, "SystemCoreClock 应停在 8 MHz HSI");
+    check("hse-never-ready", sw_bits() == RCC_CFGR_SW_HSI, "SW 应仍是 HSI");
+    /* 关键：HAL/SysTick/用户代码常调 SystemCoreClockUpdate()，它按降级标志决定
+     * 报 HSI 还是目标频率；旧代码这里标志漏置，一调就被改回 72 MHz → 串口差 9 倍。 */
+    SystemCoreClockUpdate();
+    check("hse-never-ready", SystemCoreClock == 8000000u,
+          "SystemCoreClockUpdate() 后仍须保持 8 MHz（F8-1：标志漏置会被改回 72 MHz）");
+
     /* ---- M65：SystemInit 把 VTOR 指到本镜像基址（分区 APP 不再指错表） ---- */
     reset_state();
     SystemInit();
@@ -100,6 +117,6 @@ int main(void)
     if (g_fails != 0)
         return SIM_ASSERT_FAIL;
 
-    printf("SIM OK: 两条超时分支回退 HSI + 降级标志；VTOR 锚点指向 __MCUPACK_ACTIVE_BASE；DBGMCU 冻结位已置（M48）\n");
+    printf("SIM OK: 两条超时分支 + HSE 不起振早退均回退 HSI 且置降级标志（含 Update 后保持）；VTOR 锚点指向 __MCUPACK_ACTIVE_BASE；DBGMCU 冻结位已置（M48）\n");
     return SIM_OK;
 }
