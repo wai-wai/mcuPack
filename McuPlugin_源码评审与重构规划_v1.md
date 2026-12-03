@@ -1901,3 +1901,23 @@ file_writer 双事务预检 / TOCTOU 重验 / 回滚文件身份核对、pack_ar
 - `test_domain::svdTruncatedKeepsEntries` 扩同号截断场景（FIRST/SECOND 同为 7 号，断言只保留 FIRST）。
 - `test_layering::f10SvdDedupGuard`：断言共用 lambda 唯一、两条路径各调用一次、无绕过共用路径直接 `push_back`。
 - 全量门禁 `build.ps1 -Test`（`build/gate-v2142.log`）**GATE_EXIT=0**：ctest 27/27、CLI 冒烟 1/1、真编译 33 项（32 模板 + release-size 门）、host_sim 全分支，错误行 0。
+
+## 第 11 轮审核（2026-12-03，app/use_cases 业务用例层，只审不改）
+
+- 范围：前 10 轮未整体系统审过的 **12 个业务用例 TU / 3055 行**（虽有多处历史点状修复 D4/D5/D20/D21/D59/D76/D2-H1，从未整层审）。
+- 判定：**无 P1/P2，4 个 P3**。
+- F11-1：`cmake_block_scan.h:38` `blockLines` 用 `contains(marker)` 定位块起点、不排除注释行；注释掉多行 define/include 块后真实命令头被误收进 defines。D5(:329) 只登记单行手写块，未覆盖注释形态 → 规划漏项。
+- F11-2：`adjust_partitions.cpp:503,539` layout 段只在 target 集变化/rt 跃迁分支写；只改几何时新 ld/partitions 落盘而 JSON 存档仍是旧几何 → 规划漏项。
+- F11-3：`ota_slots.cpp:31-32` `toUInt(nullptr,16)` 溢出静默归零，`resolveOtaSlots` 不校验几何，畸形表可让 OTA 探测/烧录指向地址 0；adjust 侧有 PartitionLayoutValidator 兜底，OTA 侧无。
+- F11-4：`adjust_partitions.cpp:427` 未校验 `device.compileHeader`（`build_upgrade_artifacts.cpp:231-234` 有），无头 F1 器件新增参数区会生成 `#include ""`。
+- 取证排除：`oldLdFile` 的 `startsWith("ld/")` 由下游 `applyFileOps:320` 的 `safeRelativePath`+`checkPath` 兜住；`buildChipCatalog` 排序前用索引、排序在循环后；`PartitionLayoutValidator:70` 已查重名。
+
+## 第 11 轮实施（v2.143，2026-12-03）
+
+- **F11-2**：把 JSON 读写从 `oldNames != newNames || cmakeMissingRt || cmakeStaleRt` 条件分支提出，link.script 与 layout 段各自按内容变化决定是否写回；无段老工程不主动新增，内容一致不 touch（保留 v2.134 口径）。实施中发现同类缺口：多 target 且 target 名未变时 link.script 也漏同步——修复后一并闭环，既有测试清单 5→6 件。
+- **F11-1**：`blockLines` / `hasSingleLineBlock` 定位 marker 改为 `trimmed().startsWith(marker)` 且跳过 `#` 注释行，两处同口径。
+- **F11-4**：F1 家族生成 `partition_flash_f1.c` 前校验 `headerName` 非空，与 build_upgrade_artifacts 同口径。
+- **F11-3**：`parseGeneratedPartitionTable` 用 `toUInt(&ok,16)` 拒收溢出表项（整表拒绝）；`resolveOtaSlots` 前置校验参数区基址/容量（容得下双槽）与 App 几何（非零）。
+- 护栏 `test_layering::f11UsecasesAuditGuard`：锚注释行排除×2、marker 行首匹配、`jsonChanged` 比较、F1 头校验、溢出标志与几何校验。
+- 单测：`test_usecases` 新增「只改几何同步 layout 段 / 无变化不写 JSON」、溢出表拒收、参数区过小/基址 0/App 基址 0 三类拒绝。
+- 全量门禁 `build.ps1 -Test`（`build/gate-v2143.log`）**GATE_EXIT=0**：ctest 27/27（usecases 28 项）、CLI 冒烟 1/1、真编译 33 项、host_sim 全分支，错误行 0。
