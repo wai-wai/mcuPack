@@ -120,20 +120,39 @@ int main(int argc, char **argv)
             userIncludeDirs << next();
         else if (a == QLatin1String("--warn-level"))
             warnLevel = next();
-        else if (a == QLatin1String("--ram-size"))
+        else if (a == QLatin1String("--ram-size")) {
             ramSizeOverride = parseSize(next(), &ok);
+            if (!ok) {
+                std::fprintf(stderr, "[ERR] --ram-size 需要十进制或 0x 十六进制数值\n");
+                return 2;
+            }
+        }
         else if (a == QLatin1String("--ram2"))
             useRam2 = true;
         else if (a == QLatin1String("--link-flag"))
             extraLinkFlags << next();
         else if (a == QLatin1String("--cpu"))
             cpu = next();
-        else if (a == QLatin1String("--stack"))
+        // F12-1（v2.144）：parseSize 的 ok 出参必须消费——非法值/缺值（next() 返空串）
+        // 一律立即报错退出，与 --partition 的口径一致，不再静默变 0
+        else if (a == QLatin1String("--stack")) {
             stack = parseSize(next(), &ok);
-        else if (a == QLatin1String("--heap"))
+            if (!ok) {
+                std::fprintf(stderr, "[ERR] --stack 需要十进制或 0x 十六进制数值\n");
+                return 2;
+            }
+        } else if (a == QLatin1String("--heap")) {
             heap = parseSize(next(), &ok);
-        else if (a == QLatin1String("--hse")) {
+            if (!ok) {
+                std::fprintf(stderr, "[ERR] --heap 需要十进制或 0x 十六进制数值\n");
+                return 2;
+            }
+        } else if (a == QLatin1String("--hse")) {
             hse = parseSize(next(), &ok);
+            if (!ok) {
+                std::fprintf(stderr, "[ERR] --hse 需要十进制或 0x 十六进制数值\n");
+                return 2;
+            }
             seenHse = true;
         } else if (a == QLatin1String("--led")) {
             led = next();

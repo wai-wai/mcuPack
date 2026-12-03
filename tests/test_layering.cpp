@@ -385,6 +385,7 @@ private slots:
     void f9InfraAuditGuard();                    // F9 轮：进程回收/家族映射/信号顺序/可选出参/启动收尸
     void f10SvdDedupGuard();                     // F10 轮：SVD 截断补收分支与正常闭合共用去重
     void f11UsecasesAuditGuard();                // F11 轮：CMake 块扫描/layout 同步/几何与头校验
+    void f12CliAuditGuard();                     // F12 轮：CLI 数值出参消费/缺值诊断
 
 private:
     QString repoRoot() const;
@@ -3006,7 +3007,7 @@ void TestLayering::v2117CliConnectModeGuard()
         QString args; readSrc(QStringLiteral("/src/tools/debug_probe/debug_probe_args.cpp"), &args);
         QVERIFY2(args.contains(QStringLiteral("a == QLatin1String(\"--connect\")")),
                  "v2.117：参数层须解析 --connect");
-        QVERIFY2(args.contains(QStringLiteral("connectMode = next()")),
+        QVERIFY2(args.contains(QStringLiteral("o->connectMode = next(false)")),
                  "v2.117：--connect 的值须进 connectMode");
         QString hdr; readSrc(QStringLiteral("/src/tools/debug_probe/debug_probe_internal.h"), &hdr);
         QVERIFY2(hdr.contains(QStringLiteral("QString connectMode;")),
@@ -3877,6 +3878,50 @@ void TestLayering::f11UsecasesAuditGuard()
                  "F11-3：参数区容量必须容得下双槽记录");
         QVERIFY2(ota.contains(QStringLiteral("app->start == 0 || app->size == 0")),
                  "F11-3：App 分区几何非法必须拒绝");
+    }
+}
+
+void TestLayering::f12CliAuditGuard()
+{
+    auto source = [this](const QString &rel) {
+        QFile f(repoRoot() + rel);
+        return f.open(QIODevice::ReadOnly | QIODevice::Text)
+            ? QString::fromUtf8(f.readAll()).replace(QLatin1String("\r\n"), QLatin1String("\n"))
+            : QString();
+    };
+
+    // F12-1：gen_probe 四个数值参数的 parseSize ok 出参必须消费（报错退出，不许静默变 0）
+    {
+        const QString gen = source(QStringLiteral("/src/tools/gen_probe/main.cpp"));
+        QVERIFY2(gen.contains(QStringLiteral("[ERR] --ram-size"))
+                     && gen.contains(QStringLiteral("[ERR] --stack"))
+                     && gen.contains(QStringLiteral("[ERR] --heap"))
+                     && gen.contains(QStringLiteral("[ERR] --hse")),
+                 "F12-1：--ram-size/--stack/--heap/--hse 解析失败必须报错退出");
+    }
+
+    // F12-4：debug_probe 数值参数统一走 next(true) + toInt(&ok)，末尾缺取值统一报错
+    {
+        const QString args = source(QStringLiteral("/src/tools/debug_probe/debug_probe_args.cpp"));
+        QVERIFY2(args.contains(QStringLiteral("const auto next = [&](bool numOnly)")),
+                 "F12-4：取值获取必须带 numOnly——数值旗标拒绝把下一个旗标吞成取值");
+        QVERIFY2(args.contains(QStringLiteral("args.at(i + 1).startsWith(QLatin1String(\"--\"))")),
+                 "F12-4：数值旗标的取值若是另一个旗标必须按缺值处理");
+        QVERIFY2(args.contains(QStringLiteral(".toInt(&ok)"))
+                     && args.contains(QStringLiteral("applyNumericFlag(a, v, o)")),
+                 "F12-4：数值旗标解析必须检查 ok 且经 applyNumericFlag 赋值");
+        QVERIFY2(args.contains(QStringLiteral("missingValueFlag.isEmpty()")),
+                 "F12-4：循环结束后必须检查缺取值旗标");
+    }
+
+    // F12-2/F12-3：缺取值的人话诊断
+    {
+        const QString packs = source(QStringLiteral("/src/tools/packs_probe/main.cpp"));
+        QVERIFY2(packs.contains(QStringLiteral("缺少取值")),
+                 "F12-2：--find/--devices 缺取值必须报错，不许落进 roots");
+        const QString tc = source(QStringLiteral("/src/tools/toolchain_probe/main.cpp"));
+        QVERIFY2(tc.contains(QStringLiteral("-profile 缺少取值")),
+                 "F12-3：-profile 缺值要报\"缺路径\"，不许被当 gccRoot 误读");
     }
 }
 

@@ -38,6 +38,43 @@ void check(bool cond, const QString &what)
 
 } // namespace
 
+namespace {
+
+// F12-3（v2.144）：-profile 处理拆出（缺值/重复明确报"缺路径"，不许把旗标留在
+// args 里被当 gccRoot 误读），同时守住 noGiantFunctions（≤120 行）护栏。
+// 返回 0 继续主流程；非 0 为退出码。
+int applyProfileArg(QStringList *args, Domain::ToolchainProfile *profile)
+{
+    const int idx = args->indexOf(QStringLiteral("-profile"));
+    if (idx < 0)
+        return 0;
+    if (idx + 1 >= args->size() || args->at(idx + 1) == QStringLiteral("-profile")) {
+        out() << "-profile 缺少取值：需跟一个 JSON 文件路径" << Qt::endl;
+        return 2;
+    }
+    const QString path = args->at(idx + 1);
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) {
+        out() << "无法读取 profile：" << path << Qt::endl;
+        return 2;
+    }
+    QString err;
+    *profile = Domain::ToolchainProfile::fromJson(f.readAll(), &err);
+    if (!err.isEmpty()) {
+        out() << "profile 解析失败：" << err << Qt::endl;
+        return 2;
+    }
+    args->removeAt(idx);
+    args->removeAt(idx);
+    if (args->contains(QStringLiteral("-profile"))) {
+        out() << "-profile 只能出现一次" << Qt::endl;
+        return 2;
+    }
+    return 0;
+}
+
+} // namespace
+
 int main(int argc, char *argv[])
 {
     QCoreApplication app(argc, argv);
@@ -45,23 +82,8 @@ int main(int argc, char *argv[])
 
     // -profile <json>：允许外部覆盖一份 ToolchainProfile（模拟 IDE 里换工具链）
     Domain::ToolchainProfile profile = Domain::ToolchainProfile::gccArm();
-    int idx = args.indexOf(QStringLiteral("-profile"));
-    if (idx >= 0 && idx + 1 < args.size()) {
-        const QString path = args.at(idx + 1);
-        QFile f(path);
-        if (!f.open(QIODevice::ReadOnly)) {
-            out() << "无法读取 profile：" << path << Qt::endl;
-            return 2;
-        }
-        QString err;
-        profile = Domain::ToolchainProfile::fromJson(f.readAll(), &err);
-        if (!err.isEmpty()) {
-            out() << "profile 解析失败：" << err << Qt::endl;
-            return 2;
-        }
-        args.removeAt(idx);
-        args.removeAt(idx);
-    }
+    if (const int rc = applyProfileArg(&args, &profile); rc != 0)
+        return rc;
 
     QStringList roots = args;
     if (roots.isEmpty()) {

@@ -27,12 +27,20 @@ int main(int argc, char **argv)
     QString findName;
     QString devicesOf;
     const QStringList args = app.arguments().mid(1);
+    QTextStream out(stdout);
     for (int i = 0; i < args.size(); ++i) {
         const QString &a = args.at(i);
-        if (a == QStringLiteral("--find") && i + 1 < args.size()) {
-            findName = args.at(++i);
-        } else if (a == QStringLiteral("--devices") && i + 1 < args.size()) {
-            devicesOf = args.at(++i);
+        // F12-2（v2.144）：--find/--devices 缺取值时报错退出，不再把旗标本身
+        // 落进 roots 当扫描根目录（那样只会得到"pack 数 0"，真实原因被掩盖）
+        if (a == QStringLiteral("--find") || a == QStringLiteral("--devices")) {
+            if (i + 1 >= args.size()) {
+                out << "参数 " << a << " 缺少取值\n";
+                return 2;
+            }
+            if (a == QStringLiteral("--find"))
+                findName = args.at(++i);
+            else
+                devicesOf = args.at(++i);
         } else {
             roots << a;
         }
@@ -43,7 +51,6 @@ int main(int argc, char **argv)
             roots << env;
     }
 
-    QTextStream out(stdout);
     if (roots.isEmpty()) {
         out << "用法: mcupack_packs <根目录...> [--find 器件名] [--devices pack路径]\n";
         return 2;
