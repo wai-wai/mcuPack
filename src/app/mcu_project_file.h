@@ -8,6 +8,7 @@
 #pragma once
 
 #include <QJsonObject>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 
@@ -118,8 +119,13 @@ struct McuProject
     // v2.46-C「Run 页随时换调试器」：把 debug 段写回 mcupack/mcu_project.json，
     // 其余段原样保留。字段名的唯一来源是 debugSectionToJson——生成器与这里
     // 共用，改名只改一处。失败返回 false 且 error 给人话。
+    // F13-1（v2.145）：dirtyKeys 非空时只覆盖这些键（字段级合并，以盘上 debug
+    // 段为底）——多 target 工程三套 RC（boot/app_a/app_b）共享同一 json，各 RC
+    // 只落自己真正改过的键，兄弟 RC 落盘的其余键不被陈旧缓存整段冲掉；空 = 全
+    // 字段写回（调试器设置对话框等"读过就写"的调用方维持旧语义）。
     static bool updateDebug(const QString &path, const McuProjectDebug &debug,
-                            QString *error = nullptr);
+                            QString *error = nullptr,
+                            const QSet<QString> &dirtyKeys = QSet<QString>());
 };
 
 // v2.70（评审 A19 / P2）：工程 JSON 的数值字段不能再"读到非法值就静默变 0"。

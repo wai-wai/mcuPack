@@ -278,7 +278,8 @@ QJsonObject debugSectionToJson(const McuProjectDebug &debug)
     return dbg;
 }
 
-bool McuProject::updateDebug(const QString &path, const McuProjectDebug &debug, QString *error)
+bool McuProject::updateDebug(const QString &path, const McuProjectDebug &debug,
+                             QString *error, const QSet<QString> &dirtyKeys)
 {
     const auto fail = [error](const QString &msg) {
         if (error)
@@ -296,7 +297,19 @@ bool McuProject::updateDebug(const QString &path, const McuProjectDebug &debug, 
         return fail(Tr::tr("JSON 解析失败（偏移 %1）：%2").arg(err.offset).arg(err.errorString()));
 
     QJsonObject root = doc.object();
-    root.insert(QStringLiteral("debug"), debugSectionToJson(debug));
+    // F13-1（v2.145）：dirtyKeys 非空 = 字段级合并——以盘上 debug 段为底，仅
+    // 覆盖本次真正变更的键；键名仍以 debugSectionToJson 为唯一来源（盘上没有
+    // 的新键照常写入，盘上的陌生键原样保留）。空 = 全字段写回（旧语义）。
+    QJsonObject fresh = debugSectionToJson(debug);
+    if (!dirtyKeys.isEmpty()) {
+        QJsonObject merged = root.value(QStringLiteral("debug")).toObject();
+        for (const QString &key : dirtyKeys)
+            if (fresh.contains(key))
+                merged.insert(key, fresh.value(key));
+        root.insert(QStringLiteral("debug"), merged);
+    } else {
+        root.insert(QStringLiteral("debug"), fresh);
+    }
     doc.setObject(root);
 
     // QSaveFile 原子写：写一半崩了也不会留半截 json 给下次读

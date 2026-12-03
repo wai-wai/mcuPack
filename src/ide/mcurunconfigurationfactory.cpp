@@ -618,28 +618,38 @@ QtTaskTree::Group mcuDebugRecipe(ProjectExplorer::RunControl *rc)
     // Debugger 引擎（gdb Python 解析，会话启动时读文件，所以必须先落盘）。
     // 拿不到只发警告——外设树缺位不影响断点/单步这条主线。
     if (!data.svdPath.isEmpty()) {
+        // F13-2（v2.145）：与软启动/bp_watch 段同口径判空——target/project 在
+        // 会话中途可能为空，裸解引用即崩溃；拿不到目录只提示跳过，不挡调试主线。
         QString svdError;
         const QString projectDir =
-            rc->target()->project()->projectDirectory().toFSPathString();
-        const QString svd = App::extractSvdToCache(data.devicePackPath, data.svdPath,
-                                                   projectDir, &svdError);
-        if (!svd.isEmpty()) {
-            // 原始 SVD 即"按外设分组"（GPIOA/GPIOB/…各一组，derivedFrom 组由 QtC
-            // 解析器整表继承父外设并换基址），每组寄存器少，停点刷新不卡
-            rp.setPeripheralDescriptionFile(Utils::FilePath::fromString(svd));
-            rc->postMessage(McuPack::Tr::tr("外设寄存器视图：SVD 已就绪（%1）。"
-                                            "工具条「外设」开关可显隐浮动外设面板；"
-                                            "内置 Peripheral Registers 面板仍可"
-                                            "右键 → View Groups 选择外设").arg(svd),
+            rc->target() && rc->target()->project()
+                ? rc->target()->project()->projectDirectory().toFSPathString()
+                : QString();
+        if (projectDir.isEmpty()) {
+            rc->postMessage(McuPack::Tr::tr("外设寄存器视图不可用（不影响调试）："
+                                            "拿不到工程目录"),
                             Utils::LogMessageFormat);
-            if (!Ide::createPeripheralsPanel(rc, svd))
-                rc->postMessage(McuPack::Tr::tr("浮动外设面板解析 SVD 失败，"
-                                                "内置 Peripheral Registers 不受影响"),
+        } else {
+            const QString svd = App::extractSvdToCache(data.devicePackPath, data.svdPath,
+                                                       projectDir, &svdError);
+            if (!svd.isEmpty()) {
+                // 原始 SVD 即"按外设分组"（GPIOA/GPIOB/…各一组，derivedFrom 组由 QtC
+                // 解析器整表继承父外设并换基址），每组寄存器少，停点刷新不卡
+                rp.setPeripheralDescriptionFile(Utils::FilePath::fromString(svd));
+                rc->postMessage(McuPack::Tr::tr("外设寄存器视图：SVD 已就绪（%1）。"
+                                                "工具条「外设」开关可显隐浮动外设面板；"
+                                                "内置 Peripheral Registers 面板仍可"
+                                                "右键 → View Groups 选择外设").arg(svd),
                                 Utils::LogMessageFormat);
-        } else if (!svdError.isEmpty()) {
-            rc->postMessage(McuPack::Tr::tr("外设寄存器视图不可用（不影响调试）：%1")
-                                .arg(svdError),
-                            Utils::LogMessageFormat);
+                if (!Ide::createPeripheralsPanel(rc, svd))
+                    rc->postMessage(McuPack::Tr::tr("浮动外设面板解析 SVD 失败，"
+                                                    "内置 Peripheral Registers 不受影响"),
+                                    Utils::LogMessageFormat);
+            } else if (!svdError.isEmpty()) {
+                rc->postMessage(McuPack::Tr::tr("外设寄存器视图不可用（不影响调试）：%1")
+                                    .arg(svdError),
+                                Utils::LogMessageFormat);
+            }
         }
     }
 

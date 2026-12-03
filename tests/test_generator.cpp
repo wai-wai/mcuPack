@@ -2033,6 +2033,46 @@ void GeneratorTests::updateDebugRewritesOnlyDebugSection()
     QVERIFY(!App::McuProject::updateDebug(
         tmp.path() + QStringLiteral("/no-such-dir/mcu_project.json"), next, &err2));
     QVERIFY(!err2.isEmpty());
+
+    // F13-1（v2.145）：dirtyKeys 非空 = 字段级合并——仅覆盖 dirty 键，盘上
+    // 其余键（兄弟 RC 落盘的值）原样保留；陈旧缓存的键不整段冲掉盘上值。
+    {
+        // 模拟兄弟 RC 先落盘：backend=jlink、speedKhz=500
+        App::McuProjectDebug sibling = after.debug;
+        sibling.backend = QStringLiteral("jlink");
+        sibling.speedKhz = 500;
+        QVERIFY2(App::McuProject::updateDebug(jsonPath, sibling, &err), qPrintable(err));
+        // 本 RC 持陈旧缓存，只改 connectMode 且只声明 dirty=connectMode
+        App::McuProjectDebug mine = before.debug;
+        mine.connectMode = QStringLiteral("under-reset");
+        const QSet<QString> dirty{QStringLiteral("connectMode")};
+        QVERIFY2(App::McuProject::updateDebug(jsonPath, mine, &err, dirty),
+                 qPrintable(err));
+        const App::McuProject merged = App::McuProject::read(jsonPath);
+        QVERIFY2(merged.valid, qPrintable(merged.error));
+        QCOMPARE(merged.debug.backend, QStringLiteral("jlink"));   // 兄弟的键保留
+        QCOMPARE(merged.debug.speedKhz, 500);                       // 兄弟的键保留
+        QCOMPARE(merged.debug.connectMode, QStringLiteral("under-reset")); // 我的键生效
+        QVERIFY(merged.debug.flashVerify == after.debug.flashVerify);      // 其余键不冲
+        // 盘上陌生键（旧工具写入的）在合并时原样保留
+        QJsonObject raw = QJsonDocument::fromJson(readFile(jsonPath).toUtf8()).object();
+        QJsonObject dbg = raw.value(QStringLiteral("debug")).toObject();
+        dbg[QStringLiteral("futureKey")] = QStringLiteral("keep-me");
+        raw[QStringLiteral("debug")] = dbg;
+        QFile rewritten(jsonPath);
+        QVERIFY(rewritten.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        rewritten.write(QJsonDocument(raw).toJson(QJsonDocument::Indented)
+                            .replace("\n", "\r\n"));
+        rewritten.close();
+        QVERIFY2(App::McuProject::updateDebug(jsonPath, merged.debug, &err,
+                                              QSet<QString>{QStringLiteral("speedKhz")}),
+                 qPrintable(err));
+        const QJsonObject afterMerge =
+            QJsonDocument::fromJson(readFile(jsonPath).toUtf8()).object()
+                .value(QStringLiteral("debug")).toObject();
+        QCOMPARE(afterMerge.value(QStringLiteral("futureKey")).toString(),
+                 QStringLiteral("keep-me"));
+    }
 }
 
 void GeneratorTests::rejectsUnsafeProjectNames_data()

@@ -85,20 +85,22 @@ McuRunConfiguration::McuRunConfiguration(ProjectExplorer::BuildConfiguration *bc
     m_writeDebounce = new QTimer(this);
     m_writeDebounce->setSingleShot(true);
     m_writeDebounce->setInterval(400);
-    connect(m_writeDebounce, &QTimer::timeout, this, &McuRunConfiguration::writeDebugBack);
+    // writeDebugBack 现带 notifySiblings 形参（F13-1），timeout 无参信号连 lambda
+    connect(m_writeDebounce, &QTimer::timeout, this, [this] { writeDebugBack(); });
 }
 
 McuRunConfiguration::~McuRunConfiguration()
 {
-    // json 是单一事实来源：销毁时若有未到期的防抖写回，强制刷一次
-    flushPendingWrite();
+    // json 是单一事实来源：销毁时若有未到期的防抖写回，强制刷一次。
+    // 不广播兄弟：工程关闭时兄弟可能正在析构，触达即悬垂。
+    flushPendingWrite(false);
 }
 
-void McuRunConfiguration::flushPendingWrite()
+void McuRunConfiguration::flushPendingWrite(bool notifySiblings)
 {
     if (m_writeDebounce && m_writeDebounce->isActive()) {
         m_writeDebounce->stop();
-        writeDebugBack();
+        writeDebugBack(notifySiblings);
     }
 }
 
@@ -252,23 +254,83 @@ void McuRunConfiguration::syncDebugFromAspects()
     if (next == m_data.debug)
         return; // 灌值触发的假变更不落盘
 
+    // F13-1（v2.145）：累积记录本次真正变更的 json 键，写回走字段级合并——
+    // 多 target 工程三套 RC 共享同一 json，各 RC 只落自己改过的键，兄弟 RC
+    // 落盘的其余键不被陈旧缓存整段冲掉。键名与 debugSectionToJson 对齐。
+    if (next.backend != m_data.debug.backend)
+        m_debugDirty.insert(QStringLiteral("backend"));
+    if (next.probeSerial != m_data.debug.probeSerial)
+        m_debugDirty.insert(QStringLiteral("probeSerial"));
+    if (next.connectMode != m_data.debug.connectMode)
+        m_debugDirty.insert(QStringLiteral("connectMode"));
+    if (next.eraseMode != m_data.debug.eraseMode)
+        m_debugDirty.insert(QStringLiteral("eraseMode"));
+    if (next.flashVerify != m_data.debug.flashVerify)
+        m_debugDirty.insert(QStringLiteral("flashVerify"));
+    if (next.startMode != m_data.debug.startMode) {
+        // startMode 变则 runAfterFlash 随归一口径一起变（debugSectionToJson 注释）
+        m_debugDirty.insert(QStringLiteral("startMode"));
+        m_debugDirty.insert(QStringLiteral("runAfterFlash"));
+    } else if (next.runAfterFlash != m_data.debug.runAfterFlash) {
+        m_debugDirty.insert(QStringLiteral("runAfterFlash"));
+    }
+    if (next.resetType != m_data.debug.resetType)
+        m_debugDirty.insert(QStringLiteral("resetType"));
+    if (next.speedKhz != m_data.debug.speedKhz)
+        m_debugDirty.insert(QStringLiteral("speedKhz"));
+
     m_data.debug = next;
     m_writeDebounce->start(); // 逐键防抖，停 400ms 再落盘（析构时强制刷）
     update(); // 让 F5 的命令行 getter 与 enabled 状态立即重算
 }
 
-void McuRunConfiguration::writeDebugBack()
+void McuRunConfiguration::writeDebugBack(bool notifySiblings)
 {
     // v2.119：此前裸调用丢返回值——Run 页改了后端/串口/速率，界面显示已改、
     // m_data 也是新值，但 json 写失败时无人知晓，下次 F5 静默按旧配置运行。
     // 同一 API 在 debugger_settings_dialog.cpp:224 明确接 error 并弹提示，这里
     // 对齐：防抖 timer 与析构强刷都走本函数，失败经 General Messages 面板可见。
     QString error;
-    if (!App::McuProject::updateDebug(projectJsonPath(buildConfiguration()), m_data.debug,
-                                      &error)) {
+    // F13-1（v2.145）：m_debugDirty 非空 = 字段级合并写回；空 = 全字段（与
+    // 旧行为一致——理论上 Run 页总会攒出 dirty，空集兜底防御不改变现状）。
+    const bool ok = App::McuProject::updateDebug(projectJsonPath(buildConfiguration()),
+                                                 m_data.debug, &error, m_debugDirty);
+    if (!ok) {
         Core::MessageManager::writeFlashing(
             tr("McuPack：调试设置写回 mcu_project.json 失败，本次改动未保存：%1").arg(error));
+        return;   // 写失败不清 dirty：下次防抖到期/强刷继续重试
     }
+    m_debugDirty.clear();
+
+    // F13-1（v2.145）：广播兄弟 RC 同步——同一工程的 boot/app_a/app_b 共享
+    // 同一份 json 的 debug 段，本 RC 落盘后兄弟的 m_data 缓存已陈旧（F5 命令
+    // 行 getter 会拿旧配置跑）。兄弟有 pending 防抖就先落自己的 dirty 键
+    // （字段级合并，不会覆盖刚写的键），再重读吸收；无 pending 直接重读。
+    if (notifySiblings && !m_rebroadcasting) {
+        m_rebroadcasting = true;
+        if (ProjectExplorer::BuildConfiguration *bc = buildConfiguration()) {
+            const auto siblings = bc->runConfigurations();
+            for (ProjectExplorer::RunConfiguration *rc : siblings) {
+                if (auto *sib = qobject_cast<McuRunConfiguration *>(rc);
+                    sib && sib != this)
+                    sib->absorbSiblingWrite();
+            }
+        }
+        m_rebroadcasting = false;
+    }
+}
+
+void McuRunConfiguration::absorbSiblingWrite()
+{
+    if (m_rebroadcasting)
+        return;
+    m_rebroadcasting = true;   // 自己 flush 落盘时不再回广播（兄弟刚同步完）
+    if (m_writeDebounce && m_writeDebounce->isActive()) {
+        m_writeDebounce->stop();
+        writeDebugBack(false);
+    }
+    refresh();   // 以盘上为准重读；refresh 会清 dirty（丢弃的内存改动已先落盘）
+    m_rebroadcasting = false;
 }
 
 void McuRunConfiguration::ensureLoaded() const
@@ -301,6 +363,7 @@ void McuRunConfiguration::refresh()
         m_writeDebounce->stop();
     m_loaded = false;
     m_data = App::McuProject{};
+    m_debugDirty.clear();   // F13-1：以盘上为准重读，旧基线的 dirty 键作废
     ensureLoaded();
     update();
 }

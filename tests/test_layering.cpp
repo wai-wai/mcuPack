@@ -386,6 +386,7 @@ private slots:
     void f10SvdDedupGuard();                     // F10 轮：SVD 截断补收分支与正常闭合共用去重
     void f11UsecasesAuditGuard();                // F11 轮：CMake 块扫描/layout 同步/几何与头校验
     void f12CliAuditGuard();                     // F12 轮：CLI 数值出参消费/缺值诊断
+    void f13IdeAuditGuard();                     // F13 轮：RC 字段级写回/兄弟同步/SVD 判空
 
 private:
     QString repoRoot() const;
@@ -3113,13 +3114,14 @@ void TestLayering::v2119WriteResultGuard()
     // 3) writeDebugBack 必须接 error 并经消息面板可见，不得再裸调用
     {
         QString rc; readSrc(QStringLiteral("/src/ide/mcurunconfiguration.cpp"), &rc);
-        const int fn = rc.indexOf(QStringLiteral("void McuRunConfiguration::writeDebugBack()"));
+        // F13-1（v2.145）签名加 notifySiblings 形参，锚定义前缀不锚全签名
+        const int fn = rc.indexOf(QStringLiteral("void McuRunConfiguration::writeDebugBack("));
         QVERIFY2(fn >= 0, "v2.119：须存在 writeDebugBack 定义");
         const int end = rc.indexOf(QLatin1String("\n}"), fn);
         const QString body = rc.mid(fn, end - fn);
         QVERIFY2(body.contains(QStringLiteral("QString error;")),
                  "v2.119：writeDebugBack 须接 error 输出参数");
-        QVERIFY2(body.contains(QStringLiteral("&error)")),
+        QVERIFY2(body.contains(QStringLiteral("&error,")) || body.contains(QStringLiteral("&error)")),
                  "v2.119：writeDebugBack 须把 error 传给 updateDebug");
         QVERIFY2(body.contains(QStringLiteral("Core::MessageManager::writeFlashing")),
                  "v2.119：写回失败须经 General Messages 面板可见（禁静默吞）");
@@ -3922,6 +3924,53 @@ void TestLayering::f12CliAuditGuard()
         const QString tc = source(QStringLiteral("/src/tools/toolchain_probe/main.cpp"));
         QVERIFY2(tc.contains(QStringLiteral("-profile 缺少取值")),
                  "F12-3：-profile 缺值要报\"缺路径\"，不许被当 gccRoot 误读");
+    }
+}
+
+void TestLayering::f13IdeAuditGuard()
+{
+    auto source = [this](const QString &rel) {
+        QFile f(repoRoot() + rel);
+        return f.open(QIODevice::ReadOnly | QIODevice::Text)
+            ? QString::fromUtf8(f.readAll()).replace(QLatin1String("\r\n"), QLatin1String("\n"))
+            : QString();
+    };
+
+    // F13-1：app 层 updateDebug 必须支持 dirtyKeys 字段级合并
+    {
+        const QString app = source(QStringLiteral("/src/app/mcu_project_file.cpp"));
+        QVERIFY2(app.contains(QStringLiteral("const QSet<QString> &dirtyKeys")),
+                 "F13-1：updateDebug 必须接受 dirtyKeys 出参");
+        QVERIFY2(app.contains(QStringLiteral("dirtyKeys.isEmpty()")),
+                 "F13-1：dirtyKeys 非空必须走盘上为底的合并分支，不许整段覆盖");
+        QVERIFY2(app.contains(QStringLiteral("merged.insert(key, fresh.value(key))")),
+                 "F13-1：合并分支必须逐键覆盖，键名不得偏离 debugSectionToJson");
+    }
+
+    // F13-1：ide 层 RC 必须追踪 dirty 键 + 广播兄弟同步；析构路径不广播
+    {
+        const QString rc = source(QStringLiteral("/src/ide/mcurunconfiguration.cpp"));
+        QVERIFY2(rc.contains(QStringLiteral("m_debugDirty.insert(QStringLiteral(\"backend\"))")),
+                 "F13-1：syncDebugFromAspects 必须累积 dirty 键（backend 首键）");
+        QVERIFY2(rc.contains(QStringLiteral("&error, m_debugDirty")),
+                 "F13-1：writeDebugBack 必须把 dirty 键传给 updateDebug");
+        QVERIFY2(rc.contains(QStringLiteral("absorbSiblingWrite")),
+                 "F13-1：写回成功后必须广播兄弟 RC 同步");
+        QVERIFY2(rc.contains(QStringLiteral("flushPendingWrite(false)")),
+                 "F13-1：析构路径不得广播（兄弟可能正在析构）");
+        QVERIFY2(rc.contains(QStringLiteral("m_debugDirty.clear()")),
+                 "F13-1：写回成功/refresh 后必须清 dirty，防陈旧键重放");
+    }
+
+    // F13-2：factory 的 SVD 段与软启动/bp_watch 同口径判空 project()
+    {
+        const QString f = source(QStringLiteral("/src/ide/mcurunconfigurationfactory.cpp"));
+        QVERIFY2(f.count(QStringLiteral("rc->target() && rc->target()->project()")) >= 3,
+                 "F13-2：target()->project() 的三处消费（软启动/bp_watch/SVD）都必须判空");
+        QVERIFY2(!f.contains(QStringLiteral("rc->target()->project()->projectDirectory().toFSPathString();")),
+                 "F13-2：不得残留裸解引用链");
+        QVERIFY2(f.contains(QStringLiteral("拿不到工程目录")),
+                 "F13-2：SVD 段拿不到目录必须只提示跳过，不挡调试主线");
     }
 }
 

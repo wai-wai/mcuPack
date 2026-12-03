@@ -16,6 +16,7 @@
 #include <utils/aspects.h>
 #include <utils/commandline.h>
 
+#include <QSet>
 #include <QTimer>
 
 namespace McuPack::Internal {
@@ -45,7 +46,7 @@ public:
     // v2.128：有未落盘的防抖改动就立刻写盘并停表（幂等）。
     // 「调试器设置…」对话框 exec 前调用：对话框构造读 json 填表，若带着旧值
     // 进对话框，Save 的重读合并会以框里的旧值覆盖用户刚在 Run 页改的键入。
-    void flushPendingWrite();
+    void flushPendingWrite(bool notifySiblings = true);
 
 private:
     void ensureLoaded() const;
@@ -57,11 +58,21 @@ private:
     void registerDebugAspects();
     void applyDebugToAspects() const;   // json → aspects（只灌值，不回写）
     void syncDebugFromAspects();        // aspects → m_data.debug → 防抖写回 json
-    void writeDebugBack();              // 防抖到期真正落盘（析构时未到期也强制一次）
+    // 防抖到期真正落盘（析构时未到期也强制一次）。notifySiblings=false 用于
+    // 析构路径：广播会触达可能正在析构的兄弟 RC。
+    void writeDebugBack(bool notifySiblings = true);
+    // F13-1（v2.145）：兄弟 RC 写回后的同步——自己有 pending 防抖先落盘（字段
+    // 级合并，不会覆盖兄弟刚写的键），再重读磁盘吸收兄弟的改动。
+    void absorbSiblingWrite();
 
     mutable App::McuProject m_data;
     mutable bool m_loaded = false;
     QTimer *m_writeDebounce = nullptr;  // D2-M：StringAspect 逐键 changed 逐键写盘太费
+    // F13-1（v2.145）：本 RC 自上次写回成功后真正改过的 debug 段 json 键。
+    // 写回走字段级合并（updateDebug 的 dirtyKeys），兄弟 RC 落盘的其余键不被
+    // 陈旧缓存整段冲掉；写回成功 / refresh 重读后清空。
+    QSet<QString> m_debugDirty;
+    bool m_rebroadcasting = false;      // 广播兄弟同步期间抑制再广播（防递归）
 
     // Run 页控件（构造时注册进 AspectContainer，成员直接持有）
     Utils::SelectionAspect *m_backend = nullptr;      // pyocd / jlink / openocd
