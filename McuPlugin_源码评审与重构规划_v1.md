@@ -1960,3 +1960,48 @@ file_writer 双事务预检 / TOCTOU 重验 / 回滚文件身份核对、pack_ar
 - 护栏 `test_layering::f13IdeAuditGuard`：锚 dirtyKeys 合并分支、`m_debugDirty.insert` 首键、`&error, m_debugDirty` 传参、`absorbSiblingWrite` 广播、`flushPendingWrite(false)` 析构不广播、dirty 清理点；F13-2 锚三处 `target() && project()` 判空 ≥3、裸解引用链残留为 0、缺目录提示文案。
 - 门禁红灯两次均为护栏锚字面量过时（v2.119 的 `writeDebugBack()` 全签名锚、`&error)` 后缀锚），护栏意图不变、锚点适配新签名后通过；另 timeout 信号连不上带参槽，改 lambda。
 - 全量门禁 `build.ps1 -Test`（`build/gate-v2145.log`）**GATE_EXIT=0**：ctest 27/27（含 f13 护栏与扩展单测）、CLI 冒烟、真编译 33 项（含 release-size 门）、host_sim 全分支，错误行 0。
+
+## 第 14 轮整体收口（2026-12-03，处置台账全量复核，零代码改动）
+
+13 轮审核（infra → domain → use_cases → tools → UI/IDE）后全部源码区域已系统覆盖。本轮逐项复核处置台账，复核依据：附录 E 现行状态 + 第 9~13 轮实施节 + git 提交历史（v2.141~v2.145 已推送，HEAD `f7cf501`）。
+
+### 一、缺陷台账终态
+
+| 台账 | 终态 |
+|---|---|
+| 清单 A（P0/P1，20 条） | **全部处置**。A2/A3/A5/A18 记「部分处置」——剩余部分全部依赖真机验收或属未立项大功能（见下），代码侧无即时缺陷 |
+| 清单 B/C/D（82 条） | 除 D79/D80/D81（CI 层，待用户拍板）外全部关闭 |
+| R1-R14 + R-P2 | 2026-11-28 正式关闭（§R-P2 清账裁定），真机项 #24/#25/#27 按用户指示跳过 |
+| 第 9~13 轮新增 F9~F13 | 全部闭环（v2.141~v2.145），共 16 项修复均带单测+护栏 |
+| M1 error_codes / M2 拆上帝 | 均已完成（v2.113 收官） |
+| M3 attach/速率 | 代码侧完成（v2.114/v2.115），真机三后端验收待板测 |
+
+### 二、开放项分箱（唯一权威清单）
+
+**箱 1 · 代码内可开发项（需用户立项，无真机依赖）**
+1. A5 真异步化——`waitForReaped()` + 析构兜底 + 改 `supervisorReportsReadyThenReaps` 契约；当前无 GUI 调用方，收益仅缩短 CLI 退出，优先级低（E.3 原判）。
+2. A18 差异预览/再生成回显/用户代码保护区——`McuProject::parse` 已读 `language`/`ramSizeOverride`，整体未落地；属大功能，建议单独立项。
+3. attach CLI 断链（v2.121 留项）——`debugCommandLine()` 不生成 attach 参数、CLI 无 `--no-load` 接线、GDB 侧无 attach 截断；F5 不受影响，仅"复制命令行/外部调 CLI"会按 halt 语义擦写复位；改动跨 ide/tools/infra 三层，单独立项。
+4. B1 DebugScript（R2-4 押项）——M2 遗留设计，未启动。
+
+**箱 2 · CI/配置待用户拍板（3 条）**
+- D79：CMake 下限 3.20 vs 测试 `ENVIRONMENT_MODIFICATION` 需 3.22（升下限 or 改写测试属性）。
+- D80：CI 仅 master push 触发（是否加 PR/分支触发）。
+- D81：CI script 用 cmd 语法，runner 默认 shell 若为 PowerShell 整段失效（改 pwsh 语法 or 钉 shell）。
+
+**箱 3 · 真机/IDE 验证（用户侧，板测批次）**
+- A2：去掉阻塞式 continue 的命令序列——三后端各一次。
+- A3：runAfterFlash 真接线（动 breakOnMain/resume）——三后端各一次。
+- C5：500ms 握手（默认关，需真机时序验证才能定协议）。
+- A6/中文链路：非 ASCII 全链路真机烧录一次（含空格路径工程）。
+- D16：F4 完整时钟树复位（PLLI2S/PLLSAI）专项验证。
+- v2.114 attach 三后端（不停 main、寄存器可读、手动暂停可下断点）；v2.115 速率三后端（2000 kHz 显式连上、速降长排线、0=回原行为）。
+- IDE 操作 5 项（见 §R-P2 第四批：双工程首钉/外设重挂/四按钮置灰/aspect 日志消失/关 IDE 不 qFatal）。
+
+**箱 4 · 待用户确认（2 条）**
+- 用户工程 `stmfze555555` 的 `hseHz=8000000` 与 12 MHz 历史板记录不一致（助手不擅自改）。
+- 源码 manifest `kPluginVersion` 恒 `2.70.0`（v2.141~v2.145 只进提交说明/文档口径）——是否随发布节点升 manifest 由用户定。
+
+### 三、收口结论
+
+代码缺陷台账清零（排除箱 3 真机依赖与箱 2 拍板项）。第 15 轮起若无新需求，建议节奏：真机批次一次清箱 3 → 用户拍板箱 2/箱 4 → 按需立项箱 1。规划文档正文 v1 快照与附录 E 不再回改，后续状态以 git 历史与本收口节为基准。
