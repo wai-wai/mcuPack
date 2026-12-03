@@ -1887,3 +1887,17 @@ file_writer 双事务预检 / TOCTOU 重验 / 回滚文件身份核对、pack_ar
 - `test_layering::f9InfraAuditGuard`：断言共用回收函数有且仅有一份且被调用 ≥2 次、函数体含三段窗口；断言 WBA 独立分支；锚 start/connect 字符位置确认两条路径先挂槽；锚失败分支文案而非注释检查可选出参；断言两处 runCapture 的 `p.kill()` 出现 ≥2 次。
 - **踩坑**：首版护栏写 `!selector.contains("*reason = Tr::tr")` 误伤了成功分支里已有 `if (reason)` 保护的正常写入，layering 红灯；改为锚失败分支具体文案后通过。护栏要区分"同类写法"与"本次缺陷形态"，否则会把正确代码一起禁掉。
 - 全量门禁 `build.ps1 -Test`（`build/gate-v2141.log`）**GATE_EXIT=0**：ctest 27/27（新护栏在内）、CLI 冒烟 1/1、真编译 33 项（32 模板 + release-size 门）、host_sim 全分支，错误行 0。
+
+## 第 10 轮审核（2026-12-03，domain 纯函数层，只审不改）
+
+- 范围：前 9 轮未系统覆盖的 **domain 纯函数层 16 个 TU**（约 3000 行：pdsc_reader / svd_interrupts / header_irqs / rt_table / partitions / partition_upgrade / devicedescriptor / toolchain_profile / ld_script_builder / fault_decoder / numeric_decode / error_codes / breakpoint_arm / vendor_text_codec / core_profile / i18n_util）。
+- 判定：**无 P1/P2，1 个 P3**——印证附录 A「domain 最干净」评价。
+- F10-1（P3）：`svd_interrupts.cpp` 文档截断补收分支直接 `push_back`，缺正常闭合分支的同号去重检查；截断 SVD 末尾同号条目会覆盖 `vectorNames` 中已收条目。两处不对称自初始提交 `579bfcaf` 就存在，R3 修复（`96b6f27`）只加 ≥1024 守卫未触及 → **规划漏项**。
+- 取证排除的误报：UFSR UNALIGNED 位 `1u<<24` 与 CMSIS `SCB_CFSR_UNALIGNED_Pos = 16+8 = 24` 一致（差点凭记忆误报成 P2）；`decodeSvdNumber` 的 0x/#/0b、`rtSlotSize` 位推导均有真值表；裸 `defined X` 按 D73 不改；R3 的 resize OOM 双守卫已闭环。
+
+## 第 10 轮 F10-1 实施（v2.142，2026-12-03）
+
+- 提取共用 `appendIfUnique(name, number)` lambda，正常闭合与截断补收两条路径都调它，杜绝再次分叉；对合法 SVD 行为逐字不变。
+- `test_domain::svdTruncatedKeepsEntries` 扩同号截断场景（FIRST/SECOND 同为 7 号，断言只保留 FIRST）。
+- `test_layering::f10SvdDedupGuard`：断言共用 lambda 唯一、两条路径各调用一次、无绕过共用路径直接 `push_back`。
+- 全量门禁 `build.ps1 -Test`（`build/gate-v2142.log`）**GATE_EXIT=0**：ctest 27/27、CLI 冒烟 1/1、真编译 33 项（32 模板 + release-size 门）、host_sim 全分支，错误行 0。
