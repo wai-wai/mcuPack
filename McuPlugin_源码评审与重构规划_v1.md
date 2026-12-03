@@ -2005,3 +2005,58 @@ file_writer 双事务预检 / TOCTOU 重验 / 回滚文件身份核对、pack_ar
 ### 三、收口结论
 
 代码缺陷台账清零（排除箱 3 真机依赖与箱 2 拍板项）。第 15 轮起若无新需求，建议节奏：真机批次一次清箱 3 → 用户拍板箱 2/箱 4 → 按需立项箱 1。规划文档正文 v1 快照与附录 E 不再回改，后续状态以 git 历史与本收口节为基准。
+
+---
+
+## 箱 1 立项：A18 再生成闭环收口 + A5 真异步化（2026-12-03，立项计划，未动码）
+
+立项前置动作：对两箱项做**现状实证复核**（读源码 + git 历史 + 测试清点），结论如下。
+
+### 零、关键复核发现（改变箱 1 原口径）
+
+**A18 主体已落地，非"整体未落地"。** 箱 1 第 2 条的描述是过时口径，实证：
+
+| A18 原始承诺 | 落地证据 | 状态 |
+|---|---|---|
+| McuProject::parse 全字段回读 | v2.124（278fc64）M4-1：peripherals/userDefines/userIncludeDirs/extraLinkFlags/warnLevel/useNano/useNosys/version/capabilities 全回读 | ✅ |
+| McuProject → GenerationRequest 映射 | `project_document.h` backfillRequestFromProject（v2.124），环境字段由 RegenerationEnvironment 显式给、不猜 | ✅ |
+| round-trip 测试 | test_generator.cpp `v2124BackfillRoundTrip`（生成→解析→回填→再生成逐字节等价） | ✅ |
+| 差异预览 | `project_diff.h` unifiedDiffText（v2.125，v2.132 补 LCS 内存护栏） | ✅ |
+| 用户代码保护区 | mergePreservedRegions（v2.124；v2.137 F6-2 旧有新区带行抢救备份；v2.135 F5-3 droppedFromNew 告警） | ✅ |
+| CLI 侧 | gen_probe `--regenerate/--diff`（v2.125），test_layering 强制 CLI 走 planRegeneration(facts, diffOnly) | ✅ |
+| IDE 侧 | 菜单"再生成工程…" + regenerate_plan_task worker（v2.134 挪后台）+ ui/regenerate_preview_dialog | ✅ |
+| upToDate 不 touch | v2.134：零 diff 跳写盘，不拖 CMake 重配置 | ✅ |
+
+**A5 同步回收是有意保留的现役设计。** `debug_server_supervisor.cpp:1012` 注释明示："仍保持同步回收——CLI 退出前必须确认子进程没了；IDE 侧未实例化本类"。原 P1 现象（GUI 线程冻结 6 秒）的前提已不成立。立项改为**低风险契约演进**，收益=缩短 CLI 退出尾延迟。
+
+### 一、A18 立项计划（先做，工作量小）
+
+| 阶段 | 内容 | 交付物/验收 |
+|---|---|---|
+| A18-1 留档注释口径更新 | `project_generator_plan.cpp:615/635/637` 三处"后续版本回读/回显用"已兑现，改为"v2.124 起已回读，backfill 见 project_document.h"，消除"空承诺"误导（A18 本体最后残影） | 注释 diff；不触发行为变化 |
+| A18-2 round-trip 覆盖度核对 | 对照 A18 原始验收用例（勾 3 外设 + 2 define + 自定义链接参数→二次生成一致）核对 v2124BackfillRoundTrip 是否已含同等广度；缺则补用例 | 测试清单对照表；新用例全绿 |
+| A18-3 台账闭环 | 本文档清单 A 的 A18 状态「部分处置」→「已闭环（v2.124/v2.125 M4-1，2026-12-03 立项复核确认）」；箱 1 划掉第 2 条 | 文档 diff |
+| 门禁 | build.ps1 -Test 四段全绿 | gate 日志 |
+
+预估：纯文档+注释+至多 1 条测试补充，单轮可完成。
+
+### 二、A5 立项计划（后做，契约演进，需单独一轮）
+
+设计定稿（三件套）：
+
+1. **stop() 非阻塞**：摘进程断信号（现状已有）后，不再同步 reap；启动异步回收状态机（QTimer 推进：terminate → 等 finished(200ms) → taskkill /T → 等 finished(3000ms) → kill → 等 finished(1000ms)），回收完成后才 emit stopped()（保持"stopped=进程已死"的外部语义不变）。
+2. **waitForReaped(timeout)**：新增同步收敛点，仅 CLI 退出路径调用（run/debug 命令结束前），把"退出前必须确认子进程没了"的老约束集中一处。
+3. **析构兜底**：异步回收未完成时析构走同步 reapDebugServerProcess，保证不漏孤儿。
+
+| 阶段 | 内容 | 验收 |
+|---|---|---|
+| A5-1 | supervisor 三件套改造 + stopped() 语义文档化 | 现有契约测试改造：stop() 返回 <100ms（QElapsedTimer 断言）+ waitForReaped() 后 processExists(pid)==false |
+| A5-2 | 析构兜底用例：stop 后不 wait 直接析构，进程仍被收干净 | 新测试全绿 |
+| A5-3 | CLI 退出路径接 waitForReaped；盘点 stopped() 全部消费方（tools + tests），确认无"stop 返回即安全"的隐性假设残留 | grep 清单入档 |
+| A5-4 | 全门禁 + 收口：规划台账 A5 → 已闭环；箱 1 划掉第 1 条 | build.ps1 -Test 四段 |
+
+风险与顺序约束：先 A5-3 的消费方盘点再动契约；test_debugserver `supervisorReportsReadyThenReaps` 为现役契约锚，改造时护栏锚语义（stopped=进程已死）不变，只变实现路径。
+
+### 三、执行顺序
+
+**A18 收口（一轮）→ A5 真异步化（一轮）**。箱 1 剩余两项（attach CLI 断链、B1 DebugScript）不在本次立项范围，待 A5/A18 闭环后按需再立。
