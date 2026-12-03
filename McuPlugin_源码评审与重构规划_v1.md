@@ -1828,3 +1828,62 @@ P0 = F8-1（5 家族补降级标志 + host_sim 场景 C）→ 与 F8-2 合并为
 - **回归**（host_sim）：`tests/host_sim/sim_clock.c` 加场景 C——`sim_rcc.CR = 0`（HSE 不起振）→ 断言 flag=1、core=HSI、SW=HSI，并额外调用 `SystemCoreClockUpdate()` 后断言 core 仍是 8 MHz（这是 F8-1 的核心故障链路：旧代码一调就被改回 72 MHz）。文件头注释与结尾 SIM OK 文案同步更新。
 - **源码断言**：`test_layering::f81HseFallbackFlagGuard` 逐家族读源码，截取 `HSERDY==0` 到 `return` 的块，断言含 `g_mcupack_clock_failed = 1u`；同时断言 host_sim 有场景 C 的 `CR = 0`、`SystemCoreClockUpdate()`、`hse-never-ready` 标签。五家族 + 两层断言（生成文本/运行时）缺一即红灯。
 - **验证**：单跑 layering/generator/renderer 3 项全绿；生成工程文本 EOL 正确；全量门禁 `build.ps1 -Test`（`build/gate-v2140.log`）**GATE_EXIT=0**：ctest 27/27、CLI 冒烟 1/1、真编译 33 项（32 模板 + release-size 门）、host_sim 全分支含新增场景 C，错误行 0。host_sim 输出：`SIM OK: 两条超时分支 + HSE 不起振早退均回退 HSI 且置降级标志（含 Update 后保持）`。
+
+## 第 9 轮全面审核（v2.140 后，2026-12-03，只审不改）
+
+范围：前 8 轮从未系统审过的 infra 层全部 17 个 TU（debugserver / net / fs / pack / probe / serial / diagnostic / toolchain）。危险模式扫描 + 逐 TU 精读 + 调用点回查。代码零改动。判定：**无 P1，3 个 P2 + 2 个 P3**。
+
+### F9-1（P2）：`finishFailure()` 进程回收链缺三段兜底
+
+- `debug_server_supervisor.cpp:1057-1078` 失败路径只有 `killProcessTreeBounded` + 单次 `waitForFinished(500)` 就 `deleteLater()`；`stop():981-995` 则是 `taskkill → wait(800) → terminate → wait(500) → kill → wait(300)`。
+- taskkill 失败（PID 失效 / 权限不足）时，仍在运行的 QProcess 被删除 → 孤儿 GDB server 继续占探针和端口，下次 `start()` 报端口被占用。规划 E.1 A5 写"stop()/finishFailure() 共用"，实际只共用了 taskkill —— 规划表述失真。
+
+### F9-2（P2）：aria2 两条路径先 `start()` 后 `connect()`
+
+- `aria2_downloader.cpp:238-251`（RPC）与 `:417-459`（CLI）都在 `m_proc->start()` 之后才挂 `errorOccurred` / `finished` 槽。
+- 规划 R1（:450）已实证 Windows 上 `FailedToStart` 在 `start()` 内同步发出 → 信号丢失；启动失败后只能等 addUri 25×300ms ≈ 7.5 s 超时，报"RPC 无响应"，真实原因被掩盖。属规划漏项（R1 只修了 supervisor）。
+
+### F9-3（P2，实施时重新定性）：OpenOCD 家族映射
+
+- `openocdFlashDriver():188-207` 对 `STM32WBA...` 正则捕获 `series="WBA"`，两条分支（`WB` / 无匹配）都不命中 → 返回空 → `debugGdbEraseChipCommands` 返回空命令表 → CLI 打印"回退区域擦除"后仍以退出码 0 继续，用户要的全片擦除静默降级。
+- 规划附录 A（:878）登记过"家族映射不全"，但 E.1 无关闭记录；G0/G4/U5 已修，WBA 残留。
+- **实施复核纠正**：H5 不是同类问题——随包 OpenOCD 无 `stm32h5x.cfg`，`buildDebugServerPlan` 已在 plan 层明确报"不支持"，硬补映射只会把清晰错误变成"配置文件缺失"。故本轮只修 WBA，H5 保持现状。
+
+### F9-4 / F9-5（P3）：防御性缺口
+
+- `buildOpenocdFlashArguments():462` 的 `return fail(*error)` 与 `probe_selector.cpp:98-106` 的四处 `*reason =` 都在可选出参为 nullptr 时崩溃；但回查全部调用点后确认都传了指针，故只记防御性缺口，不定为崩溃 bug。
+- `toolchain_probe.cpp:85-86` / `probe_detector.cpp:321-322` 的 `waitForStarted` 超时分支直接返回，栈上 QProcess 可能仍在启动 → 孤儿 + Qt 运行期警告。
+
+### 已复核无问题
+
+file_writer 双事务预检 / TOCTOU 重验 / 回滚文件身份核对、pack_archive 三层 zip-slip 防护、diagnostic_bundle 盘符拒绝、pack_downloader 双连接 sizeCap 与回退、serial_link 重连去重、probe_selector 优先级、PackIndex 解析上限。另核实规划 §4"下载无校验和"：`install_pack.cpp:120-143` 已实现 sha256 计算与比对，但 Keil `index.pidx` 不携带摘要（`install_pack.h:38`），`expectedSha256` 实际恒空 —— **部分处置，端到端校验仍缺**。
+
+## 第 9 轮审核实施（v2.141，2026-12-03，P2→P3 全落地）
+
+用户"按推荐开始修复"——授权按 F9-1 → F9-3 → F9-2 → F9-4/F9-5 顺序实施。
+
+### P2 / F9-1：回收链共用化
+
+- 新增 `reapDebugServerProcess(QProcess *)`（`debug_server_supervisor.cpp:778`），把 taskkill /T + 800ms → terminate + 500ms → kill + 300ms 三段收敛为一份事实；`stop()` 与 `finishFailure()` 都改调它。
+- 保留 D39 的两处 `disconnect(proc, nullptr, this, nullptr)`，迟到信号解耦语义不变；同步回收口径不变（CLI 退出前必须确认无孤儿）。
+- 规划"stop()/finishFailure() 共用"的表述由此变为真。
+
+### P2 / F9-3：WBA flash driver
+
+- `openocdFlashDriver()` 显式识别 `series == "WBA"` → `stm32wbax`，与随包 `target/stm32wbax.cfg` 及 flash driver 名一致；`--erase chip` 不再降级为区域擦除。
+- H5 依实施复核结论不改（plan 层已明确拒绝，见上）。
+
+### P2 / F9-2：先挂槽再启动
+
+- `startRpc()` / `startCli()` 均把 `connect(...)` 移到 `m_proc->start(exe, args)` 之前；FailedToStart 同步信号进入既有 `rpcFailed → stopProcess → startCli` 降级链，不再白等 7.5 s。
+
+### P3 / F9-4 + F9-5：可选出参与启动收尸
+
+- `buildOpenocdFlashArguments` 改用局部 `literalError` 接 `tclBracedLiteral` 错误，再由 `fail()` 按 `if (error)` 回填；`selectProbe` 失败分支先算局部 `why` 再 `if (reason)` 回填。两处对现有调用方行为逐字不变。
+- 两处 `runCapture` 的 `waitForStarted` 超时分支补 `if (state != NotRunning) { kill(); waitForFinished(2000); }`。
+
+### 护栏与验证
+
+- `test_layering::f9InfraAuditGuard`：断言共用回收函数有且仅有一份且被调用 ≥2 次、函数体含三段窗口；断言 WBA 独立分支；锚 start/connect 字符位置确认两条路径先挂槽；锚失败分支文案而非注释检查可选出参；断言两处 runCapture 的 `p.kill()` 出现 ≥2 次。
+- **踩坑**：首版护栏写 `!selector.contains("*reason = Tr::tr")` 误伤了成功分支里已有 `if (reason)` 保护的正常写入，layering 红灯；改为锚失败分支具体文案后通过。护栏要区分"同类写法"与"本次缺陷形态"，否则会把正确代码一起禁掉。
+- 全量门禁 `build.ps1 -Test`（`build/gate-v2141.log`）**GATE_EXIT=0**：ctest 27/27（新护栏在内）、CLI 冒烟 1/1、真编译 33 项（32 模板 + release-size 门）、host_sim 全分支，错误行 0。
