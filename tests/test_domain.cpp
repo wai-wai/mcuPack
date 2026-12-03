@@ -1006,6 +1006,14 @@ void DomainTests::svdTruncatedKeepsEntries()
         &err);
     QCOMPARE(entries.size(), 1);
     QVERIFY(!err.isEmpty());   // 只报错，不丢数据
+
+    // F10-1：截断补收分支必须与正常闭合分支同口径去重——末尾同号条目不得覆盖已收条目
+    const auto dup = SvdInterrupts::parse(
+        QByteArray("<device><peripheral><interrupt><name>FIRST</name><value>7</value></interrupt>"
+                   "<interrupt><name>SECOND</name><value>7</value>"),
+        &err);
+    QCOMPARE(dup.size(), 1);
+    QCOMPARE(dup.at(0).name, QStringLiteral("FIRST"));
 }
 
 // D22：SVD 数值除十/十六进制外还有二进制（0b/#）与 k/m 缩放——旧实现静默返 0，

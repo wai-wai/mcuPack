@@ -383,6 +383,7 @@ private slots:
     void c1InfraStringsI18n();                   // C1：infra 用户可见文案走 Tr::tr（中文 QStringLiteral 清零）
     void c1AppStringsI18n();                     // R-P2：app 层用户可见文案走 Tr::tr（豁免 renderer 落盘内容）
     void f9InfraAuditGuard();                    // F9 轮：进程回收/家族映射/信号顺序/可选出参/启动收尸
+    void f10SvdDedupGuard();                     // F10 轮：SVD 截断补收分支与正常闭合共用去重
 
 private:
     QString repoRoot() const;
@@ -3818,6 +3819,20 @@ void TestLayering::f9InfraAuditGuard()
         QVERIFY2(detector.count(QStringLiteral("p.kill();")) >= 2,
                  "F9-5：probe_detector.runCapture 启动超时也要 kill 收尸");
     }
+}
+
+void TestLayering::f10SvdDedupGuard()
+{
+    QFile f(repoRoot() + QStringLiteral("/src/domain/svd_interrupts.cpp"));
+    QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "F10-1：读不到 svd_interrupts.cpp");
+    const QString svd = QString::fromUtf8(f.readAll()).replace(QLatin1String("\r\n"), QLatin1String("\n"));
+
+    QVERIFY2(svd.count(QStringLiteral("auto appendIfUnique = [&out]")) == 1,
+             "F10-1：同号去重必须有且仅有一份共用实现");
+    QVERIFY2(svd.count(QStringLiteral("appendIfUnique(pendingName, pendingNumber);")) == 2,
+             "F10-1：正常闭合与截断补收两条路径都必须走共用去重");
+    QVERIFY2(!svd.contains(QStringLiteral("out.push_back({pendingName, pendingNumber});")),
+             "F10-1：任何收条目分支不得绕过共用去重直接 push_back");
 }
 
 QTEST_GUILESS_MAIN(TestLayering)

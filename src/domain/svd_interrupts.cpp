@@ -23,6 +23,16 @@ QVector<InterruptEntry> SvdInterrupts::parse(const QByteArray &svd, QString *err
     QString pendingName;
     int pendingNumber = -1;
 
+    // 两条收条目路径（正常闭合 / 文档截断补收）必须共用同一份去重口径，
+    // 否则截断 SVD 末尾的同号条目会绕过检查，覆盖 vectorNames 里已有的名字。
+    auto appendIfUnique = [&out](const QString &name, int number) {
+        bool dup = std::any_of(out.cbegin(), out.cend(), [number](const InterruptEntry &e) {
+            return e.number == number;
+        });
+        if (!dup)
+            out.push_back({name, number});
+    };
+
     while (!xml.atEnd()) {
         xml.readNext();
         if (xml.isStartElement()) {
@@ -41,14 +51,8 @@ QVector<InterruptEntry> SvdInterrupts::parse(const QByteArray &svd, QString *err
             }
         } else if (xml.isEndElement() && xml.name() == QLatin1String("interrupt")) {
             --depthInInterrupt;
-            if (!pendingName.isEmpty() && pendingNumber >= 0) {
-                bool dup = std::any_of(out.cbegin(), out.cend(),
-                                       [pendingNumber](const InterruptEntry &e) {
-                                           return e.number == pendingNumber;
-                                       });
-                if (!dup)
-                    out.push_back({pendingName, pendingNumber});
-            }
+            if (!pendingName.isEmpty() && pendingNumber >= 0)
+                appendIfUnique(pendingName, pendingNumber);
             pendingName.clear();
             pendingNumber = -1;
         }
@@ -57,7 +61,7 @@ QVector<InterruptEntry> SvdInterrupts::parse(const QByteArray &svd, QString *err
     // 文档在中途断掉时，最后一个 <interrupt> 可能没有闭合标签：
     // 只要 name/value 都齐了就先收下，再报错 —— 宁可留数据也不要静默丢。
     if (!pendingName.isEmpty() && pendingNumber >= 0) {
-        out.push_back({pendingName, pendingNumber});
+        appendIfUnique(pendingName, pendingNumber);
         pendingName.clear();
         pendingNumber = -1;
     }
