@@ -1696,3 +1696,50 @@ F6-1 的本机探测优先级保持"本机探测 > 工程 JSON > 默认 true"，
 ### 方法论
 
 门禁口径里的每个 `-NoXxx` 开关都是一条被跳过的门；"全量"必须核实所有跳过开关都关闭。审核脚本层修复时，要 grep 同一参数的所有出现点（本例 `--cmsis` 有 4 处调用，只补了 1 处），不能只改报错的那一处就收工。
+
+## 第 7 轮全面审核（v2.138 后，2026-12-03，只审不改）
+
+范围：前 6 轮聚焦 src/ 六大模块，未系统审过的"构建/工具链周边"——`cmake/arm-none-eabi.cmake`、`build.ps1`、`.workflow/MasterPipeline.yml`、`scripts/qemu-*.ps1`、`tests/host_sim/run-sim.ps1`、`tools/i18n_*.py`、`tools/setup/mcupack-setup.ps1`、`src/resources/bp_watch.py`，并用实测（生成工程 build.ninja、过滤条件）验证。代码零改动。
+
+判定：**1 真 bug（P1）+ 2 中 + 2 低**。本轮最大发现是 release 变体的优化等级被 CMake 默认 `-O3` 覆盖——门禁只跑 debug preset，所以 27 用例 + 26 真编译全绿也测不到。
+
+### F7-1（P1）：release/release-size 的 `-Os` 被 CMake 默认 `-O3` 覆盖；C++ 全程无 MCU_OPT_LEVEL
+
+- **实测证据**（reg-cpp 生成工程、`--preset release-size`）：
+  - C FLAGS = `-mcpu=cortex-m3 ... -std=gnu11 -Os ... -Wall -Wextra ... -O3 -DNDEBUG` → gcc 多 `-O` 取最后一个，实际 **-O3** 生效。
+  - CXX FLAGS = `-mcpu=cortex-m3 ... -std=gnu++17 ... -Wall -Wextra ... -O3 -DNDEBUG` → 连 `-Os` 都没有，实际 **-O3**。
+- **根因**：`cmake/arm-none-eabi.cmake:134-137` 把 `MCU_OPT_LEVEL` 写进 `CMAKE_C_FLAGS_INIT` / 本想写进 `CMAKE_CXX_FLAGS_INIT`（实际 CXX 那条漏了 `${MCU_OPT_LEVEL}`）；CMake 对 `CMAKE_BUILD_TYPE=Release` 追加默认 `CMAKE_C_FLAGS_RELEASE/CMAKE_CXX_FLAGS_RELEASE = "-O3 -DNDEBUG"`，排在 INIT 之后覆盖。Debug 下 C 的 `-O0` 与默认 `-g` 不冲突，故 debug 门全绿。
+- **影响**：所有用户 Release / Release-size 构建实际是 -O3，"尺寸变体"（v2.126/M4-4）名存实亡；pom 里 `-Os` 只停留在 preset 文本断言层（`presetsReleaseSizeFollowsNanoProbe` 只验 JSON），从没验过真实编译命令。
+- **修法**：显式清空 `CMAKE_C_FLAGS_RELEASE` / `CMAKE_CXX_FLAGS_RELEASE` 的 `-O`（保留 `-DNDEBUG`），并给 `CMAKE_CXX_FLAGS_INIT` 补 `${MCU_OPT_LEVEL}`；回归断言 release-size 生成工程 `build.ninja` 的 C/CXX FLAGS 均以 `-Os` 结尾且无 `-O3`。
+- **验证盲区**：`build.ps1:380/384` 真编译门只跑 `--preset debug`，本轮之前从未跑过 release-size 的真编译。
+
+### F7-2（P2）：CI 门禁口径陈旧 + 结构性漏检
+
+- `.workflow/MasterPipeline.yml:12,14` 注释仍写 "ctest 23 组"、"19 组真交叉编译"，实际 **27 / 26**。
+- `EXTRA_ARGS: '-NoCompile -NoSim'` → CI 永远不跑真编译与 host_sim，这正是 F6-3（`--cmsis` 漏 1 处）与 v2.138（host_sim 漏 3 处）长期没被发现的结构性原因。
+- 修法：更新数字；明确"本地全量门禁必须跑 `build.ps1 -Test`（不带任何 -NoX）"；资产缺失应在 CI 主机预置，而非永久跳过两条门。
+
+### F7-3（P2）：`scripts/qemu-run.ps1:54` 固件过滤条件缺通配符
+
+- `Get-ChildItem -Filter $Device.ToLower()`（如 `stm32f100rb`）**匹配不到** `stm32f100rb.elf`（实测命中 0），脚本必抛"找不到编译产物"。
+- 修法：`-Filter "$($Device.ToLower())*"` 或直接拼 `.elf` 精确路径。不在门禁内，属辅助仿真脚本。
+
+### F7-4（P3）：`tools/i18n_apply.py` 顺序契约只校验数量不校验源串
+
+- 仅检查 `len(msgs) == len(EN)` 与键存在（`:21-28`）；若 .ts 顺序漂移但数量不变，译文静默错位挂载。EN 字典只有译文没有源串，无法自校验。docstring 声称"逐条核对"实际只核数量与占位符。
+- 修法：EN 字典改为 `{index: (source, translation)}` 或生成 sidecar 源串清单，apply 时逐条比对 source。
+
+### F7-5（P3）：`tools/setup/mcupack-setup.ps1:169` Extract 删除语义
+
+- `Expand-ToolPackage` 解压前 `Remove-Item $target -Recurse -Force`；用户若往已解压目录放过自定义文件，`Extract -Force` 会静默删除。建议先备份或提示。
+
+### 已复核无问题
+
+- `tests/host_sim/run-sim.ps1`：vcvars 幂等跳过、环境变量大小写去重、ScriptBlock 退出码回填、C++ `/ALTERNATENAME` mangling 均正确，与 build.ps1 本次修复链路一致。
+- `tools/i18n_update.py`：vanished 回退池只回收当前扫描存在的串（R12 死串防护）、多 translation 变体拒绝归一化、context 别名归一逻辑正确。
+- `src/resources/bp_watch.py`：仅 stop hook，无定时器/主动 interrupt/自动续跑；`made` 集合只增不减属已知边角（文档已注明）。
+- `mcupack/dropped_*` 备份路径与 bp_watch 落盘同在 `mcupack/` 但不同文件名，再生成清单不含备份文件，不冲突。
+
+### 后续规划（按优先级，本轮不实施）
+
+P0 = F7-1（release-size 优化失效，影响交付固件尺寸）→ P1 = F7-2/F7-3（CI 口径与辅助脚本）→ P2 = F7-4/F7-5（i18n 契约与安装脚本健壮性）。
