@@ -1783,3 +1783,37 @@ P0 = F7-1（release-size 优化失效，影响交付固件尺寸）→ P1 = F7-2
   - host_sim 全分支（main.c / system_clock 两分支 / USART1@apb2 / USART2×3 / main.cpp /TP）通过；
   - 错误行 0。
 - i18n 1160 条 0 unfinished；契约校对正常、漂移可检。
+
+## 第 8 轮全面审核（v2.139 后，2026-12-03，只审不改）
+
+范围：前 7 轮从未点名的 163 个文件中，聚焦 domain 层 15 个芯片家族的 clock/uart 档案实现（历轮只验"能编译"，不验生成的时钟/波特率语义）。以脚本逐家族比对降级标志置位点 + host_sim 实测复现。代码零改动。
+
+判定：**1 真 bug（P1，跨 5 家族）+ 1 测试盲区（P2）**。
+
+### F8-1（P1）：F1/F2/F4/F7/H7 五家族 HSE 起振失败分支未置降级标志
+
+- **位置**：`src/domain/cm3_f1_clock.cpp:92-97`、`cm3_f2_clock.cpp:113-118`、`cm4_f4_clock.cpp:113-118`、`cm7_f7_clock.cpp:119-124`、`cm7_h7_clock.cpp:149-154`。
+- **缺陷**：这 5 个 ST 家族的 `SystemClock_Config()` 在 `HSERDY == 0`（晶振没起振）时写 `RCC->CFGR &= ~RCC_CFGR_SW; SystemCoreClock = HSI;` 然后 `return`，**唯独没有 `g_mcupack_clock_failed = 1u;`**。而同一文件的 `SystemCoreClockUpdate()` 按该标志决定报 HSI 还是目标频率。
+- **实测复现**（主机桩跑 F1 生成工程的 `system_clock.c`，令 CR=0 模拟 HSE 不起振）：
+  - `SystemClock_Config()` 后：`core=8000000 flag=0`（标志应为 1）
+  - 再调用 `SystemCoreClockUpdate()`（HAL/SysTick/用户代码常调用）后：`core=72000000 flag=0`
+  - 期望：`core` 保持 8000000 且 `flag=1`。
+- **影响**：晶振不起振时硬件实际跑 HSI 8/16/64 MHz，但任何 `SystemCoreClockUpdate()` 调用都把软件主频改回 72/120/168/216/480 MHz → 串口 BRR 按错误主频算（F1 差 9 倍）→ 打印乱码；`main.c` 的"时钟降级：检查外部晶振/焊接"提示也不打印（同样依赖该标志）。M56/M56 两处等待超时分支都正确置了标志，唯独这个更常见的"晶振没焊/坏了"分支漏了。
+- **对照组**：GD32E23x/GD32F4x/H5/L5/U5 用限时 `while` + 超时置标志，写法正确；F0/G0/L0/Air001 用 HSI 作 PLL 源，无 HSE 失败分支，不受影响。故精确影响面是 5 个 ST 家族。
+- **修法**：5 个 clock 档案的 HSE 失败分支补 `g_mcupack_clock_failed = 1u;`（可复用现有"保持 HSI，程序照跑"注释口径）；增加 host_sim 场景 C：`sim_rcc.CR = 0`（HSE 不起振）→ 断言 flag=1、core=HSI 且 `SystemCoreClockUpdate()` 后不变。回归断言 5 个文件每个 HSE 失败块都置标志。
+
+### F8-2（P2）：host_sim 的时钟桩只测两条超时分支，漏掉 HSE 起振失败早退
+
+- `tests/host_sim/sim_clock.c` 的场景 A/B 分别测"PLL 永不锁定"与"SWS 切不过"，两者都是 `HSERDY` 已置位之后的故障；**没有场景覆盖 `HSERDY == 0` 直接早退**。这正是 F8-1 长期漏检的结构性原因——全量门禁 host_sim 全绿，但跑的是故障谱里缺一角的那条路。
+- 修法见 F8-1：补场景 C 并纳入 build.ps1 的 `-Clock` 门（无需改脚本，桩内加场景即可）。
+
+### 已复核无问题
+
+- 15 个家族的 UART BRR 均按 `(pclk + baud/2)/baud` 四舍五入，APB1/APB2 分频都在运行期读 CFGR/D2CFGR 实际位（F1 读 bit8、F2/F4/F7 读 bit10、H7 读 D2CFGR），降级后按 HSI 主频算仍正确；波特率常量 115200u 写死在 main 骨架，无 0 除风险。
+- F2/F4/F7 的 PLL M/N 计算（优先 VCO in 2 MHz、否则 1 MHz；M 2~63、N 50~432 约束）逻辑正确。
+- F1 的 16 MHz HSE 因 72 MHz 不整除而停在 HSI，注释已声明 PLLXTPRE=0（不先用 ÷2），属已知设计取舍、非 bug。
+- `pdsc_reader.cpp` 有 maxBytes/maxDepth/作用域深度防护，`svd_parser` 走 XML 库解析，未见越界。
+
+### 后续规划（按优先级，本轮不实施）
+
+P0 = F8-1（5 家族补降级标志 + host_sim 场景 C）→ 与 F8-2 合并为一次实施。修完需重跑全量门禁（ctest 27 + 冒烟 + 33 真编译 + host_sim 三场景）。
