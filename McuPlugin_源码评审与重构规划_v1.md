@@ -1940,3 +1940,23 @@ file_writer 双事务预检 / TOCTOU 重验 / 回滚文件身份核对、pack_ar
 - **F12-3**：`-profile` 处理提取为 `applyProfileArg()`（缺值/取值又是 `-profile` 报"缺少取值"、重复出现报"只能出现一次"），main 拆分后回到 120 行以内。
 - 护栏 `test_layering::f12CliAuditGuard`：锚 gen_probe 四条错误文案、debug_probe 的 `next(bool numOnly)`/吞旗标检查/`applyNumericFlag`/缺值末检、packs 与 toolchain 的人话诊断文案；同步更新 v2.117 护栏锚点（`o->connectMode = next(false)`）。
 - 全量门禁 `build.ps1 -Test`（`build/gate-v2144.log`）**GATE_EXIT=0**：ctest 27/27、CLI 冒烟 1/1、真编译 33 项（32 模板 + release-size 门）、host_sim 全分支，错误行 0。
+
+## 第 13 轮审核（2026-12-03，UI 对话框 / IDE 调试配置链路，只审不改）
+
+- 范围：最后未系统覆盖的 UI 对话框 / IDE 调试配置链路（factory/mcurunconfiguration/debug_views/peripherals_panel/debug_toolbar/menu_actions + 8 个对话框，6813 行）。
+- 判定：**无 P1/P2，2 个 P3**——IDE 层真机踩坑注释密集、防御成熟（D7/D26/D27/D31/D32/D67/v2.130 全部在位）。
+- F13-1（P3）：`mcurunconfiguration.cpp` 多 target 三套 RC（boot/app_a/app_b）共享同一 mcu_project.json 的 debug 段，但各实例持有独立 `m_data` 缓存；`refresh()` 仅由设置对话框路径触发，兄弟 RC 编辑落盘后本 RC 缓存与 Run 页显示不更新；本 RC 再编辑时 `updateDebug` 以陈旧 `m_data.debug` **整段替换** debug 键（重读磁盘只保护非 debug 键）→ 兄弟 RC 的编辑被静默回滚。D2-M10 只登记防抖，未登记跨 RC 缓存口径 → 规划漏项。
+- F13-2（P3）：`mcurunconfigurationfactory.cpp` SVD 段 `rc->target()->project()->projectDirectory()` 裸解引用，同函数软启动段与 bp_watch 段都判了 `target() && project()`，唯独这里没判，防御口径不对称。
+- 取证排除：ota backupName 空串（正则 `+` 量词）、tool_center 下载重入（D2-M11 四按钮全禁）、QEventLoop 同步 emit（D27 QueuedConnection 全覆盖）、debug_toolbar 三重 deleteLater、`QTimer::singleShot(0, bc, ...)` 接收者自动失效。
+
+## 第 13 轮实施（v2.145，2026-12-03）
+
+- **F13-1（根治式修复：字段级合并写回 + 兄弟同步）**：
+  - app 层 `updateDebug` 加可选 `dirtyKeys` 参数——非空时以盘上 debug 段为底仅覆盖 dirty 键（键名唯一来源仍是 debugSectionToJson，盘上陌生键原样保留）；空 = 全字段写回（设置对话框等旧语义调用方不受影响）。
+  - ide 层 `McuRunConfiguration`：`syncDebugFromAspects` 累积 `m_debugDirty`（与 debugSectionToJson 键名对齐，startMode 变更连动 runAfterFlash）；`writeDebugBack(notifySiblings)` 传 dirty 集合，**写失败不清 dirty**（下次防抖/强刷重试），成功后清 dirty 并广播兄弟 RC `absorbSiblingWrite()`（pending 防抖先字段级落盘再 refresh 重读吸收，`m_rebroadcasting` 防递归）；析构路径 `flushPendingWrite(false)` 不广播（兄弟可能正在析构）。
+  - 陈旧缓存整段覆盖问题由此根治：各 RC 只落自己真正改过的键，兄弟落盘的其余键天然保留；F5 命令行取值的陈旧缓存由广播 refresh 修正。
+- **F13-2**：SVD 段改为与软启动/bp_watch 同口径三元判空；拿不到目录只 postMessage 提示跳过，不挡调试主线（`extractSvdToCache` 空 projectDir 会写相对路径，必须前置拦截）。
+- 单测：`test_generator::updateDebugRewritesOnlyDebugSection` 扩兄弟交错场景（兄弟落 backend/speedKhz → 本 RC 陈旧缓存只写 connectMode → 断言兄弟键保留 + 本键生效 + 盘上陌生键不被冲掉）。
+- 护栏 `test_layering::f13IdeAuditGuard`：锚 dirtyKeys 合并分支、`m_debugDirty.insert` 首键、`&error, m_debugDirty` 传参、`absorbSiblingWrite` 广播、`flushPendingWrite(false)` 析构不广播、dirty 清理点；F13-2 锚三处 `target() && project()` 判空 ≥3、裸解引用链残留为 0、缺目录提示文案。
+- 门禁红灯两次均为护栏锚字面量过时（v2.119 的 `writeDebugBack()` 全签名锚、`&error)` 后缀锚），护栏意图不变、锚点适配新签名后通过；另 timeout 信号连不上带参槽，改 lambda。
+- 全量门禁 `build.ps1 -Test`（`build/gate-v2145.log`）**GATE_EXIT=0**：ctest 27/27（含 f13 护栏与扩展单测）、CLI 冒烟、真编译 33 项（含 release-size 门）、host_sim 全分支，错误行 0。
