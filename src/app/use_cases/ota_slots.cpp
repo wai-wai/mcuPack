@@ -28,8 +28,19 @@ QVector<OtaPartition> parseGeneratedPartitionTable(const QString &partitionsC, Q
         p.kind = kind == QLatin1String("BOOT") ? OtaPartitionKindBoot
                : kind == QLatin1String("PARAM") ? OtaPartitionKindParam
                                                 : OtaPartitionKindApp;
-        p.start = m.captured(3).toUInt(nullptr, 16);
-        p.size = m.captured(4).toUInt(nullptr, 16);
+        // F11-3：toUInt 溢出会静默返回 0，畸形表项会把 OTA 探测/烧录地址变成 0。
+        // 整表拒绝，不留下"半合法"的分区表继续往下走。
+        bool startOk = false;
+        bool sizeOk = false;
+        const quint32 start = m.captured(3).toUInt(&startOk, 16);
+        const quint32 size = m.captured(4).toUInt(&sizeOk, 16);
+        if (!startOk || !sizeOk) {
+            if (error)
+                *error = Tr::tr("src/partitions.c 里有超出 32 位的地址或容量，拒绝解析");
+            return {};
+        }
+        p.start = start;
+        p.size = size;
         out.append(p);
     }
     if (out.isEmpty() && error)
@@ -72,6 +83,17 @@ std::optional<OtaSlotPlan> resolveOtaSlots(const QVector<OtaPartition> &partitio
                                "src/partitions.c 应由 McuPack 生成后使用"));
     }
 
+    // F11-3：几何校验——参数区必须容得下两条槽记录，App 必须有合法基址/容量。
+    // 缺这道时畸形 partitions.c 会让 paramBase/activeBase=0，探测与烧录都指向 0。
+    const quint32 slotSize = Domain::rtSlotSize(deviceName);
+    if (param->start == 0 || param->size < 2u * slotSize
+        || param->start > 0xFFFFFFFFu - 2u * slotSize)
+        return fail(Tr::tr("参数分区的基址或容量不合法，容不下双槽运行期表"));
+    for (const OtaPartition *app : apps) {
+        if (app->start == 0 || app->size == 0)
+            return fail(Tr::tr("分区表里出现几何无效的 App 分区"));
+    }
+
     // 双槽记录解码 + 仲裁（防断电不变量在 domain/rt_table）
     const auto v0 = Domain::decodeRtRecord(slot0Bytes);
     const auto v1 = Domain::decodeRtRecord(slot1Bytes);
@@ -81,7 +103,7 @@ std::optional<OtaSlotPlan> resolveOtaSlots(const QVector<OtaPartition> &partitio
 
     OtaSlotPlan plan;
     plan.paramBase = param->start;
-    plan.slotSize = Domain::rtSlotSize(deviceName);
+    plan.slotSize = slotSize;
     plan.writeSlot = choice.writeSlot;
     plan.writeAddress = plan.paramBase + quint32(choice.writeSlot) * plan.slotSize;
     plan.nextSeq = choice.nextSeq;

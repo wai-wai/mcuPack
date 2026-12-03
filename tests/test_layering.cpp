@@ -384,6 +384,7 @@ private slots:
     void c1AppStringsI18n();                     // R-P2：app 层用户可见文案走 Tr::tr（豁免 renderer 落盘内容）
     void f9InfraAuditGuard();                    // F9 轮：进程回收/家族映射/信号顺序/可选出参/启动收尸
     void f10SvdDedupGuard();                     // F10 轮：SVD 截断补收分支与正常闭合共用去重
+    void f11UsecasesAuditGuard();                // F11 轮：CMake 块扫描/layout 同步/几何与头校验
 
 private:
     QString repoRoot() const;
@@ -3833,6 +3834,50 @@ void TestLayering::f10SvdDedupGuard()
              "F10-1：正常闭合与截断补收两条路径都必须走共用去重");
     QVERIFY2(!svd.contains(QStringLiteral("out.push_back({pendingName, pendingNumber});")),
              "F10-1：任何收条目分支不得绕过共用去重直接 push_back");
+}
+
+void TestLayering::f11UsecasesAuditGuard()
+{
+    auto source = [this](const QString &rel) {
+        QFile f(repoRoot() + rel);
+        return f.open(QIODevice::ReadOnly | QIODevice::Text)
+            ? QString::fromUtf8(f.readAll()).replace(QLatin1String("\r\n"), QLatin1String("\n"))
+            : QString();
+    };
+
+    // F11-1：块起点必须行首匹配且排除注释行（两处探测同口径）
+    {
+        const QString scan = source(QStringLiteral("/src/app/use_cases/cmake_block_scan.h"));
+        QVERIFY2(scan.count(QStringLiteral("trimmed.startsWith(QLatin1Char('#'))")) == 2,
+                 "F11-1：blockLines 与 hasSingleLineBlock 都必须排除注释行");
+        QVERIFY2(scan.contains(QStringLiteral("!trimmed.startsWith(marker)")),
+                 "F11-1：marker 必须行首匹配，不能用 contains 误命中相似命令/注释");
+    }
+
+    // F11-2：layout 段同步独立于 target 集变化分支，且内容未变则不写
+    {
+        const QString adjust = source(QStringLiteral("/src/app/use_cases/adjust_partitions.cpp"));
+        QVERIFY2(adjust.contains(QStringLiteral("bool jsonChanged = false")),
+                 "F11-2：JSON 写入必须按实际变化决定，不能无条件 touch");
+        QVERIFY2(adjust.contains(QStringLiteral("const QJsonObject freshLayout = layoutSectionToJson(layout, true)")),
+                 "F11-2：只改几何时也要按新布局刷新 layout 段");
+        QVERIFY2(adjust.contains(QStringLiteral("jsonRoot.value(QStringLiteral(\"layout\")) != QJsonValue(freshLayout)")),
+                 "F11-2：layout 段内容比较后才能决定是否写入");
+        QVERIFY2(adjust.contains(QStringLiteral("headerName.isEmpty()")),
+                 "F11-4：F1 生成 Flash 驱动前必须校验器件头非空");
+    }
+
+    // F11-3：数值溢出显式拒收 + OTA 几何校验
+    {
+        const QString ota = source(QStringLiteral("/src/app/use_cases/ota_slots.cpp"));
+        QVERIFY2(ota.contains(QStringLiteral("m.captured(3).toUInt(&startOk, 16)"))
+                 && ota.contains(QStringLiteral("m.captured(4).toUInt(&sizeOk, 16)")),
+                 "F11-3：分区地址/容量必须检查 toUInt 溢出标志");
+        QVERIFY2(ota.contains(QStringLiteral("param->size < 2u * slotSize")),
+                 "F11-3：参数区容量必须容得下双槽记录");
+        QVERIFY2(ota.contains(QStringLiteral("app->start == 0 || app->size == 0")),
+                 "F11-3：App 分区几何非法必须拒绝");
+    }
 }
 
 QTEST_GUILESS_MAIN(TestLayering)

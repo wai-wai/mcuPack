@@ -425,6 +425,12 @@ std::optional<AdjustPartitionsPlan> computeAdjustPartitionsFiles(
     const bool hasParamOld = hasParamPartition(facts.partitions);
     if (hasParamNew) {
         const QString headerName = QFileInfo(device.compileHeader).fileName();
+        // F11-4：F1 的 partition_flash_f1.c 模板会把这个头名拼进 #include，
+        // 空值会生成 `#include ""` 直接编译失败。build_upgrade_artifacts 同场景
+        // 已有这道校验，调整路径不能漏（chip_catalog 证实存在无头的 pack 描述）。
+        if (familyTraitsFor(device.name).key == QLatin1String("f1")
+            && headerName.isEmpty())
+            return fail(Tr::tr("器件描述里没有 compileHeader，无法生成 F1 运行期 Flash 驱动"));
         for (const QString &rel : rtTableSourceFiles(device)) {
             if (QFileInfo::exists(QDir(projectDir).filePath(rel)))
                 continue;
@@ -515,7 +521,14 @@ std::optional<AdjustPartitionsPlan> computeAdjustPartitionsFiles(
             if (cmakeLists.isEmpty())
                 return fail(cmakeError);
             plan.files.append({QStringLiteral("CMakeLists.txt"), cmakeLists});
+        }
 
+        // F11-2：JSON 同步不能只在 target 集变化时做——只改分区大小/基址时，
+        // 新 ld / partitions.h / partitions.c 已落盘，若不同步 layout 段，工程
+        // 存档的布局就与实际编译期事实分叉。无段的老工程不主动新增（保持既有
+        // 前向兼容口径）；link.script 与 layout 都没变则整份不写，避免无谓
+        // touch 触发 CMake 重新配置。
+        {
             const QString jsonPath = QLatin1String(McuPack::App::kMcuProjectJsonRelPath);
             const QString jsonText =
                 readTextFile(projectDir + QLatin1Char('/') + jsonPath, &ldError);
@@ -530,18 +543,26 @@ std::optional<AdjustPartitionsPlan> computeAdjustPartitionsFiles(
             QJsonObject jsonRoot = jsonDoc.object();
             QJsonObject link = jsonRoot.value(QStringLiteral("link")).toObject();
             const QString wantScript = QStringLiteral("ld/%1.ld").arg(bootTarget);
+            bool jsonChanged = false;
             if (link.value(QStringLiteral("script")).toString() != wantScript) {
                 link.insert(QStringLiteral("script"), wantScript);
                 jsonRoot.insert(QStringLiteral("link"), link);
+                jsonChanged = true;
             }
-            // 工程存档的 layout 段（若有）同步为调整后的现状，避免存档与分区表分叉
-            if (jsonRoot.contains(QStringLiteral("layout")))
-                jsonRoot.insert(QStringLiteral("layout"), layoutSectionToJson(layout, true));
-            jsonDoc.setObject(jsonRoot);
-            plan.files.append(
-                {jsonPath,
-                 QString::fromUtf8(jsonDoc.toJson(QJsonDocument::Indented))
-                     .replace(QStringLiteral("\n"), QStringLiteral("\r\n"))});
+            if (jsonRoot.contains(QStringLiteral("layout"))) {
+                const QJsonObject freshLayout = layoutSectionToJson(layout, true);
+                if (jsonRoot.value(QStringLiteral("layout")) != QJsonValue(freshLayout)) {
+                    jsonRoot.insert(QStringLiteral("layout"), freshLayout);
+                    jsonChanged = true;
+                }
+            }
+            if (jsonChanged) {
+                jsonDoc.setObject(jsonRoot);
+                plan.files.append(
+                    {jsonPath,
+                     QString::fromUtf8(jsonDoc.toJson(QJsonDocument::Indented))
+                         .replace(QStringLiteral("\n"), QStringLiteral("\r\n"))});
+            }
         }
     } else {
         // 单 target：ld 文件名跟 mcu_project.json 的 link.script（不改名 = preset/CMake 零变动）

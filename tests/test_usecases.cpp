@@ -17,6 +17,7 @@
 #include "diagnostic_bundle.h"
 #include "pack_report.h"
 #include "project_renderer.h"
+#include "project_layout_record.h"
 #include "rt_table.h"
 #include "use_cases/scan_devices.h"
 
@@ -24,6 +25,8 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QTemporaryDir>
 #include <QThread>
 #include <QtCore/private/qzipreader_p.h>
@@ -89,6 +92,7 @@ private slots:
     void otaParsesGeneratedPartitionTable();
     void otaResolvesSlotsByRuntimeTable();
     void adjustPartitionsReadsFactsAndComputesFiles();
+    void adjustPartitionsSyncsLayoutWhenOnlyGeometryChanges();
     void adjustPartitionsRejectsStructureAndBadGeometry();
     void adjustPartitionsRewritesCMakeWhenTargetsChange();
     // L4 回归（stm321038888）：调整新增参数区必须补运行期表实现件 + CMakeLists 引用
@@ -468,6 +472,15 @@ void TestUseCases::otaParsesGeneratedPartitionTable()
     QString error2;
     QVERIFY(App::parseGeneratedPartitionTable(QStringLiteral("int main(){}"), &error2).isEmpty());
     QVERIFY(!error2.isEmpty());
+
+    // F11-3：超出 32 位的地址/容量不能静默归零成 0，整表拒绝
+    const QString overflow = QStringLiteral(
+        "const mcupack_partition_t mcupack_partition_table[] = {\n"
+        "    { MCUPACK_PARTITION_MAGIC, \"BAD\", MCUPACK_PARTITION_KIND_APP, 0x100000000u, 0x1000u },\n"
+        "};\n");
+    QString error3;
+    QVERIFY(App::parseGeneratedPartitionTable(overflow, &error3).isEmpty());
+    QVERIFY(error3.contains(QStringLiteral("超出 32 位")));
 }
 
 void TestUseCases::otaResolvesSlotsByRuntimeTable()
@@ -547,6 +560,32 @@ void TestUseCases::otaResolvesSlotsByRuntimeTable()
         QVERIFY(!App::resolveOtaSlots(noParam, QStringLiteral("STM32F103ZET6"),
                                       QByteArray(), QByteArray(), &error).has_value());
         QVERIFY(error.contains(QStringLiteral("参数分区")));
+    }
+    // F11-3：参数区容量不足以容纳双槽 / 基址为 0 → 人话拒绝，不给 0 地址计划
+    {
+        QVector<App::OtaPartition> tiny = parts;
+        tiny[3].size = 16;
+        QString error;
+        QVERIFY(!App::resolveOtaSlots(tiny, QStringLiteral("STM32F103ZET6"),
+                                      QByteArray(), QByteArray(), &error).has_value());
+        QVERIFY(error.contains(QStringLiteral("参数分区")));
+    }
+    {
+        QVector<App::OtaPartition> zeroBase = parts;
+        zeroBase[3].start = 0;
+        QString error;
+        QVERIFY(!App::resolveOtaSlots(zeroBase, QStringLiteral("STM32F103ZET6"),
+                                      QByteArray(), QByteArray(), &error).has_value());
+        QVERIFY(error.contains(QStringLiteral("参数分区")));
+    }
+    // F11-3：App 分区几何无效（0 基址）→ 拒绝
+    {
+        QVector<App::OtaPartition> badApp = parts;
+        badApp[1].start = 0;
+        QString error;
+        QVERIFY(!App::resolveOtaSlots(badApp, QStringLiteral("STM32F103ZET6"),
+                                      QByteArray(), QByteArray(), &error).has_value());
+        QVERIFY(error.contains(QStringLiteral("几何无效")));
     }
 }
 
@@ -709,7 +748,16 @@ void TestUseCases::adjustPartitionsReadsFactsAndComputesFiles()
     const auto multiPlan = App::computeAdjustPartitionsFiles(dir, multi, *device,
                                                              resizedParts(parts), &error);
     QVERIFY(multiPlan.has_value());
-    QCOMPARE(multiPlan->files.size(), 5);
+    // F11-2：多 target 下 JSON 独立同步（link.script 由 adjtest.ld → boot.ld），
+    // 不再只在 target 集变化时才写，故清单从 5 件变 6 件
+    QCOMPARE(multiPlan->files.size(), 6);
+    int jsonAt = -1;
+    for (int i = 0; i < multiPlan->files.size(); ++i) {
+        if (multiPlan->files.at(i).relativePath == QLatin1String("mcupack/mcu_project.json"))
+            jsonAt = i;
+    }
+    QVERIFY(jsonAt >= 0);
+    QVERIFY(multiPlan->files.at(jsonAt).text.contains(QStringLiteral("ld/boot.ld")));
     QCOMPARE(multiPlan->files[0].relativePath, QStringLiteral("ld/boot.ld"));
     QCOMPARE(multiPlan->files[1].relativePath, QStringLiteral("ld/app_a.ld"));
     QCOMPARE(multiPlan->files[2].relativePath, QStringLiteral("ld/app_b.ld"));
@@ -725,6 +773,83 @@ void TestUseCases::adjustPartitionsReadsFactsAndComputesFiles()
     written.close();   // Windows 下开着不关，第二次 apply 备份会报占用
     QVERIFY(h.contains(QStringLiteral("MCUPACK_REGION_BOOT_SIZE 0x00008000")));
 
+}
+
+void TestUseCases::adjustPartitionsSyncsLayoutWhenOnlyGeometryChanges()
+{
+    QTemporaryDir root;
+    QVERIFY(root.isValid());
+    const QString dir = root.path();
+    QVector<App::OtaPartition> parts;
+    makeProjectTree(dir, true, &parts);   // 多 target：ld/boot.ld 存在，target 集不变
+
+    const auto layoutOf = [](const QVector<App::OtaPartition> &ps) {
+        Domain::PartitionLayout l;
+        l.activeImage = QStringLiteral("OTA_A");
+        for (const App::OtaPartition &p : ps) {
+            Domain::MemoryPartition mp;
+            mp.name = p.name;
+            mp.kind = p.kind == App::OtaPartitionKindBoot  ? Domain::PartitionKind::Boot
+                    : p.kind == App::OtaPartitionKindParam ? Domain::PartitionKind::Param
+                                                           : Domain::PartitionKind::App;
+            mp.start = p.start;
+            mp.size = p.size;
+            l.partitions.append(mp);
+        }
+        return l;
+    };
+
+    // 模拟升级流程写过的工程：JSON 带 layout 段，几何 = 现状
+    const QString jsonPath = dir + QStringLiteral("/mcupack/mcu_project.json");
+    QFile jf(jsonPath);
+    QVERIFY(jf.open(QIODevice::ReadOnly));
+    QJsonDocument jd = QJsonDocument::fromJson(jf.readAll());
+    jf.close();
+    QJsonObject jobj = jd.object();
+    jobj.insert(QStringLiteral("layout"), App::layoutSectionToJson(layoutOf(parts), true));
+    QJsonObject linkObj = jobj.value(QStringLiteral("link")).toObject();
+    linkObj.insert(QStringLiteral("script"), QStringLiteral("ld/boot.ld"));
+    jobj.insert(QStringLiteral("link"), linkObj);
+    jd.setObject(jobj);
+    QVERIFY(jf.open(QIODevice::WriteOnly | QIODevice::Text));
+    jf.write(jd.toJson());
+    jf.close();
+
+    const App::AdjustPartitionsFacts facts = App::readAdjustPartitionsFacts(dir);
+    QVERIFY(facts.ok);
+    QVERIFY(facts.multiTarget);
+    const App::DeviceIndexOutcome dev = App::loadDeviceIndex(miniPack());
+    const Domain::DeviceDescriptor *device = dev.index.find(QStringLiteral("STM32F103ZE"));
+    QVERIFY(device != nullptr);
+
+    QString error;
+    const auto changed = App::computeAdjustPartitionsFiles(dir, facts, *device,
+                                                           resizedParts(parts), &error);
+    QVERIFY(changed.has_value());
+    int jsonIdx = -1;
+    for (int i = 0; i < changed->files.size(); ++i) {
+        if (changed->files.at(i).relativePath == QLatin1String("mcupack/mcu_project.json"))
+            jsonIdx = i;
+    }
+    QVERIFY2(jsonIdx >= 0, "F11-2：只改几何也必须同步 JSON 的 layout 段");
+    const QJsonObject written = QJsonDocument::fromJson(
+        changed->files.at(jsonIdx).text.toUtf8()).object();
+    const App::LayoutRecordResult rec = App::readLayoutSection(written);
+    QVERIFY(rec.ok);
+    QVERIFY(rec.record.present);
+    QCOMPARE(rec.record.partitions.size(), parts.size());
+    QCOMPARE(rec.record.partitions.at(0).size, quint32(0x8000));
+    QCOMPARE(rec.record.partitions.at(1).start, quint32(0x08008000));
+    QCOMPARE(written.value(QStringLiteral("link")).toObject()
+                 .value(QStringLiteral("script")).toString(),
+             QStringLiteral("ld/boot.ld"));
+
+    // 几何没变 → 整份 JSON 不写，保持 v2.134「内容一致就不 touch」口径
+    const auto same = App::computeAdjustPartitionsFiles(dir, facts, *device, parts, &error);
+    QVERIFY(same.has_value());
+    for (const Infra::TextFile &f : same->files)
+        QVERIFY2(f.relativePath != QLatin1String("mcupack/mcu_project.json"),
+                 "F11-2：无变化时不该无谓重写 JSON");
 }
 
 void TestUseCases::adjustPartitionsRejectsStructureAndBadGeometry()

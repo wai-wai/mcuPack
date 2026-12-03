@@ -35,9 +35,13 @@ inline QStringList blockLines(const QString &text, const QString &marker)
     const QStringList lines = text.split(QLatin1Char('\n'));
     int start = -1;
     for (qsizetype i = 0; i < lines.size(); ++i) {
-        if (!lines.at(i).contains(marker))
+        const QString trimmed = lines.at(i).trimmed();
+        // F11-1：注释掉的配置行不算块起点。用 contains 会把 `# target_xxx(...)`
+        // 当真块，块体循环又跳过 `#` 行、把后面的真实命令头收进 defines/include，
+        // 重写出的 CMakeLists 语法错。行首匹配同时避免误命中 `xxx(${PROJECT_NAME}`。
+        if (trimmed.startsWith(QLatin1Char('#')) || !trimmed.startsWith(marker))
             continue;
-        if (lines.at(i).contains(QLatin1Char(')')))
+        if (trimmed.contains(QLatin1Char(')')))
             return result;   // 单行形式，交给调用方报错
         start = int(i) + 1;
         break;
@@ -61,9 +65,13 @@ inline QStringList blockLines(const QString &text, const QString &marker)
 inline bool hasSingleLineBlock(const QString &text, const QString &marker)
 {
     const QStringList lines = text.split(QLatin1Char('\n'));
-    for (const QString &line : lines)
-        if (line.contains(marker) && line.contains(QLatin1Char(')')))
+    for (const QString &line : lines) {
+        const QString trimmed = line.trimmed();
+        if (trimmed.startsWith(QLatin1Char('#')))   // F11-1：注释行不算真配置
+            continue;
+        if (trimmed.startsWith(marker) && trimmed.contains(QLatin1Char(')')))
             return true;
+    }
     return false;
 }
 
