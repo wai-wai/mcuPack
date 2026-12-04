@@ -1998,8 +1998,8 @@ file_writer 双事务预检 / TOCTOU 重验 / 回滚文件身份核对、pack_ar
 - v2.114 attach 三后端（不停 main、寄存器可读、手动暂停可下断点）；v2.115 速率三后端（2000 kHz 显式连上、速降长排线、0=回原行为）。
 - IDE 操作 5 项（见 §R-P2 第四批：双工程首钉/外设重挂/四按钮置灰/aspect 日志消失/关 IDE 不 qFatal）。
 
-**箱 4 · 待用户确认（2 条，2026-12-04 第 2 条已闭环，见 §七执行台账）**
-- 用户工程 `stmfze555555` 的 `hseHz=8000000` 与 12 MHz 历史板记录不一致（助手不擅自改）——**仍待用户确认**：板子晶振实际是 8M 还是 12M，属硬件事实，须查板或回忆历史板型；确认后改 `mcu_project.json` 一处即可。
+**箱 4 · 全部闭环（2026-12-04，见 §七执行台账）**
+- ~~hseHz=8M vs 12M~~——**已闭环（用户拍板：板子晶振 12M）**：原 stmfze555555 工程已不存在；现存 6 个 F103ZE 工程中 3 个错写 8M（a233254/asdasd3/dfdg12346），已统一改为 12000000（改前备份于 Documents/hse_backup_20261204/）。提醒用户：已生成工程的时钟代码须再生成重算。
 - ~~manifest `kPluginVersion` 恒 `2.70.0`~~——**已闭环（v2.152）**：实证双源漂移比台账记录更糟（McuPack.json=2.108.0 vs kPluginVersion=2.70.0，IDE 日志/关于页 v2.71~151 全失真）；根治为 kPluginVersion 消费 CMake 注入宏（真源=manifest Version，缺宏编译期 #error），Version 升 2.151.0，三 target 注入实证（build.ninja 含 2.151.0）+ v2151VersionSingleSourceGuard 护栏。
 
 ### 三、收口结论
@@ -2152,3 +2152,5 @@ file_writer 双事务预检 / TOCTOU 重验 / 回滚文件身份核对、pack_ar
 **第 1 条（hseHz=8M vs 12M）——保留待用户**：属硬件事实（板子晶振），须用户查板或回忆 v2.64 真机记录的 12 MHz 板是否就是当前 stmfze555555 工程的板；确认后改用户工程 mcu_project.json 一处即可，不动仓库代码。
 
 **至此箱 4 清零 1 条 + 保留 1 条（唯一剩余开放项，用户侧）**；四箱终态：箱 1 ✅ 四项 / 箱 2 ✅ 三项 / 箱 3 ⏸ 真机批次（用户侧） / 箱 4 ✅ 1 项 + ⏸ 1 项（hseHz 待用户）。
+
+**箱 4 第 1 条（hseHz）补录——已闭环（2026-12-04 20:05，用户拍板）**：用户确认板子晶振 12M。原 stmfze555555 工程已不存在（Documents 下已删除/改名）；现存 6 个 F103ZE 工程中 a233254 / asdasd3 / dfdg12346 三项错写 hseHz=8000000，已统一改为 12000000（其余 a103zaaaaaa / asdasdasd120 / dsdff103 本就正确）。改前三文件备份于 Documents/hse_backup_20261204/。已提醒：已生成工程的时钟代码（SystemClock_Config / USART BRR）按旧 8M 算的，须 IDE"再生成工程…"或 CLI --regenerate 重算（A18 diff 预览可核对）。**四箱至此全部清零——无任何剩余开放项（箱 3 真机批次为用户侧板测动作，非台账开放项）。**
