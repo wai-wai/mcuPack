@@ -2180,13 +2180,34 @@ file_writer 双事务预检 / TOCTOU 重验 / 回滚文件身份核对、pack_ar
 
 - **E060 门禁缺失（已修）**：真机 --verify 实测 compare-sections 全段 MIS-MATCHED 而 gdb 照常打断点命中，旧实现 EXIT=0——校验失败被静默吞掉。修复：停 main 路径 --verify 开启时检出 "mis-match" → E060 return 2。
 - **E033 ready 窗口缺陷（已修）**：200kHz 下 pyocd 探针初始化（ROM 表扫描）实测 14s+，兜底 15000ms 刚好超窗；且 readyTimeoutMs 只在自定义 server 分支设置，标准后端路径漏配 --timeout。修复：plan.readyTimeoutMs = qMax(15000, timeoutSec*1000/2) 全路径生效。
-- **硬件信号完整性问题（环境，待用户处理）**：4MHz 下 DAP 宽传输间歇静默失败——32 位读 Flash 回 FF（字节读正确、核取向量正确 → Flash 内容实际完好）、commander 直烧进度走完但 Flash 未变、FLASH_AR 16 位读失败；200kHz 全部恢复正常但 gdb load 蜗牛速（>210s 窗口）。SWD 杜邦线今日反复插拔，疑似接触阻抗边缘化。**待用户重新固定 SWD 接线后复跑**。
+- ~~硬件信号完整性问题~~ → **批次三重新定性（见下）**。
+
+### 批次三：频率单位/竞态判据/gdbserver 常驻三修（v2.155，提交 b72f673）——全过
+
+**"硬件布线导致速率低"被证伪**：pyocd `--frequency` 单位是 **Hz** 不是 kHz（v2.115 误判，J-Link `-speed` / OpenOCD `adapter speed` 才是 kHz）——此前所有"4MHz"实为 4kHz、"500kHz"实为 500Hz、"200kHz"实为 200Hz，load 耗时全部吻合频率比例。**pyOCD 方言下发前 ×1000**。修复后扫频 100kHz～8MHz 全部 5/5 可靠（真 4MHz 成为批次默认）。
+
+**链路卡死插曲**：批次二结束后 SWD 全频率无 ACK（Unexpected ACK '0'，1kHz / under-reset 也不通），用户插拔 DAP USB 后恢复、Flash 固件完好——"读 FF / 宽传输失败"实为链路卡死，断电循环即恢复，与速率无关。
+
+**三修**：
+1. pyOCD --frequency kHz→Hz 换算（v2.115 误判修正，测试同步 2000→2000000 / 12000→12000000）。
+2. `debugStopMainNeedsContinueRetry` 加 `loadImage` 参数——`--no-load` 会话同样踩 continue 竞态（真机复现 SIGSEGV 停 0x20000004），旧判据硬要 load 证据必漏；loadImage=false 只查连接+无失败标记。
+3. pyOCD gdbserver 加 `--persist`——默认单会话首 client detach 即退出，兜底重连撞死 server（真机实证 Connection timed out），常驻交 sup.stop() 收口。
+
+### 批次三真机场景终态（--speed 4000 kHz = 真 4MHz）
+
+| 场景 | 结果 | 耗时 |
+|---|---|---|
+| T2 复跑（真 4MHz） | ✅ 命中 main.c:76 | 12.2s |
+| T6 `--erase chip` | ✅ 整片擦除→重烧→停 main | 14.1s |
+| T7 `--no-load` | ✅ 跳过烧录直连停 main | 6.2s |
+| A6 中文·空格路径（Documents\中文 工程\中文F103 生成→构建→烧录） | ✅ 命中 main.c:53 | 7.9s |
+
+ctest 27/27。Version 2.154.0。
 
 ### 箱 3 剩余项（续批）
 
 | 项 | 依赖 |
 |---|---|
-| --erase chip / --no-load / A6 中文·空格路径烧录 | 硬件恢复后随批（DAP 即可） |
 | jlink / openocd 两后端真机 | 用户接回 J-Link（当前单 DAP） |
 | IDE 操作 5 项（§R-P2 第四批） | IDE 环境 |
 | C5 500ms 握手时序、D16 F4 时钟树 | 对应硬件 |
