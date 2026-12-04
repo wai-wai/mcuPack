@@ -825,7 +825,7 @@ void TestDebugServer::stopMainContinueRetryHeuristic()
         "pc             0x20000004          0x20000004 <APBAHBPrescTable>\n"
         "#0  0x20000004 in APBAHBPrescTable ()\n"
         "[Inferior 1 (Remote target) detached]\n");
-    QVERIFY2(debugStopMainNeedsContinueRetry(swallowed),
+    QVERIFY2(debugStopMainNeedsContinueRetry(swallowed, true),
              "竞态指纹（PC 落 SRAM + load 证据 + 无命中）必须触发重试");
 
     // 反例 1：断点正常命中 → 不重试（注意 "Breakpoint 1 at" 不算命中）
@@ -834,29 +834,43 @@ void TestDebugServer::stopMainContinueRetryHeuristic()
                  "Breakpoint 1 at 0x8000240\n"
                  "Breakpoint 1, main () at main.c:76\n"
                  "pc             0x08000240          0x08000240 <main+4>\n"
-                 "[Inferior 1 (Remote target) detached]\n")),
+                 "[Inferior 1 (Remote target) detached]\n"),
+             true),
              "断点命中不兜底；\"Breakpoint 1 at\"（打断点）不是命中证据");
 
-    // 反例 2：没有 load 证据（空片/连接失败会话）→ 不重试（重试救不了空片）
+    // 反例 2：loadImage=true 且没有 load 证据（空片/连接失败会话）→ 不重试
+    //（重试救不了空片）
     QVERIFY2(!debugStopMainNeedsContinueRetry(QStringLiteral(
                  "0x20000004 in ?? ()\n"
                  "pc             0x20000004          0x20000004\n"
-                 "[Inferior 1 (Remote target) detached]\n")),
+                 "[Inferior 1 (Remote target) detached]\n"),
+             true),
              "PC 落 SRAM 但无 load 证据 → 是空片/连接问题，不是 continue 竞态");
+
+    // 反例 2b（v2.155）：同一输出在 no-load 会话（loadImage=false）下必须重试——
+    // --no-load 本来就没有 load 证据，只查连接 + 无失败标记
+    QVERIFY2(debugStopMainNeedsContinueRetry(QStringLiteral(
+                 "0x20000004 in ?? ()\n"
+                 "pc             0x20000004          0x20000004\n"
+                 "[Inferior 1 (Remote target) detached]\n"),
+             false),
+             "no-load 会话的 SRAM 竞态同样要兜底（v2.155 真机复现）");
 
     // 反例 3：含失败标记（烧写失败）→ 不重试（重试救不了坏 flash）
     QVERIFY2(!debugStopMainNeedsContinueRetry(QStringLiteral(
                  "Loading section .text, size 0x1b6f lma 0x8000000\n"
                  "Error writing to flash\n"
                  "pc             0x20000004          0x20000004\n"
-                 "[Inferior 1 (Remote target) detached]\n")),
+                 "[Inferior 1 (Remote target) detached]\n"),
+             true),
              "烧写失败不能触发 continue 兜底");
 
     // 反例 4：PC 在 Flash（跑飞但不在 SRAM）→ 不重试（不是这个竞态的指纹）
     QVERIFY2(!debugStopMainNeedsContinueRetry(QStringLiteral(
                  "Loading section .text, size 0x1b6f lma 0x8000000\n"
                  "pc             0x08000abc          0x08000abc\n"
-                 "[Inferior 1 (Remote target) detached]\n")),
+                 "[Inferior 1 (Remote target) detached]\n"),
+             true),
              "PC 落 Flash 不是 SRAM 竞态，兜底不适用");
 }
 
@@ -1119,11 +1133,12 @@ void TestDebugServer::speedKhzReachesEachBackendDialect()
     oc.probeKind = QStringLiteral("stlink");
     QVERIFY(!buildDebugServerPlan(oc).arguments.contains(QStringLiteral("adapter speed")));
 
-    // pyOCD：--frequency <n>
+    // pyOCD：--frequency <n>。v2.155（真机修正）：pyOCD --frequency 单位是 Hz，
+    // J-Link/OpenOCD 才是 kHz——pyOCD 方言下发前须 ×1000（填 2000 想要 2 MHz）
     py.speedKhz = 2000;
     const QStringList pyArgs = buildDebugServerPlan(py).arguments;
     QCOMPARE(pyArgs.at(pyArgs.indexOf(QStringLiteral("--frequency")) + 1),
-             QStringLiteral("2000"));
+             QStringLiteral("2000000"));
 
     // J-Link：-speed <n>（4000 保留位置，值改为显式配置）
     jl.speedKhz = 1800;
@@ -1138,11 +1153,11 @@ void TestDebugServer::speedKhzReachesEachBackendDialect()
     const int targetPos = ocArgs.indexOf(QStringLiteral("target/stm32f1x.cfg"));
     QVERIFY(speedPos > 0 && targetPos > 0 && speedPos < targetPos);
 
-    // 越界值被钳到 12000（不是直接透传荒谬值）
+    // 越界值被钳到 12000（不是直接透传荒谬值；pyOCD 侧换算成 12000000 Hz）
     py.speedKhz = 999999;
     const QStringList pyBig = buildDebugServerPlan(py).arguments;
     QCOMPARE(pyBig.at(pyBig.indexOf(QStringLiteral("--frequency")) + 1),
-             QStringLiteral("12000"));
+             QStringLiteral("12000000"));
 
     // J-Link Commander：默认仍 4000，非 0 走配置
     const QStringList cmdBase = buildJlinkCommanderArguments(

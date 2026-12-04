@@ -215,15 +215,17 @@ FlashRunEvidence evaluateFlashRun(const QString &gdbOutput, bool loadImage)
     return {FlashRunVerdict::Succeeded, {}};
 }
 
-bool debugStopMainNeedsContinueRetry(const QString &gdbOutput)
+bool debugStopMainNeedsContinueRetry(const QString &gdbOutput, bool loadImage)
 {
     // ② 断点命中（含重试后命中）→ 不需要兜底。注意 "Breakpoint 1 at"（打断点
     // 本身）与 "Breakpoint 1, "（命中停住）一字之差，前者不是命中证据。
     if (gdbOutput.contains(QStringLiteral("Breakpoint 1, ")))
         return false;
-    // ① 会话证据：连接 + load 落段齐全、无失败标记（空片/连不上/烧写失败不兜底，
-    //    那些走各自的错误路径，重试只会白等）。
-    if (evaluateFlashRun(gdbOutput, true).verdict != FlashRunVerdict::Succeeded)
+    // ① 会话证据：loadImage=true 要求连接 + load 落段齐全（空片/烧写失败不兜底，
+    //    重试只会白等）；loadImage=false（--no-load）只查连接 + 无失败标记——
+    //    v2.155 真机实证：no-load 会话同样会踩 continue 竞态（reset 后首 continue
+    //    被陈旧停止事件吞掉，SIGSEGV 停 SRAM），判据硬要 load 证据会漏掉它。
+    if (evaluateFlashRun(gdbOutput, loadImage).verdict != FlashRunVerdict::Succeeded)
         return false;
     // ③ PC 落 SRAM：info registers pc 打出 "pc  0x2xxxxxxx"。固件正常停在 Flash
     //    断点时 PC 是 0x08xxxxxx；固件真跑在 SRAM 的场景在 MCU 烧录调试里几乎
@@ -629,16 +631,16 @@ DebugServerPlan buildDebugServerPlan(const DebugServerRequest &request)
         // pyocd gdbserver --target <dev> [--uid <sn>] [--connect <mode>] [-p port]（§6.6.5）
         plan.arguments << QStringLiteral("gdbserver") << QStringLiteral("--target")
                        << request.targetName;
-        // v2.115（M3）：pyOCD 的 SWD 时钟是 --frequency，单位 kHz（0 时不带）
+        // v2.155（真机修正）：pyOCD --frequency 单位是 Hz（填 4000 实测 "4 kHz"）；J-Link/OpenOCD 才是 kHz，须 ×1000
         if (speedKhz > 0)
-            plan.arguments << QStringLiteral("--frequency") << QString::number(speedKhz);
+            plan.arguments << QStringLiteral("--frequency") << QString::number(speedKhz * 1000);
         if (!uid.isEmpty())
             plan.arguments << QStringLiteral("--uid") << uid;
         if (!connectMode.isEmpty()) {
             // 老 ST-Link 断点停不住就靠这个：复位线上挂住再连（M47）
             plan.arguments << QStringLiteral("--connect") << connectMode;
         }
-        plan.arguments << QStringLiteral("-p") << port;
+        plan.arguments << QStringLiteral("-p") << port << QStringLiteral("--persist");   // v2.155：默认单会话，首 client detach 即退出——continue 竞态兜底的重连会话会撞死 server（真机实证），常驻交给 sup.stop() 收口
         if (!request.packPath.isEmpty())
             plan.arguments << QStringLiteral("--pack") << request.packPath;
         if (request.freezeWatchdog)

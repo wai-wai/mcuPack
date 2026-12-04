@@ -653,7 +653,7 @@ static int runGdbFlashSession(DebugServerSupervisor &sup, const ProbeOptions &o,
     // debug_probe_flashsession TU（files/functions 双基线，搬迁先例 v2.113/v2.116）。
     QString combinedOut = gdbOut;
     if (!runAfterFlash && !attachOnly && finished
-        && debugStopMainNeedsContinueRetry(gdbOut)) {
+        && debugStopMainNeedsContinueRetry(gdbOut, gdbOptions.loadImage)) {
         combinedOut += QLatin1Char('\n')
                        + runBreakMainContinueRetry(gdb, gdbOptions, timeoutSec);
     }

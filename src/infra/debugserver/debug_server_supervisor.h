@@ -280,7 +280,7 @@ FlashRunEvidence evaluateFlashRun(const QString &gdbOutput, bool loadImage);
 //   ② 没有断点命中（"Breakpoint 1, "带逗号；"Breakpoint 1 at"是打断点本身，不算命中）；
 //   ③ PC 落 SRAM（info registers pc 打出 0x2xxxxxxx）。
 // 兜底动作由调用方执行：跳过 load 重连重试一次（复位后 continue 历史成功率 100%）。
-bool debugStopMainNeedsContinueRetry(const QString &gdbOutput);
+bool debugStopMainNeedsContinueRetry(const QString &gdbOutput, bool loadImage);
 
 // 复位运行时 gdb 注定不会退出，别让用户白等满 --timeout（默认 30 s）。
 // 这个窗口只用于「攒够 load/verify 输出」，之后按 evaluateFlashRun 收口。
