@@ -6,7 +6,6 @@
     },
     "functions": {
         "src/app/use_cases/adjust_partitions.cpp::computeAdjustPartitionsFiles": "存量（327 行）",
-        "src/ide/mcurunconfigurationfactory.cpp::mcuDebugRecipe": "存量（322 行）",
         "src/app/template_catalog_peripherals.cpp::peripheralCatalog": "存量（275 行）：v2.111 拆文件搬迁暴露（函数体零改动）",
         "src/tools/gen_probe/main.cpp::main": "存量（242 行）",
         "src/app/use_cases/build_upgrade_artifacts.cpp::buildUpgradeArtifacts": "存量（230 行）",

@@ -331,6 +331,8 @@ add_library(mcupack_ide STATIC
   ide/mcurunconfiguration.cpp
   ide/mcurunconfigurationfactory.h
   ide/mcurunconfigurationfactory.cpp
+  ide/mcurundebugrecipe.h
+  ide/mcurundebugrecipe.cpp
   # A8：pyOCD 运行中新增断点的自动武装适配器（事件驱动替代 gdb 轮询）
   ide/breakpoint_armer.h
   ide/breakpoint_armer.cpp

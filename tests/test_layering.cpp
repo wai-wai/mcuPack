@@ -1037,11 +1037,16 @@ void TestLayering::f5ProbeFallbackGuardSourcePatterns()
     // 不得用 scanAll()（pyocd+J-Link 两后端 × 20s = 最坏冻 UI 40s），
     // 必须过滤成只扫 pyOCD，且该后端超时必须短于默认 20000
     {
-        QFile f(repoRoot() + QStringLiteral("/src/ide/mcurunconfigurationfactory.cpp"));
-        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
-                 "读不到 mcurunconfigurationfactory.cpp");
-        const QString code = QString::fromUtf8(f.readAll())
-                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
+        // B1-3（v2.149）：F5 探针兜底逻辑已拆到 mcurundebugrecipe.cpp，两文件拼接检查
+        QString code;
+        for (const QString &rel : {QStringLiteral("/src/ide/mcurunconfigurationfactory.cpp"),
+                                   QStringLiteral("/src/ide/mcurundebugrecipe.cpp")}) {
+            QFile f(repoRoot() + rel);
+            QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
+                     qPrintable(QStringLiteral("读不到 %1").arg(rel)));
+            code += QString::fromUtf8(f.readAll())
+                        .replace(QLatin1String("\r\n"), QLatin1String("\n"));
+        }
         QVERIFY2(!code.contains(QStringLiteral("detector.scanAll()")),
                  "D30：F5 调用栈禁止 scanAll() 全后端同步扫描（J-Link 与 uid 兜底无关）");
         QVERIFY2(code.contains(QStringLiteral("b.kind != Infra::ProbeKind::PyOcd")),
@@ -2844,7 +2849,11 @@ void TestLayering::v2114AttachStartModeGuard()
     }
     // 4) factory：attach 不改目标（无 load/软启动/DWT），breakOnMain 关闭
     {
+        // B1-3（v2.149）：attach 语义散在 factory（三态识别/breakOnMain）与
+        // mcurundebugrecipe.cpp（命令串/软启动/DWT/bp_watch），两文件拼接检查
         QString f; readSrc(QStringLiteral("/src/ide/mcurunconfigurationfactory.cpp"), &f);
+        QString r; readSrc(QStringLiteral("/src/ide/mcurundebugrecipe.cpp"), &r);
+        f += r;
         QVERIFY2(f.contains(QStringLiteral("const bool attachOnly =")),
                  "v2.114：factory 须识别 attach 三态");
         QVERIFY2(f.contains(QStringLiteral("connectOpts.attachOnly = attachOnly;")),
@@ -2853,7 +2862,7 @@ void TestLayering::v2114AttachStartModeGuard()
                  "v2.114：attach 须关闭 breakOnMain（main 早已越过）");
         QVERIFY2(f.contains(QStringLiteral("if (!attachOnly)\n        afterConnect += QStringLiteral")),
                  "v2.114：attach 须跳过 DWT 寄存器初始化（不改目标状态）");
-        QVERIFY2(f.contains(QStringLiteral("if (!attachOnly && request.backend ==")),
+        QVERIFY2(f.contains(QStringLiteral("if (!attachOnly && backend ==")),
                  "v2.114：attach 须跳过断点看门脚本注入");
     }
     // 5) 生成器：startMode 从 request 传到 debug 元数据
@@ -2917,7 +2926,8 @@ void TestLayering::v2115SpeedKhzGuard()
     }
     // 4) factory：速率接到 server 请求
     {
-        QString f; readSrc(QStringLiteral("/src/ide/mcurunconfigurationfactory.cpp"), &f);
+        // B1-3（v2.149）：request 组装已拆到 mcurundebugrecipe.cpp
+        QString f; readSrc(QStringLiteral("/src/ide/mcurundebugrecipe.cpp"), &f);
         QVERIFY2(f.contains(QStringLiteral("request.speedKhz = data.debug.speedKhz;")),
                  "v2.115：factory 须把 speedKhz 接到 infra server 请求");
     }
@@ -3964,7 +3974,9 @@ void TestLayering::f13IdeAuditGuard()
 
     // F13-2：factory 的 SVD 段与软启动/bp_watch 同口径判空 project()
     {
-        const QString f = source(QStringLiteral("/src/ide/mcurunconfigurationfactory.cpp"));
+        // B1-3（v2.149）：三处消费已拆到 mcurundebugrecipe.cpp，两文件拼接检查
+        QString f = source(QStringLiteral("/src/ide/mcurunconfigurationfactory.cpp"));
+        f += source(QStringLiteral("/src/ide/mcurundebugrecipe.cpp"));
         QVERIFY2(f.count(QStringLiteral("rc->target() && rc->target()->project()")) >= 3,
                  "F13-2：target()->project() 的三处消费（软启动/bp_watch/SVD）都必须判空");
         QVERIFY2(!f.contains(QStringLiteral("rc->target()->project()->projectDirectory().toFSPathString();")),
