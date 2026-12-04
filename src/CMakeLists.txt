@@ -271,11 +271,14 @@ target_include_directories(mcupack_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/app)
 target_include_directories(mcupack_app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(mcupack_app PUBLIC mcupack_infra)
 # 插件版本号唯一真源 = McuPack.json 的 Version（QtC 元数据同源）；
-# generatedBy 落盘元数据从它取（v2.109 D2-M2：此前硬编码 0.1.0 失真）
+# generatedBy 落盘元数据从它取（v2.109 D2-M2：此前硬编码 0.1.0 失真）。
+# v2.151（箱 4）：mcupack_version.h 的 kPluginVersion 也改为消费本宏
+# （手写 2.70.0 双源漂移，IDE 日志/关于页 v2.71~151 全部失真）——
+# 三个含消费方的 target 都要注入，缺一处编译期 #error 即红。
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/McuPack.json" _mcupack_meta)
 string(REGEX MATCH "\"Version\"[ \t]*:[ \t]*\"([^\"]+)\"" _mcupack_ver "${_mcupack_meta}")
-target_compile_definitions(mcupack_app PRIVATE
-  MCUPACK_PLUGIN_VERSION="${CMAKE_MATCH_1}")
+set(MCUPACK_VERSION_DEF MCUPACK_PLUGIN_VERSION="${CMAKE_MATCH_1}")
+target_compile_definitions(mcupack_app PRIVATE ${MCUPACK_VERSION_DEF})
 
 # ui 层：只摆控件 + 校验 + 写回 SettingsStore；不认识 cmake、不写工程文件
 add_library(mcupack_ui STATIC
@@ -375,6 +378,9 @@ target_include_directories(mcupack_ide PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/ide)
 target_include_directories(mcupack_ide PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/ui)
 # src/ 根只给 PRIVATE：ide/menu_actions 要用统一的 Tr（mcupacktr.h 只依赖 QCoreApplication）
 target_include_directories(mcupack_ide PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+# v2.151（箱 4）：kPluginVersion 消费 MCUPACK_PLUGIN_VERSION 宏（版本唯一真源
+# = McuPack.json），setup_log/menu_actions 的版本显示随 manifest 走
+target_compile_definitions(mcupack_ide PRIVATE ${MCUPACK_VERSION_DEF})
 target_link_libraries(mcupack_ide PUBLIC mcupack_app QtCreator::ProjectExplorer QtCreator::Core
                                        QtCreator::CMakeProjectManager QtCreator::Debugger
                                        QtCreator::QtSupport)
@@ -470,6 +476,8 @@ qt_add_resources(McuPack "mcupack_bp_watch_res"
   FILES resources/bp_watch.py)
 # 插件入口打版本日志要用 mcupack_version.h（src 根）
 target_include_directories(McuPack PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+# v2.151（箱 4）：同 mcupack_ide——mcupackplugin.cpp 的版本显示走 manifest 单源
+target_compile_definitions(McuPack PRIVATE ${MCUPACK_VERSION_DEF})
 
 # 源码含中文注释：MSVC 必须显式 /utf-8，否则按本地代码页解析会乱码甚至报错
 if (MSVC)

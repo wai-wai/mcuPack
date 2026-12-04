@@ -377,6 +377,7 @@ private slots:
     void f71ReleaseOptimizationGuard();            // F7-1：优化等级由 MCU_OPT_LEVEL 唯一决定（release-size 的 -Os 不再被 -O3 覆盖）
     void f72CiGateDocGuard();                      // F7-2：CI 门禁注释口径与实际用例数一致（23/19 陈旧值不得复活）
     void f81HseFallbackFlagGuard();                // F8-1：五个 ST 家族 HSE 起振失败分支必须置降级标志（+ host_sim 场景 C）
+    void v2151VersionSingleSourceGuard();          // 箱4：插件版本唯一真源=McuPack.json，kPluginVersion 必须消费注入宏（手写字面量双源漂移不得复活）
     void v2127BoardPresetGuard();                  // v2.127：M4-3 板级预设三件套（数据表/UI/CLI）
     void v2125RegenerateChainGuard();              // v2.125：再生成三段式 + diff + CLI + IDE 接线
     void c2AutoResumeSettingGuard();             // C2：autoResumeAfterArm 设置页接线（键统一/复选框/实时读）
@@ -3524,6 +3525,41 @@ void TestLayering::f72CiGateDocGuard()
     QVERIFY2(tplStart >= 0 && tplEnd > tplStart, "F7-2：build.ps1 找不到 $Templates 数组");
     const int count = ps.mid(tplStart, tplEnd - tplStart).count(QStringLiteral("@{ id = "));
     QVERIFY2(count == 32, qPrintable(QStringLiteral("F7-2：真编译模板数变成 %1（CI 注释需同步）").arg(count)));
+}
+
+// 箱 4（2026-12-04，v2.151）：插件版本双源漂移——v2.109 D2-M2 只把 McuPack.json
+// 升到 2.108.0，kPluginVersion 手写常量停 2.70.0，v2.71~151 的 IDE 日志/关于页
+// 版本全部失真。根治：kPluginVersion 改消费 CMake 注入宏（真源=manifest），
+// 三个含消费方的 target 都注入。护栏钉机制不钉具体值（值随 manifest 演进）。
+void TestLayering::v2151VersionSingleSourceGuard()
+{
+    const QString repo = repoRoot();
+    QString ver, cmake;
+    {
+        QFile f(repo + QStringLiteral("/src/mcupack_version.h"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
+                 "读不到 mcupack_version.h");
+        ver = QString::fromUtf8(f.readAll());
+    }
+    {
+        QFile f(repo + QStringLiteral("/src/CMakeLists.txt"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
+                 "读不到 src/CMakeLists.txt");
+        cmake = QString::fromUtf8(f.readAll());
+    }
+    QVERIFY2(ver.contains(QStringLiteral("kPluginVersion[] = MCUPACK_PLUGIN_VERSION;")),
+             "v2.151：kPluginVersion 须消费 CMake 注入宏（真源=McuPack.json Version）");
+    QVERIFY2(ver.contains(QStringLiteral("#error \"MCUPACK_PLUGIN_VERSION 未注入")),
+             "v2.151：宏缺失须编译期即红，不许静默 fallback 字面量");
+    QVERIFY2(!ver.contains(QStringLiteral("kPluginVersion[] = \"")),
+             "v2.151：不得复活手写字面量版本号（v2.71~151 全失真的根因）");
+    for (const QLatin1String t : {QLatin1String("mcupack_app"), QLatin1String("mcupack_ide"),
+                                  QLatin1String("McuPack")}) {
+        QVERIFY2(cmake.contains(QStringLiteral("target_compile_definitions(%1 PRIVATE ${MCUPACK_VERSION_DEF})")
+                                    .arg(QLatin1String(t))),
+                 qPrintable(QStringLiteral("v2.151：%1 须注入 MCUPACK_PLUGIN_VERSION（缺一处=该 target 版本显示失真）")
+                                .arg(QLatin1String(t))));
+    }
 }
 
 // F8-1（2026-12-03）：F1/F2/F4/F7/H7 的 HSE 起振失败早退分支漏置 g_mcupack_clock_failed，

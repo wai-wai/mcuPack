@@ -1998,9 +1998,9 @@ file_writer 双事务预检 / TOCTOU 重验 / 回滚文件身份核对、pack_ar
 - v2.114 attach 三后端（不停 main、寄存器可读、手动暂停可下断点）；v2.115 速率三后端（2000 kHz 显式连上、速降长排线、0=回原行为）。
 - IDE 操作 5 项（见 §R-P2 第四批：双工程首钉/外设重挂/四按钮置灰/aspect 日志消失/关 IDE 不 qFatal）。
 
-**箱 4 · 待用户确认（2 条）**
-- 用户工程 `stmfze555555` 的 `hseHz=8000000` 与 12 MHz 历史板记录不一致（助手不擅自改）。
-- 源码 manifest `kPluginVersion` 恒 `2.70.0`（v2.141~v2.145 只进提交说明/文档口径）——是否随发布节点升 manifest 由用户定。
+**箱 4 · 待用户确认（2 条，2026-12-04 第 2 条已闭环，见 §七执行台账）**
+- 用户工程 `stmfze555555` 的 `hseHz=8000000` 与 12 MHz 历史板记录不一致（助手不擅自改）——**仍待用户确认**：板子晶振实际是 8M 还是 12M，属硬件事实，须查板或回忆历史板型；确认后改 `mcu_project.json` 一处即可。
+- ~~manifest `kPluginVersion` 恒 `2.70.0`~~——**已闭环（v2.152）**：实证双源漂移比台账记录更糟（McuPack.json=2.108.0 vs kPluginVersion=2.70.0，IDE 日志/关于页 v2.71~151 全失真）；根治为 kPluginVersion 消费 CMake 注入宏（真源=manifest Version，缺宏编译期 #error），Version 升 2.151.0，三 target 注入实证（build.ninja 含 2.151.0）+ v2151VersionSingleSourceGuard 护栏。
 
 ### 三、收口结论
 
@@ -2135,3 +2135,20 @@ file_writer 双事务预检 / TOCTOU 重验 / 回滚文件身份核对、pack_ar
 
 验证：构建 [3/3] OK + layering 76/76 + ctest 27/27 全绿（真交叉编译四段随本轮门禁）。
 **至此箱 2 清零；缺陷清单 B/C/D 82 条全部关闭；M0 护栏先行阶段完成。**
+
+### 七、箱 4 执行台账（manifest 版本单源闭环，2026-12-04，v2.152）
+
+**第 2 条（kPluginVersion 恒 2.70.0）——已闭环。** 实证复核发现漂移比台账记录更糟：D2-M2（v2.109）只修了 McuPack.json 一侧（2.108.0），src/mcupack_version.h 的 kPluginVersion 手写常量仍停 2.70.0——注释自称"单一来源"实为第二源，IDE 日志版本行（setup_log）/关于页（menu_actions）/插件 generatedBy（mcupackplugin）自 v2.71 起 81 个提交版号全部失真；而生成产物 generatedBy 走的是另一条注入链（CMake 读 manifest 注 MCUPACK_PLUGIN_VERSION 宏）写的 2.108.0——同一 DLL 内两处版本号不一致。
+
+| 改动 | 内容 |
+|---|---|
+| McuPack.json | Version 2.108.0 → **2.151.0**（对齐当前提交版号，v2.109 先例） |
+| mcupack_version.h | kPluginVersion 改消费 MCUPACK_PLUGIN_VERSION 宏；缺宏 **#error 编译期即红**（不许静默 fallback 字面量）；注释钉真源=McuPack.json，改版本只动 manifest 一处 |
+| src/CMakeLists.txt | 宏注入扩展到全部三个含消费方的 target（mcupack_app 既有 / mcupack_ide / McuPack 主插件新增）；注意 target_compile_definitions 必须在 add_library/add_qtc_plugin 之后 |
+| 护栏 | test_layering::v2151VersionSingleSourceGuard——钉机制不钉值：kPluginVersion 必须消费宏、#error 兜底在位、手写字面量不得复活、三 target 注入齐备 |
+
+**实证**：build.ninja 三 target 均含 MCUPACK_PLUGIN_VERSION="2.151.0"；构建 [3/3] OK + layering 全绿 + ctest 27/27。
+
+**第 1 条（hseHz=8M vs 12M）——保留待用户**：属硬件事实（板子晶振），须用户查板或回忆 v2.64 真机记录的 12 MHz 板是否就是当前 stmfze555555 工程的板；确认后改用户工程 mcu_project.json 一处即可，不动仓库代码。
+
+**至此箱 4 清零 1 条 + 保留 1 条（唯一剩余开放项，用户侧）**；四箱终态：箱 1 ✅ 四项 / 箱 2 ✅ 三项 / 箱 3 ⏸ 真机批次（用户侧） / 箱 4 ✅ 1 项 + ⏸ 1 项（hseHz 待用户）。
