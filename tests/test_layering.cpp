@@ -3490,6 +3490,28 @@ void TestLayering::f72CiGateDocGuard()
     read(QStringLiteral("/.workflow/MasterPipeline.yml"), &yml);
     read(QStringLiteral("/build.ps1"), &ps);
 
+    // D79（2026-12-04）：顶层下限必须 ≥3.22——tests 的 ENVIRONMENT_MODIFICATION
+    // 测试属性 3.22 才生效，低版本 cmake 会静默忽略（PATH 不展开 → 测试全红），
+    // 不许下限与实际用法脱节。
+    {
+        QFile f(repo + QStringLiteral("/CMakeLists.txt"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
+                 "读不到顶层 CMakeLists.txt");
+        const QString top = QString::fromUtf8(f.readAll());
+        QVERIFY2(top.contains(QStringLiteral("cmake_minimum_required(VERSION 3.22)")),
+                 "D79：顶层 CMake 下限须 ≥3.22（tests 用了 ENVIRONMENT_MODIFICATION）");
+    }
+    // D81（2026-12-04）：shell@agent 的 runner 默认 shell 无官方定论，script
+    // 段不得残留 cmd 专属语法（setlocal/%VAR%/errorlevel/rem）——PowerShell 下
+    // 整段失效；跨 shell 稳定形式是一行 powershell -File 调用仓库内 ci_gate.ps1。
+    QVERIFY2(!yml.contains(QStringLiteral("setlocal")) && !yml.contains(QStringLiteral("errorlevel"))
+                 && !yml.contains(QStringLiteral("rem ")) && !yml.contains(QStringLiteral("%MCUPACK_")),
+             "D81：CI script 残留 cmd 专属语法（runner shell 未钉死，整段会失效）");
+    QVERIFY2(yml.contains(QStringLiteral("scripts\\ci_gate.ps1")),
+             "D81：script 须收敛为跨 shell 单行调用 scripts/ci_gate.ps1");
+    QVERIFY2(yml.contains(QStringLiteral("cd / EXTRA_ARGS")) && yml.contains(QStringLiteral("EXTRA_ARGS 拆参")),
+             "D81：ci_gate.ps1 职责注释须保留（防止回填 cmd 语法时丢上下文）");
+
     QVERIFY2(yml.contains(QStringLiteral("27 组")), "F7-2：CI 注释须写 ctest 27 组");
     QVERIFY2(yml.contains(QStringLiteral("32 组")), "F7-2：CI 注释须写 32 组真编译");
     QVERIFY2(!yml.contains(QStringLiteral("23 组")) && !yml.contains(QStringLiteral("19 组")),

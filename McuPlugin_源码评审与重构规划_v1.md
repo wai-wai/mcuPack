@@ -430,9 +430,9 @@
 
 | D77 | pack_archive 0 字节 zip 条目被判"解不开"走外部工具兜底后报错 | `pack_archive.cpp:121-136` | **已修复（2026-11-19）**：条目在、declared==0 直接返回空数组（合法空文件），不走 QZipReader 解不开兜底；复用 :113 已有 declared 变量；test_layering 护栏 |
 | D78 | test_upgrade_dialog 之外：test_debugserver processExists 超时返 true 用于反向断言可假失败（误导指向回收逻辑） | `tests/test_debugserver.cpp:79-80,334` |
-| D79 | `ENVIRONMENT_MODIFICATION` 测试属性需 CMake ≥3.22，工程下限 3.20（待验证：实际用 QtC 新版 CMake 不触发） | `tests/CMakeLists.txt:135-136` vs 顶层 `:1` |
-| D80 | CI 门禁只挂 master push，无 PR/分支触发，坏提交直达 master 才红 | `.workflow/MasterPipeline.yml:21-25` |
-| D81 | CI script 用 cmd 专属语法（setlocal/%VAR%/errorlevel），runner 默认 shell 若为 PowerShell 整段失效（待验证：hostGroupID 未接入） | `.workflow/MasterPipeline.yml:55-58` |
+| D79 | `ENVIRONMENT_MODIFICATION` 测试属性需 CMake ≥3.22，工程下限 3.20（待验证：实际用 QtC 新版 CMake 不触发） | `tests/CMakeLists.txt:135-136` vs 顶层 `:1` | **已修复（2026-12-04，v2.151）**：顶层下限升 3.22（实际构建链 CMake 3.30.5，零行为风险；3.20 下会让低版本 cmake 静默忽略该属性 → 测试全红）；f72 护栏钉住 |
+| D80 | CI 门禁只挂 master push，无 PR/分支触发，坏提交直达 master 才红 | `.workflow/MasterPipeline.yml:21-25` | **裁定维持现状（2026-12-04）**：个人主干直推工作流（无 PR 协作方），加 PR 触发零收益；CI 未接入主机（hostGroupID 占位符），新触发语法无法验证，不盲改 |
+| D81 | CI script 用 cmd 专属语法（setlocal/%VAR%/errorlevel），runner 默认 shell 若为 PowerShell 整段失效（待验证：hostGroupID 未接入） | `.workflow/MasterPipeline.yml:55-58` | **已修复（2026-12-04，v2.151）**：script 收敛为跨 shell 单行 `powershell -File scripts\ci_gate.ps1`（cd / EXTRA_ARGS 拆参 / 退出码全在 ps1 内），CMD/PowerShell 行为一致；f72 护栏禁止 cmd 语法回填 |
 | D82 | test_upgrade_dialog 150ms 防抖后固定 qWait(400) 验自动刷新，无轮询上界保证（与 D50 同属固定等待假红族） | `tests/test_upgrade_dialog.cpp:281` | **已修复（2026-11-19）**：改 `QTRY_VERIFY_WITH_TIMEOUT(preview 含 PARAM, 3000)` 轮询，消除固定等待假红（对齐 D50/D47 口径）；test_layering 护栏 |
 
 
@@ -440,7 +440,7 @@
 
 **P4 进度（2026-11-19）**：已闭环 21/32 = 早批 3（D60/D63/D67）+ 首批 6（D51/D56/D57/D58/D64/D77）+ 第二批 6（D61/D71/D74/D75/D76/D82）+ 第三批 B 组 4（D53/D59/D62/D66）+ 第四批 2（D54/D55）。剩余 11 条已全部完成判定，**无剩余可静态闭环项**：
 - **核实不改（8 条）**：D52（F1xx/F4xx 后缀等长、死代码）；D65（开头清空+结尾选中两种语义非冗余）；D68（单线程契约下无交错、日志静默是防阻塞）；D69（写入先于 gdb source 无重叠窗口、内容幂等）；D70（外层 connect context=工厂 + receiver=bc 双向覆盖，SynchronousShutdown 无残留窗口）；D72（m_settings 实际非空、terminate 仍发 finished 光标可恢复）；D73（CMSIS/ST 头均带括号 defined）；D78（超时返 true 有意保守设计）。以上均有源码级证据，改动风险大于收益。
-- **待策略确认（3 条）**：D79（CMake 下限 3.20 vs ENVIRONMENT_MODIFICATION 需 3.22）、D80（CI 仅 master push 触发）、D81（CI script cmd 语法与 runner shell 匹配）——均属 CI/配置层，需用户拍板触发策略与下限，不擅自改。
+- **待策略确认（3 条）**：D79/D80/D81——**已于 2026-12-04（v2.151）全部闭环**：D79 升下限 3.22、D81 跨 shell 单行 ci_gate.ps1、D80 裁定维持现状（理由见清单 D 条目）。
 
 ## 2.3 缺陷清单 R：第 3 轮全面审核（2026-11-21，6 单元并行逐文件审，post-v2.92）
 
@@ -957,7 +957,7 @@ docs/adr/ docs/plan/ docs/guides # 文档拆分（M4）
 
 | 阶段 | 状态 | 说明 |
 |---|---|---|
-| M0 护栏先行 | 基本完成（除 CI） | 2026-11-21 v2.103/v2.104：函数长度（≤120 行）/文件长度（≤800 行）护栏 + 语义断言占比检查（告警级）落地，`layering_baseline.json` 双向白名单只许减不许增；剩余：clang-tidy/CI（D79-81，待用户定盘）、`ctest -R layering` 进 pre-commit（可选） |
+| M0 护栏先行 | **完成**（CI 收口 2026-12-04 v2.151：D79 下限 3.22 / D81 跨 shell ci_gate.ps1 / D80 维持现状裁定） | 2026-11-21 v2.103/v2.104：函数长度（≤120 行）/文件长度（≤800 行）护栏 + 语义断言占比检查（告警级）落地，`layering_baseline.json` 双向白名单只许减不许增；剩余可选项：clang-tidy、`ctest -R layering` 进 pre-commit |
 | M1 P0/P1 真 Bug | 进行中 | A1 / A4 / A19 / A20 关闭；A2 / A3 / A5 / A7 / A18 部分处置（A5 的"冻结 GUI"前提经回查已不成立）；唯一堵点「三后端断连是否 resume」的真机验收手册已落主规划 §6.6.16.2；A8~A13 大部分仍在 |
 | M2 拆上帝 | 已完成（2026-11-23 v2.113 收官） | 2026-11-21 v2.105：`ProjectGenerator::render` 1081 行 → RenderCtx + 22 分相函数逐字搬迁（脚本手术），render() 仅 33 行编排；护栏抓到 buildMetadata/emitProjectFiles 超限再各拆一刀；DeviceIndex 悬垂修入 ctx。v2.106：`debug_probe/main` 492 行 → ProbeOptions + 7 分相函数（含 buildServerPlan 退出码/出参改形保住 return 2 语义），main 仅 ~90 行；文件因包装涨到 864 行过 800 进 files 基线待拆。v2.107：`project_renderer.cpp` 2461 行按产物拆四（骨架 477 / mains 668 / partitions 689 / cmake 706，全 <800 出基线）；test_layering 断言随内容搬家 + i18n 白名单改前缀；5 个存量函数因扫描口径变化暴露进函数基线。v2.110（2026-11-23）：`PeripheralsPanel` 1015 行拆三——`peripherals_registry.h`（role 常量 + fieldBitRangeText/updateFieldChildren inline 共享）、`peripherals_viewer.h/.cpp`（PeriphViewer 类 + mirrorArrayChildItem，Q_OBJECT 移到 .h 由 AUTOMOC 生成 moc）、`peripherals_window_log.cpp`（窗口日志，D9 断言随之搬家）；主文件 773 行出 files 基线，逐字搬迁零行为改动，7 处 tr 调用与 Q_OBJECT context 不变、i18n 零改。v2.111（2026-11-23）：`TemplateCatalog` 833 行只把 `peripheralCatalog`（275 行纯数据 + 14 处 Tr::tr）逐字搬进 `template_catalog_peripherals.cpp`，主文件 565 行出 files 基线；`traitsForFamilyKey` 从匿名 namespace 提升为 .h 声明供新 TU 调用（v2.109 三处共用映射表不复制）；13 处家族断言锚点全留主文件故测试零改，函数基线 key 随文件搬家。v2.112（2026-11-23）：`project_generator.cpp` 1605 行按 v2.105 已有分相拆三 TU——`project_generator_internal.h`（RenderCtx 提升 + 21 分相声明）、`project_generator_assets.cpp`（613 行资产收集/拷贝）、`project_generator_plan.cpp`（632 行构建计划/元数据），主文件 416 行；27 个分相函数彼此零调用（只经 RenderCtx 共享），去 static + 内部头声明即可，函数体逐字；负向护栏 `generatorStartsNoProcess` 改三 TU 联合扫描。v2.113（2026-11-23）：`debug_probe/main` 864 行只把参数层（ProbeOptions + parseArguments 128 行）逐字搬进 `debug_probe_args.cpp`，主文件 734 行出 files 基线；`out()/usage()` 提到全局供两 TU 共用（函数体逐字、调用点零改），挂码全留主文件故 v291 断言零改。M2 全部拆完，无待拆。 |
 | M3 能力对齐 | 进行中（2026-11-25 v2.118） | v2.114 attach「仅连接」三态：startMode 全链路 + F5 attach 不改目标状态。v2.115 适配器速率可配：`debug.speedKhz` 五层贯通，三后端方言，0=后端默认（J-Link 4000 基线）。v2.116 Fault 解码视图：domain 纯解析 + CLI `--decode-fault`。v2.117 真机验收（Air32+F103ZE）暴露并修 3 处：①规划文档 target 名大写 `STM32F103ZET6` pyOCD 不认，须小写前缀 `stm32f103ze`；②CLI 缺 `--connect`，固件关 SWD 的板只能 under-reset 连——补 `ProbeOptions::connectMode`→`DebugServerRequest`→infra 归一化（RC 复制命令行同步透传）；③`--decode-fault`/`--read-memory` 的 gdb batch 缺 `set mem inaccessible-by-default off`，SCB 区被 gdb 拒读——补齐。**真机 `--decode-fault --connect under-reset` 跑通 EXIT=0**，输出 CFSR=0/HFSR=0 人话提示正确（under-reset 复位后寄存器为复位态）。live watch 暂缓（目标不成立）；SWO/RTT 需器件支持单独立项。F5 报错"读不到 mcu_project.json"：v2.117 曾判为旧 DLL（编译戳 11-21），重启新 DLL 后仍复现且新建工程同样中招 → **v2.118 查明真根因 = `ensureLoaded()` 首行裸 return**，改为 `if (m_loaded) return;` 幂等守卫 + layering 护栏（详见文末 v2.118 节） |
@@ -1970,7 +1970,7 @@ file_writer 双事务预检 / TOCTOU 重验 / 回滚文件身份核对、pack_ar
 | 台账 | 终态 |
 |---|---|
 | 清单 A（P0/P1，20 条） | **全部处置**。A2/A3/A5/A18 记「部分处置」——剩余部分全部依赖真机验收或属未立项大功能（见下），代码侧无即时缺陷 |
-| 清单 B/C/D（82 条） | 除 D79/D80/D81（CI 层，待用户拍板）外全部关闭 |
+| 清单 B/C/D（82 条） | **全部关闭（2026-12-04）**：最后 3 条 CI 项 D79/D80/D81 于 v2.151 闭环（升下限/跨 shell 收敛/维持现状裁定） |
 | R1-R14 + R-P2 | 2026-11-28 正式关闭（§R-P2 清账裁定），真机项 #24/#25/#27 按用户指示跳过 |
 | 第 9~13 轮新增 F9~F13 | 全部闭环（v2.141~v2.145），共 16 项修复均带单测+护栏 |
 | M1 error_codes / M2 拆上帝 | 均已完成（v2.113 收官） |
@@ -1984,10 +1984,10 @@ file_writer 双事务预检 / TOCTOU 重验 / 回滚文件身份核对、pack_ar
 3. ~~attach CLI 断链~~——**已闭环（2026-12-04 复核确认）**：v2.120（26d9eab）五层接线补全三层断链（debugCommandLine 发 --attach / CLI 解析 --attach 与 --no-load / infra GdbSessionOptions.attachOnly 截断与 F5 对称）；v2.121 离线真机验收；v2.122（f4f8fa0）真机跑通 EXIT=0（CYCCNT 增长坐实目标持续运行），提交明写"M3 attach F5 + CLI 双路径真机闭环"。「v2.121 留项」实指硬件排查后补验，已被 v2.122 闭合。
 4. B1 DebugScript（R2-4 押项）——M2 遗留设计，未启动。见下方 B1 立项计划。
 
-**箱 2 · CI/配置待用户拍板（3 条）**
-- D79：CMake 下限 3.20 vs 测试 `ENVIRONMENT_MODIFICATION` 需 3.22（升下限 or 改写测试属性）。
-- D80：CI 仅 master push 触发（是否加 PR/分支触发）。
-- D81：CI script 用 cmd 语法，runner 默认 shell 若为 PowerShell 整段失效（改 pwsh 语法 or 钉 shell）。
+**箱 2 · CI/配置（3 条，2026-12-04 全部闭环，见 §六执行台账）**
+- ~~D79~~：**已闭环（v2.151）**——顶层下限升 3.22（ENVIRONMENT_MODIFICATION 为 3.22 引入，实际构建链 3.30.5），f72 护栏钉住。
+- ~~D80~~：**已裁定维持现状**——个人主干直推工作流（全部历史提交均直推 master、无 PR 协作方），加 PR 触发零收益；CI 尚未接入主机（hostGroupID 占位符），新触发语法无法验证，不盲改。
+- ~~D81~~：**已闭环（v2.151）**——script 收敛为跨 shell 单行调用仓库内 `scripts/ci_gate.ps1`（cd / EXTRA_ARGS 拆参 / 退出码判断全在 ps1 内），runner 默认 shell 是 CMD 还是 PowerShell 不再影响行为；f72 护栏禁止 cmd 语法回填。
 
 **箱 3 · 真机/IDE 验证（用户侧，板测批次）**
 - A2：去掉阻塞式 continue 的命令序列——三后端各一次。
@@ -2124,3 +2124,14 @@ file_writer 双事务预检 / TOCTOU 重验 / 回滚文件身份核对、pack_ar
 - **闭环状态：代码完成，真机复验押箱 3**（--run / 停 main 两场景 + 三后端）；B1 全部三阶段代码收口。
 
 **箱 1 总结（终态）**：四项全部闭环——A18（v2.124 主体 + v2.146 收口）、A5（v2.147）、attach CLI（v2.120-122 真机闭环）、B1（v2.148 B1-1 共享段 + v2.149 B1-3 拆减 + v2.150 B1-2 时序统一，真机复验押箱 3）。
+
+### 六、箱 2 执行台账（CI/配置三项闭环，2026-12-04，v2.151）
+
+| 项 | 处置 | 交付物 |
+|---|---|---|
+| D79 | 顶层 cmake_minimum_required(VERSION 3.20) → **3.22**：tests 的 ENVIRONMENT_MODIFICATION 属性为 CMake 3.22 引入，3.20 下低版本 cmake 会静默忽略（PATH 不展开 → 测试全红而非显式报错）；实际构建链 CMake 3.30.5，升下限零行为风险。选升下限而非改写测试属性——ENVIRONMENT_MODIFICATION 正是解决"测试运行时展开 PATH"的正确工具（普通 ENVIRONMENT 的环境展开在 configure 期就定死） | CMakeLists.txt + f72 护栏 |
+| D80 | **裁定维持现状**：仅 master push 触发。理由：(1)本仓库为个人主干直推工作流（全部历史提交均直推 master，无 PR 协作方），PR 触发零收益；(2)CI 尚未接入自有主机（hostGroupID 占位符），任何触发语法改动都无法验证，盲改违背"可验证才合入"纪律 | 文档裁定记录 |
+| D81 | 查证（官方 help + 第三方资料）确认 Gitee Go Windows runner 默认 shell 无定论（CMD/PowerShell 两说并存）。修法：所有 shell 敏感逻辑（cd、EXTRA_ARGS 空白拆参 splat、退出码判断、BUILD_OK）收进新仓库内 **scripts/ci_gate.ps1**，yml script 收敛为唯一一行 powershell -File scripts\ci_gate.ps1——该行在 CMD 与 PowerShell 下逐字符一致、行为一致（都是启动 powershell.exe -File），shell 差异被物理消除；rem/setlocal 等 cmd 专属语法（含百分号环境变量引用与 errorlevel）一并挪出 script 块（rem 在 PowerShell 下同样失效） | scripts/ci_gate.ps1 + MasterPipeline.yml + f72 护栏（禁止 cmd 专属语法回填） |
+
+验证：构建 [3/3] OK + layering 76/76 + ctest 27/27 全绿（真交叉编译四段随本轮门禁）。
+**至此箱 2 清零；缺陷清单 B/C/D 82 条全部关闭；M0 护栏先行阶段完成。**

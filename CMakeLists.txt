@@ -1,4 +1,7 @@
-cmake_minimum_required(VERSION 3.20)
+# D79（2026-12-04）：3.20→3.22。tests/CMakeLists.txt 的测试属性 ENVIRONMENT_MODIFICATION
+# 是 CMake 3.22 引入的——3.20 下限会让低版本 cmake 静默忽略该属性（PATH 不展开、
+# 测试找不到 Qt DLL 全红），下限必须与实际用法一致；实际构建链 3.30.5。
+cmake_minimum_required(VERSION 3.22)
 project(McuPack VERSION 0.1.0 LANGUAGES CXX)
 
 # ------------------------------------------------------------------------------
