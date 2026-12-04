@@ -760,6 +760,14 @@ QStringList buildGdbArguments(const GdbSessionOptions &options)
     // 连接前置（超时/内存映射/remote）已备齐，后面 load/复位/擦除/verify/
     // break main/continue 都会改变目标状态，与 attach 语义冲突，一律不发。
     if (options.attachOnly) {
+        // v2.157：attach 收尾补 detach。真机（F407+J-Link V9+gdb 10.3）复现：
+        // batch 下连接不打 "Remote debugging using" banner、序列无 detach 则
+        // 进程结束时也不打 detach 行，evaluateFlashRun 的两条连接证据串都
+        // 凑不齐 → 必落 E063。detach 只断 gdb 侧连接、目标恢复自由运行，
+        // 与"attach 不动目标"语义兼容；其输出 "[Inferior 1 (Remote target)
+        // detached]" 正好吃进连接证据判据。F5 的 buildF5ConnectCommands 对称
+        // 路径（F5ConnectOptions::attachOnly）由 IDE 窗口收口断开，不受影响。
+        commands << QStringLiteral("detach");
         for (const QString &command : commands)
             args << QStringLiteral("-ex") << command;
         args << options.elfPath;   // elf 仍给 gdb 取符号表（attach 要能看函数名/打断点）
