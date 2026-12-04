@@ -1981,8 +1981,8 @@ file_writer 双事务预检 / TOCTOU 重验 / 回滚文件身份核对、pack_ar
 **箱 1 · 代码内可开发项（需用户立项，无真机依赖）**
 1. ~~A5 真异步化~~——**已闭环（2026-12-04）**：三件套落地（stop() 非阻塞状态机 / waitForReaped() 显式收敛点 / 析构兜底同步回收），stopped()="进程已死"语义不变；CLI 统一出口收敛。见下方执行台账。
 2. ~~A18 差异预览/再生成回显/用户代码保护区~~——**已闭环（2026-12-04）**：立项复核确认主体于 v2.124/v2.125（M4-1）落地；残留的留档注释口径与 round-trip 广度补强已按立项计划执行完毕（见下方立项章节"执行台账"）。
-3. attach CLI 断链（v2.121 留项）——`debugCommandLine()` 不生成 attach 参数、CLI 无 `--no-load` 接线、GDB 侧无 attach 截断；F5 不受影响，仅"复制命令行/外部调 CLI"会按 halt 语义擦写复位；改动跨 ide/tools/infra 三层，单独立项。
-4. B1 DebugScript（R2-4 押项）——M2 遗留设计，未启动。
+3. ~~attach CLI 断链~~——**已闭环（2026-12-04 复核确认）**：v2.120（26d9eab）五层接线补全三层断链（debugCommandLine 发 --attach / CLI 解析 --attach 与 --no-load / infra GdbSessionOptions.attachOnly 截断与 F5 对称）；v2.121 离线真机验收；v2.122（f4f8fa0）真机跑通 EXIT=0（CYCCNT 增长坐实目标持续运行），提交明写"M3 attach F5 + CLI 双路径真机闭环"。「v2.121 留项」实指硬件排查后补验，已被 v2.122 闭合。
+4. B1 DebugScript（R2-4 押项）——M2 遗留设计，未启动。见下方 B1 立项计划。
 
 **箱 2 · CI/配置待用户拍板（3 条）**
 - D79：CMake 下限 3.20 vs 测试 `ENVIRONMENT_MODIFICATION` 需 3.22（升下限 or 改写测试属性）。
@@ -2080,3 +2080,28 @@ file_writer 双事务预检 / TOCTOU 重验 / 回滚文件身份核对、pack_ar
 - A5-4 ✅ 四段门禁全绿：ctest 27/27 + CLI 冒烟 + 真交叉编译全 OK + host_sim 全 OK。
 - 拆分（护栏纪律）：main.cpp 799 行贴 800 上限，A5 出口收敛 +4 行触发 noGiantFiles"新增超限必须先拆再合"——模式完备性校验段 41 行抽到 debug_probe_args.cpp（validateModeOptions，逐字搬迁零口径变化），main.cpp 767 行；v2.116 护栏锚同步改意图稳定表达（runDecodeFaultFlow(sup, plan, opts)）。
 - 护栏兼容：D39 锚（≥2 处 disconnect）、F9-1 锚（reapDebugServerProcess 定义 1 处 + 调用 ≥2 处：finishFailure + 析构兜底）均满足。
+
+### 五、B1 DebugScript 立项计划（2026-12-03/04 复核定稿，待用户确认后实施）
+
+**现状复核（分叉残量已大幅缩小）**：
+
+| B1 原始痛点 | 现状 | 残量 |
+|---|---|---|
+| IDE:387-420 vs CLI:484-522 两套拼装 | v2.68 起 IDE 走 buildF5ConnectCommands、CLI 走 buildGdbArguments，均为 infra 纯函数 | 两套结构仍分开（F5ConnectOptions vs GdbSessionOptions） |
+| 同一设置两条路径行为不同 | 复位类型/擦除/verify 方言函数 debugResetTypeCommands / debugGdbEraseChipCommands / debugResetRunCommands 两端已共享 | **monitor reset（复位停住）位置分叉至今**：CLI 在 load 前（reset halt→erase→load→break main/continue），F5 在 load 后（erase→load→monitor reset→QtC 断点接管） |
+| 修 bug 要改两处 | 方言函数收敛后，复位/擦除/判据改动只进 infra 一处 | 宿主特有段天然不可共享：CLI 前置 confirm/pagination/target remote + 后置 break main/bt；F5 后置软启动 SP/PC + DWT + 断点看门脚本 |
+| 成功/失败判据两套 | evaluateFlashRun 纯函数即共享判据（CLI 用；F5 由 QtC debugger 引擎接管，无此需求） | 无 |
+
+**结论**：完整 DebugScript 值对象（§7 的 {commands, successMarkers, failMarkers, terminateOn} + IDebugBackend）收益已缩水——共享判据与方言函数已落地，"值对象"实际剩下的是**共享命令序列统一**一件事，附带 R2-4（mcuDebugRecipe ~320 行）拆减。
+
+**阶段设计**：
+
+| 阶段 | 内容 | 验收 |
+|---|---|---|
+| B1-1 | infra 新增共享段纯函数（load 前段：remotetimeout/mem/resetType/erase chip + load/verify 段），F5ConnectOptions 与 GdbSessionOptions 消费同一份 | 三后端快照测试：F5 与 CLI 的共享段逐字节等价；默认参数下两端现有输出**零变化**（先不统一 monitor reset 位置） |
+| B1-2 | monitor reset 位置统一（方案定稿：选 F5 的 load 后——真机验证过的时序；CLI 相应重排） | CLI 真机复验（--run / 停 main 两场景）押箱 3 批次；dry-run 断言新序 |
+| B1-3 | R2-4：mcuDebugRecipe 拆减（消费 B1-1 事实后超函数行数自然下降，从函数基线出表） | noGiantFunctions 基线删条目（只许减） |
+
+风险与顺序：B1-1 零行为变化（纯收敛）可先做；B1-2 改变 CLI 行为顺序，必须真机复验后才闭环；F5 侧 QtC"先插断点后跑命令、load 后重插断点"的交互依赖已真机验证过，B1-2 不动 F5 时序。
+
+**箱 1 总结**：四项中 A18/A5/attach CLI 三项经复核确认已闭环（v2.124/v2.120-122）或本轮实施闭环（v2.146/v2.147）；仅 B1 为真实待实施项，分三阶段，B1-1 可零风险先行。
