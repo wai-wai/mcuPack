@@ -34,18 +34,10 @@ PathIssue checkOutputPath(const QString &out)
 {
     PathIssue issue;
 
-    for (const QChar c : out) {
-        if (c.unicode() > 127) {
-            issue.blocking = true;
-            issue.text = Tr::tr("路径含非 ASCII 字符：中文路径下 ninja/gcc 偶发失败。"
-                                "请换纯英文目录，例如 C:\\mcupack-projects。");
-            return issue;
-        }
-    }
-
-    // Windows 会静默剥掉结尾的空格和点，ninja 拿到的路径就和用户以为的不一样了
-    const QStringList segments = out.split(QLatin1Char('/'), Qt::SkipEmptyParts);
-    for (const QString &seg : segments) {
+    // 阻断类问题全部先判完再落非阻断提示——否则提前 return 的提示会吞掉
+    // 后面的 blocking（旧顺序 >150 提示在空格阻断之前，150~200 字符且含空格
+    // 的路径只会看到"偏长"提示、空格阻断被吞）。
+    for (const QString &seg : out.split(QLatin1Char('/'), Qt::SkipEmptyParts)) {
         if (seg.endsWith(QLatin1Char(' ')) || seg.endsWith(QLatin1Char('.'))) {
             issue.blocking = true;
             issue.text = Tr::tr("目录名「%1」以空格或点结尾：Windows 会把它剥掉，"
@@ -62,11 +54,6 @@ PathIssue checkOutputPath(const QString &out)
         return issue;
     }
 
-    if (out.size() > 150) {
-        issue.text = Tr::tr("路径偏长（%1 个字符），建议换短一些的目录。").arg(out.size());
-        return issue;
-    }
-
     if (out.contains(QLatin1Char(' '))) {
         // 用户定盘（2026-11-21）：禁止空格路径。烧录链路已做转义（v2.101 A6），
         // 但 ninja/CMake/外部工具链对空格路径仍有零星兼容面，不赌。
@@ -74,6 +61,22 @@ PathIssue checkOutputPath(const QString &out)
         issue.text = Tr::tr("路径含空格：工具链对空格路径支持不完整，请换不含空格的"
                             "目录，例如 C:\\mcupack-projects。");
         return issue;
+    }
+
+    if (out.size() > 150) {
+        issue.text = Tr::tr("路径偏长（%1 个字符），建议换短一些的目录。").arg(out.size());
+        return issue;
+    }
+
+    // v2.156（B11 关满，真机批次三 v2.155 实证）：非 ASCII 降级为非阻断提示——
+    // "中文 工程/中文F103" 生成 → gcc/ninja 构建 → pyocd/gdb 烧录停 main 全链路
+    // 真机通过，原"偶发失败"阻断失去依据。空格阻断是用户定盘，维持不动。
+    for (const QChar c : out) {
+        if (c.unicode() > 127) {
+            issue.text = Tr::tr("路径含非 ASCII 字符：中文路径已真机验证全链路可用，"
+                                "不拦；若个别工具链偶发编码问题，可换纯英文目录。");
+            return issue;
+        }
     }
 
     return issue;

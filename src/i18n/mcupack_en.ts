@@ -3,7 +3,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="382" />
+            <location filename="../ide/mcurunconfigurationfactory.cpp" line="383" />
             <source>调试：找不到 MCU Pack 运行配置</source>
             <translation>Debug: no MCU Pack run configuration found</translation>
         </message>
@@ -11,7 +11,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="387" />
+            <location filename="../ide/mcurunconfigurationfactory.cpp" line="388" />
             <source>调试：读不到 mcupack/mcu_project.json：%1</source>
             <translation>Debug: cannot read mcupack/mcu_project.json: %1</translation>
         </message>
@@ -19,7 +19,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="399" />
+            <location filename="../ide/mcurunconfigurationfactory.cpp" line="400" />
             <source>调试：工程里「下载后」选的是「复位运行（纯烧录）」，与 F5 调试会话冲突。请在 Run 页改回「停在 main 断点（调试）」或「仅连接」；纯烧录请用工具菜单或 mcupack_debug --run 命令行。</source>
             <translation>Debug: "Reset and Run (flash only)" is selected under "After Download", which conflicts with the F5 debug session. Set it back to "Break at main (debug)" or "Attach only" on the Run page; for flash-only use the tools menu or the mcupack_debug --run command line.</translation>
         </message>
@@ -27,15 +27,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="423" />
-            <source>调试：找不到 arm-none-eabi-gdb（工具链目录 %1）</source>
-            <translation>Debug: arm-none-eabi-gdb not found (toolchain dir %1)</translation>
-        </message>
-    </context>
-    <context>
-        <name>QtC::McuPack</name>
-        <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="471" />
+            <location filename="../ide/mcurunconfigurationfactory.cpp" line="422" />
             <source>MCU Debug (%1)</source>
             <translation>MCU Debug (%1)</translation>
         </message>
@@ -43,55 +35,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="524" />
-            <source>未找到 pyOCD 探针序列号，全芯片擦除回退为区域擦除</source>
-            <translation>No pyOCD probe serial found; chip erase falls back to sector erase</translation>
-        </message>
-    </context>
-    <context>
-        <name>QtC::McuPack</name>
-        <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="561" />
-            <source>调试目标 buildKey=%1，镜像=%2，软启动=%3</source>
-            <translation>Debug target buildKey=%1, image=%2, soft start=%3</translation>
-        </message>
-    </context>
-    <context>
-        <name>QtC::McuPack</name>
-        <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="563" />
-            <source>跳过（仅连接）</source>
-            <translation>Skipped (attach only)</translation>
-        </message>
-    </context>
-    <context>
-        <name>QtC::McuPack</name>
-        <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="564" />
-            <source>不注入（复位直达）</source>
-            <translation>No injection (reset straight to target)</translation>
-        </message>
-    </context>
-    <context>
-        <name>QtC::McuPack</name>
-        <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="565" />
-            <source>注入 SP/PC</source>
-            <translation>Inject SP/PC</translation>
-        </message>
-    </context>
-    <context>
-        <name>QtC::McuPack</name>
-        <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="593" />
-            <source>断点即时生效脚本（pyOCD 运行中下断点）落盘或存在性校验失败，运行中新增断点要等下次暂停才会武装</source>
-            <translation>Failed to write or verify the instant-breakpoint script (pyOCD set-while-running); breakpoints added while running only arm at the next pause</translation>
-        </message>
-    </context>
-    <context>
-        <name>QtC::McuPack</name>
-        <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="600" />
+            <location filename="../ide/mcurunconfigurationfactory.cpp" line="440" />
             <source>仅连接模式：不下载、不复位；gdb 连到目标当前状态，可直接看寄存器/手动暂停下断点</source>
             <translation>Attach-only mode: no download, no reset; gdb connects to the target current state. Inspect registers or pause manually to set breakpoints.</translation>
         </message>
@@ -99,7 +43,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="604" />
+            <location filename="../ide/mcurunconfigurationfactory.cpp" line="444" />
             <source>运行时间测量已开启：观察窗口加 *(unsigned int*)0xE0001004，两次停点差值 ÷ SystemCoreClock = 秒</source>
             <translation>Cycle measurement enabled: add *(unsigned int*)0xE0001004 to Watchers; (delta between stops) / SystemCoreClock = seconds</translation>
         </message>
@@ -107,7 +51,71 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="630" />
+            <location filename="../ide/mcurundebugrecipe.cpp" line="61" />
+            <source>调试：找不到 arm-none-eabi-gdb（工具链目录 %1）</source>
+            <translation>Debug: arm-none-eabi-gdb not found (toolchain dir %1)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../ide/mcurundebugrecipe.cpp" line="143" />
+            <source>未找到 pyOCD 探针序列号，全芯片擦除回退为区域擦除</source>
+            <translation>No pyOCD probe serial found; chip erase falls back to sector erase</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../ide/mcurundebugrecipe.cpp" line="195" />
+            <source>调试目标 buildKey=%1，镜像=%2，软启动=%3</source>
+            <translation>Debug target buildKey=%1, image=%2, soft start=%3</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../ide/mcurundebugrecipe.cpp" line="197" />
+            <source>跳过（仅连接）</source>
+            <translation>Skipped (attach only)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../ide/mcurundebugrecipe.cpp" line="198" />
+            <source>不注入（复位直达）</source>
+            <translation>No injection (reset straight to target)</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../ide/mcurundebugrecipe.cpp" line="199" />
+            <source>注入 SP/PC</source>
+            <translation>Inject SP/PC</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../ide/mcurundebugrecipe.cpp" line="227" />
+            <source>断点即时生效脚本（pyOCD 运行中下断点）落盘或存在性校验失败，运行中新增断点要等下次暂停才会武装</source>
+            <translation>Failed to write or verify the instant-breakpoint script (pyOCD set-while-running); breakpoints added while running only arm at the next pause</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../ide/mcurundebugrecipe.cpp" line="251" />
+            <source>外设寄存器视图不可用（不影响调试）：拿不到工程目录</source>
+            <translation>Peripheral registers view unavailable (debugging unaffected): cannot get the project directory</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../ide/mcurundebugrecipe.cpp" line="262" />
             <source>外设寄存器视图：SVD 已就绪（%1）。工具条「外设」开关可显隐浮动外设面板；内置 Peripheral Registers 面板仍可右键 → View Groups 选择外设</source>
             <translation>Peripheral registers view: SVD ready (%1). Toggle "Peripherals" on the toolbar to show/hide the floating panel; the built-in Peripheral Registers dock still supports right-click → View Groups</translation>
         </message>
@@ -115,7 +123,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="636" />
+            <location filename="../ide/mcurundebugrecipe.cpp" line="268" />
             <source>浮动外设面板解析 SVD 失败，内置 Peripheral Registers 不受影响</source>
             <translation>Failed to parse SVD for the floating peripherals panel; built-in Peripheral Registers unaffected</translation>
         </message>
@@ -123,7 +131,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="640" />
+            <location filename="../ide/mcurundebugrecipe.cpp" line="272" />
             <source>外设寄存器视图不可用（不影响调试）：%1</source>
             <translation>Peripheral registers view unavailable (debugging unaffected): %1</translation>
         </message>
@@ -131,7 +139,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="675" />
+            <location filename="../ide/mcurundebugrecipe.cpp" line="311" />
             <source>调试服务器 %1 秒内未报告就绪，仍继续启动调试器。</source>
             <translation>Debug server did not report ready within %1 s; starting the debugger anyway.</translation>
         </message>
@@ -139,7 +147,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="697" />
+            <location filename="../ide/mcurundebugrecipe.cpp" line="328" />
             <source>全芯片擦除（pyocd erase --chip）进行中…</source>
             <translation>Chip erase (pyocd erase --chip) in progress…</translation>
         </message>
@@ -805,7 +813,6 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ui/wizard/project_page.cpp" line="40" />
             <source>路径含非 ASCII 字符：中文路径下 ninja/gcc 偶发失败。请换纯英文目录，例如 C:\mcupack-projects。</source>
             <translation>Path contains non-ASCII characters: ninja/gcc fail intermittently under non-ASCII paths. Use an ASCII-only directory, e.g. C:\mcupack-projects.</translation>
         </message>
@@ -813,7 +820,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ui/wizard/project_page.cpp" line="51" />
+            <location filename="../ui/wizard/project_page.cpp" line="43" />
             <source>目录名「%1」以空格或点结尾：Windows 会把它剥掉，构建时路径就对不上了。</source>
             <translation>Directory name "%1" ends with a space or dot: Windows strips it and the build path no longer matches.</translation>
         </message>
@@ -821,7 +828,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ui/wizard/project_page.cpp" line="59" />
+            <location filename="../ui/wizard/project_page.cpp" line="51" />
             <source>路径 %1 个字符，太长：构建产物会再加深几层，会撞 Windows 260 字符上限。请换更短的目录。</source>
             <translation>Path is %1 characters, too long: build artifacts add more depth and will hit the Windows 260-character limit. Use a shorter directory.</translation>
         </message>
@@ -829,7 +836,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ui/wizard/project_page.cpp" line="66" />
+            <location filename="../ui/wizard/project_page.cpp" line="67" />
             <source>路径偏长（%1 个字符），建议换短一些的目录。</source>
             <translation>Path is long (%1 characters); a shorter directory is recommended.</translation>
         </message>
@@ -1057,7 +1064,7 @@
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="208" />
+            <location filename="../ide/mcurunconfigurationfactory.cpp" line="209" />
             <source>[rc] 清掉 %1 条不可用运行配置（主应用=%2）</source>
             <translation>[rc] removed %1 unusable run configurations (main app=%2)</translation>
         </message>
@@ -1358,7 +1365,7 @@ Review before sending (sensitive settings are redacted).</translation>
         <message>
             <location filename="../ide/debug_views.cpp" line="458" />
             <source>外设</source>
-            <translation>Peripherals</translation>
+            <translation>Peripheral</translation>
         </message>
     </context>
     <context>
@@ -1436,7 +1443,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="157" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="182" />
             <source>gdb 输出含失败标记「%1」</source>
             <translation>gdb output contains failure marker "%1"</translation>
         </message>
@@ -1451,7 +1458,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="175" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="212" />
             <source>没看到 Loading section / Transfer rate，elf 可能没下载</source>
             <translation>No "Loading section / Transfer rate" seen — the ELF was probably not downloaded</translation>
         </message>
@@ -1459,7 +1466,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="453" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="517" />
             <source>%1认不出的探针类型（%2），无法选 OpenOCD interface 配置</source>
             <translation>%1Unrecognized probe type (%2); cannot pick an OpenOCD interface config</translation>
         </message>
@@ -1467,7 +1474,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="457" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="521" />
             <source>%1认不出的器件家族（%2），没有对应的 OpenOCD target 配置</source>
             <translation>%1Unrecognized device family (%2); no matching OpenOCD target config</translation>
         </message>
@@ -1475,7 +1482,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="543" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="611" />
             <source>%1没找到调试服务器可执行文件（%2）</source>
             <translation>%1Debug server executable not found (%2)</translation>
         </message>
@@ -1483,7 +1490,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="550" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="618" />
             <source>器件名为空，无法推导调试目标（mcu_project.json 的 device.name）</source>
             <translation>Device name is empty; cannot derive the debug target (device.name in mcu_project.json)</translation>
         </message>
@@ -1491,7 +1498,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="579" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="647" />
             <source>看门狗冻结：pyOCD 侧要靠 target 的 SVD/device 描述，本版未接线</source>
             <translation>Watchdog freeze: on the pyOCD side this needs the target SVD/device description; not wired up in this version</translation>
         </message>
@@ -1499,7 +1506,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="592" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="660" />
             <source>J-Link 不认 .pack：flash 算法走 SEGGER 自家库</source>
             <translation>J-Link does not read .pack files: flash algorithms come from the SEGGER library</translation>
         </message>
@@ -1507,7 +1514,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="594" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="662" />
             <source>J-Link GDB Server 没有 --connect 等价参数，连接模式 %1 仅对 pyOCD 生效</source>
             <translation>J-Link GDB Server has no --connect equivalent; connect mode %1 only applies to pyOCD</translation>
         </message>
@@ -1515,7 +1522,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="603" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="671" />
             <source>OpenOCD 认不出探针类型 "%1"（可用：cmsis-dap / stlink / jlink）</source>
             <translation>OpenOCD does not recognize probe type "%1" (available: cmsis-dap / stlink / jlink)</translation>
         </message>
@@ -1523,7 +1530,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="609" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="677" />
             <source>%1OpenOCD 暂不支持器件 "%2"（家族→target cfg 映射没有这条）</source>
             <translation>%1OpenOCD does not support device "%2" yet (no family→target cfg mapping for it)</translation>
         </message>
@@ -1531,7 +1538,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="638" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="706" />
             <source>OpenOCD 不吃 .pack：target cfg 按器件家族映射（%1）</source>
             <translation>OpenOCD does not consume .pack files: target cfg mapped from the device family (%1)</translation>
         </message>
@@ -1539,7 +1546,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="641" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="709" />
             <source>OpenOCD 没有 pyOCD --connect 等价参数，连接模式 %1 仅对 pyOCD 生效</source>
             <translation>OpenOCD has no pyOCD --connect equivalent; connect mode %1 only applies to pyOCD</translation>
         </message>
@@ -1547,7 +1554,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="860" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="969" />
             <source>调试服务器参数不完整</source>
             <translation>Debug server parameters incomplete</translation>
         </message>
@@ -1555,7 +1562,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="878" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="992" />
             <source>%1端口 %2 被占用，自定义命令行里无法替换端口；请换一个 --port 再试</source>
             <translation>%1Port %2 is occupied and cannot be replaced inside a custom command line; pick another --port and retry</translation>
         </message>
@@ -1563,7 +1570,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="896" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="1010" />
             <source>GDB 端口 %1 被占用，顺延到 %2</source>
             <translation>GDB port %1 occupied, falling back to %2</translation>
         </message>
@@ -1571,7 +1578,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="919" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="1033" />
             <source>%1调试服务器启动失败：%2</source>
             <translation>%1Failed to start the debug server: %2</translation>
         </message>
@@ -1579,7 +1586,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="929" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="1043" />
             <source>%1调试服务器异常退出</source>
             <translation>%1Debug server exited abnormally</translation>
         </message>
@@ -1587,7 +1594,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="931" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="1045" />
             <source>%1调试服务器退出（code %2）</source>
             <translation>%1Debug server exited (code %2)</translation>
         </message>
@@ -1595,7 +1602,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="943" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="1057" />
             <source>%1调试服务器没能启动</source>
             <translation>%1Debug server did not start</translation>
         </message>
@@ -1603,7 +1610,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="954" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="1068" />
             <source>%1调试服务器 %2 ms 内没有报 listening 端口</source>
             <translation>%1Debug server reported no listening port within %2 ms</translation>
         </message>
@@ -1979,7 +1986,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/net/aria2_downloader.cpp" line="244" />
+            <location filename="../infra/net/aria2_downloader.cpp" line="246" />
             <source>aria2c 进程启动失败</source>
             <translation>Failed to start the aria2c process</translation>
         </message>
@@ -1987,7 +1994,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/net/aria2_downloader.cpp" line="246" />
+            <location filename="../infra/net/aria2_downloader.cpp" line="248" />
             <source>aria2c 进程退出</source>
             <translation>The aria2c process exited</translation>
         </message>
@@ -1995,7 +2002,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/net/aria2_downloader.cpp" line="250" />
+            <location filename="../infra/net/aria2_downloader.cpp" line="252" />
             <source>aria2c 进程提前退出</source>
             <translation>The aria2c process exited prematurely</translation>
         </message>
@@ -2003,7 +2010,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/net/aria2_downloader.cpp" line="302" />
+            <location filename="../infra/net/aria2_downloader.cpp" line="305" />
             <source>aria2 RPC 无响应</source>
             <translation>aria2 RPC not responding</translation>
         </message>
@@ -2011,7 +2018,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/net/aria2_downloader.cpp" line="306" />
+            <location filename="../infra/net/aria2_downloader.cpp" line="309" />
             <source>aria2 RPC 轮询失败</source>
             <translation>aria2 RPC polling failed</translation>
         </message>
@@ -2019,7 +2026,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/net/aria2_downloader.cpp" line="316" />
+            <location filename="../infra/net/aria2_downloader.cpp" line="319" />
             <source>aria2 RPC 错误</source>
             <translation>aria2 RPC error</translation>
         </message>
@@ -2027,7 +2034,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/net/aria2_downloader.cpp" line="318" />
+            <location filename="../infra/net/aria2_downloader.cpp" line="321" />
             <source>aria2 RPC 拒绝请求</source>
             <translation>aria2 RPC rejected the request</translation>
         </message>
@@ -2035,7 +2042,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/net/aria2_downloader.cpp" line="326" />
+            <location filename="../infra/net/aria2_downloader.cpp" line="329" />
             <source>aria2 未返回 gid</source>
             <translation>aria2 returned no gid</translation>
         </message>
@@ -2043,7 +2050,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/net/aria2_downloader.cpp" line="350" />
+            <location filename="../infra/net/aria2_downloader.cpp" line="353" />
             <source>下载超过大小上限（%1 MB）</source>
             <translation>Download exceeds the size limit (%1 MB)</translation>
         </message>
@@ -2051,7 +2058,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/net/aria2_downloader.cpp" line="365" />
+            <location filename="../infra/net/aria2_downloader.cpp" line="368" />
             <source>下载失败</source>
             <translation>Download failed</translation>
         </message>
@@ -2059,7 +2066,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/net/aria2_downloader.cpp" line="413" />
+            <location filename="../infra/net/aria2_downloader.cpp" line="416" />
             <source>找不到 aria2c.exe（设置 → 环境与路径 可指定，或放 tools/sdk/aria2/）</source>
             <translation>aria2c.exe not found (set it under Settings → Environment &amp; Paths, or place it in tools/sdk/aria2/)</translation>
         </message>
@@ -2067,7 +2074,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/net/aria2_downloader.cpp" line="457" />
+            <location filename="../infra/net/aria2_downloader.cpp" line="460" />
             <source>下载失败（aria2c 退出码 %1）</source>
             <translation>Download failed (aria2c exit code %1)</translation>
         </message>
@@ -2444,7 +2451,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="375" />
+            <location filename="../infra/probe/probe_detector.cpp" line="382" />
             <source>%1: 失败 —— %2</source>
             <translation>%1: failed — %2</translation>
         </message>
@@ -2452,7 +2459,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="377" />
+            <location filename="../infra/probe/probe_detector.cpp" line="384" />
             <source>%1: 没有可用探针%2</source>
             <translation>%1: no probes available%2</translation>
         </message>
@@ -2460,7 +2467,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="378" />
+            <location filename="../infra/probe/probe_detector.cpp" line="385" />
             <source>（工具明确报告 0 个）</source>
             <translation> (the tool explicitly reported 0)</translation>
         </message>
@@ -2468,7 +2475,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="380" />
+            <location filename="../infra/probe/probe_detector.cpp" line="387" />
             <source>%1: %2 个探针</source>
             <translation>%1: %2 probes</translation>
         </message>
@@ -2476,7 +2483,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="624" />
+            <location filename="../infra/probe/probe_detector.cpp" line="631" />
             <source>无法创建 J-Link 命令脚本（临时目录不可写）</source>
             <translation>Cannot create the J-Link command script (temp directory not writable)</translation>
         </message>
@@ -2484,7 +2491,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="635" />
+            <location filename="../infra/probe/probe_detector.cpp" line="642" />
             <source>未配置可执行文件</source>
             <translation>No executable configured</translation>
         </message>
@@ -2492,7 +2499,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="647" />
+            <location filename="../infra/probe/probe_detector.cpp" line="654" />
             <source>未找到 %1</source>
             <translation>%1 not found</translation>
         </message>
@@ -2500,7 +2507,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="659" />
+            <location filename="../infra/probe/probe_detector.cpp" line="666" />
             <source>%1 没能跑起来（未安装 / 不在 PATH / 超时）</source>
             <translation>%1 could not run (not installed / not on PATH / timed out)</translation>
         </message>
@@ -2508,7 +2515,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="687" />
+            <location filename="../infra/probe/probe_detector.cpp" line="694" />
             <source>合计: %1 个探针</source>
             <translation>Total: %1 probes</translation>
         </message>
@@ -2524,7 +2531,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_selector.cpp" line="99" />
+            <location filename="../infra/probe/probe_selector.cpp" line="102" />
             <source>探针扫描失败：%1</source>
             <translation>Probe scan failed: %1</translation>
         </message>
@@ -2532,7 +2539,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_selector.cpp" line="101" />
+            <location filename="../infra/probe/probe_selector.cpp" line="104" />
             <source>本机没有插探针（工具都正常回答了“没有”）</source>
             <translation>No probes plugged in (the tools all answered "none")</translation>
         </message>
@@ -2540,7 +2547,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_selector.cpp" line="103" />
+            <location filename="../infra/probe/probe_selector.cpp" line="106" />
             <source>%1；另有 %2 个后端扫描失败</source>
             <translation>%1; %2 more backend scan(s) failed</translation>
         </message>
@@ -2548,7 +2555,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_selector.cpp" line="104" />
+            <location filename="../infra/probe/probe_selector.cpp" line="107" />
             <source>本机没有插探针</source>
             <translation>No probes plugged in</translation>
         </message>
@@ -2556,7 +2563,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_selector.cpp" line="106" />
+            <location filename="../infra/probe/probe_selector.cpp" line="109" />
             <source>列出了探针但没有一个带序列号，无法按 D30 选择</source>
             <translation>Probes listed but none carries a serial number; cannot select per D30</translation>
         </message>
@@ -2564,7 +2571,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_selector.cpp" line="119" />
+            <location filename="../infra/probe/probe_selector.cpp" line="124" />
             <source>按上次使用的序列号选中</source>
             <translation>Selected by the last-used serial number</translation>
         </message>
@@ -2572,7 +2579,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_selector.cpp" line="124" />
+            <location filename="../infra/probe/probe_selector.cpp" line="129" />
             <source>上次用的序列号 %1 这次不在位</source>
             <translation>Last-used serial number %1 is not present this time</translation>
         </message>
@@ -2580,7 +2587,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_selector.cpp" line="135" />
+            <location filename="../infra/probe/probe_selector.cpp" line="140" />
             <source>按优先级选中（%1 优先）</source>
             <translation>Selected by priority (%1 first)</translation>
         </message>
@@ -2588,7 +2595,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_selector.cpp" line="137" />
+            <location filename="../infra/probe/probe_selector.cpp" line="142" />
             <source>；上次用的序列号不在位</source>
             <translation>; last-used serial number not present</translation>
         </message>
@@ -2596,7 +2603,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_selector.cpp" line="146" />
+            <location filename="../infra/probe/probe_selector.cpp" line="151" />
             <source>没有匹配的探针类型，取第一个列出的</source>
             <translation>No probe of the matching type; taking the first listed one</translation>
         </message>
@@ -2702,7 +2709,7 @@ Review before sending (sensitive settings are redacted).</translation>
         <message>
             <location filename="../infra/toolchain_probe.cpp" line="53" />
             <source>(未取到)</source>
-            <translation>(not detected)</translation>
+            <translation>(not captured)</translation>
         </message>
     </context>
     <context>
@@ -2748,7 +2755,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/toolchain_probe.cpp" line="184" />
+            <location filename="../infra/toolchain_probe.cpp" line="191" />
             <source>无 nano.specs：退回全量 newlib，Flash 占用变大（可编译，需提示）</source>
             <translation>No nano.specs: falls back to full newlib; Flash footprint grows (compiles, worth a hint)</translation>
         </message>
@@ -2756,7 +2763,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/toolchain_probe.cpp" line="186" />
+            <location filename="../infra/toolchain_probe.cpp" line="193" />
             <source>无 nosys.specs：改用模板自带的 syscalls.c 顶上（附录 I.7）</source>
             <translation>No nosys.specs: the template's own syscalls.c takes over (Appendix I.7)</translation>
         </message>
@@ -2764,7 +2771,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/toolchain_probe.cpp" line="189" />
+            <location filename="../infra/toolchain_probe.cpp" line="196" />
             <source>nano.specs 在，但 libm_nano.a 缺失：浮点运算会拉入全量 libm</source>
             <translation>nano.specs present but libm_nano.a missing: float math pulls in the full libm</translation>
         </message>
@@ -2772,7 +2779,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/toolchain_probe.cpp" line="193" />
+            <location filename="../infra/toolchain_probe.cpp" line="200" />
             <source>nano.specs 与 nosys.specs 都没有：编译能过但链接会缺 _write 等符号</source>
             <translation>Neither nano.specs nor nosys.specs: it compiles but the link misses _write and friends</translation>
         </message>
@@ -2780,7 +2787,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="1028" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="1204" />
             <source>[log] 调试服务器输出不是 UTF-8，本会话按本地代码页解码</source>
             <translation>[log] Debug server output is not UTF-8; decoding with the local code page for this session</translation>
         </message>
@@ -2804,7 +2811,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/toolchain_probe.cpp" line="168" />
+            <location filename="../infra/toolchain_probe.cpp" line="175" />
             <source>无 gdb：只能编译+烧录，不能调试</source>
             <translation>no gdb: build+flash only, no debugging</translation>
         </message>
@@ -2812,7 +2819,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/toolchain_probe.cpp" line="169" />
+            <location filename="../infra/toolchain_probe.cpp" line="176" />
             <source>无 size：产物体积只能靠 objdump 粗估</source>
             <translation>no size: image size can only be estimated via objdump</translation>
         </message>
@@ -2820,7 +2827,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/toolchain_probe.cpp" line="170" />
+            <location filename="../infra/toolchain_probe.cpp" line="177" />
             <source>无 objcopy：生成不了 .hex/.bin</source>
             <translation>no objcopy: cannot generate .hex/.bin</translation>
         </message>
@@ -2868,7 +2875,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="382" />
+            <location filename="../infra/probe/probe_detector.cpp" line="389" />
             <source>（%1）</source>
             <translation> (%1)</translation>
         </message>
@@ -3315,7 +3322,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/mcu_project_file.cpp" line="305" />
+            <location filename="../app/mcu_project_file.cpp" line="318" />
             <source>写不开 %1</source>
             <translation>Cannot open %1 for writing</translation>
         </message>
@@ -3323,7 +3330,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/mcu_project_file.cpp" line="312" />
+            <location filename="../app/mcu_project_file.cpp" line="325" />
             <source>提交 %1 失败</source>
             <translation>Failed to commit %1</translation>
         </message>
@@ -4309,7 +4316,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/use_cases/adjust_partitions.cpp" line="446" />
+            <location filename="../app/use_cases/adjust_partitions.cpp" line="452" />
             <source>CMakeLists.txt 为空（损坏？），拒绝自动调整分区</source>
             <translation>CMakeLists.txt is empty (corrupted?); refusing to auto-adjust partitions</translation>
         </message>
@@ -4317,7 +4324,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/use_cases/adjust_partitions.cpp" line="447" />
+            <location filename="../app/use_cases/adjust_partitions.cpp" line="453" />
             <source>读 CMakeLists.txt 失败：%1</source>
             <translation>Failed to read CMakeLists.txt: %1</translation>
         </message>
@@ -4325,7 +4332,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/use_cases/adjust_partitions.cpp" line="473" />
+            <location filename="../app/use_cases/adjust_partitions.cpp" line="479" />
             <source>多 target 工程必须至少一个 BOOT 与一个 App 分区（工程现状与布局不符）</source>
             <translation>A multi-target project needs at least one BOOT and one App partition (project state disagrees with the layout)</translation>
         </message>
@@ -4333,7 +4340,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/use_cases/adjust_partitions.cpp" line="523" />
+            <location filename="../app/use_cases/adjust_partitions.cpp" line="536" />
             <source>mcupack/mcu_project.json 为空</source>
             <translation>mcupack/mcu_project.json is empty</translation>
         </message>
@@ -4341,7 +4348,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/use_cases/adjust_partitions.cpp" line="528" />
+            <location filename="../app/use_cases/adjust_partitions.cpp" line="541" />
             <source>mcupack/mcu_project.json 不是合法 JSON：%1</source>
             <translation>mcupack/mcu_project.json is not valid JSON: %1</translation>
         </message>
@@ -4349,7 +4356,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/use_cases/adjust_partitions.cpp" line="550" />
+            <location filename="../app/use_cases/adjust_partitions.cpp" line="571" />
             <source>mcu_project.json 的 link.script 为空，无法重挂链接脚本</source>
             <translation>mcu_project.json's link.script is empty; cannot reattach the linker script</translation>
         </message>
@@ -4357,7 +4364,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/use_cases/adjust_partitions.cpp" line="566" />
+            <location filename="../app/use_cases/adjust_partitions.cpp" line="587" />
             <source>CMakeLists.txt 里找不到 add_executable(${PROJECT_NAME} 块，无法补运行期表源；请重新生成工程</source>
             <translation>No add_executable(${PROJECT_NAME} block in CMakeLists.txt; cannot add the runtime table source; regenerate the project</translation>
         </message>
@@ -4365,7 +4372,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/use_cases/adjust_partitions.cpp" line="576" />
+            <location filename="../app/use_cases/adjust_partitions.cpp" line="597" />
             <source>CMakeLists.txt 里定位不到运行期表源行，无法摘除；请重新生成工程</source>
             <translation>Cannot locate the runtime table source line in CMakeLists.txt; cannot remove it; regenerate the project</translation>
         </message>
@@ -4693,7 +4700,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/use_cases/ota_slots.cpp" line="36" />
+            <location filename="../app/use_cases/ota_slots.cpp" line="47" />
             <source>src/partitions.c 里没有认出分区表——该文件应由 McuPack 生成，请确认选的是工程源码目录</source>
             <translation>No partition table recognized in src/partitions.c — this file is generated by McuPack; make sure the project source directory is selected</translation>
         </message>
@@ -4701,7 +4708,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/use_cases/ota_slots.cpp" line="62" />
+            <location filename="../app/use_cases/ota_slots.cpp" line="73" />
             <source>该工程没有参数分区（PARAM），无处保存运行期表——请在向导分区页加一个 PARAM 分区后重新生成</source>
             <translation>This project has no param partition (PARAM) to store the runtime table — add a PARAM partition on the wizard's partition page and regenerate</translation>
         </message>
@@ -4709,15 +4716,15 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/use_cases/ota_slots.cpp" line="65" />
+            <location filename="../app/use_cases/ota_slots.cpp" line="76" />
             <source>该工程未启用双分区，无备用槽可更新（分区表里 App 分区不足两个）</source>
-            <translation>This project has no dual-partition layout enabled; no spare slot to update (fewer than two App partitions)</translation>
+            <translation>This project does not have dual App partitions; no backup slot to update (fewer than two App partitions)</translation>
         </message>
     </context>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/use_cases/ota_slots.cpp" line="111" />
+            <location filename="../app/use_cases/ota_slots.cpp" line="133" />
             <source>分区表里只认出一个 App 分区，无法确定备用槽</source>
             <translation>Only one App partition recognized; the spare slot cannot be determined</translation>
         </message>
@@ -4965,7 +4972,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/use_cases/ota_slots.cpp" line="71" />
+            <location filename="../app/use_cases/ota_slots.cpp" line="82" />
             <source>分区表里出现没有名字的 App 分区——src/partitions.c 应由 McuPack 生成后使用</source>
             <translation>An App partition in the table has no name — src/partitions.c should be generated by McuPack before use</translation>
         </message>
@@ -4997,7 +5004,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="443" />
+            <location filename="../infra/probe/probe_detector.cpp" line="450" />
             <source>未配置探针 uid，自动选定唯一在线探针 %1（%2）</source>
             <translation>No probe uid configured; auto-selected the only online probe %1 (%2)</translation>
         </message>
@@ -5005,7 +5012,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="447" />
+            <location filename="../infra/probe/probe_detector.cpp" line="454" />
             <source>在线探针有 %1 个而未配置 uid，无法自动选定，请在设置里选一个：
 %2</source>
             <translation>%1 probes are online but no uid is configured; cannot auto-select. Pick one in Settings:
@@ -5015,7 +5022,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="475" />
+            <location filename="../infra/probe/probe_detector.cpp" line="482" />
             <source>配置的探针 uid %1 不在线，也没有其他 pyOCD 探针在线。确认探针已接 USB 后重试</source>
             <translation>Configured probe uid %1 is offline and no other pyOCD probe is online. Reconnect the probe USB and retry</translation>
         </message>
@@ -5023,7 +5030,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="481" />
+            <location filename="../infra/probe/probe_detector.cpp" line="488" />
             <source>配置的探针 uid %1 没匹配上（探针重插后序列号可能变化），已自动切到唯一在线探针 %2（%3）</source>
             <translation>Configured probe uid %1 did not match (serial may change after re-plugging); auto-switched to the only online probe %2 (%3)</translation>
         </message>
@@ -5031,7 +5038,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="495" />
+            <location filename="../infra/probe/probe_detector.cpp" line="502" />
             <source>配置的探针 uid %1 没匹配上，按公共前缀唯一匹配到 %2（%3）</source>
             <translation>Configured probe uid %1 did not match; uniquely matched %2 (%3) by common prefix</translation>
         </message>
@@ -5039,7 +5046,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="499" />
+            <location filename="../infra/probe/probe_detector.cpp" line="506" />
             <source>配置的探针 uid %1 不在线，且在线探针有 %2 个、无法唯一区分，请在设置里重新选择：
 %3</source>
             <translation>Configured probe uid %1 is offline and the %2 online probes cannot be told apart. Re-select in Settings:
@@ -5049,7 +5056,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/probe/probe_detector.cpp" line="524" />
+            <location filename="../infra/probe/probe_detector.cpp" line="531" />
             <source>pyOCD 探针枚举失败（%1），无法核对配置的 uid %2</source>
             <translation>pyOCD probe enumeration failed (%1); cannot verify configured uid %2</translation>
         </message>
@@ -5083,7 +5090,7 @@ Review before sending (sensitive settings are redacted).</translation>
         <message>
             <location filename="../ui/debugger_settings_dialog.cpp" line="52" />
             <source>连接期间保持复位（under-reset，老 ST-Link 适用）</source>
-            <translation>Hold reset while connecting (under-reset; suits older ST-Links)</translation>
+            <translation>Connect under reset (under-reset; older ST-Links)</translation>
         </message>
     </context>
     <context>
@@ -5091,7 +5098,7 @@ Review before sending (sensitive settings are redacted).</translation>
         <message>
             <location filename="../ui/debugger_settings_dialog.cpp" line="54" />
             <source>连接前先复位一次（pre-reset，固件改过调试脚时用）</source>
-            <translation>Reset once before connecting (pre-reset; suits firmware that retargets debug pins)</translation>
+            <translation>Reset once before connecting (pre-reset; for firmware that changed the debug pins)</translation>
         </message>
     </context>
     <context>
@@ -5107,7 +5114,7 @@ Review before sending (sensitive settings are redacted).</translation>
         <message>
             <location filename="../ui/debugger_settings_dialog.cpp" line="62" />
             <source>还没探测——点右边的按钮</source>
-            <translation>Not scanned yet — click the button</translation>
+            <translation>Not probed yet — click the button on the right</translation>
         </message>
     </context>
     <context>
@@ -5115,7 +5122,7 @@ Review before sending (sensitive settings are redacted).</translation>
         <message>
             <location filename="../ui/debugger_settings_dialog.cpp" line="64" />
             <source>探测探针</source>
-            <translation>Scan probes</translation>
+            <translation>Detect Probes</translation>
         </message>
     </context>
     <context>
@@ -5187,7 +5194,7 @@ Review before sending (sensitive settings are redacted).</translation>
         <message>
             <location filename="../ui/debugger_settings_dialog.cpp" line="148" />
             <source>正在探测探针（pyOCD / J-Link，几秒钟）…</source>
-            <translation>Scanning probes (pyOCD / J-Link, a few seconds)…</translation>
+            <translation>Probing probes (pyOCD / J-Link, a few seconds)…</translation>
         </message>
     </context>
     <context>
@@ -5195,7 +5202,7 @@ Review before sending (sensitive settings are redacted).</translation>
         <message>
             <location filename="../ui/debugger_settings_dialog.cpp" line="180" />
             <source>没有可选的探针</source>
-            <translation>No probes to pick</translation>
+            <translation>No probes available</translation>
         </message>
     </context>
     <context>
@@ -5273,7 +5280,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="411" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="475" />
             <source>路径为空，无法拼进 OpenOCD 命令</source>
             <translation>Path is empty; cannot build the OpenOCD command.</translation>
         </message>
@@ -5281,7 +5288,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="417" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="481" />
             <source>路径含 { } 或换行，无法安全写进 OpenOCD 命令（Tcl 花括号字面量限制）：%1</source>
             <translation>Path contains { }, or a newline, and cannot be safely written into the OpenOCD command (Tcl braced-literal limit): %1</translation>
         </message>
@@ -5289,7 +5296,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="430" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="494" />
             <source>路径为空，无法拼进 J-Link commander 脚本</source>
             <translation>Path is empty; cannot build the J-Link commander script.</translation>
         </message>
@@ -5297,7 +5304,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="435" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="499" />
             <source>路径含双引号或换行，无法安全写进 J-Link commander 脚本：%1</source>
             <translation>Path contains a double quote or newline and cannot be safely written into the J-Link commander script: %1</translation>
         </message>
@@ -5305,7 +5312,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="469" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="537" />
             <source>探针序列号无法写进 OpenOCD 命令：%1</source>
             <translation>Probe serial cannot be written into the OpenOCD command: %1</translation>
         </message>
@@ -5313,7 +5320,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../ui/wizard/project_page.cpp" line="74" />
+            <location filename="../ui/wizard/project_page.cpp" line="61" />
             <source>路径含空格：工具链对空格路径支持不完整，请换不含空格的目录，例如 C:\mcupack-projects。</source>
             <translation>Path contains spaces: toolchain support for spaces is incomplete. Use a directory without spaces, e.g. C:\mcupack-projects.</translation>
         </message>
@@ -5433,7 +5440,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../app/mcu_project_file.cpp" line="310" />
+            <location filename="../app/mcu_project_file.cpp" line="323" />
             <source>写入 %1 失败：%2</source>
             <translation>Failed to write %1: %2</translation>
         </message>
@@ -5521,7 +5528,7 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="169" />
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="206" />
             <source>没看到 gdb 连上 server 的证据（Remote debugging using / Remote target）</source>
             <translation>No evidence that gdb connected to the server ("Remote debugging using" / "Remote target")</translation>
         </message>
@@ -5597,6 +5604,54 @@ Review before sending (sensitive settings are redacted).</translation>
             <location filename="../app/use_cases/regenerate_project.cpp" line="51" />
             <source># 来源：%1  保护区：%2</source>
             <translation># Source: %1  Region: %2</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../ui/wizard/project_page.cpp" line="76" />
+            <source>路径含非 ASCII 字符：中文路径已真机验证全链路可用，不拦；若个别工具链偶发编码问题，可换纯英文目录。</source>
+            <translation>Path contains non-ASCII characters: the full chain on Chinese paths is verified on real hardware and allowed; if an individual toolchain hits encoding issues, switch to a pure-English directory.</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/adjust_partitions.cpp" line="433" />
+            <source>器件描述里没有 compileHeader，无法生成 F1 运行期 Flash 驱动</source>
+            <translation>The device description has no compileHeader; cannot generate the F1 runtime flash driver</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/ota_slots.cpp" line="39" />
+            <source>src/partitions.c 里有超出 32 位的地址或容量，拒绝解析</source>
+            <translation>src/partitions.c contains an address or capacity exceeding 32 bits; parsing rejected</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/ota_slots.cpp" line="91" />
+            <source>参数分区的基址或容量不合法，容不下双槽运行期表</source>
+            <translation>The data partition base or capacity is invalid; cannot fit the dual-slot runtime table</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../app/use_cases/ota_slots.cpp" line="94" />
+            <source>分区表里出现几何无效的 App 分区</source>
+            <translation>The partition table contains an App partition with invalid geometry</translation>
+        </message>
+    </context>
+    <context>
+        <name>QtC::McuPack</name>
+        <message>
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="1145" />
+            <source>[log] 调试服务器进程未在回收窗口内退出，已放弃等待</source>
+            <translation>[log] Debug server process did not exit within the reap window; giving up waiting</translation>
         </message>
     </context>
     <context>
@@ -6072,7 +6127,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::McuRunConfiguration</name>
         <message>
-            <location filename="../ide/mcurunconfiguration.cpp" line="109" />
+            <location filename="../ide/mcurunconfiguration.cpp" line="111" />
             <source>调试后端</source>
             <translation>Debug backend</translation>
         </message>
@@ -6080,7 +6135,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::McuRunConfiguration</name>
         <message>
-            <location filename="../ide/mcurunconfiguration.cpp" line="111" />
+            <location filename="../ide/mcurunconfiguration.cpp" line="113" />
             <source>pyOCD</source>
             <translation>pyOCD</translation>
         </message>
@@ -6088,7 +6143,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::McuRunConfiguration</name>
         <message>
-            <location filename="../ide/mcurunconfiguration.cpp" line="112" />
+            <location filename="../ide/mcurunconfiguration.cpp" line="114" />
             <source>J-Link</source>
             <translation>J-Link</translation>
         </message>
@@ -6096,7 +6151,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::McuRunConfiguration</name>
         <message>
-            <location filename="../ide/mcurunconfiguration.cpp" line="113" />
+            <location filename="../ide/mcurunconfiguration.cpp" line="115" />
             <source>OpenOCD</source>
             <translation>OpenOCD</translation>
         </message>
@@ -6104,7 +6159,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::McuRunConfiguration</name>
         <message>
-            <location filename="../ide/mcurunconfiguration.cpp" line="117" />
+            <location filename="../ide/mcurunconfiguration.cpp" line="119" />
             <source>探针序列号</source>
             <translation>Probe serial number</translation>
         </message>
@@ -6112,7 +6167,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::McuRunConfiguration</name>
         <message>
-            <location filename="../ide/mcurunconfiguration.cpp" line="119" />
+            <location filename="../ide/mcurunconfiguration.cpp" line="121" />
             <source>留空 = 烧录时自动扫描</source>
             <translation>Empty = auto-scan when flashing</translation>
         </message>
@@ -6120,7 +6175,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::McuRunConfiguration</name>
         <message>
-            <location filename="../ide/mcurunconfiguration.cpp" line="123" />
+            <location filename="../ide/mcurunconfiguration.cpp" line="125" />
             <source>连接模式</source>
             <translation>Connect mode</translation>
         </message>
@@ -6128,7 +6183,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::McuRunConfiguration</name>
         <message>
-            <location filename="../ide/mcurunconfiguration.cpp" line="125" />
+            <location filename="../ide/mcurunconfiguration.cpp" line="127" />
             <source>自动</source>
             <translation>Auto</translation>
         </message>
@@ -6136,7 +6191,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::McuRunConfiguration</name>
         <message>
-            <location filename="../ide/mcurunconfiguration.cpp" line="126" />
+            <location filename="../ide/mcurunconfiguration.cpp" line="128" />
             <source>复位下连接</source>
             <translation>Connect under reset</translation>
         </message>
@@ -6144,7 +6199,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::McuRunConfiguration</name>
         <message>
-            <location filename="../ide/mcurunconfiguration.cpp" line="127" />
+            <location filename="../ide/mcurunconfiguration.cpp" line="129" />
             <source>预复位</source>
             <translation>Pre-reset</translation>
         </message>
@@ -6152,7 +6207,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::McuRunConfiguration</name>
         <message>
-            <location filename="../ide/mcurunconfiguration.cpp" line="131" />
+            <location filename="../ide/mcurunconfiguration.cpp" line="133" />
             <source>擦除方式</source>
             <translation>Erase mode</translation>
         </message>
@@ -6160,7 +6215,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::McuRunConfiguration</name>
         <message>
-            <location filename="../ide/mcurunconfiguration.cpp" line="133" />
+            <location filename="../ide/mcurunconfiguration.cpp" line="135" />
             <source>区域擦除</source>
             <translation>Sector erase</translation>
         </message>
@@ -6168,7 +6223,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::McuRunConfiguration</name>
         <message>
-            <location filename="../ide/mcurunconfiguration.cpp" line="134" />
+            <location filename="../ide/mcurunconfiguration.cpp" line="136" />
             <source>全片擦除</source>
             <translation>Chip erase</translation>
         </message>
@@ -6176,7 +6231,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::McuRunConfiguration</name>
         <message>
-            <location filename="../ide/mcurunconfiguration.cpp" line="138" />
+            <location filename="../ide/mcurunconfiguration.cpp" line="140" />
             <source>烧录校验</source>
             <translation>Flash verify</translation>
         </message>
@@ -6184,7 +6239,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::McuRunConfiguration</name>
         <message>
-            <location filename="../ide/mcurunconfiguration.cpp" line="139" />
+            <location filename="../ide/mcurunconfiguration.cpp" line="141" />
             <source>下载后 compare-sections 校验</source>
             <translation>compare-sections verify after download</translation>
         </message>
@@ -6192,7 +6247,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::McuRunConfiguration</name>
         <message>
-            <location filename="../ide/mcurunconfiguration.cpp" line="144" />
+            <location filename="../ide/mcurunconfiguration.cpp" line="146" />
             <source>下载后</source>
             <translation>After download</translation>
         </message>
@@ -6200,7 +6255,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::McuRunConfiguration</name>
         <message>
-            <location filename="../ide/mcurunconfiguration.cpp" line="146" />
+            <location filename="../ide/mcurunconfiguration.cpp" line="148" />
             <source>停在 main 断点（调试）</source>
             <translation>Halt at main breakpoint (debug)</translation>
         </message>
@@ -6208,7 +6263,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::McuRunConfiguration</name>
         <message>
-            <location filename="../ide/mcurunconfiguration.cpp" line="147" />
+            <location filename="../ide/mcurunconfiguration.cpp" line="149" />
             <source>复位运行（纯烧录）</source>
             <translation>Run after reset (flash only)</translation>
         </message>
@@ -6216,7 +6271,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::McuRunConfiguration</name>
         <message>
-            <location filename="../ide/mcurunconfiguration.cpp" line="150" />
+            <location filename="../ide/mcurunconfiguration.cpp" line="152" />
             <source>仅连接（不烧录）</source>
             <translation>Attach only (no flash)</translation>
         </message>
@@ -6224,7 +6279,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::McuRunConfiguration</name>
         <message>
-            <location filename="../ide/mcurunconfiguration.cpp" line="153" />
+            <location filename="../ide/mcurunconfiguration.cpp" line="155" />
             <source>停在 main 断点 / 复位运行仅命令行、菜单烧录（mcupack_debug --run）生效，F5 调试会话始终停在 main 断点；选「仅连接」时 F5 不下载、不复位，直接连到目标当前状态。</source>
             <translation>"Halt at main" / "Run after reset" only apply to command-line / menu flashing (mcupack_debug --run); the F5 debug session always halts at main. Selecting "Attach only" makes F5 skip download and reset and connect to the target current state.</translation>
         </message>
@@ -6232,7 +6287,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::McuRunConfiguration</name>
         <message>
-            <location filename="../ide/mcurunconfiguration.cpp" line="161" />
+            <location filename="../ide/mcurunconfiguration.cpp" line="163" />
             <source>复位类型</source>
             <translation>Reset type</translation>
         </message>
@@ -6240,7 +6295,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::McuRunConfiguration</name>
         <message>
-            <location filename="../ide/mcurunconfiguration.cpp" line="163" />
+            <location filename="../ide/mcurunconfiguration.cpp" line="165" />
             <source>默认</source>
             <translation>Default</translation>
         </message>
@@ -6248,7 +6303,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::McuRunConfiguration</name>
         <message>
-            <location filename="../ide/mcurunconfiguration.cpp" line="174" />
+            <location filename="../ide/mcurunconfiguration.cpp" line="176" />
             <source>SWD 速率</source>
             <translation>SWD clock</translation>
         </message>
@@ -6256,7 +6311,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::McuRunConfiguration</name>
         <message>
-            <location filename="../ide/mcurunconfiguration.cpp" line="176" />
+            <location filename="../ide/mcurunconfiguration.cpp" line="178" />
             <source> kHz</source>
             <translation> kHz</translation>
         </message>
@@ -6264,7 +6319,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::McuRunConfiguration</name>
         <message>
-            <location filename="../ide/mcurunconfiguration.cpp" line="177" />
+            <location filename="../ide/mcurunconfiguration.cpp" line="179" />
             <source>自动（后端默认）</source>
             <translation>Auto (backend default)</translation>
         </message>
@@ -6272,7 +6327,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::McuRunConfiguration</name>
         <message>
-            <location filename="../ide/mcurunconfiguration.cpp" line="178" />
+            <location filename="../ide/mcurunconfiguration.cpp" line="180" />
             <source>0 = 不覆盖，用各后端默认（J-Link 4000 kHz）；非 0 按后端方言下发：pyOCD --frequency、J-Link -speed、OpenOCD adapter speed。</source>
             <translation>0 = do not override (backend default, J-Link 4000 kHz); non-zero is passed per backend syntax: pyOCD --frequency, J-Link -speed, OpenOCD adapter speed.</translation>
         </message>
@@ -6280,7 +6335,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::McuRunConfiguration</name>
         <message>
-            <location filename="../ide/mcurunconfiguration.cpp" line="164" />
+            <location filename="../ide/mcurunconfiguration.cpp" line="166" />
             <source>硬件复位（复位引脚）</source>
             <translation>Hardware reset (reset pin)</translation>
         </message>
@@ -6288,7 +6343,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::McuRunConfiguration</name>
         <message>
-            <location filename="../ide/mcurunconfiguration.cpp" line="165" />
+            <location filename="../ide/mcurunconfiguration.cpp" line="167" />
             <source>SYSRESETREQ</source>
             <translation>SYSRESETREQ</translation>
         </message>
@@ -6296,7 +6351,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::McuRunConfiguration</name>
         <message>
-            <location filename="../ide/mcurunconfiguration.cpp" line="166" />
+            <location filename="../ide/mcurunconfiguration.cpp" line="168" />
             <source>内核复位</source>
             <translation>Core reset</translation>
         </message>
@@ -6304,7 +6359,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::McuRunConfiguration</name>
         <message>
-            <location filename="../ide/mcurunconfiguration.cpp" line="167" />
+            <location filename="../ide/mcurunconfiguration.cpp" line="169" />
             <source>矢量复位</source>
             <translation>Vector reset</translation>
         </message>
@@ -6312,7 +6367,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::McuRunConfiguration</name>
         <message>
-            <location filename="../ide/mcurunconfiguration.cpp" line="168" />
+            <location filename="../ide/mcurunconfiguration.cpp" line="170" />
             <source>仅 J-Link / OpenOCD 生效；pyOCD 无等价参数，自动忽略。</source>
             <translation>Only J-Link / OpenOCD support this; pyOCD has no equivalent and it is ignored.</translation>
         </message>
@@ -6320,7 +6375,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::McuRunConfiguration</name>
         <message>
-            <location filename="../ide/mcurunconfiguration.cpp" line="270" />
+            <location filename="../ide/mcurunconfiguration.cpp" line="300" />
             <source>McuPack：调试设置写回 mcu_project.json 失败，本次改动未保存：%1</source>
             <translation>McuPack: failed to write debug settings back to mcu_project.json; changes were not saved: %1</translation>
         </message>
@@ -6328,7 +6383,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::McuRunConfiguration</name>
         <message>
-            <location filename="../ide/mcurunconfiguration.cpp" line="389" />
+            <location filename="../ide/mcurunconfiguration.cpp" line="452" />
             <source>读不到 mcupack/mcu_project.json：%1</source>
             <translation>Cannot read mcupack/mcu_project.json: %1</translation>
         </message>
@@ -6336,7 +6391,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::McuRunConfiguration</name>
         <message>
-            <location filename="../ide/mcurunconfiguration.cpp" line="395" />
+            <location filename="../ide/mcurunconfiguration.cpp" line="458" />
             <source>没有构建配置</source>
             <translation>No build configuration</translation>
         </message>
@@ -6344,7 +6399,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::McuRunConfiguration</name>
         <message>
-            <location filename="../ide/mcurunconfiguration.cpp" line="410" />
+            <location filename="../ide/mcurunconfiguration.cpp" line="473" />
             <source>找不到 mcupack_debug.exe：把它放进 IDE 的 bin 目录或 PATH，或设环境变量 MCUPACK_DEBUG_TOOL</source>
             <translation>mcupack_debug.exe not found: put it in the IDE's bin directory or PATH, or set the MCUPACK_DEBUG_TOOL environment variable</translation>
         </message>
@@ -6352,7 +6407,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::McuRunConfigurationFactory</name>
         <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="267" />
+            <location filename="../ide/mcurunconfigurationfactory.cpp" line="268" />
             <source>MCU Pack 调试（主应用）</source>
             <translation>MCU Pack Debug (main app)</translation>
         </message>
@@ -6360,7 +6415,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::McuRunConfigurationFactory</name>
         <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="268" />
+            <location filename="../ide/mcurunconfigurationfactory.cpp" line="269" />
             <source>MCU Pack 调试（boot）</source>
             <translation>MCU Pack Debug (boot)</translation>
         </message>
@@ -6368,7 +6423,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::McuRunConfigurationFactory</name>
         <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="269" />
+            <location filename="../ide/mcurunconfigurationfactory.cpp" line="270" />
             <source>MCU Pack 调试（app_b）</source>
             <translation>MCU Pack Debug (app_b)</translation>
         </message>
@@ -6376,7 +6431,7 @@ Old images in flash are not moved automatically.</translation>
     <context>
         <name>McuPack::Internal::McuRunConfigurationFactory</name>
         <message>
-            <location filename="../ide/mcurunconfigurationfactory.cpp" line="271" />
+            <location filename="../ide/mcurunconfigurationfactory.cpp" line="272" />
             <source>MCU Pack 调试</source>
             <translation>MCU Pack Debug</translation>
         </message>
@@ -8419,7 +8474,7 @@ Shrink a partition first, then click "Add Partition"; for a param partition you 
     <context>
         <name>McuPack::Ui::ProjectPage</name>
         <message>
-            <location filename="../ui/wizard/project_page.cpp" line="87" />
+            <location filename="../ui/wizard/project_page.cpp" line="90" />
             <source>P1 · 工程</source>
             <translation>P1 · Project</translation>
         </message>
@@ -8427,7 +8482,7 @@ Shrink a partition first, then click "Add Partition"; for a param partition you 
     <context>
         <name>McuPack::Ui::ProjectPage</name>
         <message>
-            <location filename="../ui/wizard/project_page.cpp" line="88" />
+            <location filename="../ui/wizard/project_page.cpp" line="91" />
             <source>工程名与目录。留空则用器件名小写；目标目录已有文件时需要显式勾选覆盖。</source>
             <translation>Project name and directory. Empty name uses the lowercase device name; overwriting a non-empty target directory requires an explicit check.</translation>
         </message>
@@ -8435,7 +8490,7 @@ Shrink a partition first, then click "Add Partition"; for a param partition you 
     <context>
         <name>McuPack::Ui::ProjectPage</name>
         <message>
-            <location filename="../ui/wizard/project_page.cpp" line="93" />
+            <location filename="../ui/wizard/project_page.cpp" line="96" />
             <source>例如 stm32f103ze-blink</source>
             <translation>e.g. stm32f103ze-blink</translation>
         </message>
@@ -8443,7 +8498,7 @@ Shrink a partition first, then click "Add Partition"; for a param partition you 
     <context>
         <name>McuPack::Ui::ProjectPage</name>
         <message>
-            <location filename="../ui/wizard/project_page.cpp" line="98" />
+            <location filename="../ui/wizard/project_page.cpp" line="101" />
             <source>浏览…</source>
             <translation>Browse…</translation>
         </message>
@@ -8451,7 +8506,7 @@ Shrink a partition first, then click "Add Partition"; for a param partition you 
     <context>
         <name>McuPack::Ui::ProjectPage</name>
         <message>
-            <location filename="../ui/wizard/project_page.cpp" line="103" />
+            <location filename="../ui/wizard/project_page.cpp" line="106" />
             <source>目标目录已有文件时覆盖</source>
             <translation>Overwrite when the target directory has files</translation>
         </message>
@@ -8459,7 +8514,7 @@ Shrink a partition first, then click "Add Partition"; for a param partition you 
     <context>
         <name>McuPack::Ui::ProjectPage</name>
         <message>
-            <location filename="../ui/wizard/project_page.cpp" line="106" />
+            <location filename="../ui/wizard/project_page.cpp" line="109" />
             <source>全部用默认</source>
             <translation>Use all defaults</translation>
         </message>
@@ -8467,7 +8522,7 @@ Shrink a partition first, then click "Add Partition"; for a param partition you 
     <context>
         <name>McuPack::Ui::ProjectPage</name>
         <message>
-            <location filename="../ui/wizard/project_page.cpp" line="107" />
+            <location filename="../ui/wizard/project_page.cpp" line="110" />
             <source>工程名留空（用器件名）、目录用文档目录、参数取设置页默认值</source>
             <translation>Empty project name (device name), documents directory, and defaults from the settings page</translation>
         </message>
@@ -8475,7 +8530,7 @@ Shrink a partition first, then click "Add Partition"; for a param partition you 
     <context>
         <name>McuPack::Ui::ProjectPage</name>
         <message>
-            <location filename="../ui/wizard/project_page.cpp" line="114" />
+            <location filename="../ui/wizard/project_page.cpp" line="117" />
             <source>工程名：</source>
             <translation>Project name:</translation>
         </message>
@@ -8483,7 +8538,7 @@ Shrink a partition first, then click "Add Partition"; for a param partition you 
     <context>
         <name>McuPack::Ui::ProjectPage</name>
         <message>
-            <location filename="../ui/wizard/project_page.cpp" line="115" />
+            <location filename="../ui/wizard/project_page.cpp" line="118" />
             <source>目录：</source>
             <translation>Directory:</translation>
         </message>
@@ -8491,7 +8546,7 @@ Shrink a partition first, then click "Add Partition"; for a param partition you 
     <context>
         <name>McuPack::Ui::ProjectPage</name>
         <message>
-            <location filename="../ui/wizard/project_page.cpp" line="203" />
+            <location filename="../ui/wizard/project_page.cpp" line="206" />
             <source>选择工程目录</source>
             <translation>Select Project Directory</translation>
         </message>
@@ -8499,7 +8554,7 @@ Shrink a partition first, then click "Add Partition"; for a param partition you 
     <context>
         <name>McuPack::Ui::ProjectPage</name>
         <message>
-            <location filename="../ui/wizard/project_page.cpp" line="236" />
+            <location filename="../ui/wizard/project_page.cpp" line="239" />
             <source>工程名留空 → 生成时用器件名小写。</source>
             <translation>Empty project name -&gt; the lowercase device name is used at generation.</translation>
         </message>
@@ -8507,7 +8562,7 @@ Shrink a partition first, then click "Add Partition"; for a param partition you 
     <context>
         <name>McuPack::Ui::ProjectPage</name>
         <message>
-            <location filename="../ui/wizard/project_page.cpp" line="239" />
+            <location filename="../ui/wizard/project_page.cpp" line="242" />
             <source>目录不存在或不可写：%1</source>
             <translation>Directory does not exist or is not writable: %1</translation>
         </message>
@@ -8515,7 +8570,7 @@ Shrink a partition first, then click "Add Partition"; for a param partition you 
     <context>
         <name>McuPack::Ui::ProjectPage</name>
         <message>
-            <location filename="../ui/wizard/project_page.cpp" line="241" />
+            <location filename="../ui/wizard/project_page.cpp" line="244" />
             <source>目标目录已有文件：%1（勾选“覆盖”才能继续）</source>
             <translation>Target directory has files: %1 (check "Overwrite" to continue)</translation>
         </message>
@@ -8523,7 +8578,7 @@ Shrink a partition first, then click "Add Partition"; for a param partition you 
     <context>
         <name>McuPack::Ui::ProjectPage</name>
         <message>
-            <location filename="../ui/wizard/project_page.cpp" line="243" />
+            <location filename="../ui/wizard/project_page.cpp" line="246" />
             <source>将创建：%1</source>
             <translation>Will create: %1</translation>
         </message>

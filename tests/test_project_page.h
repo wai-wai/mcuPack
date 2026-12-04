@@ -16,7 +16,7 @@ class TestProjectPage : public QObject
 
 private slots:
     void asciiPathIsQuietAndComplete();
-    void nonAsciiPathBlocksAndSuggests();
+    void nonAsciiPathWarnsAndCompletes();   // v2.156：B11 关满，阻断降级为警示
     void trailingDotInPathBlocks();
     void spaceInPathBlocks();
     void overlongPathBlocks();

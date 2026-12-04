@@ -161,8 +161,8 @@ add_executable(test_partition_page test_partition_page.cpp)
 target_link_libraries(test_partition_page PRIVATE mcupack_ui Qt6::Test Qt6::Core Qt6::Widgets)
 add_test(NAME partition_page COMMAND test_partition_page)
 
-# 工程向导第 1 页的真控件测试（M50）：真打非 ASCII / 结尾点 / 超长路径，
-# 断言「该拦的拦、该提醒的提醒」与 isComplete 联动。
+# 工程向导第 1 页的真控件测试（M50）：真打非 ASCII / 结尾点 / 超长 / 空格路径，
+# 断言「该拦的拦、该提醒的提醒」与 isComplete 联动（v2.156：非 ASCII 降级为警示）。
 add_executable(test_project_page
   test_project_page.cpp
   test_project_page.h
