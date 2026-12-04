@@ -1980,7 +1980,7 @@ file_writer 双事务预检 / TOCTOU 重验 / 回滚文件身份核对、pack_ar
 
 **箱 1 · 代码内可开发项（需用户立项，无真机依赖）**
 1. A5 真异步化——`waitForReaped()` + 析构兜底 + 改 `supervisorReportsReadyThenReaps` 契约；当前无 GUI 调用方，收益仅缩短 CLI 退出，优先级低（E.3 原判）。
-2. A18 差异预览/再生成回显/用户代码保护区——`McuProject::parse` 已读 `language`/`ramSizeOverride`，整体未落地；属大功能，建议单独立项。
+2. ~~A18 差异预览/再生成回显/用户代码保护区~~——**已闭环（2026-12-04）**：立项复核确认主体于 v2.124/v2.125（M4-1）落地；残留的留档注释口径与 round-trip 广度补强已按立项计划执行完毕（见下方立项章节"执行台账"）。
 3. attach CLI 断链（v2.121 留项）——`debugCommandLine()` 不生成 attach 参数、CLI 无 `--no-load` 接线、GDB 侧无 attach 截断；F5 不受影响，仅"复制命令行/外部调 CLI"会按 halt 语义擦写复位；改动跨 ide/tools/infra 三层，单独立项。
 4. B1 DebugScript（R2-4 押项）——M2 遗留设计，未启动。
 
@@ -2060,3 +2060,11 @@ file_writer 双事务预检 / TOCTOU 重验 / 回滚文件身份核对、pack_ar
 ### 三、执行顺序
 
 **A18 收口（一轮）→ A5 真异步化（一轮）**。箱 1 剩余两项（attach CLI 断链、B1 DebugScript）不在本次立项范围，待 A5/A18 闭环后按需再立。
+
+### 四、执行台账
+
+**A18 收口：已完成（2026-12-04）。**
+- A18-1 ✅ 三处留档注释（project_generator_plan.cpp）改为已兑现口径，注明 backfill 位置。
+- A18-2 ✅ v2124BackfillRoundTrip 补强至原始验收广度：1 外设+1 define → 3 外设（usart1/gpioa/spi）+ 2 define（BOOT_MARK=7/FEATURE_B=2），顺序保真与多项不丢由列表 QCOMPARE 钉住；单跑 PASS（928ms）。
+- A18-3 ✅ 箱 1 第 2 条标记闭环；清单 A 的 A18「部分处置」残留项至此清零（正文 v1 快照按收口约定不回改，以本台账为基准）。
+- 门禁：见下轮 A5 立项实施时随 build.ps1 -Test 一并复验（本轮构建 [3/3] OK，27/27 目标全编）。

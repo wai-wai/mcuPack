@@ -1677,8 +1677,12 @@ void GeneratorTests::v2124BackfillRoundTrip()
     req.stackSize = 0x600;
     req.heapSize = 0x800;
     req.warnLevel = QStringLiteral("werror");
-    req.selectedPeripherals = {QStringLiteral("usart1")};
-    req.userDefines = {QStringLiteral("BOOT_MARK=7")};
+    // A18 立项复核（2026-12-03）：补强到原始验收用例广度——3 外设 + 2 define
+    // + 自定义链接参数。多项列表钉住回读顺序保真与"多项不丢"（单元素蒙混不过
+    // 丢项/乱序两类回归）。
+    req.selectedPeripherals = {QStringLiteral("usart1"), QStringLiteral("gpioa"),
+                               QStringLiteral("spi")};
+    req.userDefines = {QStringLiteral("BOOT_MARK=7"), QStringLiteral("FEATURE_B=2")};
     req.userIncludeDirs = {QStringLiteral("inc/custom")};
     req.extraLinkFlags = {QStringLiteral("-Wl,--cref")};
     req.debugBackend = QStringLiteral("jlink");

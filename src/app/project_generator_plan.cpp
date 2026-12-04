@@ -612,7 +612,8 @@ void buildMetadata(RenderCtx &c)
                                                                       : ldName);
     ldObj[QStringLiteral("stackSize")] = static_cast<double>(req.stackSize);
     ldObj[QStringLiteral("heapSize")] = static_cast<double>(req.heapSize);
-    // v2.48 M64-④⑤：留档（重新生成回显用）
+    // v2.48 M64-④⑤ 落档；v2.124 起 McuProject::parse 已回读这两键，
+    // 再生成经 backfillRequestFromProject 原样还原（A18 闭环，2026-12-03 复核）。
     ldObj[QStringLiteral("ramSizeOverride")] = static_cast<double>(ramSizeOverride);
     ldObj[QStringLiteral("useRam2")] = useRam2;
     root[QStringLiteral("link")] = ldObj;
@@ -632,9 +633,10 @@ void buildMetadata(RenderCtx &c)
     // 不再从 QSettings 里猜（工程跟着人走，设置跟着机器走，别混）。
     // v2.46-C：字段映射收进 debugSectionToJson（Run 页写回共用，改名只改一处）
     root[QStringLiteral("debug")] = debugSectionToJson(metadataDebugFromRequest(req));
-    // v2.46-B：勾选的外设 key 留档（重新生成时可以回显，后续版本回读）
+    // v2.46-B 落档；v2.124 起 McuProject::parse 已回读（A18 闭环），
+    // 再生成经 backfillRequestFromProject 还原勾选，不再只是"留档待回读"。
     root[QStringLiteral("peripherals")] = QJsonArray::fromStringList(req.selectedPeripherals);
-    // v2.48 M64：目标配置留档（重新生成回显用）
+    // v2.48 M64 落档；v2.124 起已回读，backfill 见 project_document.h。
     root[QStringLiteral("userDefines")] = QJsonArray::fromStringList(safeUserDefines);
     root[QStringLiteral("userIncludeDirs")] = QJsonArray::fromStringList(safeUserIncludeDirs);
     root[QStringLiteral("extraLinkFlags")] = QJsonArray::fromStringList(req.extraLinkFlags);
