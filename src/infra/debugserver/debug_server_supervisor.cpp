@@ -188,6 +188,18 @@ FlashRunEvidence evaluateFlashRun(const QString &gdbOutput, bool loadImage)
     // ② detach 行 "[Inferior 1 (Remote target) detached]" 里的 "Remote target"。
     // 真机（gdb 13.2 -batch -nx + pyocd gdbserver）attach 时只打 ② 不打 ①，
     // 旧判据误报 E063；失败标记已在上面优先拦截，加这一条不会放宽成误判。
+    //
+    // v2.153：重排——load 落段证据本身蕴含连接成功（没有连接就没有 load），
+    // 优先于连接证据检查。背景：--run 的 gdb 是被插件窗口收口 kill 的，打不出
+    // detach 行；而 gdb 10.3（arm-none-eabi 工具链）经 extended-remote 连接时
+    // 从不打 "Remote debugging using" banner（真机 T3 复现：pyOCD --run 的
+    // gdb 输出只有连接停住位置行 + load 段，两个连接证据串都凑不齐 → 必然
+    // E063）。load 证据存在时直接判成功；缺 load 证据时才退回连接证据检查。
+    if (loadImage
+        && (out.contains(QStringLiteral("loading section"))
+            || out.contains(QStringLiteral("transfer rate")))) {
+        return {FlashRunVerdict::Succeeded, {}};
+    }
     if (!out.contains(QStringLiteral("remote debugging using"))
         && !out.contains(QStringLiteral("remote target")))
         return {FlashRunVerdict::NoEvidence,
@@ -201,6 +213,24 @@ FlashRunEvidence evaluateFlashRun(const QString &gdbOutput, bool loadImage)
     }
 
     return {FlashRunVerdict::Succeeded, {}};
+}
+
+bool debugStopMainNeedsContinueRetry(const QString &gdbOutput)
+{
+    // ② 断点命中（含重试后命中）→ 不需要兜底。注意 "Breakpoint 1 at"（打断点
+    // 本身）与 "Breakpoint 1, "（命中停住）一字之差，前者不是命中证据。
+    if (gdbOutput.contains(QStringLiteral("Breakpoint 1, ")))
+        return false;
+    // ① 会话证据：连接 + load 落段齐全、无失败标记（空片/连不上/烧写失败不兜底，
+    //    那些走各自的错误路径，重试只会白等）。
+    if (evaluateFlashRun(gdbOutput, true).verdict != FlashRunVerdict::Succeeded)
+        return false;
+    // ③ PC 落 SRAM：info registers pc 打出 "pc  0x2xxxxxxx"。固件正常停在 Flash
+    //    断点时 PC 是 0x08xxxxxx；固件真跑在 SRAM 的场景在 MCU 烧录调试里几乎
+    //    不存在，误重试一次的代价只是多花几秒，可接受。
+    static const QRegularExpression sramPcRe(
+        QStringLiteral("\\bpc\\s+0x2[0-9a-fA-F]{7}\\b"));
+    return sramPcRe.match(gdbOutput).hasMatch();
 }
 
 int flashRunGdbWaitMs(int timeoutSec)

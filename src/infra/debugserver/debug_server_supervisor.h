@@ -270,6 +270,18 @@ struct FlashRunEvidence
 // load 落段证据；verify 的失败面由 "MIS-MATCH" 统一挡掉，成功是静默的无需正面证据。
 FlashRunEvidence evaluateFlashRun(const QString &gdbOutput, bool loadImage);
 
+// v2.153：停 main 会话的 continue 竞态兜底判据（纯函数，可离线断言）。
+// 真机复现（Air32 CMSIS-DAP + pyOCD gdbserver，F103ZE）：load 之后的首个 continue
+// 偶发被"陈旧停止事件"吞掉——gdb 立即收到一次信号停，PC 落 SRAM（0x2000xxxx，
+// 符号误解析到数据表），固件根本没跑起来，break main 自然永远等不到。竞态在
+// 500kHz/4MHz 都出现过，同序列重跑又自愈 → 纯竞态，只能兜底不能根治。
+// 重试判据三件套同时成立才成立：
+//   ① 会话证据齐全（连接 + load 落段、无失败标记——复用 evaluateFlashRun(out,true)）；
+//   ② 没有断点命中（"Breakpoint 1, "带逗号；"Breakpoint 1 at"是打断点本身，不算命中）；
+//   ③ PC 落 SRAM（info registers pc 打出 0x2xxxxxxx）。
+// 兜底动作由调用方执行：跳过 load 重连重试一次（复位后 continue 历史成功率 100%）。
+bool debugStopMainNeedsContinueRetry(const QString &gdbOutput);
+
 // 复位运行时 gdb 注定不会退出，别让用户白等满 --timeout（默认 30 s）。
 // 这个窗口只用于「攒够 load/verify 输出」，之后按 evaluateFlashRun 收口。
 // 下限 3 s（慢速 SWD 的 load 也要几秒），上限 8 s；--timeout 落在区间内就照它。

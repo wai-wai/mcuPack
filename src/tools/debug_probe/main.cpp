@@ -606,31 +606,53 @@ static int runGdbFlashSession(DebugServerSupervisor &sup, const ProbeOptions &o,
     // v2.67（评审 A2 / P0）：--run 时 gdb -batch 的 `continue` 不会返回，等满
     // --timeout（默认 30 s）是白等；旧实现把超时一律判成失败 → return 3，
     // 下面的成功分支成了死代码。改用短窗口攒输出，成败只认 load/verify 证据。
-    const int timeoutMs = runAfterFlash ? flashRunGdbWaitMs(timeoutSec)
-                                        : qMax(5, timeoutSec) * 1000;
+    // v2.153：--run 走 waitGdbSessionWindow（load 完成 +2s 提前收口，窗口含
+    // kGdbLoadSessionBudgetMs 烧录预算）；停 main 会话 gdb 自会退出，plain
+    // waitForFinished + load 预算即可（500kHz 下 load 112 秒的教训见 internal.h）。
+    const int baseWindowMs = runAfterFlash ? flashRunGdbWaitMs(timeoutSec)
+                                           : qMax(5, timeoutSec) * 1000;
     gdb.start();
     if (!gdb.waitForStarted(5000)) {
         out() << "[gdb] 起不来：" << gdb.errorString() << Qt::endl;
         sup.stop();
         return 2;
     }
-    const bool finished = gdb.waitForFinished(timeoutMs);
+    QByteArray gdbRaw;
+    const bool finished = runAfterFlash
+        ? waitGdbSessionWindow(gdb, baseWindowMs, gdbOptions.loadImage, &gdbRaw)
+        : gdb.waitForFinished(baseWindowMs
+                              + (gdbOptions.loadImage ? kGdbLoadSessionBudgetMs : 0));
     if (!finished) {
         // 复位运行时这是预期（目标在跑，gdb 停在 continue）；先收掉进程再读，
         // 否则 kill 之前到达的最后一批 stdout 会丢，判据会误落成 NoEvidence。
         gdb.kill();
         gdb.waitForFinished(2000);
     }
-    const QString gdbOut = decodeProcessOutput(gdb.readAllStandardOutput());
+    gdbRaw.append(gdb.readAllStandardOutput());
+    const QString gdbOut = decodeProcessOutput(gdbRaw);
     for (const QString &line : gdbOut.split(QLatin1Char('\n'))) {
         if (!line.trimmed().isEmpty())
             out() << "[gdb] " << line << Qt::endl;
     }
     if (!finished && !runAfterFlash && !attachOnly) {
         out() << "[gdb] " << McuPack::Domain::errorTag(QStringLiteral("MCU-E062"))
-              << timeoutMs << " ms 内没结束（gdb 会话未收尾？）" << Qt::endl;
+              << baseWindowMs + (gdbOptions.loadImage ? kGdbLoadSessionBudgetMs : 0)
+              << " ms 内没结束（gdb 会话未收尾？）" << Qt::endl;
         sup.stop();
         return 3;
+    }
+
+    // v2.153：continue 竞态兜底。真机复现：load 之后的首个 continue 偶发被
+    // pyOCD gdbserver 的陈旧停止事件吞掉（gdb 收到一次信号停、PC 落 SRAM、
+    // 固件没跑起来），同序列重跑又自愈 → 纯竞态。会话干净收尾 + 无断点命中 +
+    // PC 落 SRAM 三件套成立时，跳过 load 重连重试一次。判据在 infra 纯函数
+    // debugStopMainNeedsContinueRetry（离线可断言），兜底动作在
+    // debug_probe_flashsession TU（files/functions 双基线，搬迁先例 v2.113/v2.116）。
+    QString combinedOut = gdbOut;
+    if (!runAfterFlash && !attachOnly && finished
+        && debugStopMainNeedsContinueRetry(gdbOut)) {
+        combinedOut += QLatin1Char('\n')
+                       + runBreakMainContinueRetry(gdb, gdbOptions, timeoutSec);
     }
 
     sup.stop();
@@ -639,8 +661,9 @@ static int runGdbFlashSession(DebugServerSupervisor &sup, const ProbeOptions &o,
     // 证据判据（attach 的 loadImage=false，正好只查连接+失败标记、不要 load 证据），
     // 只是成功文案不同——attach 不发 break main/continue，不能用"断点命中"判成败。
     // 命中判据：gdb 在断点处会打印 "Breakpoint 1, main () at ..."
-    const bool hit = gdbOut.contains(QStringLiteral("Breakpoint 1, "))
-                     || gdbOut.contains(QStringLiteral("Breakpoint 1, main"));
+    // v2.153：判据改吃合并输出（首会话 + 可能的重试会话）。
+    const bool hit = combinedOut.contains(QStringLiteral("Breakpoint 1, "))
+                     || combinedOut.contains(QStringLiteral("Breakpoint 1, main"));
     if (runAfterFlash || attachOnly) {
         // A2：不靠"gdb 正常退出"判成败，只看输出证据（attach/ru n共用）。
         const FlashRunEvidence evidence = evaluateFlashRun(gdbOut, gdbOptions.loadImage);

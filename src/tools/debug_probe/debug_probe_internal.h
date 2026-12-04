@@ -9,11 +9,14 @@
 
 #pragma once
 
+#include <QByteArray>
 #include <QString>
 #include <QStringList>
 #include <QTextStream>
 
-namespace McuPack::Infra { class DebugServerSupervisor; }
+class QProcess;
+
+namespace McuPack::Infra { class DebugServerSupervisor; struct GdbSessionOptions; }
 
 // main.cpp 全局函数（v2.113 提升 out/usage 到全局供 args TU 共用）。
 QTextStream &out();
@@ -68,3 +71,27 @@ int parseArguments(const QStringList &args, ProbeOptions *o);
 // 触发"新增超限必须先拆再合"。纯参数层校验，归属 args TU（v2.113 先例）。
 // 返回 0 = 通过；非 0 = 已打印人话的退出码。
 int validateModeOptions(const ProbeOptions &o);
+
+// v2.153：停 main/--run 会话的烧录预算（毫秒）。真机实测（Air32 CMSIS-DAP +
+// pyOCD gdbserver + F103ZE）：--speed 500 时 gdb load 7KB 固件要 112 秒
+// （gdbserver 逐包写 flash 比 pyocd commander 直烧慢一个量级），30 秒窗口会把
+// load 杀在半路——Flash 留空片、break main 必然落空。--timeout 保持原语义
+// （连接/会话基础窗口），含 load 的会话在其上追加本预算；4MHz 下 load 只要
+// 16 秒，120 秒余量充足。
+constexpr int kGdbLoadSessionBudgetMs = 120000;
+
+// v2.153：--run 会话的收口窗口（debug_probe_flashsession TU）。窗口 = 基础窗口
+// + kGdbLoadSessionBudgetMs（loadImage 时）；期间 200ms 步进攒 stdout，一旦
+// 看到 load 收尾标志（Transfer rate）再留 2s 给复位运行命令发出，就提前收口
+// ——慢速 SWD 不再把 load 杀在半路，快速会话也不必干等满窗。返回是否自然
+// 退出（false = 调用方须 kill）；raw 为攒下的原始输出（调用方再 decode）。
+bool waitGdbSessionWindow(QProcess &gdb, int baseWindowMs, bool loadImage,
+                          QByteArray *raw);
+
+// v2.153：debug_probe_flashsession TU——continue 竞态兜底重试会话。判据在 infra
+// 纯函数 debugStopMainNeedsContinueRetry（离线可断言），本函数只做兜底动作：
+// 跳过 load 重连重试一次（server 须仍在运行，调用方不得提前 sup.stop()）。
+// 返回重试会话的 gdb 输出（含 E062 标记；起不来返回空）。
+QString runBreakMainContinueRetry(QProcess &gdb,
+                                  McuPack::Infra::GdbSessionOptions gdbOptions,
+                                  int timeoutSec);

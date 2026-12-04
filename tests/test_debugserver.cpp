@@ -784,11 +784,80 @@ void TestDebugServer::flashRunVerdictUsesGdbOutputNotProcessExit()
     QVERIFY2(evaluateFlashRun(withWarning, true).verdict == FlashRunVerdict::Succeeded,
              "源码路径 warning 不得误伤烧录判据");
 
+    // v2.153：--run 被 kill 收口的真机输出（pyOCD + gdb 10.3）——无 banner、
+    // 无 detach 行，只有 load 段证据。load 本身蕴含连接成功，必须判成功。
+    const QString killedRun = QStringLiteral(
+        "delay (n=551146) at main.c:69\n"
+        "Loading section .text, size 0x1b6f lma 0x8000000\n"
+        "Start address 0x080002c8, load size 7159\n"
+        "Transfer rate: 548 bytes/sec, 1022 bytes/write.\n");
+    QVERIFY2(evaluateFlashRun(killedRun, true).verdict == FlashRunVerdict::Succeeded,
+             "kill 收口的 --run 输出（只有 load 证据）必须判成功");
+
+    // 反例：连上但没 load（--no-load 被 kill）→ 仍要连接证据（banner/detach）
+    QVERIFY2(evaluateFlashRun(QStringLiteral("0x08000224 in ?? ()\n"), false).verdict
+                 == FlashRunVerdict::NoEvidence,
+             "被 kill 的 --no-load 会话无连接证据，不能假装成功");
+
     // 等待窗口：默认 30 s 不再白等，区间内照 --timeout，下限 3 s
     QCOMPARE(flashRunGdbWaitMs(30), 8000);
     QCOMPARE(flashRunGdbWaitMs(5), 5000);
     QCOMPARE(flashRunGdbWaitMs(1), 3000);
     QCOMPARE(flashRunGdbWaitMs(0), 3000);
+}
+
+// v2.153：continue 竞态兜底判据（纯函数 debugStopMainNeedsContinueRetry）。
+// 真机样例（Air32 CMSIS-DAP + pyOCD gdbserver + F103ZE）：load 后首 continue 被
+// 陈旧停止事件吞掉，gdb 收到信号停、PC 落 SRAM（符号误解析到数据表），断点永不命中。
+void TestDebugServer::stopMainContinueRetryHeuristic()
+{
+    using McuPack::Infra::debugStopMainNeedsContinueRetry;
+
+    // 正例：真机竞态指纹——连接+load 证据齐全、无失败标记、断点没中、PC 落 SRAM
+    const QString swallowed = QStringLiteral(
+        "0x20000004 in APBAHBPrescTable ()\n"
+        "Resetting target with halt\n"
+        "Successfully halted device on reset\n"
+        "Loading section .text, size 0x1b6f lma 0x8000000\n"
+        "Start address 0x080002c8, load size 7159\n"
+        "Breakpoint 1 at 0x8000240: main.c:76\n"
+        "0x20000004 in APBAHBPrescTable ()\n"
+        "pc             0x20000004          0x20000004 <APBAHBPrescTable>\n"
+        "#0  0x20000004 in APBAHBPrescTable ()\n"
+        "[Inferior 1 (Remote target) detached]\n");
+    QVERIFY2(debugStopMainNeedsContinueRetry(swallowed),
+             "竞态指纹（PC 落 SRAM + load 证据 + 无命中）必须触发重试");
+
+    // 反例 1：断点正常命中 → 不重试（注意 "Breakpoint 1 at" 不算命中）
+    QVERIFY2(!debugStopMainNeedsContinueRetry(QStringLiteral(
+                 "Loading section .text, size 0x1b6f lma 0x8000000\n"
+                 "Breakpoint 1 at 0x8000240\n"
+                 "Breakpoint 1, main () at main.c:76\n"
+                 "pc             0x08000240          0x08000240 <main+4>\n"
+                 "[Inferior 1 (Remote target) detached]\n")),
+             "断点命中不兜底；\"Breakpoint 1 at\"（打断点）不是命中证据");
+
+    // 反例 2：没有 load 证据（空片/连接失败会话）→ 不重试（重试救不了空片）
+    QVERIFY2(!debugStopMainNeedsContinueRetry(QStringLiteral(
+                 "0x20000004 in ?? ()\n"
+                 "pc             0x20000004          0x20000004\n"
+                 "[Inferior 1 (Remote target) detached]\n")),
+             "PC 落 SRAM 但无 load 证据 → 是空片/连接问题，不是 continue 竞态");
+
+    // 反例 3：含失败标记（烧写失败）→ 不重试（重试救不了坏 flash）
+    QVERIFY2(!debugStopMainNeedsContinueRetry(QStringLiteral(
+                 "Loading section .text, size 0x1b6f lma 0x8000000\n"
+                 "Error writing to flash\n"
+                 "pc             0x20000004          0x20000004\n"
+                 "[Inferior 1 (Remote target) detached]\n")),
+             "烧写失败不能触发 continue 兜底");
+
+    // 反例 4：PC 在 Flash（跑飞但不在 SRAM）→ 不重试（不是这个竞态的指纹）
+    QVERIFY2(!debugStopMainNeedsContinueRetry(QStringLiteral(
+                 "Loading section .text, size 0x1b6f lma 0x8000000\n"
+                 "pc             0x08000abc          0x08000abc\n"
+                 "[Inferior 1 (Remote target) detached]\n")),
+             "PC 落 Flash 不是 SRAM 竞态，兜底不适用");
 }
 
 // v2.68（评审 A3 / P1）：F5 连接命令序列以前硬编码在 factory.cpp，工程的
