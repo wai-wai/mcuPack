@@ -331,6 +331,9 @@ static int buildServerPlan(const ProbeOptions &o, DebugBackend backend, DebugSer
         req.connectMode = connectMode;
         plan = buildDebugServerPlan(req);
     }
+    // v2.153：ready 窗口随 --timeout 缩放并兜到 15s——真机：200kHz 探针初始化 14s+
+    // 报 E033；readyTimeoutMs 原先只在自定义 server 分支设置（--timeout 影响不到）。
+    plan.readyTimeoutMs = qMax(15000, timeoutSec * 1000 / 2);
     *planOut = plan;
     return 0;
 }
@@ -682,6 +685,12 @@ static int runGdbFlashSession(DebugServerSupervisor &sup, const ProbeOptions &o,
                              : "[result] 烧录完成，已复位运行（load/verify 证据齐全），server 已回收")
               << Qt::endl;
         return 0;
+    }
+    // v2.153：--verify 失败拦在断点命中之前（真机：MIS-MATCHED 被静默吞掉，形同虚设）。
+    if (!runAfterFlash && !attachOnly && gdbOptions.verifySections && combinedOut.contains(QStringLiteral("mis-match"), Qt::CaseInsensitive)) {
+        out() << "[result] " << McuPack::Domain::errorTag(QStringLiteral("MCU-E060"))
+              << "compare-sections 校验不一致（可降 --speed 或检查接线后重试）" << Qt::endl;
+        return 2;
     }
     if (!hit) {
         out() << "[result] " << McuPack::Domain::errorTag(QStringLiteral("MCU-E062"))

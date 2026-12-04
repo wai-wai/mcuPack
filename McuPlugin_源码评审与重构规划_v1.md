@@ -2122,8 +2122,9 @@ file_writer 双事务预检 / TOCTOU 重验 / 回滚文件身份核对、pack_ar
 - attach 分支不受影响（load 前已截断返回）；`--no-monitor` 场景 monitorCommand 为空跳过。
 - 快照测试同步更新：B1-1 用例断言 ③ 由"不对称钉住"改为"两端同序钉住"（monitor reset 均在 compare-sections 之后，OpenOCD 擦除段自带 reset halt 须用 lastIndexOf 判定专用复位）；结构断言重排为 4 前置+resetType+erase+loadVerify+monitor+尾。
 - **闭环状态：代码完成，真机复验押箱 3**（--run / 停 main 两场景 + 三后端）；B1 全部三阶段代码收口。
+- **真机复验闭环（2026-12-04，v2.153）**：pyOCD 后端三场景全过——停 main 23.2s 命中 main.c:76（pc=0x08000240）/ --run 复位运行 26.9s / attach 7.9s。三后端中 jlink/openocd 两后端真机复验仍待续批（硬件条件：J-Link 已断开；本次批次为排除并联干扰仅留 DAP）。
 
-**箱 1 总结（终态）**：四项全部闭环——A18（v2.124 主体 + v2.146 收口）、A5（v2.147）、attach CLI（v2.120-122 真机闭环）、B1（v2.148 B1-1 共享段 + v2.149 B1-3 拆减 + v2.150 B1-2 时序统一，真机复验押箱 3）。
+**箱 1 总结（终态）**：四项全部闭环——A18（v2.124 主体 + v2.146 收口）、A5（v2.147）、attach CLI（v2.120-122 真机闭环）、B1（v2.148 B1-1 共享段 + v2.149 B1-3 拆减 + v2.150 B1-2 时序统一 + v2.153 pyocd 真机复验）。
 
 ### 六、箱 2 执行台账（CI/配置三项闭环，2026-12-04，v2.151）
 
@@ -2154,3 +2155,38 @@ file_writer 双事务预检 / TOCTOU 重验 / 回滚文件身份核对、pack_ar
 **至此箱 4 清零 1 条 + 保留 1 条（唯一剩余开放项，用户侧）**；四箱终态：箱 1 ✅ 四项 / 箱 2 ✅ 三项 / 箱 3 ⏸ 真机批次（用户侧） / 箱 4 ✅ 1 项 + ⏸ 1 项（hseHz 待用户）。
 
 **箱 4 第 1 条（hseHz）补录——已闭环（2026-12-04 20:05，用户拍板）**：用户确认板子晶振 12M。原 stmfze555555 工程已不存在（Documents 下已删除/改名）；现存 6 个 F103ZE 工程中 a233254 / asdasd3 / dfdg12346 三项错写 hseHz=8000000，已统一改为 12000000（其余 a103zaaaaaa / asdasdasd120 / dsdff103 本就正确）。改前三文件备份于 Documents/hse_backup_20261204/。已提醒：已生成工程的时钟代码（SystemClock_Config / USART BRR）按旧 8M 算的，须 IDE"再生成工程…"或 CLI --regenerate 重算（A18 diff 预览可核对）。**四箱至此全部清零——无任何剩余开放项（箱 3 真机批次为用户侧板测动作，非台账开放项）。**
+
+---
+
+## 箱 3 真机批次执行台账（2026-12-04 晚，DAP 单探针，v2.153/v2.154）
+
+**环境**：Arm Air32 CMSIS-DAP（UID 070000011a5a5cc6...）单探针（J-Link 断开排除并联干扰）；板 smaller-F103CC（F103ZE，12M 晶振）；批次统一 --speed 4000。
+
+### 批次一：CLI 调试链路（v2.153，提交 6c81815）——全过
+
+| 场景 | 结果 | 耗时 |
+|---|---|---|
+| T1 探针连通 | ✅ pyocd list 唯一 DAP | — |
+| T2 烧录停 main | ✅ 命中 main.c:76（pc=0x08000240） | 23.2s |
+| T3 --run 复位运行 | ✅ load/verify 证据齐全 | 26.9s |
+| T4 --attach | ✅ 连上运行中目标，未下载/未复位 | 7.9s |
+
+**真机实证三坑（全部修在 v2.153）**：
+1. **E062 窗口 vs 慢速 load**：500kHz 下 gdb load 7KB 要 112 秒（gdbserver 逐包写 flash 比 pyocd commander 直烧慢一个量级），30s 窗口把 load 杀在半路 → Flash 空片 → break main 落空（"停不停 main"的玄学真相）。修复：停 main 会话加 kGdbLoadSessionBudgetMs(120s)；--run 走 waitGdbSessionWindow 智能窗口（load 完成 +2s 提前收口）。
+2. **--run 连接判据**：gdb 10.3 经 extended-remote 从不打 "Remote debugging using"，kill 收口也无 detach 行 → pyOCD --run 必然 E063。重排 evaluateFlashRun：load 落段证据蕴含连接成功（优先判定）。
+3. **continue 竞态**：load 后首 continue 偶发被陈旧停止事件吞掉（信号停、PC 落 SRAM、固件没跑），同序列重跑自愈。新增 infra 纯函数 debugStopMainNeedsContinueRetry（load 证据+无命中+PC 落 SRAM 三件套）+ 新 TU debug_probe_flashsession 跳过 load 重连重试一次。
+
+### 批次二：--verify / E033（v2.154）——发现两缺陷并修复，硬件余波待处理
+
+- **E060 门禁缺失（已修）**：真机 --verify 实测 compare-sections 全段 MIS-MATCHED 而 gdb 照常打断点命中，旧实现 EXIT=0——校验失败被静默吞掉。修复：停 main 路径 --verify 开启时检出 "mis-match" → E060 return 2。
+- **E033 ready 窗口缺陷（已修）**：200kHz 下 pyocd 探针初始化（ROM 表扫描）实测 14s+，兜底 15000ms 刚好超窗；且 readyTimeoutMs 只在自定义 server 分支设置，标准后端路径漏配 --timeout。修复：plan.readyTimeoutMs = qMax(15000, timeoutSec*1000/2) 全路径生效。
+- **硬件信号完整性问题（环境，待用户处理）**：4MHz 下 DAP 宽传输间歇静默失败——32 位读 Flash 回 FF（字节读正确、核取向量正确 → Flash 内容实际完好）、commander 直烧进度走完但 Flash 未变、FLASH_AR 16 位读失败；200kHz 全部恢复正常但 gdb load 蜗牛速（>210s 窗口）。SWD 杜邦线今日反复插拔，疑似接触阻抗边缘化。**待用户重新固定 SWD 接线后复跑**。
+
+### 箱 3 剩余项（续批）
+
+| 项 | 依赖 |
+|---|---|
+| --erase chip / --no-load / A6 中文·空格路径烧录 | 硬件恢复后随批（DAP 即可） |
+| jlink / openocd 两后端真机 | 用户接回 J-Link（当前单 DAP） |
+| IDE 操作 5 项（§R-P2 第四批） | IDE 环境 |
+| C5 500ms 握手时序、D16 F4 时钟树 | 对应硬件 |
