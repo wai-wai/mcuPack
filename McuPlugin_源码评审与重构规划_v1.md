@@ -548,7 +548,7 @@ R-P2 清单中挑出 1 大项 + 4 小项关闭，其余 R-P2 条目仍开放：
 验证：Ninja 全量编译过 + ctest 24/24 + i18n 1078 条 0 unfinished；已部署到 IDE（15:30，qtcreator 未运行）。ide 侧 resolver 行为（下拉无假条目 / F5 自动切探针 / 拒绝起飞报清单）需 IDE 验证。
 
 ### v2.101 评审三条件离线闭环（A6/A11/A14，2026-11-21，commit de427e8，已部署）
-- **A6 已处置**：`tclBracedLiteral`/`jlinkQuotedLiteral` infra 纯函数；OpenOCD -c 的 bin 路径与 adapter serial、J-Link commander 的 loadfile/verifybin 全部走字面量包裹，含 { }/引号/换行/空路径报错拒拼（error 出参，mcupack_debug OTA 入口同步）。向导限制未动：空格仍是非阻断提示（现在真没问题了），非 ASCII 仍阻断（中文全链路 gcc/ninja/gdb 未真机验，B11 只关一半）。+2 用例（test_debugserver）。
+- **A6 已处置**：`tclBracedLiteral`/`jlinkQuotedLiteral` infra 纯函数；OpenOCD -c 的 bin 路径与 adapter serial、J-Link commander 的 loadfile/verifybin 全部走字面量包裹，含 { }/引号/换行/空路径报错拒拼（error 出参，mcupack_debug OTA 入口同步）。向导限制未动：空格仍是非阻断提示（现在真没问题了），非 ASCII 仍阻断（中文全链路 gcc/ninja/gdb 未真机验，B11 只关一半）。+2 用例（test_debugserver）。**→ 真机收口（2026-12-04，v2.155/v2.156）：中文+空格路径"生成→构建→pyocd/gdb 烧录停 main"全链路真机通过；v2.156 把向导非 ASCII 阻断降级为非阻断警示（B11 关满），空格阻断维持用户定盘待拍板。**
 - **A11 已处置**：clampAddr 硬限一律取邻居边界；liveBlocks/applyEdgeMove 统一"邻接粘连双向跟进 + 缝隙内自由 + 吃进邻居缩到边界"；拖动中即钳住（重叠不再靠生成期兜底）。+2 用例（test_partition_page：UI 拖拽跨缝隙回归 + applyEdgeMove 确定性三子例）。relayout 的"被编辑行起逐行紧贴"（v2.66 定盘）未动。
 - **A14 已处置**：`!cxx.exists()` 进 kit 新建守卫，日志写 cc/cxx/cmake 三态。
 - 验证：Ninja 全量 + ctest 24/24 + i18n 1113 条 0 unfinished；已部署（qtcreator 未运行）。真机项：A6 的"真机烧录一次"（含空格路径工程）留待下次真机批次顺带验。
@@ -2211,3 +2211,12 @@ ctest 27/27。Version 2.154.0。
 | jlink / openocd 两后端真机 | 用户接回 J-Link（当前单 DAP） |
 | IDE 操作 5 项（§R-P2 第四批） | IDE 环境 |
 | C5 500ms 握手时序、D16 F4 时钟树 | 对应硬件 |
+
+### 箱 3 批次四：A6/B11 真机收口（v2.156，提交 ae7f89f，Version 2.155.0）
+
+- **B11 关满**：非 ASCII 路径向导阻断降级为非阻断警示——真机批次三已实证中文+空格路径全链路（生成→gcc/ninja 构建→pyocd/gdb 烧录停 main）。空格阻断维持用户定盘（2026-11-21），CLI 实证不代表向导口径，是否放开待用户拍板。
+- **顺修旧顺序 bug**：checkOutputPath 的 >150 偏长提示 early-return 在空格阻断之前，150~200 字符且含空格的路径只出"偏长"提示、空格阻断被吞。重排为 blocking 类全部先判。
+- **i18n**：1167/1167 全 finished；新串插队导致 EN 字典索引错位，按契约整体重生成（译文从 ts finished 提取 + 7 条手补）。注：tools/i18n_en.py 是本地文件不入库。
+- ctest 27/27。
+
+**箱 3 剩余项不变**：jlink/openocd 两后端真机（需接回 J-Link）、IDE 操作 5 项（用户侧截图验证）、C5/D16（需对应硬件）。
