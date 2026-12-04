@@ -928,9 +928,8 @@ void TestDebugServer::attachOnlyGdbArgumentsTruncate()
 // 两端各拼一遍"段顺序"。本用例钉三件事：
 //   ① 共享纯函数的段内容 = 既有方言函数的组合（三后端逐一对）；
 //   ② F5 与 CLI 消费同一份共享段 → 段内容逐字节等价；
-//   ③ 已知不对称按现状钉住（F5 独有 remotetimeout；CLI 独有 confirm/pagination/
-//      remote；monitor reset 位置 CLI 在 load 前、F5 在 load 后）——
-//      B1-2 统一 monitor 位置时，改的就是这三条断言。
+//   ③ 不对称面钉住：F5 独有 remotetimeout；CLI 独有 confirm/pagination/remote；
+//      monitor reset 位置 B1-2（v2.150）起两端统一为 load 后——改时序就是改这里。
 void TestDebugServer::b1SharedSegmentsByteEqualAcrossF5AndCli()
 {
     using McuPack::Infra::buildF5ConnectCommands;
@@ -990,15 +989,18 @@ void TestDebugServer::b1SharedSegmentsByteEqualAcrossF5AndCli()
             if (cliArgs.at(i) == QStringLiteral("-ex") && i + 1 < cliArgs.size())
                 cliGdbCmds << cliArgs.at(i + 1);
         }
-        // 结构：4 条连接前置 + 复位类型 + monitor + 擦除 + load/verify 段 + break main 尾
+        const QString monitor = debugMonitorResetCommand(backend);
+        // 结构：4 条连接前置 + 复位类型 + 擦除 + load/verify 段 + monitor + break main 尾
+        // （B1-2：monitor reset 已统一挪到 load 后，两端同序）
         const int rtSize = cli.preCommands.size();
         const int eraseSize = cli.eraseCommands.size();
-        QVERIFY2(cliGdbCmds.size() == 4 + rtSize + 1 + eraseSize + loadVerify.size() + 4,
+        QVERIFY2(cliGdbCmds.size() == 4 + rtSize + eraseSize + loadVerify.size() + 1 + 4,
                  qPrintable(cliGdbCmds.join(QLatin1Char(' | '))));
         QCOMPARE(cliGdbCmds.mid(4, rtSize), debugResetTypeCommands(backend, resetType));
-        QCOMPARE(cliGdbCmds.mid(4 + rtSize + 1, eraseSize),
+        QCOMPARE(cliGdbCmds.mid(4 + rtSize, eraseSize),
                  debugGdbEraseChipCommands(backend, deviceName));
-        QCOMPARE(cliGdbCmds.mid(4 + rtSize + 1 + eraseSize, loadVerify.size()), loadVerify);
+        QCOMPARE(cliGdbCmds.mid(4 + rtSize + eraseSize, loadVerify.size()), loadVerify);
+        QCOMPARE(cliGdbCmds.at(4 + rtSize + eraseSize + loadVerify.size()), monitor);
 
         // ③ 已知不对称按现状钉住（B1-2 的改动面）
         // F5 独有 remotetimeout；CLI 不发（batch 会话历史口径）
@@ -1006,10 +1008,11 @@ void TestDebugServer::b1SharedSegmentsByteEqualAcrossF5AndCli()
         for (const QString &c : cliGdbCmds)
             QVERIFY2(!c.startsWith(QStringLiteral("set remotetimeout")),
                      qPrintable(c));
-        // monitor reset 位置：CLI 在 load 前，F5 在 load 后。F5 用 lastIndexOf——
-        // OpenOCD 全片擦除段自带一条 monitor reset halt（擦除段内容），不能算尾部复位
-        const QString monitor = debugMonitorResetCommand(backend);
-        QVERIFY2(cliGdbCmds.indexOf(monitor) < cliGdbCmds.indexOf(QStringLiteral("load")),
+        // monitor reset 位置：B1-2 统一后两端都在 load 后（真机验证过的 F5 时序）。
+        // 两端都须用 lastIndexOf——OpenOCD 全片擦除段自带一条 monitor reset halt
+        // （擦除段内容），indexOf 会命中它；专用复位在 compare-sections 之后
+        QVERIFY2(cliGdbCmds.indexOf(QStringLiteral("compare-sections"))
+                     < cliGdbCmds.lastIndexOf(monitor),
                  qPrintable(monitor));
         QVERIFY2(f5Cmds.lastIndexOf(monitor) > f5Cmds.indexOf(QStringLiteral("load")),
                  qPrintable(monitor));

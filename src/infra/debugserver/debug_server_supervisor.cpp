@@ -736,14 +736,20 @@ QStringList buildGdbArguments(const GdbSessionOptions &options)
     // M63-②：复位类型配置（连接后、复位/擦除前）
     for (const QString &pre : options.preCommands)
         commands << pre;
-    if (!options.monitorCommand.isEmpty())
-        commands << options.monitorCommand;
     // 全芯片擦除必须在 load 之前：先抹平整片 flash，load 再从零写
     for (const QString &erase : options.eraseCommands)
         commands << erase;
     // B1-1：load/verify 段消费共享纯函数（与 F5 同一份；CLI 的 loadImage/
     // verifySections 语义与 F5 的 true/flashVerify 一一对应）。
     commands << debugLoadVerifyGdbCommands(options.loadImage, options.verifySections);
+    // B1-2（v2.150）：复位停住挪到 load/verify 之后——与 F5 的 buildF5ConnectCommands
+    // load 后复位时序统一（真机验证过：load 后 gdb 会重插断点，复位停住 main 照停；
+    // gdb target remote 连上即停机，load 前无需显式 halt）。旧序是 load 前复位，
+    // load 后目标停在加载断点态，break main/continue 从复位前的旧 PC 起跑有半初始化
+    // 残留；复位清干净后 break main 从干净复位态起跑。attach 分支已在前面上方截断，
+    // 不会走到这里。
+    if (!options.monitorCommand.isEmpty())
+        commands << options.monitorCommand;
     if (options.runAfterFlash) {
         // M63-①：复位运行——不复位停不住在 main（纯烧录场景，Keil "Reset and Run" 对标）
         for (const QString &runCmd : options.resetRunCommands)

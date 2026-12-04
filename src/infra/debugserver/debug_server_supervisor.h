@@ -165,7 +165,9 @@ struct GdbSessionOptions
     QString elfPath;
     int gdbPort = 3333;
     bool useExtendedRemote = true;
-    // 复位停住命令按 server 后端方言给（debugMonitorResetCommand）；空 = 不发
+    // 复位停住命令按 server 后端方言给（debugMonitorResetCommand）；空 = 不发。
+    // B1-2（v2.150）：在 load/verify **之后**发——与 F5 的 load 后复位时序统一
+    //（真机验证过的时序，CLI 原来在 load 前，v2.150 起两端同序）
     QString monitorCommand = QStringLiteral("monitor reset halt");
     // 全芯片擦除的 monitor 命令（debugGdbEraseChipCommands），在 load 之前发；空 = 跳过
     QStringList eraseCommands;

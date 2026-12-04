@@ -2111,4 +2111,16 @@ file_writer 双事务预检 / TOCTOU 重验 / 回滚文件身份核对、pack_ar
 - 实施中拦截一次 Edit 工具重复块事故（erase 循环被复制两份致 JLink 序列多一条命令），被新用例的结构断言当场抓住——快照测试的防回归价值即时兑现。
 - 门禁：layering 76/76 + ctest 27/27 + build.ps1 -Test 四段（真交叉编译+host_sim）全绿。
 
-**箱 1 总结**：四项中 A18/A5/attach CLI 三项经复核确认已闭环（v2.124/v2.120-122）或本轮实施闭环（v2.146/v2.147）；仅 B1 为真实待实施项，分三阶段，B1-1 可零风险先行。
+**B1-3 执行台账（2026-12-04，v2.149）**：
+- R2-4 完成兑现：`mcuDebugRecipe`（322 行函数基线条目）拆减出基线——六个 helper（`makeF5DebugLaunch` 起飞前准备 / `resolvePyocdEraseUid` / `buildAfterConnectCommands` / `setupPeripheralViews` / `f5ServerKickerTask` / `f5PyocdEraseTask`）逐字搬迁至新 TU `src/ide/mcurundebugrecipe.h/.cpp`，主函数 322 行 → ≤120 行（layering 函数基线删条目，只许减兑现）；factory 文件 838 → 514 行（新 TU 守住 800 行文件护栏，未新增基线条目）。
+- 实施中拦截：匿名 namespace 无 `using namespace QtTaskTree`，进程任务 helper 的 `ExecutableItem/QStoredBarrier/QBarrier` 须引入声明；`BuildTargetInfo` 需显式 include。
+- 护栏锚迁移（锚意图稳定表达纪律）：4 处源码形态锚（D30 探针兜底 / v2.114 attach 接线 / v2.115 速率接线 / F13-2 project() 判空）改为双文件拼接检查；断言文本随实现形态微调（`if (!attachOnly && request.backend ==` → `if (!attachOnly && backend ==`）。
+- 门禁：layering 76/76 + ctest 27/27 全绿，零行为变化。
+
+**B1-2 执行台账（2026-12-04，v2.150）**：
+- CLI 序列重排：`buildGdbArguments` 的 `monitorCommand`（复位停住）从 load 前挪到 load/verify 之后——两端时序统一为 **erase → load → compare-sections → monitor reset halt → run/break main**。语义依据：gdb target remote 连上即停机，load 前无需显式 halt；复位清干净后 break main 从干净复位态起跑（旧序 load 后带半初始化残留）；与 F5 真机验证时序完全一致。
+- attach 分支不受影响（load 前已截断返回）；`--no-monitor` 场景 monitorCommand 为空跳过。
+- 快照测试同步更新：B1-1 用例断言 ③ 由"不对称钉住"改为"两端同序钉住"（monitor reset 均在 compare-sections 之后，OpenOCD 擦除段自带 reset halt 须用 lastIndexOf 判定专用复位）；结构断言重排为 4 前置+resetType+erase+loadVerify+monitor+尾。
+- **闭环状态：代码完成，真机复验押箱 3**（--run / 停 main 两场景 + 三后端）；B1 全部三阶段代码收口。
+
+**箱 1 总结（终态）**：四项全部闭环——A18（v2.124 主体 + v2.146 收口）、A5（v2.147）、attach CLI（v2.120-122 真机闭环）、B1（v2.148 B1-1 共享段 + v2.149 B1-3 拆减 + v2.150 B1-2 时序统一，真机复验押箱 3）。
