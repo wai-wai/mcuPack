@@ -62,3 +62,9 @@ struct ProbeOptions
 };
 
 int parseArguments(const QStringList &args, ProbeOptions *o);
+
+// v2.146（A5）：模式完备性校验（--gdb 存在性 + fault/read/主流程各自必填项），
+// 从 main.cpp 逐字搬——main.cpp 贴着 800 行 files 基线，A5 统一出口收敛
+// 触发"新增超限必须先拆再合"。纯参数层校验，归属 args TU（v2.113 先例）。
+// 返回 0 = 通过；非 0 = 已打印人话的退出码。
+int validateModeOptions(const ProbeOptions &o);

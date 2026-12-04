@@ -1979,7 +1979,7 @@ file_writer 双事务预检 / TOCTOU 重验 / 回滚文件身份核对、pack_ar
 ### 二、开放项分箱（唯一权威清单）
 
 **箱 1 · 代码内可开发项（需用户立项，无真机依赖）**
-1. A5 真异步化——`waitForReaped()` + 析构兜底 + 改 `supervisorReportsReadyThenReaps` 契约；当前无 GUI 调用方，收益仅缩短 CLI 退出，优先级低（E.3 原判）。
+1. ~~A5 真异步化~~——**已闭环（2026-12-04）**：三件套落地（stop() 非阻塞状态机 / waitForReaped() 显式收敛点 / 析构兜底同步回收），stopped()="进程已死"语义不变；CLI 统一出口收敛。见下方执行台账。
 2. ~~A18 差异预览/再生成回显/用户代码保护区~~——**已闭环（2026-12-04）**：立项复核确认主体于 v2.124/v2.125（M4-1）落地；残留的留档注释口径与 round-trip 广度补强已按立项计划执行完毕（见下方立项章节"执行台账"）。
 3. attach CLI 断链（v2.121 留项）——`debugCommandLine()` 不生成 attach 参数、CLI 无 `--no-load` 接线、GDB 侧无 attach 截断；F5 不受影响，仅"复制命令行/外部调 CLI"会按 halt 语义擦写复位；改动跨 ide/tools/infra 三层，单独立项。
 4. B1 DebugScript（R2-4 押项）——M2 遗留设计，未启动。
@@ -2067,4 +2067,16 @@ file_writer 双事务预检 / TOCTOU 重验 / 回滚文件身份核对、pack_ar
 - A18-1 ✅ 三处留档注释（project_generator_plan.cpp）改为已兑现口径，注明 backfill 位置。
 - A18-2 ✅ v2124BackfillRoundTrip 补强至原始验收广度：1 外设+1 define → 3 外设（usart1/gpioa/spi）+ 2 define（BOOT_MARK=7/FEATURE_B=2），顺序保真与多项不丢由列表 QCOMPARE 钉住；单跑 PASS（928ms）。
 - A18-3 ✅ 箱 1 第 2 条标记闭环；清单 A 的 A18「部分处置」残留项至此清零（正文 v1 快照按收口约定不回改，以本台账为基准）。
-- 门禁：见下轮 A5 立项实施时随 build.ps1 -Test 一并复验（本轮构建 [3/3] OK，27/27 目标全编）。
+- 门禁 ✅ 构建 27/27 + ctest 27/27。
+
+**A5 真异步化：已完成（2026-12-04）。**
+- A5-1 ✅ 三件套落地：
+  - `stop()` 非阻塞——摘进程断信号（D39）后立即返回；回收定时器状态机推进（terminate → 800ms 仍在 → taskkill /T 有界 500ms → 1s 仍在 → kill → 1s 仍在 → 放弃记日志），`stopped()` 后移到回收完成才发，"stopped = 进程已死"语义不变。taskkill 的同步窗口发生在定时器回调（事件循环内），调用方线程解放。
+  - `waitForReaped(timeoutMs=10000)`——QEventLoop + DirectConnection 显式收敛点；`start()` 内嵌防回归：回收未完成先收敛再起新进程（保持"stop 后 start 端口已释放"旧语义）。
+  - 析构兜底——未 stop 的活进程与异步回收中两条路径都同步有界回收，不再依赖 QProcess 析构的 kill + waitForFinished(-1) 无上界等待。
+  - `finishFailure()` 保持同步有界回收不变（F9-1 契约：failed 发出时已收干净）。
+- A5-2 ✅ 契约测试改造 + 两条新用例（test_debugserver）：supervisorReportsReadyThenReaps 加 stop() <100ms QElapsedTimer 断言 + stoppedSpy.wait；supervisorWaitForReapedCollects（显式收敛点）；supervisorDestructorReapsOnDestruction（析构兜底）。五条回收契约全 PASS。
+- A5-3 ✅ 消费方盘点：IDE 侧不实例化该类；生产消费方仅 tools/debug_probe。CLI 统一出口接 waitForReaped(10000)（各分支 stop() 后 return 穿统一出口收敛，"退出前确认子进程没了"显式化）。
+- A5-4 ✅ 四段门禁全绿：ctest 27/27 + CLI 冒烟 + 真交叉编译全 OK + host_sim 全 OK。
+- 拆分（护栏纪律）：main.cpp 799 行贴 800 上限，A5 出口收敛 +4 行触发 noGiantFiles"新增超限必须先拆再合"——模式完备性校验段 41 行抽到 debug_probe_args.cpp（validateModeOptions，逐字搬迁零口径变化），main.cpp 767 行；v2.116 护栏锚同步改意图稳定表达（runDecodeFaultFlow(sup, plan, opts)）。
+- 护栏兼容：D39 锚（≥2 处 disconnect）、F9-1 锚（reapDebugServerProcess 定义 1 处 + 调用 ≥2 处：finishFailure + 析构兜底）均满足。

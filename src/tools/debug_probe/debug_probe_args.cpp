@@ -8,6 +8,8 @@
 
 #include "debug_probe_internal.h"
 
+#include <QFileInfo>
+
 namespace {
 
 // F12-4：数值旗标 → 字段赋值（--port/--timeout/--warmup/--speed/--length）
@@ -131,5 +133,57 @@ int parseArguments(const QStringList &args, ProbeOptions *o)
         return 5;
     }
 
+    return 0;
+}
+
+// v2.146（A5）：模式完备性校验——函数体自 main.cpp 逐字搬迁（仅去 static 化的
+// 条件判断改为按 opts 推导）。fault 模式读 SCB 走常规三后端，read 模式读运行期
+// 表同理，都不认自定义 server；主流程则要求 elf 存在。
+int validateModeOptions(const ProbeOptions &o)
+{
+    if (o.gdbPath.isEmpty()) {
+        out() << "--gdb 必填" << Qt::endl;
+        usage();
+        return 5;
+    }
+    if (!QFileInfo::exists(o.gdbPath)) {
+        out() << "gdb 不存在：" << o.gdbPath << Qt::endl;
+        return 5;
+    }
+    const bool faultMode = o.decodeFault;
+    const bool readMode = !o.readMemoryText.isEmpty();
+    if (faultMode) {
+        if (!o.serverExe.isEmpty()) {
+            out() << "--decode-fault 不支持 --server（读 SCB 走常规三后端）" << Qt::endl;
+            return 5;
+        }
+        if (o.targetName.isEmpty()) {
+            out() << "--target 必填（器件名，mcu_project.json 的 device.name）" << Qt::endl;
+            return 5;
+        }
+    } else if (readMode) {
+        if (o.readOut.isEmpty() || o.readLength <= 0) {
+            out() << "--read-memory 必须配 --out <file> 与 --length <字节数>" << Qt::endl;
+            return 5;
+        }
+        if (!o.serverExe.isEmpty()) {
+            out() << "--read-memory 不支持 --server（读运行期表走常规三后端）" << Qt::endl;
+            return 5;
+        }
+        if (o.targetName.isEmpty()) {
+            out() << "--target 必填（器件名，mcu_project.json 的 device.name）" << Qt::endl;
+            return 5;
+        }
+    } else {
+        if (o.elfPath.isEmpty()) {
+            out() << "--elf 必填（--read-memory / --decode-fault 模式不需要）" << Qt::endl;
+            usage();
+            return 5;
+        }
+        if (!QFileInfo::exists(o.elfPath)) {
+            out() << "elf 不存在：" << o.elfPath << Qt::endl;
+            return 5;
+        }
+    }
     return 0;
 }

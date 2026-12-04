@@ -307,12 +307,27 @@ class DebugServerSupervisor : public QObject
 
 public:
     explicit DebugServerSupervisor(QObject *parent = nullptr);
-    ~DebugServerSupervisor() override;   // 不留进程：析构里一定走 stop()
+    // 不留进程：未 stop 的活进程走同步有界回收；异步回收进行中同样兜底同步收尾。
+    // 事件循环不在了，定时器状态机推进不了，析构里必须自己收（A5，v2.146）。
+    ~DebugServerSupervisor() override;
 
     // 返回 true = "已经开始等它 listen"，不代表已经 ready；ready/failed 走信号。
     // 只同步等进程起来（3 s），不阻塞等 listen，避免把 GUI 卡住（M4/M61 的同一条纪律）。
     bool start(const DebugServerPlan &plan);
+
+    // ── A5（v2.146）真异步化 ──────────────────────────────────────────────
+    // stop() 立即返回（不阻塞调用线程）：进程回收由内部定时器状态机推进
+    //（terminate → 800 ms 仍在 → taskkill /T → 1 s 仍在 → kill → 1 s 仍在 →
+    // 放弃并记日志），回收完成后才 emit stopped()——"stopped = 进程已死"
+    // 的外部语义与同步版完全一致，只是发出时机后移到回收完成。
+    // finishFailure() 保持同步有界回收不变（F9-1 契约：failed 发出时已收干净）。
     void stop();
+
+    // 阻塞等待异步回收完成（内部跑事件循环，给回收定时器推进的机会）。
+    // true = 已回收；false = 超时放弃（进程可能仍在——与同步版最坏路径同口径）。
+    // CLI 退出前的显式收敛点："退出前必须确认子进程没了"的老约束集中在此；
+    // 不调也安全——析构兜底同步回收，绝不漏孤儿。
+    bool waitForReaped(int timeoutMs = 10000);
 
     bool isRunning() const;
     int gdbPort() const { return m_gdbPort; }
@@ -331,8 +346,18 @@ private:
     void handleReadyLine(const QString &line);
     void finishFailure(const QString &reason);
 
+    // A5：异步回收状态机。m_reapProc 挂着待收进程（已摘信号），m_reapStage
+    // 标记当前等待段；stopped() 只在 finishReap() 里发，一次机会。
+    void beginReap(QProcess *proc);
+    void advanceReap();
+    void finishReap();
+
     QProcess *m_process = nullptr;
     QTimer *m_readyTimer = nullptr;
+    QProcess *m_reapProc = nullptr;
+    QTimer *m_reapTimer = nullptr;
+    int m_reapStage = 0;      // 0 = terminate 后等待；1 = taskkill 后等待；2 = kill 后等待
+    bool m_reaping = false;
     int m_gdbPort = 0;
     int m_readyTimeoutMs = 15000;
     QString m_lastError;

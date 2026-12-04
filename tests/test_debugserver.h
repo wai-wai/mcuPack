@@ -33,6 +33,9 @@ private slots:
     void listeningPortIgnoresUnrelatedNumbers();
 
     void supervisorReportsReadyThenReaps();
+    // A5（v2.146）：stop() 非阻塞后的三条新语义——显式收敛点、析构兜底
+    void supervisorWaitForReapedCollects();
+    void supervisorDestructorReapsOnDestruction();
     void supervisorFailsWhenServerStaysSilent();
     void stopIsIdempotent();
 

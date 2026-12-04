@@ -6,6 +6,7 @@
 #include "debugserver/debug_server_supervisor.h"
 
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QHostAddress>
 #include <QProcess>
@@ -325,12 +326,59 @@ void TestDebugServer::supervisorReportsReadyThenReaps()
     QVERIFY(pid > 0);
     QVERIFY(processExists(pid));
 
+    // A5（v2.146）：stop() 必须立即返回（非阻塞契约），回收由定时器状态机在
+    // 事件循环里推进；stopped() 时机后移到回收完成——"stopped = 进程已死"
+    // 的语义保持不变，只是不再同步发出。
+    QElapsedTimer stopClock;
+    stopClock.start();
     sup.stop();
+    QVERIFY2(stopClock.elapsed() < 100,
+             qPrintable(QStringLiteral("stop() 阻塞了 %1 ms——A5 非阻塞契约被破坏")
+                            .arg(stopClock.elapsed())));
+    QVERIFY2(stoppedSpy.wait(10000), "回收完成前 stopped() 没发出（>10 s）");
     QCOMPARE(stoppedSpy.count(), 1);
     QVERIFY(!sup.isRunning());
     QCOMPARE(failedSpy.count(), 0);   // 主动停不该报失败
     // M40b：壳子（cmd）与它拉起的 ping 都得没了
-    QVERIFY2(!processExists(pid), "stop() 之后进程还在：M40b 的回收没做成");
+    QVERIFY2(!processExists(pid), "stopped() 发出后进程还在：回收状态机没做成");
+}
+
+// A5（v2.146）：waitForReaped 是 CLI 退出前的显式收敛点——不依赖 stopped
+// 信号的观察视角，返回 true 即可确认整棵子进程树已死。
+void TestDebugServer::supervisorWaitForReapedCollects()
+{
+    DebugServerSupervisor sup;
+    QSignalSpy stoppedSpy(&sup, &DebugServerSupervisor::stopped);
+    QVERIFY(sup.start(fakeServerPlan(
+        QStringLiteral("echo listening on port 3333 & ping -n 25 127.0.0.1 >nul"), 8000)));
+    QVERIFY(sup.isRunning());
+    const qint64 pid = sup.processId();
+    QVERIFY(pid > 0);
+
+    sup.stop();
+    QVERIFY(sup.waitForReaped(10000));
+    QCOMPARE(stoppedSpy.count(), 1);
+    QVERIFY2(!processExists(pid), "waitForReaped 返回 true 后进程还在");
+}
+
+// A5（v2.146）：析构兜底——stop() 后不 waitForReaped、不等信号，直接出作用域。
+// 事件循环没了，定时器状态机推进不了，析构必须自己同步收干净，否则孤儿
+// GDB server 会占死探针和端口（F9-1 注释里点名的那类事故）。
+void TestDebugServer::supervisorDestructorReapsOnDestruction()
+{
+    qint64 pid = 0;
+    {
+        DebugServerSupervisor sup;
+        QVERIFY(sup.start(fakeServerPlan(
+            QStringLiteral("echo listening on port 3333 & ping -n 25 127.0.0.1 >nul"), 8000)));
+        QVERIFY(sup.isRunning());
+        pid = sup.processId();
+        QVERIFY(pid > 0);
+        sup.stop();
+        QVERIFY(!sup.isRunning());
+        // 故意不 waitForReaped——析构兜底必须接住
+    }
+    QVERIFY2(!processExists(pid), "析构兜底没把进程收干净");
 }
 
 void TestDebugServer::supervisorFailsWhenServerStaysSilent()

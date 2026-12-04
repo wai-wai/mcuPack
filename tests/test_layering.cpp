@@ -2971,8 +2971,8 @@ void TestLayering::v2116FaultDecoderGuard()
                  "v2.116：CLI 须有 decode-fault 流程函数");
         QVERIFY2(mainCpp.contains(QStringLiteral("const bool faultMode = opts.decodeFault;")),
                  "v2.116：模式分诊须识别 decode-fault");
-        QVERIFY2(mainCpp.contains(QStringLiteral("if (faultMode)\n        return runDecodeFaultFlow")),
-                 "v2.116：decode-fault 须走独立流程");
+        QVERIFY2(mainCpp.contains(QStringLiteral("runDecodeFaultFlow(sup, plan, opts)")),
+                 "v2.116：decode-fault 须走独立流程（接管 sup，回收由 main 统一收敛）");
         QVERIFY2(mainCpp.contains(QStringLiteral("dumpAndDecodeFault(sup, o.gdbPath, readyPort")),
                  "v2.116：main 须把 readyPort 转给 fault TU（守住 800 行基线）");
         QString faultTu; readSrc(QStringLiteral("/src/tools/debug_probe/debug_probe_fault.cpp"), &faultTu);

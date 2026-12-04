@@ -8,6 +8,7 @@
 #include "error_codes.h"
 
 #include <QDir>
+#include <QEventLoop>
 #include <QFileInfo>
 #include <QHostAddress>
 #include <QRegularExpression>
@@ -880,7 +881,25 @@ DebugServerSupervisor::DebugServerSupervisor(QObject *parent)
 
 DebugServerSupervisor::~DebugServerSupervisor()
 {
-    stop();
+    // A5（v2.146）：析构是同步世界——事件循环可能已经没了，定时器状态机推进
+    // 不了，两种未收口状态都必须在这里就地收掉，绝不把活进程交给 QProcess
+    // 析构的 kill + waitForFinished(-1)（无上界，正是本立项要消灭的悬置点）。
+    if (m_process) {
+        QProcess *proc = m_process;
+        m_process = nullptr;
+        disconnect(proc, nullptr, this, nullptr);   // D39：摘除即断开
+        reapDebugServerProcess(proc);
+        delete proc;
+    }
+    if (m_reapProc) {
+        if (m_reapTimer)
+            m_reapTimer->stop();
+        // 异步回收进行中被析构：降级为同步有界回收（进程已死时是 no-op）
+        reapDebugServerProcess(m_reapProc);
+        delete m_reapProc;
+        m_reapProc = nullptr;
+        m_reaping = false;
+    }
 }
 
 bool DebugServerSupervisor::start(const DebugServerPlan &plan)
@@ -892,6 +911,11 @@ bool DebugServerSupervisor::start(const DebugServerPlan &plan)
     }
 
     stop();   // 单设备独占（§6.6.5）：同一探针不能同时挂两个 server
+
+    // A5（v2.146）：stop() 已非阻塞——这里必须等旧进程真正收掉再起新的，
+    // 否则 pickFreeTcpPort 会把旧 server 占的端口判成"占用"而顺延（旧行为是
+    // 同步回收，start 内嵌的 stop 返回时端口已释放，语义必须保持一致）。
+    waitForReaped(10000);
 
     m_log.clear();
     m_outBytes.clear();          // v2.69：新会话不继承上一条半行
@@ -997,25 +1021,98 @@ void DebugServerSupervisor::stop()
 
     if (!m_process) {
         m_gdbPort = 0;
-        return;
+        return;   // 回收已在异步状态机里推进的话让它继续，不受重复 stop 影响
     }
     QProcess *proc = m_process;
     m_process = nullptr;   // 先摘：后面的 finished 信号不要再走失败路径
-    m_stopping = true;
-    // D39：光靠 m_stopping 布尔挡不住迟到信号——它在 stop 末尾就会复位，
-    // 而 deleteLater() 排队的 finished/errorOccurred 可能在 stop 返回后才投递，
-    // 那时 m_stopping=false 就被当成真异常补发 failed。摘除即断开，彻底解耦。
-    disconnect(proc, nullptr, this, nullptr);
-
-    // M40b：GDB server 常是个壳（cmd / python launcher），杀壳会留下真占探针的子进程，
-    // 所以先 taskkill /T 整棵树。v2.69 有界三段 + F9-1 共用化见 reapDebugServerProcess。
-    // **仍保持同步回收**——CLI 退出前必须确认子进程没了；IDE 侧未实例化本类。
-    reapDebugServerProcess(proc);
-    proc->deleteLater();
-    m_stopping = false;
     m_gdbPort = 0;
     m_readyEmitted = false;
+    // D39：光靠 m_stopping 布尔挡不住迟到信号——摘除即断开，彻底解耦。
+    disconnect(proc, nullptr, this, nullptr);
+
+    // M40b：GDB server 常是个壳（cmd / python launcher），杀壳会留下真占探针的
+    // 子进程，所以回收链必须含 taskkill /T 整棵树。
+    // A5（v2.146）：不再同步 reap——立即返回，回收交给定时器状态机
+    //（terminate → 800 ms 仍在 → taskkill /T → 1 s 仍在 → kill → 1 s 仍在 →
+    // 放弃记日志），stopped() 在回收完成后发出。CLI 的"退出前确认子进程没了"
+    // 走 waitForReaped()；析构兜底保证不调它也不漏孤儿。
+    if (proc->state() == QProcess::NotRunning) {
+        proc->deleteLater();
+        emit stopped();
+        return;
+    }
+    beginReap(proc);
+}
+
+void DebugServerSupervisor::beginReap(QProcess *proc)
+{
+    m_reapProc = proc;
+    m_reaping = true;
+    m_reapStage = 0;
+    proc->terminate();
+    if (!m_reapTimer) {
+        m_reapTimer = new QTimer(this);
+        m_reapTimer->setSingleShot(true);
+        connect(m_reapTimer, &QTimer::timeout, this, &DebugServerSupervisor::advanceReap);
+    }
+    m_reapTimer->start(800);   // Windows 控制台进程多半不理 WM_CLOSE，先给它 800 ms
+}
+
+void DebugServerSupervisor::advanceReap()
+{
+    if (!m_reapProc)
+        return;
+    if (m_reapProc->state() == QProcess::NotRunning) {
+        finishReap();
+        return;
+    }
+    switch (m_reapStage) {
+    case 0:
+        // terminate 没杀动 → taskkill /F /T 整棵树。有界等待（500 ms）发生在
+        // 定时器回调里，即事件循环内部——调用方线程早在 stop() 返回时就解放了。
+        killProcessTreeBounded(m_reapProc->processId(), 500);
+        m_reapStage = 1;
+        m_reapTimer->start(1000);
+        break;
+    case 1:
+        m_reapProc->kill();
+        m_reapStage = 2;
+        m_reapTimer->start(1000);
+        break;
+    default:
+        // kill 后 1 s 仍在：与同步版最坏路径同口径——尽力了，放行并记日志
+        appendLog(Tr::tr("[log] 调试服务器进程未在回收窗口内退出，已放弃等待"));
+        finishReap();
+        break;
+    }
+}
+
+void DebugServerSupervisor::finishReap()
+{
+    QProcess *proc = m_reapProc;
+    m_reapProc = nullptr;
+    m_reaping = false;
+    m_reapStage = 0;
+    if (m_reapTimer)
+        m_reapTimer->stop();
+    if (proc)
+        proc->deleteLater();
     emit stopped();
+}
+
+bool DebugServerSupervisor::waitForReaped(int timeoutMs)
+{
+    if (!m_reaping)
+        return true;
+    QEventLoop loop;
+    // DirectConnection：finishReap 在定时器回调里同步发 stopped，必须立刻
+    // 退出内层循环而不是等它排进队列（外层栈可能已经开撒了）。
+    connect(this, &DebugServerSupervisor::stopped, &loop, &QEventLoop::quit,
+            Qt::DirectConnection);
+    if (timeoutMs > 0)
+        QTimer::singleShot(timeoutMs, &loop, &QEventLoop::quit);
+    loop.exec();
+    return !m_reaping;
 }
 
 bool DebugServerSupervisor::isRunning() const

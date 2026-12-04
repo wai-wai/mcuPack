@@ -717,48 +717,12 @@ int main(int argc, char **argv)
     if (flashMode)
         return runFlashImageEntry(opts, backend);
 
-    if (opts.gdbPath.isEmpty()) {
-        out() << "--gdb 必填" << Qt::endl;
-        usage();
-        return 5;
-    }
-    if (!QFileInfo::exists(opts.gdbPath)) {
-        out() << "gdb 不存在：" << opts.gdbPath << Qt::endl;
-        return 5;
-    }
-    if (faultMode) {
-        if (!opts.serverExe.isEmpty()) {
-            out() << "--decode-fault 不支持 --server（读 SCB 走常规三后端）" << Qt::endl;
-            return 5;
-        }
-        if (opts.targetName.isEmpty()) {
-            out() << "--target 必填（器件名，mcu_project.json 的 device.name）" << Qt::endl;
-            return 5;
-        }
-    } else if (readMode) {
-        if (opts.readOut.isEmpty() || opts.readLength <= 0) {
-            out() << "--read-memory 必须配 --out <file> 与 --length <字节数>" << Qt::endl;
-            return 5;
-        }
-        if (!opts.serverExe.isEmpty()) {
-            out() << "--read-memory 不支持 --server（读运行期表走常规三后端）" << Qt::endl;
-            return 5;
-        }
-        if (opts.targetName.isEmpty()) {
-            out() << "--target 必填（器件名，mcu_project.json 的 device.name）" << Qt::endl;
-            return 5;
-        }
-    } else {
-        if (opts.elfPath.isEmpty()) {
-            out() << "--elf 必填（--read-memory / --decode-fault 模式不需要）" << Qt::endl;
-            usage();
-            return 5;
-        }
-        if (!QFileInfo::exists(opts.elfPath)) {
-            out() << "elf 不存在：" << opts.elfPath << Qt::endl;
-            return 5;
-        }
-    }
+    // 模式完备性校验（gdb 存在性 + 各模式必填项）：v2.146（A5）抽到
+    // debug_probe_args.cpp——main.cpp 贴着 800 行 files 基线，统一出口收敛
+    // 触发"新增超限必须先拆再合"（函数体逐字搬迁，口径零变化）。
+    const int validated = validateModeOptions(opts);
+    if (validated != 0)
+        return validated;
 
     DebugServerPlan plan;
     const int planRc = buildServerPlan(opts, backend, &plan);
@@ -770,31 +734,35 @@ int main(int argc, char **argv)
     }
 
     DebugServerSupervisor sup;
-    if (faultMode)
-        return runDecodeFaultFlow(sup, plan, opts);
-    if (readMode)
-        return runReadMemoryFlow(sup, plan, opts);
-
-    // 注意：这里只能用"希望端口"做 dry-run；真正跑的时候必须换成 server 实际 listen 的端口，
-    // 见 waitServerReady 返回的 readyPort（v2.27 修的就是这条：原来 port 从头到尾没被
-    // ready 覆盖过）。
-    GdbSessionOptions gdbOptions;
-    const int prep = prepareGdbOptions(opts, backend, plan, &gdbOptions);
-    if (prep != 0)
-        return prep;
-
-    if (opts.dryRun) {
-        out() << "[server] " << plan.executable << ' ' << plan.arguments.join(QLatin1Char(' ')) << Qt::endl;
-        if (!gdbOptions.eraseCommands.isEmpty())
-            out() << "[erase] " << gdbOptions.eraseCommands.join(QLatin1Char(' ')) << Qt::endl;
-        out() << "[gdb] " << opts.gdbPath << ' ' << buildGdbArguments(gdbOptions).join(QLatin1Char(' '))
-              << Qt::endl;
-        return 0;
+    int rc = 0;
+    if (faultMode) {
+        rc = runDecodeFaultFlow(sup, plan, opts);
+    } else if (readMode) {
+        rc = runReadMemoryFlow(sup, plan, opts);
+    } else {
+        // 注意：这里只能用"希望端口"做 dry-run；真正跑的时候必须换成 server 实际 listen 的端口，
+        // 见 waitServerReady 返回的 readyPort（v2.27 修的就是这条：原来 port 从头到尾没被
+        // ready 覆盖过）。
+        GdbSessionOptions gdbOptions;
+        const int prep = prepareGdbOptions(opts, backend, plan, &gdbOptions);
+        if (prep != 0) {
+            rc = prep;
+        } else if (opts.dryRun) {
+            out() << "[server] " << plan.executable << ' ' << plan.arguments.join(QLatin1Char(' ')) << Qt::endl;
+            if (!gdbOptions.eraseCommands.isEmpty())
+                out() << "[erase] " << gdbOptions.eraseCommands.join(QLatin1Char(' ')) << Qt::endl;
+            out() << "[gdb] " << opts.gdbPath << ' ' << buildGdbArguments(gdbOptions).join(QLatin1Char(' '))
+                  << Qt::endl;
+            rc = 0;
+        } else {
+            QString serverError;
+            const int readyPort = waitServerReady(sup, plan, opts.warmupMs, &serverError);
+            rc = readyPort <= 0 ? 2 : runGdbFlashSession(sup, opts, gdbOptions, readyPort);
+        }
     }
-
-    QString serverError;
-    const int readyPort = waitServerReady(sup, plan, opts.warmupMs, &serverError);
-    if (readyPort <= 0)
-        return 2;
-    return runGdbFlashSession(sup, opts, gdbOptions, readyPort);
+    // A5（v2.146）：stop() 已非阻塞，各分支的 sup.stop() 只是把进程挂进异步
+    // 回收状态机。退出前显式收敛：waitForReaped 内部跑事件循环推进定时器，
+    // 确认整棵子进程树死透再返回退出码（原先由同步 stop()/析构隐式保证）。
+    sup.waitForReaped(10000);
+    return rc;
 }
