@@ -923,6 +923,99 @@ void TestDebugServer::attachOnlyGdbArgumentsTruncate()
     QVERIFY2(normalJoined.contains(QStringLiteral("load")), qPrintable(normalJoined));
 }
 
+// B1-1（v2.148）：F5 与 CLI 共享命令段逐字节等价。
+// B1 复核（规划文档 §五）：方言命令（复位类型/擦除）与判据早已共享，残量是
+// 两端各拼一遍"段顺序"。本用例钉三件事：
+//   ① 共享纯函数的段内容 = 既有方言函数的组合（三后端逐一对）；
+//   ② F5 与 CLI 消费同一份共享段 → 段内容逐字节等价；
+//   ③ 已知不对称按现状钉住（F5 独有 remotetimeout；CLI 独有 confirm/pagination/
+//      remote；monitor reset 位置 CLI 在 load 前、F5 在 load 后）——
+//      B1-2 统一 monitor 位置时，改的就是这三条断言。
+void TestDebugServer::b1SharedSegmentsByteEqualAcrossF5AndCli()
+{
+    using McuPack::Infra::buildF5ConnectCommands;
+    using McuPack::Infra::debugGdbEraseChipCommands;
+    using McuPack::Infra::debugLoadVerifyGdbCommands;
+    using McuPack::Infra::debugMonitorResetCommand;
+    using McuPack::Infra::debugPreLoadGdbCommands;
+    using McuPack::Infra::debugResetTypeCommands;
+    using McuPack::Infra::F5ConnectOptions;
+
+    const DebugBackend backends[] = {DebugBackend::PyOcd, DebugBackend::JLink,
+                                     DebugBackend::OpenOcd};
+    const QString resetType = QStringLiteral("hw");
+    const QString deviceName = QStringLiteral("STM32F103ZE");
+
+    for (const DebugBackend backend : backends) {
+        // ① 段内容 = 方言函数组合（eraseChip 开关两态）
+        const QStringList preLoad =
+            debugPreLoadGdbCommands(backend, resetType, true, deviceName);
+        QCOMPARE(preLoad, debugResetTypeCommands(backend, resetType)
+                              + debugGdbEraseChipCommands(backend, deviceName));
+        QCOMPARE(debugPreLoadGdbCommands(backend, resetType, false, deviceName),
+                 debugResetTypeCommands(backend, resetType));
+
+        const QStringList loadVerify = debugLoadVerifyGdbCommands(true, true);
+        QCOMPARE(loadVerify, QStringList({QStringLiteral("load"),
+                                          QStringLiteral("compare-sections")}));
+        QCOMPARE(debugLoadVerifyGdbCommands(true, false),
+                 QStringList{QStringLiteral("load")});
+        QCOMPARE(debugLoadVerifyGdbCommands(false, true),
+                 QStringList{QStringLiteral("compare-sections")});
+        QCOMPARE(debugLoadVerifyGdbCommands(false, false), QStringList());
+
+        // ② F5：连接前置 2 条 + 共享 load 前段 + 共享 load/verify 段 + monitor reset
+        F5ConnectOptions f5;
+        f5.backend = backend;
+        f5.resetType = resetType;
+        f5.eraseMode = QStringLiteral("chip");
+        f5.deviceName = deviceName;
+        f5.flashVerify = true;
+        const QStringList f5Cmds = buildF5ConnectCommands(f5);
+        QCOMPARE(f5Cmds.mid(2), preLoad + loadVerify
+                                    + QStringList{debugMonitorResetCommand(backend)});
+
+        // ② CLI：同源字段拼出的 gdb -ex 序列，共享段与 F5 逐字节一致
+        GdbSessionOptions cli;
+        cli.elfPath = QStringLiteral("C:/build/probe");
+        cli.gdbPort = 3333;
+        cli.monitorCommand = debugMonitorResetCommand(backend);
+        cli.preCommands = debugResetTypeCommands(backend, resetType);
+        cli.eraseCommands = debugGdbEraseChipCommands(backend, deviceName);
+        cli.loadImage = true;
+        cli.verifySections = true;
+        const QStringList cliArgs = buildGdbArguments(cli);
+        QStringList cliGdbCmds;
+        for (int i = 0; i < cliArgs.size(); ++i) {
+            if (cliArgs.at(i) == QStringLiteral("-ex") && i + 1 < cliArgs.size())
+                cliGdbCmds << cliArgs.at(i + 1);
+        }
+        // 结构：4 条连接前置 + 复位类型 + monitor + 擦除 + load/verify 段 + break main 尾
+        const int rtSize = cli.preCommands.size();
+        const int eraseSize = cli.eraseCommands.size();
+        QVERIFY2(cliGdbCmds.size() == 4 + rtSize + 1 + eraseSize + loadVerify.size() + 4,
+                 qPrintable(cliGdbCmds.join(QLatin1Char(' | '))));
+        QCOMPARE(cliGdbCmds.mid(4, rtSize), debugResetTypeCommands(backend, resetType));
+        QCOMPARE(cliGdbCmds.mid(4 + rtSize + 1, eraseSize),
+                 debugGdbEraseChipCommands(backend, deviceName));
+        QCOMPARE(cliGdbCmds.mid(4 + rtSize + 1 + eraseSize, loadVerify.size()), loadVerify);
+
+        // ③ 已知不对称按现状钉住（B1-2 的改动面）
+        // F5 独有 remotetimeout；CLI 不发（batch 会话历史口径）
+        QVERIFY(f5Cmds.first().startsWith(QStringLiteral("set remotetimeout")));
+        for (const QString &c : cliGdbCmds)
+            QVERIFY2(!c.startsWith(QStringLiteral("set remotetimeout")),
+                     qPrintable(c));
+        // monitor reset 位置：CLI 在 load 前，F5 在 load 后。F5 用 lastIndexOf——
+        // OpenOCD 全片擦除段自带一条 monitor reset halt（擦除段内容），不能算尾部复位
+        const QString monitor = debugMonitorResetCommand(backend);
+        QVERIFY2(cliGdbCmds.indexOf(monitor) < cliGdbCmds.indexOf(QStringLiteral("load")),
+                 qPrintable(monitor));
+        QVERIFY2(f5Cmds.lastIndexOf(monitor) > f5Cmds.indexOf(QStringLiteral("load")),
+                 qPrintable(monitor));
+    }
+}
+
 // v2.115（M3 适配器速率）：三后端方言拼装 + 零值基线 + 钳位。
 // 关键回归：speedKhz=0 时三后端命令行与 v2.114 逐字节一致（J-Link 仍 4000）。
 void TestDebugServer::speedKhzReachesEachBackendDialect()

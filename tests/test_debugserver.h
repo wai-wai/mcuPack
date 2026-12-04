@@ -39,6 +39,9 @@ private slots:
     void supervisorFailsWhenServerStaysSilent();
     void stopIsIdempotent();
 
+    // B1-1（v2.148）：F5 与 CLI 共享命令段逐字节等价 + 两端默认输出零变化
+    void b1SharedSegmentsByteEqualAcrossF5AndCli();
+
     // v2.56 M70-③：OTA 烧镜像到指定地址的方言拼装
     void flashImageDialectsPerBackend();
     void jlinkCommanderResolverPrefersExplicitDir();

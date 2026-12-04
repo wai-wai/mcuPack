@@ -194,6 +194,20 @@ struct GdbSessionOptions
 //   vectreset    → OpenOCD `reset_config vectreset` / J-Link 无等价（返回空）
 QStringList debugResetTypeCommands(DebugBackend backend, const QString &resetType);
 
+// ── B1-1（v2.148）：F5 与 CLI 共享的命令段 ──────────────────────────────────
+// B1 复核结论（规划文档 §五）：方言命令（复位类型/全片擦除）与判据早已共享，
+// 残量是两端各拼一遍"段顺序"。先把天然可共享的两段抽成命名纯函数，两端消费
+// 同一份；B1-2 统一 monitor reset 位置时只需挪一行，不再碰两份拼装。
+//
+// load 前段：复位类型 → 全片擦除（eraseChip=false 跳过擦除）。F5 顺序消费；
+// CLI 因 monitorCommand 插在两者之间（B1-2 待统一），暂按字段分列，段内容同源。
+QStringList debugPreLoadGdbCommands(DebugBackend backend, const QString &resetType,
+                                    bool eraseChip, const QString &deviceName);
+
+// load/verify 段：load → compare-sections（verifySections=false 跳过校验）。
+// F5（flashVerify）与 CLI（verifySections）消费同一份。
+QStringList debugLoadVerifyGdbCommands(bool loadImage, bool verifySections);
+
 // v2.68（评审 A3 / P1）：F5 调试会话「连上 server 之后」的命令序列前缀。
 // 以前这段硬编码在 ide/mcurunconfigurationfactory.cpp：工程的 timeoutSec 改了只进
 // CLI 的 --timeout，F5 永远 `set remotetimeout 30`（评审 A3 的"假开关"）。

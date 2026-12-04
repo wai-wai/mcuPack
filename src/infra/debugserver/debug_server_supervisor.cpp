@@ -87,6 +87,32 @@ int clampSpeedKhz(int speedKhz)
     return qBound(1, speedKhz, 12000);
 }
 
+// B1-1（v2.148）：F5/CLI 共享的 load 前段——复位类型 → 全片擦除。
+// 段内容与既有方言函数逐字节同源（B1 复核：两端从未分叉的是内容，分叉的是拼装处）。
+QStringList debugPreLoadGdbCommands(DebugBackend backend, const QString &resetType,
+                                    bool eraseChip, const QString &deviceName)
+{
+    QStringList cmds;
+    for (const QString &pre : debugResetTypeCommands(backend, resetType))
+        cmds << pre;
+    if (eraseChip) {
+        for (const QString &erase : debugGdbEraseChipCommands(backend, deviceName))
+            cmds << erase;
+    }
+    return cmds;
+}
+
+// B1-1：F5/CLI 共享的 load/verify 段——load → compare-sections。
+QStringList debugLoadVerifyGdbCommands(bool loadImage, bool verifySections)
+{
+    QStringList cmds;
+    if (loadImage)
+        cmds << QStringLiteral("load");
+    if (verifySections)
+        cmds << QStringLiteral("compare-sections");
+    return cmds;
+}
+
 QStringList buildF5ConnectCommands(const F5ConnectOptions &o)
 {
     QStringList cmds{
@@ -98,15 +124,13 @@ QStringList buildF5ConnectCommands(const F5ConnectOptions &o)
     // 前置也跳过。保留两条连接前置（超时 + 内存映射），真机断点/单步照常。
     if (o.attachOnly)
         return cmds;
-    for (const QString &pre : debugResetTypeCommands(o.backend, o.resetType))
-        cmds << pre;
-    if (o.eraseMode.compare(QLatin1String("chip"), Qt::CaseInsensitive) == 0) {
-        for (const QString &erase : debugGdbEraseChipCommands(o.backend, o.deviceName))
-            cmds << erase;
-    }
-    cmds << QStringLiteral("load");
-    if (o.flashVerify)
-        cmds << QStringLiteral("compare-sections");
+    // B1-1：load 前段（复位类型 → 全片擦除）与 load/verify 段消费共享纯函数，
+    // 输出与旧拼装逐字节一致（回归基线在 test_debugserver 的 F5 baseline 断言）。
+    cmds << debugPreLoadGdbCommands(o.backend, o.resetType,
+                                    o.eraseMode.compare(QLatin1String("chip"),
+                                                        Qt::CaseInsensitive) == 0,
+                                    o.deviceName);
+    cmds << debugLoadVerifyGdbCommands(true, o.flashVerify);
     cmds << debugMonitorResetCommand(o.backend);
     return cmds;
 }
@@ -717,10 +741,9 @@ QStringList buildGdbArguments(const GdbSessionOptions &options)
     // 全芯片擦除必须在 load 之前：先抹平整片 flash，load 再从零写
     for (const QString &erase : options.eraseCommands)
         commands << erase;
-    if (options.loadImage)
-        commands << QStringLiteral("load");
-    if (options.verifySections)
-        commands << QStringLiteral("compare-sections");
+    // B1-1：load/verify 段消费共享纯函数（与 F5 同一份；CLI 的 loadImage/
+    // verifySections 语义与 F5 的 true/flashVerify 一一对应）。
+    commands << debugLoadVerifyGdbCommands(options.loadImage, options.verifySections);
     if (options.runAfterFlash) {
         // M63-①：复位运行——不复位停不住在 main（纯烧录场景，Keil "Reset and Run" 对标）
         for (const QString &runCmd : options.resetRunCommands)

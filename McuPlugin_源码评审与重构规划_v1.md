@@ -2104,4 +2104,11 @@ file_writer 双事务预检 / TOCTOU 重验 / 回滚文件身份核对、pack_ar
 
 风险与顺序：B1-1 零行为变化（纯收敛）可先做；B1-2 改变 CLI 行为顺序，必须真机复验后才闭环；F5 侧 QtC"先插断点后跑命令、load 后重插断点"的交互依赖已真机验证过，B1-2 不动 F5 时序。
 
+**B1-1 执行台账（2026-12-04，v2.148）**：
+- 共享段纯函数落地：`debugPreLoadGdbCommands`（load 前段：复位类型→全片擦除）+ `debugLoadVerifyGdbCommands`（load→compare-sections），均入 supervisor 头文件公开接口。F5 的 buildF5ConnectCommands 与 CLI 的 buildGdbArguments 均消费同一份。
+- 远期口径说明：B1-1 原计划"remotetimeout/mem 也进共享段"，实施时钉清两端连接前置天然不对称（F5 独有 remotetimeout，CLI 独有 confirm/pagination/target remote），强行共享必改输出、违背零变化约束——共享面收敛为 load 前段（resetType+erase）与 load/verify 段两段，不对称由快照测试按现状钉住。
+- 快照等价测试：`b1SharedSegmentsByteEqualAcrossF5AndCli`（三后端逐一对：① 段内容=方言函数组合两态；② F5/CLI 消费同一段逐字节等价；③ 已知不对称钉住——B1-2 统一 monitor 位置时改的就是这三条断言）。test_debugserver 34/34 全绿；F5 默认 baseline 断言（真机时序回归锚）原样通过=零变化实证。
+- 实施中拦截一次 Edit 工具重复块事故（erase 循环被复制两份致 JLink 序列多一条命令），被新用例的结构断言当场抓住——快照测试的防回归价值即时兑现。
+- 门禁：layering 76/76 + ctest 27/27 + build.ps1 -Test 四段（真交叉编译+host_sim）全绿。
+
 **箱 1 总结**：四项中 A18/A5/attach CLI 三项经复核确认已闭环（v2.124/v2.120-122）或本轮实施闭环（v2.146/v2.147）；仅 B1 为真实待实施项，分三阶段，B1-1 可零风险先行。
