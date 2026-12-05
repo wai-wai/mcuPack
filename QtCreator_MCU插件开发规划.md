@@ -1284,6 +1284,8 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 
 **验收**：门禁全绿；真机 = M3S 板 pyOCD 后端 `--target STM32F103ZET6`（订购型号）`--run` → `[target]` 归一化行 + EXIT=0 + tick 在跑；`--target stm32f103rc` 回归 EXIT=0。
 
+**2026-12-05 真机验收结论（v2.160 收官，M3S 板 + Air32 CMSIS-DAP，pyOCD 后端）**：①订购型号 `--target STM32F103ZET6 --run`（gdb 10.3）：`[target] 订购型号 STM32F103ZET6 按前缀匹配到器件 STM32F103ZE（--target 已归一化）`，pyocd gdbserver 收到改写后的 `--target STM32F103ZE`（旧版此场景直接 not recognized exit 2），load ×4 + Transfer rate + 复位回显齐全、EXIT=0；②回归 `--target stm32f103rc --attach`：server 参数**原样零改写**（exact 语义），EXIT=0；③事后 COM8 4 秒 12 行 tick（目标全速在跑）、无残留 server 进程。门禁 ctest 27/27 + 真编译 33 组 + host_sim 全绿（commit `1a47567`）。
+
 ### 6.7 IDE 集成点清单（20.0.2 版）
 
 | 能力 | 接入点 | 备注 |
