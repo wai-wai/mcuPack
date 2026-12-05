@@ -141,6 +141,8 @@ private slots:
     void displayModeRemembered();
     void timestampPrefixAndMemory();
     void unplugKeepsErrorAndDisconnectInStatus();
+    void muteWindowDropsGarbledHead();
+    void renderTextLineEscapesBadBytes();
     void mapsErrorsToChinese();
 };
 
@@ -442,6 +444,42 @@ void TestSerialPane::unplugKeepsErrorAndDisconnectInStatus()
 
 // 错误逐码映射（§6.6.11 定盘 1）：infra 层自由函数，离线可断言；
 // QSerialPortLink 的重连路径要真串口，真机验收兜底。
+// v2.67（§6.6.13 定盘 1）：连接静默期 50ms——打开端口瞬间 CH340 同步抖动的坏字节
+// 直接丢弃，过窗后的数据正常上屏（重插乱码治理）
+void TestSerialPane::muteWindowDropsGarbledHead()
+{
+    FakeLink link;
+    SerialPaneWidget pane(&link, nullptr);
+    auto *text = textView(pane);
+
+    QTest::mouseClick(connectButton(pane), Qt::LeftButton);   // 连接成功 → 静默期启动
+    QVERIFY(link.isOpen());
+    auto *mute = pane.findChild<QTimer *>(QStringLiteral("muteTimer"));
+    QVERIFY(mute && mute->isActive());
+    link.push(QByteArray("junk") + char(0xFF) + "\r\n");   // 同步抖动期的坏字节
+    // 等静默期真正结束再推正常流（不写死 70ms：门禁满载下机器卡顿会错过固定窗口）
+    QVERIFY(waitUntil([&] { return !mute->isActive(); }, 10000));
+    link.push("[mcupack] ok\r\n");
+    QVERIFY(waitUntil([&] { return text->toPlainText().contains(QStringLiteral("[mcupack] ok")); }, 10000));
+
+    const QString body = text->toPlainText();
+    QVERIFY(!body.contains(QStringLiteral("junk")));   // 抖动字节被静默期吞掉，永不上屏
+}
+
+// v2.67（§6.6.13 定盘 2）：renderTextLine——合法 UTF-8 原样；含坏字节的行整体降级 \xNN 转义
+void TestSerialPane::renderTextLineEscapesBadBytes()
+{
+    using McuPack::Ide::renderTextLine;
+    // 合法中文行不受影响（U+FFFD 不出现）
+    QCOMPARE(renderTextLine(QByteArray("P5=0xE5 中文")),
+             QStringLiteral("P5=0xE5 中文"));
+    // 坏字节行 → 整行字节级转义（可打印 ASCII 原样、坏字节 \xNN）
+    QCOMPARE(renderTextLine(QByteArray("OK") + char(0xFF) + "bad"), QStringLiteral("OK\\xFFbad"));
+    QCOMPARE(renderTextLine(QByteArray("\x80\x81")), QStringLiteral("\\x80\\x81"));
+    // \t 原样保留
+    QCOMPARE(renderTextLine(QByteArray("a\tb")), QStringLiteral("a\tb"));
+}
+
 // v2.88 M28：打开/拔出/超时三类高频错挂 MCU-E0xx 前缀（E040/E041/E042）
 void TestSerialPane::mapsErrorsToChinese()
 {

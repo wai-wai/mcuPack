@@ -25,8 +25,35 @@ namespace McuPack::Ide {
 namespace {
 constexpr int kMaxBlocks = 20000;        // 回显环形上限：约对应 §6.6.10 的 1 MB 量级
 constexpr int kFlushIntervalMs = 30;     // 攒批窗口（§6.6.11 定盘 2，参考 serial-port 同参）
+constexpr int kMuteIntervalMs = 50;      // 连接静默期：CH340 同步抖动窗口（§6.6.13 定盘 1）
 constexpr int kHexBytesPerLine = 32;     // HEX 模式每行字节数（96 列以内）
 constexpr int kMaxPending = 4096;        // 无换行长流保尾上限
+
+// 含坏字节的行整体降级字节级转义：可打印 ASCII 与 \t 原样、其余 \xNN（§6.6.13 定盘 2）
+QString escapeBytes(const QByteArray &line)
+{
+    QString out;
+    out.reserve(line.size() * 4);
+    for (char raw : line) {
+        const uchar b = uchar(raw);
+        if ((b >= 0x20 && b <= 0x7E) || b == '\t') {
+            out += QLatin1Char(raw);
+        } else {
+            out += QLatin1String("\\x");
+            out += QString::number(b, 16).rightJustified(2, QLatin1Char('0')).toUpper();
+        }
+    }
+    return out;
+}
+}
+
+QString renderTextLine(const QByteArray &line)
+{
+    const QString text = QString::fromUtf8(line);
+    // U+FFFD 只会来自坏字节（fromUtf8 的替换符）；坏行整行转义，合法中文行不受影响
+    if (!text.contains(QChar::ReplacementCharacter))
+        return text;
+    return escapeBytes(line);
 }
 
 SerialPaneWidget::SerialPaneWidget(Infra::ISerialLink *link, App::SerialSettings *settings,
@@ -96,6 +123,12 @@ SerialPaneWidget::SerialPaneWidget(Infra::ISerialLink *link, App::SerialSettings
     m_flushTimer->setSingleShot(true);
     connect(m_flushTimer, &QTimer::timeout, this, &SerialPaneWidget::flushPending);
 
+    // 连接静默期：打开端口瞬间 CH340 波特率未同步稳，头 50ms 字节不可信，丢弃
+    m_muteTimer = new QTimer(this);
+    m_muteTimer->setObjectName(QStringLiteral("muteTimer"));  // D47：测试据此断言静默期状态
+    m_muteTimer->setInterval(kMuteIntervalMs);
+    m_muteTimer->setSingleShot(true);
+
     connect(m_connectButton, &QPushButton::clicked, this, [this] {
         if (!m_link)   // D66：插件已卸载、link 被 detach，按钮残留点击不再解引用
             return;
@@ -124,6 +157,11 @@ SerialPaneWidget::SerialPaneWidget(Infra::ISerialLink *link, App::SerialSettings
     connect(m_link, &Infra::ISerialLink::stateChanged, this, [this](bool open) {
         m_connected = open;
         updateConnectUi();
+        // 静默期只跟连接态走：连接启动（丢同步抖动字节），断开停表
+        if (open)
+            m_muteTimer->start();
+        else
+            m_muteTimer->stop();
         if (open) {
             m_pendingError.clear();
             setStatus(tr("[已连接 %1 @%2]")
@@ -238,6 +276,8 @@ QString SerialPaneWidget::timestampPrefix() const
 
 void SerialPaneWidget::queueChunk(const QByteArray &data)
 {
+    if (m_muteTimer->isActive())
+        return;   // 连接静默期（§6.6.13 定盘 1）：打开端口瞬间的同步抖动字节直接丢
     m_pending += data;
     // D71：HEX 模式无行边界，flushPending 会整批 renderHex——持续数据流反复
     // restart 攒批定时器期间 m_pending 可无界增长，单次渲染数 MB 长卡顿。
@@ -276,7 +316,7 @@ void SerialPaneWidget::flushText()
         QByteArray line = m_pending.mid(start, i - start);
         if (line.endsWith('\r'))
             line.chop(1);
-        m_text->appendPlainText(stamp + QString::fromUtf8(line));
+        m_text->appendPlainText(stamp + renderTextLine(line));
         start = i + 1;
     }
     if (start > 0) {

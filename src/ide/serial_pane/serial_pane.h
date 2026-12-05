@@ -39,6 +39,10 @@ class ISerialLink;
 
 namespace McuPack::Ide {
 
+// v2.67（§6.6.13 定盘 2）：文本行渲染——合法 UTF-8 原样返回；含 U+FFFD（坏字节）
+// 的行整体降级字节级转义（可打印 ASCII 与 \t 原样、其余 \xNN）。独立自由函数供单测直连。
+QString renderTextLine(const QByteArray &line);
+
 // 输出窗格本体（纯 QWidget，不认识 Qt Creator 类型——offscreen 可测）
 class SerialPaneWidget final : public QWidget
 {
@@ -83,6 +87,7 @@ private:
     QCheckBox *m_autoScroll = nullptr;
     QCheckBox *m_timestamp = nullptr;
     QTimer *m_flushTimer = nullptr;
+    QTimer *m_muteTimer = nullptr;   // 连接静默期 50ms：丢弃打开端口瞬间的同步抖动字节（§6.6.13）
     bool m_connected = false;
     // 拔出/致命错误的信号序列是 errorOccurred → close → stateChanged(false)，三者
     // 共用一个 QLabel：记住最近一条错误，断开时合并显示，别把错误原因冲掉

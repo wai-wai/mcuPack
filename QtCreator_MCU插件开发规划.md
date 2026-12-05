@@ -1243,6 +1243,18 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 
 **板子状态**：本轮曾把 F103 Flash 刷成 12M×6 测试固件，随后已用 `Documents/stmfze555555/build/debug/` 的 `boot.hex` + `stmfze555555.hex` + `app_b.hex` 刷回；三分区向量表读回与 hex 逐字节一致（`0x080003cd` / `0x0800c7fd` / `0x080427fd`）。
 
+#### 6.6.13 M45 收尾：串口乱码治理（v2.158 定盘，2026-12-05；§6.6.12 真机验收遗留。注：讨论时沿用过「v2.67」旧称，落版按现行版本线 = v2.158，fix 类不 bump manifest）
+
+**问题**（§6.6.12 真机验收遗留项）：重插 CH340 后手动点连接，开头几行出现 `□◆][mcupack] tick` 类乱码且偶有显示不完整——CH340 重新打开端口时波特率同步尚未完成，头几个字节采样错位（物理层坏字节，0xFF/帧错位），不是插件渲染 bug；另外 `QString::fromUtf8` 对坏字节统一替换 U+FFFD（�），一混进文本就破相。
+
+**定盘（四条）**：
+1. **连接静默期（ide 层，可测）**：`SerialPaneWidget` 加 50ms 单发 `m_muteTimer`——连接成功（stateChanged(true)）启动、断开停止；静默期内 `bytesReceived` 直接丢弃（queueChunk 入口短路）。CH340 同步在几十 ms 内完成，窗口取 50ms 够用；丢的是打开端口瞬间的抖动字节，tick 类周期流最多损失半个周期。放 ide 层而非 infra：FakeLink 的 stateChanged 是真信号，单测可直接断言「连接后立即 push 不显示、过窗后再 push 显示」。
+2. **坏字节转义（ide 层，纯函数）**：新增自由函数 `renderTextLine(QByteArray)`（serial_pane.h 声明、Ide 命名空间，供单测直连）——先按 UTF-8 严格口径解码，结果不含 U+FFFD 原样返回（合法中文不受影响）；含 U+FFFD 的行整体降级为字节级转义：可打印 ASCII 与 `\t` 原样、其余字节显 `\xNN`（如 `OK\xFFbad`）。整行转义不逐段修复：坏行里的合法中文被拆显转义，接受（简版口径，不做逐段混合解码）。
+3. **HEX 模式不动**：本来就是字节级渲染，坏字节 `FF` 自然显示，无需处理。
+4. **首版裁定不做**：自动重连（§6.6.11 定盘 6 沿用，插回手动点连接属预期）、逐段混合解码、错误字节计数统计。
+
+**验收**：`test_serial_pane` 新增 2 个 slot（`muteWindowDropsGarbledHead`：连接后立即 push 不上屏、过窗后正常；`renderTextLineEscapesBadBytes`：合法中文原样、`\xFF` 行转义）；门禁全绿；真机 = 重插 CH340 → 点连接 → 开头不再出现乱码行。
+
 ### 6.7 IDE 集成点清单（20.0.2 版）
 
 | 能力 | 接入点 | 备注 |
