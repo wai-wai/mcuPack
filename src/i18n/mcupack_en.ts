@@ -5528,9 +5528,9 @@ Review before sending (sensitive settings are redacted).</translation>
     <context>
         <name>QtC::McuPack</name>
         <message>
-            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="206" />
-            <source>没看到 gdb 连上 server 的证据（Remote debugging using / Remote target）</source>
-            <translation>No evidence that gdb connected to the server ("Remote debugging using" / "Remote target")</translation>
+            <location filename="../infra/debugserver/debug_server_supervisor.cpp" line="213" />
+            <source>没看到 gdb 与 server 交互的证据（连接 banner / detach 行 / monitor 回显）</source>
+            <translation>No evidence of gdb interacting with the server (connect banner / detach line / monitor reply)</translation>
         </message>
     </context>
     <context>

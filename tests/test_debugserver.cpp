@@ -799,6 +799,24 @@ void TestDebugServer::flashRunVerdictUsesGdbOutputNotProcessExit()
                  == FlashRunVerdict::NoEvidence,
              "被 kill 的 --no-load 会话无连接证据，不能假装成功");
 
+    // v2.159（§6.6.18）：连接证据补 server 交互回显。真机（pyOCD attach 运行中
+    // 目标）gdb 10.3 -batch 不打 banner，被 kill 收口也没 detach 行，输出只有
+    // PC 行 + monitor 回显 "Resetting target with halt"——回应只有连上 server
+    // 才打得出，必须算连接证据（loadImage=false 路径）。
+    const QString pyocdAttachEcho = QStringLiteral(
+        "0x08000224 in ?? ()\n"
+        "Resetting target with halt\n");
+    QVERIFY2(evaluateFlashRun(pyocdAttachEcho, false).verdict == FlashRunVerdict::Succeeded,
+             "monitor 回显（Resetting target）须判为连接证据——--no-load/attach 被 kill 的会话不再误报 E063");
+
+    // §6.6.17 第 2 条的原始真机序列（attach 运行中目标）：PC 行 + 复位回显 +
+    // load 段。loadImage=true 时走 load 证据前置分支，同样必须成功。
+    const QString pyocdAttachLoad = pyocdAttachEcho
+        + QStringLiteral("Loading section .text, size 0x1b6f lma 0x8000000\n"
+                         "Transfer rate: 548 bytes/sec, 1022 bytes/write.\n");
+    QVERIFY2(evaluateFlashRun(pyocdAttachLoad, true).verdict == FlashRunVerdict::Succeeded,
+             "pyOCD attach 运行中目标的真机输出序列（复位回显 + load 段）必须判成功");
+
     // 等待窗口：默认 30 s 不再白等，区间内照 --timeout，下限 3 s
     QCOMPARE(flashRunGdbWaitMs(30), 8000);
     QCOMPARE(flashRunGdbWaitMs(5), 5000);

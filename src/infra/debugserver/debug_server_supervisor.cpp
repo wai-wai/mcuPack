@@ -200,10 +200,17 @@ FlashRunEvidence evaluateFlashRun(const QString &gdbOutput, bool loadImage)
             || out.contains(QStringLiteral("transfer rate")))) {
         return {FlashRunVerdict::Succeeded, {}};
     }
+    // v2.159（§6.6.18）：连接证据补第三条——server 交互回显 "Resetting target"
+    // （pyOCD `monitor reset` 的回应，真机样例 "Resetting target with halt"）。
+    // loadImage=false 的会话（--run --no-load、attach 被 kill 没打出 detach 行）
+    // 若 gdb 10.3 经 extended-remote 不打 banner，两条串凑不齐仍误报 E063；
+    // monitor 回应只有连上 server 才打得出，是连接证据。loadImage=true 不受
+    // 影响：load 证据分支在上面已优先收口。
     if (!out.contains(QStringLiteral("remote debugging using"))
-        && !out.contains(QStringLiteral("remote target")))
+        && !out.contains(QStringLiteral("remote target"))
+        && !out.contains(QStringLiteral("resetting target")))
         return {FlashRunVerdict::NoEvidence,
-                Tr::tr("没看到 gdb 连上 server 的证据（Remote debugging using / Remote target）")};
+                Tr::tr("没看到 gdb 与 server 交互的证据（连接 banner / detach 行 / monitor 回显）")};
 
     if (loadImage
         && !out.contains(QStringLiteral("loading section"))

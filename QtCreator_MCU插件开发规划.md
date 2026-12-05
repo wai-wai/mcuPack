@@ -1257,6 +1257,18 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 
 **2026-12-05 真机验收结论（v2.158 收官，虚拟桌面 computer-use 全程 UIA 断言）**：M3S 板载 CH340（此时枚举为 COM8）@115200 → 连接后状态行 `[已连接 COM8 @115200]`、tick 流带时间戳 `HH:mm:ss.zzz` 连续 49 行零乱码、断开 `[已断开]`、COM8/115200/时间戳勾选记忆回填——全过。验收过程中板载调试链（用户另接的 Air32 CMSIS-DAP，VID 0D28）曾进入故障态（目标反复复位→Lockup→SWD ACK 0），USB 重插恢复——**板级现象，非插件问题**；期间实证了窗格连接/断开/状态行的行为在「有数据」与「无数据」两种链路下都正确。
 
+#### 6.6.18 `--run` 判据收尾：连接证据放宽为 server 交互回显集合（v2.159 定盘，2026-12-05；§6.6.17 新增真机事实第 2 条的残留缺口收口。fix 类不 bump manifest）
+
+**问题**（§6.6.17 第 2 条的**剩余部分**；「load 证据蕴含连接」半边已由 v2.153 重排解决、attach detach 行已由 v2.157 补上，本节收的是最后一条路）：`evaluateFlashRun` 的连接证据至今只有两条串——banner `Remote debugging using` 与 detach 行 `Remote target`。loadImage=true（`--run` 默认带 load）时 load 落段证据已兜住，**不再误报**；但 loadImage=false 的会话（`--run --no-load`、attach 中途被 kill 没来得及打 detach 行）若 gdb 10.3 经 extended-remote 不打 banner、又被 kill 收口打不出 detach 行，两条串都凑不齐 → 烧录/复位实际成功、目标全速在跑，CLI 仍报 E063 退出 3。真机（pyOCD attach 运行中目标）看到的 gdb 输出是 server 交互回显：`Resetting target with halt` / `Loading section` / `Transfer rate`——**gdb 与 server 有来有回本身就是连接证据**，判据却只认两条特定串。
+
+**定盘（两条）**：
+1. **连接证据放宽为「server 交互回显集合」**：在既有两条串（`Remote debugging using` / `Remote target`）基础上，把 server 交互回显 `Resetting target`（pyOCD `monitor reset` 回显，含 `Resetting target with halt`）计入连接证据——`monitor reset` 的回应只有连上 server 才打得出。load 证据（`Loading section` / `Transfer rate`）在 loadImage=true 分支已前置判定（v2.153 语义不动），不重复计入；失败标记仍一票否决优先（v2.67 语义不动）。
+2. **E063 人话同步**：NoEvidence 文案从「没看到 gdb 连上 server 的证据（Remote debugging using / Remote target）」改为涵盖回显集合的口径，不再让用户拿着不存在的 banner 对号。
+
+**可离线断言**：pyOCD 真机 attach 场景的 gdb 输出序列（PC 行 + `Resetting target with halt`，无 banner 无 detach 行）喂进 `evaluateFlashRun`，loadImage=false 必须判 Succeeded；反例（纯 PC 行零交互回显）仍 NoEvidence——「连上但什么都没干成」与「连上了且复位过」从此分得开。**首版不做**：三后端 monitor 回显逐一采样建全量字典（先收 pyOCD 一条实证，J-Link/OpenOCD 回显撞上了再补）、把回显集合升级成每后端方言表。
+
+**验收**：`test_debugserver` 现有判据用例全数保留不动 + 新增 2 组断言（pyOCD attach 回显序列 @ loadImage=false → Succeeded；零回显反例 → NoEvidence）；门禁全绿；真机 = M3S 板 pyOCD 后端 attach / `--run` 复测，CLI 退出码 0 且 tick 固件全速在跑。
+
 ### 6.7 IDE 集成点清单（20.0.2 版）
 
 | 能力 | 接入点 | 备注 |
