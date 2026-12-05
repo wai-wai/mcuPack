@@ -1255,6 +1255,8 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 
 **验收**：`test_serial_pane` 新增 2 个 slot（`muteWindowDropsGarbledHead`：连接后立即 push 不上屏、过窗后正常；`renderTextLineEscapesBadBytes`：合法中文原样、`\xFF` 行转义）；门禁全绿；真机 = 重插 CH340 → 点连接 → 开头不再出现乱码行。
 
+**2026-12-05 真机验收结论（v2.158 收官，虚拟桌面 computer-use 全程 UIA 断言）**：M3S 板载 CH340（此时枚举为 COM8）@115200 → 连接后状态行 `[已连接 COM8 @115200]`、tick 流带时间戳 `HH:mm:ss.zzz` 连续 49 行零乱码、断开 `[已断开]`、COM8/115200/时间戳勾选记忆回填——全过。验收过程中板载调试链（用户另接的 Air32 CMSIS-DAP，VID 0D28）曾进入故障态（目标反复复位→Lockup→SWD ACK 0），USB 重插恢复——**板级现象，非插件问题**；期间实证了窗格连接/断开/状态行的行为在「有数据」与「无数据」两种链路下都正确。
+
 ### 6.7 IDE 集成点清单（20.0.2 版）
 
 | 能力 | 接入点 | 备注 |
