@@ -1269,6 +1269,8 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 
 **验收**：`test_debugserver` 现有判据用例全数保留不动 + 新增 2 组断言（pyOCD attach 回显序列 @ loadImage=false → Succeeded；零回显反例 → NoEvidence）；门禁全绿；真机 = M3S 板 pyOCD 后端 attach / `--run` 复测，CLI 退出码 0 且 tick 固件全速在跑。
 
+**2026-12-05 真机验收结论（v2.159 收官，M3S 板 + Air32 CMSIS-DAP 新 UID `…68909a5a…`，pyOCD 后端）**：①T3 `--run`（gdb 10.3、--speed 4000）：`Loading section` ×4 + `Transfer rate` + **`Resetting target with halt` / `Resetting target` 回显与定盘预言完全一致**，`[result] 烧录完成，已复位运行（load/verify 证据齐全）`，退出码 0——烧录后 COM8@115200 5 秒 16 行 `[mcupack] tick`，目标全速在跑；②attach（gdb 13.2、--speed 500、under-reset）：PC 行 + `[Inferior 1 (Remote target) detached]`，退出码 0，事后 4 秒 13 行 tick（attach 未打断运行）；无残留 pyocd/gdb 进程。门禁 ctest 27/27 + 真编译 25 组 + host_sim 全绿（commit `d480286`）。
+
 ### 6.7 IDE 集成点清单（20.0.2 版）
 
 | 能力 | 接入点 | 备注 |
