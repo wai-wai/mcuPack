@@ -1313,6 +1313,8 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 
 **验收**：门禁全绿；真机 = OTA 菜单「槽互换再执行一次」（镜像选 app_a.bin，活动 OTA_B → 备用 OTA_A，兼验回滚路径）——日志区 `[probe]`/`[ota]` 中文行全部正常显示、更新完成、复位后 COM8 断言 `[OTA_A] tick`。
 
+**2026-12-06 真机验收结论（v2.162 收官，M3S 板 + Air32 CMSIS-DAP，pyOCD 后端，QtC 20.0.2 + 本版 DLL 全程 UIA 驱动）**：①OTA 菜单 → 检测槽：`活动：OTA_B @ 0x08042000 → 备用：OTA_A @ 0x08004000（运行期表有效（seq=3）；表记录将写入 0x0807f800）`——v2.161 写入的表被正确读回（seq=3、写槽取最新槽^1）；②槽互换全链成功：烧 stm32f103ze.bin（=app_a）进 OTA_A + 写表，日志区子进程中文行**全部正常显示、零乱码**——`[ota] 镜像/记录已烧入并校验通过：0x0807f800`（v2.161 此处为 `删除/擦板擦若在蕾鐾…` 状乱码），状态行「完成：OTA_A 已就绪」；③复位复验：`boot.elf --run` EXIT=0 → COM8@115200 6 秒 19 行**全为 `[OTA_A] tick`（OTA_B=0）**——回滚路径闭环。离线侧：test_ota_dialog `gbkOutputRendersWithoutGarbage`（真 cmd.exe 报 GBK 中文 → 日志正确解码、无 U+FFFD）+ test_layering `v2162OtaLogDecodeGuard` 双锚 PASS，门禁 ctest 27/27 + 真编译 + host_sim 全绿。
+
 ### 6.7 IDE 集成点清单（20.0.2 版）
 
 | 能力 | 接入点 | 备注 |
