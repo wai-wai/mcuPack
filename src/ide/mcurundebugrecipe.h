@@ -47,9 +47,13 @@ QString resolvePyocdEraseUid(ProjectExplorer::RunControl *rc,
                              const Infra::DebugServerPlan &plan);
 
 // 连接后命令串：infra 前缀 + 软启动 + DWT 运行测量 + pyOCD 断点看门脚本。
+// v2.163：runMode=true（复位运行）时软启动跳过、前缀尾部不发「复位停住」，
+// 方言序列 debugResetRunCommands(backend) 在全部注入完成后尾追（continue
+// 必须是整批命令的最后一条）。
 QString buildAfterConnectCommands(ProjectExplorer::RunControl *rc, McuRunConfiguration *mcuRc,
                                   const App::McuProject &data, Infra::DebugBackend backend,
-                                  bool attachOnly, const QString &exePath, const QString &bk);
+                                  bool attachOnly, bool runMode, const QString &exePath,
+                                  const QString &bk);
 
 // SVD 抽缓存 + 外设寄存器视图/浮动面板接线（拿不到只发警告，不挡调试主线）。
 void setupPeripheralViews(ProjectExplorer::RunControl *rc, const App::McuProject &data,

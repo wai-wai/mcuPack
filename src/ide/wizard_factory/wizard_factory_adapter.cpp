@@ -143,7 +143,9 @@ Utils::Result<Core::GeneratedFiles> WizardFactoryAdapter::generateFiles(const QW
     req.probeSerial = debugPage->probeSerial();
     req.connectMode = debugPage->connectMode();
     req.portBase = debugPage->portBase();
-    req.freezeWatchdog = debugPage->freezeWatchdog();
+    // v2.163：向导的冻结 IWDG 复选框已删（§6.6.22）——固件侧 M48 无条件注入
+    // DBGMCU 冻结位，开关 obsolete；固定 true = json 默认值，生成物兼容不变。
+    req.freezeWatchdog = true;
     req.flashVerify = debugPage->flashVerify();
     req.eraseMode = debugPage->eraseMode();
     req.debugTimeoutSec = debugPage->debugTimeoutSec();

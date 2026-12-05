@@ -148,9 +148,14 @@ QString resolvePyocdEraseUid(ProjectExplorer::RunControl *rc,
 
 // 连接后命令串：infra 前缀（超时/复位类型/擦除/load/verify/复位停住）+ 软启动
 // （SP/PC 拨向量表）+ DWT 运行测量三条 + pyOCD 断点看门脚本。attach 只发连接前置。
+// v2.163：runMode=true（复位运行，§6.6.14 留项收口）时——前缀尾部不发「复位停住」
+//（connectOpts.runAfterFlash），软启动跳过（与 CLI --run 同语义，经 boot 正常跳转），
+// 全部注入完成后尾追 debugResetRunCommands(backend) 方言序列——continue 必须是
+// 整批命令的最后一条，否则运行中的 gdb 内存写会打断目标。
 QString buildAfterConnectCommands(ProjectExplorer::RunControl *rc, McuRunConfiguration *mcuRc,
                                   const App::McuProject &data, Infra::DebugBackend backend,
-                                  bool attachOnly, const QString &exePath, const QString &bk)
+                                  bool attachOnly, bool runMode, const QString &exePath,
+                                  const QString &bk)
 {
     // v2.68（评审 A3）：前缀交给 infra 纯函数拼——工程的超时 / 复位类型 / 擦除 /
     // 校验全部接线；默认参数下逐字节等价于 v2.67 的硬编码串（回归基线见
@@ -176,12 +181,15 @@ QString buildAfterConnectCommands(ProjectExplorer::RunControl *rc, McuRunConfigu
     connectOpts.deviceName = data.deviceName;
     connectOpts.flashVerify = data.debug.flashVerify;
     connectOpts.attachOnly = attachOnly;   // v2.114 M3：仅连接时不发 load/复位/擦除
+    connectOpts.runAfterFlash = runMode;   // v2.163：复位运行时前缀尾部不发复位停住
     QString afterConnect =
         Infra::buildF5ConnectCommands(connectOpts).join(QLatin1Char('\n'));
     // v2.59：分区工程调试 app 镜像 → 复位停住后软启动进 app（SP/PC 拨向量表），
     // 绕开板上 boot 的旧参数表；ld 按 RC 调试目标选（boot 不软启动），见
     // softStartCommands 注释。v2.114：attach 不改目标状态，软启动跳过。
-    const QString softStart = attachOnly
+    // v2.163：复位运行跳过——与 CLI --run 同语义（复位后经 boot 正常跳转，
+    // 全速跑，不拨 SP/PC）。
+    const QString softStart = attachOnly || runMode
                                   ? QString()
                                   : softStartCommands(
                                         rc->target() && rc->target()->project()
@@ -195,6 +203,7 @@ QString buildAfterConnectCommands(ProjectExplorer::RunControl *rc, McuRunConfigu
         McuPack::Tr::tr("调试目标 buildKey=%1，镜像=%2，软启动=%3")
             .arg(bk.isEmpty() ? Tr::tr("<空>") : bk, exePath,
                  attachOnly ? McuPack::Tr::tr("跳过（仅连接）")
+                 : runMode  ? McuPack::Tr::tr("跳过（复位运行）")
                  : softStart.isEmpty() ? McuPack::Tr::tr("不注入（复位直达）")
                                        : McuPack::Tr::tr("注入 SP/PC"));
     QTimer::singleShot(3000, rc, [rc, diagLine] { rc->postMessage(diagLine, Utils::LogMessageFormat); });
@@ -228,6 +237,19 @@ QString buildAfterConnectCommands(ProjectExplorer::RunControl *rc, McuRunConfigu
                                             "运行中新增断点要等下次暂停才会武装"),
                             Utils::LogMessageFormat);
         }
+    }
+    // v2.163：复位运行（pyOCD / J-Link）——软启动/DWT/看门注入全部完成后只发方言的
+    // 「复位」段（monitor reset [0]），**不发 console continue**：console 续跑会让 QtC
+    // 引擎与 gdb 运行态失配（引擎以为停着，读寄存器又去打断目标，真机 40s 无响应
+    // 弹窗）；续跑交给 rp.setContinueAfterAttach(true)，由引擎以 MI -exec-continue
+    // 收口，运行态由引擎自己记账。OpenOCD 走不到这里：factory 侧已按 §6.6.16.2
+    // 判定表 errorTask 分派。
+    if (runMode) {
+        QStringList resetOnly;
+        for (const QString &cmd : Infra::debugResetRunCommands(backend))
+            if (cmd != QLatin1String("continue"))
+                resetOnly << cmd;
+        afterConnect += QLatin1Char('\n') + resetOnly.join(QLatin1Char('\n'));
     }
     return afterConnect;
 }

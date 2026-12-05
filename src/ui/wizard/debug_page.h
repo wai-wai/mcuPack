@@ -44,7 +44,6 @@ public:
     QString connectMode() const;      // auto / under-reset / pre-reset（M47）
     QString eraseMode() const;        // sector（区域擦除）/ chip（全芯片擦除）
     int portBase() const;
-    bool freezeWatchdog() const;
     bool flashVerify() const;
     int debugTimeoutSec() const;
 
@@ -63,7 +62,6 @@ private:
     QComboBox *m_erase = nullptr;
     QSpinBox *m_port = nullptr;
     QSpinBox *m_timeout = nullptr;
-    QCheckBox *m_freeze = nullptr;
     QCheckBox *m_verify = nullptr;
     QPushButton *m_scan = nullptr;
     QLabel *m_hint = nullptr;

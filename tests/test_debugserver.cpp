@@ -981,6 +981,51 @@ void TestDebugServer::f5ConnectCommandsHonourProjectSettings()
     QCOMPARE(buildF5ConnectCommands(F5ConnectOptions{}).join(QLatin1Char('\n')), baseline);
 }
 
+// v2.163（§6.6.14 留项收口）：F5 复位运行真接线的前缀侧契约——
+// runAfterFlash=true 时序列尾部不发「复位停住」（monitor reset halt），前缀到
+// load/verify 为止；方言序列 debugResetRunCommands(backend) 由调用方在软启动/
+// DWT/看门注入全部完成之后尾追（continue 必须是整批命令的最后一条，否则运行中
+// 的 gdb 内存写会打断目标）。attach 与 run 同时置位时 attach 优先（无条件截断）。
+void TestDebugServer::f5RunAfterFlashOmitsResetHalt()
+{
+    using McuPack::Infra::F5ConnectOptions;
+    using McuPack::Infra::buildF5ConnectCommands;
+    using McuPack::Infra::debugResetRunCommands;
+
+    // runAfterFlash=true：尾部无复位停住，前缀末条是校验（方言留给调用方尾追）
+    F5ConnectOptions run;
+    run.runAfterFlash = true;
+    const QStringList runCmds = buildF5ConnectCommands(run);
+    QVERIFY2(!runCmds.contains(QStringLiteral("monitor reset halt")),
+             qPrintable(runCmds.join(QLatin1Char('\n'))));
+    QCOMPARE(runCmds.last(), QStringLiteral("compare-sections"));
+    // load/verify 仍在（复位运行照常烧录校验）
+    QVERIFY(runCmds.contains(QStringLiteral("load")));
+
+    // 调用方尾追的方言三后端逐字（与 CLI --run 同一份 debugResetRunCommands）
+    QCOMPARE(debugResetRunCommands(DebugBackend::JLink)
+                 .join(QLatin1Char(' ')),
+             QStringLiteral("monitor reset 0 continue"));
+    QCOMPARE(debugResetRunCommands(DebugBackend::PyOcd).join(QLatin1Char(' ')),
+             QStringLiteral("monitor reset continue"));
+
+    // attach 与 run 同时置位：attach 优先，只出两条连接前置（不改目标状态）
+    F5ConnectOptions att = run;
+    att.attachOnly = true;
+    const QStringList attCmds = buildF5ConnectCommands(att);
+    QCOMPARE(attCmds.size(), 2);
+    QVERIFY(!attCmds.contains(QStringLiteral("load")));
+    QVERIFY(!attCmds.contains(QStringLiteral("monitor reset")));
+
+    // 默认 false：逐字节回归基线（真机验证过的 load / 复位停住时序不能悄悄变）
+    QCOMPARE(buildF5ConnectCommands(F5ConnectOptions{}).join(QLatin1Char('\n')),
+             QStringLiteral("set remotetimeout 30\n"
+                            "set mem inaccessible-by-default off\n"
+                            "load\n"
+                            "compare-sections\n"
+                            "monitor reset halt"));
+}
+
 // v2.120（M3 attach CLI 链）：gdb 会话 attachOnly 截断。
 // 与 F5 的 buildF5ConnectCommands attach 分支对称——所有会改变目标状态的开关
 // 全开时仍能证明无条件截断；默认 false 时逐字节不变（真机验证过的时序不漂移）。

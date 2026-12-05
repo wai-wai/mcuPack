@@ -380,6 +380,7 @@ private slots:
     void v2151VersionSingleSourceGuard();          // 箱4：插件版本唯一真源=McuPack.json，kPluginVersion 必须消费注入宏（手写字面量双源漂移不得复活）
     void v2160TargetOrderingCodeGuard();          // v2.160：CLI --target 订购型号归一化须复用 App::DeviceResolver（M38 唯一事实源），接线不得拆
     void v2162OtaLogDecodeGuard();                // v2.162：OTA 对话框日志解码须用 decodeProcessOutput（UTF-8 优先），fromLocal8Bit 硬解不得复活
+    void v2163F5RunAfterFlashWired();             // v2.163：F5 复位运行真接线（breakOnMain 关/OpenOCD 分派/方言尾追）+ freeze 复选框清零
     void v2127BoardPresetGuard();                  // v2.127：M4-3 板级预设三件套（数据表/UI/CLI）
     void v2125RegenerateChainGuard();              // v2.125：再生成三段式 + diff + CLI + IDE 接线
     void c2AutoResumeSettingGuard();             // C2：autoResumeAfterArm 设置页接线（键统一/复选框/实时读）
@@ -2861,8 +2862,9 @@ void TestLayering::v2114AttachStartModeGuard()
                  "v2.114：factory 须识别 attach 三态");
         QVERIFY2(f.contains(QStringLiteral("connectOpts.attachOnly = attachOnly;")),
                  "v2.114：attach 须传到 infra 命令层");
-        QVERIFY2(f.contains(QStringLiteral("rp.setBreakOnMain(!attachOnly);")),
-                 "v2.114：attach 须关闭 breakOnMain（main 早已越过）");
+        // v2.163：复位运行也须关 breakOnMain，锚随定盘更新（attach ⊆ !attachOnly && !runMode）
+        QVERIFY2(f.contains(QStringLiteral("rp.setBreakOnMain(!attachOnly && !runMode);")),
+                 "v2.114/2.163：attach 与复位运行都须关闭 breakOnMain");
         QVERIFY2(f.contains(QStringLiteral("if (!attachOnly)\n        afterConnect += QStringLiteral")),
                  "v2.114：attach 须跳过 DWT 寄存器初始化（不改目标状态）");
         QVERIFY2(f.contains(QStringLiteral("if (!attachOnly && backend ==")),
@@ -3609,6 +3611,59 @@ void TestLayering::v2162OtaLogDecodeGuard()
              "v2.162：OTA 日志解码须用 Infra::decodeProcessOutput（UTF-8 优先/GBK 回退）");
     QVERIFY2(!cpp.contains(QStringLiteral("fromLocal8Bit")),
              "v2.162：ota_update_dialog.cpp 不得残留 fromLocal8Bit 硬解（乱码根因）");
+}
+
+// v2.163（§6.6.14 留项收口 / §6.6.22 定盘）：F5「复位运行（纯烧录）」真接线 +
+// freezeWatchdog 复选框清理的源码级护栏——
+//  · factory：runMode 不再无条件 errorTask，只 OpenOCD 分派维持指引；breakOnMain 关闭链；
+//  · recipe：前缀 runAfterFlash 接线 + 方言序列尾追（continue 必须最后一条）；
+//  · UI：settings_tabs / debug_page 的 freeze 复选框成员必须清零（防回潮）。
+void TestLayering::v2163F5RunAfterFlashWired()
+{
+    const QString repo = repoRoot();
+    const auto readSrc = [&repo](const QString &relPath, QString *out) {
+        QFile f(repo + relPath);
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
+                 qPrintable(QStringLiteral("读不到 %1").arg(relPath)));
+        *out = QString::fromUtf8(f.readAll());
+    };
+
+    {
+        QString code;
+        readSrc(QStringLiteral("/src/ide/mcurunconfigurationfactory.cpp"), &code);
+        QVERIFY2(code.contains(QStringLiteral("setBreakOnMain(!attachOnly && !runMode)")),
+                 "v2.163：F5 复位运行必须关 breakOnMain（§6.6.14 原堵点）");
+        QVERIFY2(code.contains(QStringLiteral("rp.setContinueAfterAttach(true)")),
+                 "v2.163：复位运行须开 continueAfterAttach（引擎 attach 装配会打断目标，真机 COM8 零字节教训）");
+        QVERIFY2(code.contains(QStringLiteral("rp.setCloseMode(Debugger::DetachAtClose)")),
+                 "v2.163：复位运行停止会话须 detach（kill 留目标在 halt，真机停止后 COM8 零字节教训）");
+        QVERIFY2(code.contains(QStringLiteral("runMode && backend == Infra::DebugBackend::OpenOcd")),
+                 "v2.163：errorTask 只对 OpenOCD 分派（pyOCD/J-Link resume 已真机验收）");
+        QVERIFY2(code.contains(QStringLiteral("attachOnly, runMode, launch.exe.path")),
+                 "v2.163：runMode 必须传进 buildAfterConnectCommands");
+    }
+    {
+        QString code;
+        readSrc(QStringLiteral("/src/ide/mcurundebugrecipe.cpp"), &code);
+        QVERIFY2(code.contains(QStringLiteral("connectOpts.runAfterFlash = runMode")),
+                 "v2.163：F5 前缀须接 runAfterFlash（尾部不发复位停住）");
+        QVERIFY2(code.contains(QStringLiteral("attachOnly || runMode")),
+                 "v2.163：复位运行须跳过软启动（与 CLI --run 同语义）");
+        QVERIFY2(code.contains(QStringLiteral("debugResetRunCommands(backend)")),
+                 "v2.163：复位运行方言序列必须尾追");
+        QVERIFY2(code.contains(QStringLiteral("cmd != QLatin1String(\"continue\")")),
+                 "v2.163：F5 只发方言复位段——console continue 与引擎运行态失配（真机 40s 无响应），续跑归 continueAfterAttach");
+    }
+    {
+        QString settingsCode;
+        readSrc(QStringLiteral("/src/ui/settings_page/settings_tabs.cpp"), &settingsCode);
+        QVERIFY2(!settingsCode.contains(QStringLiteral("m_freezeWatchdog")),
+                 "v2.163：Settings 置灰复选框须删除（M48 后固件侧无条件冻结，开关 obsolete）");
+        QString wizardCode;
+        readSrc(QStringLiteral("/src/ui/wizard/debug_page.cpp"), &wizardCode);
+        QVERIFY2(!wizardCode.contains(QStringLiteral("m_freeze")),
+                 "v2.163：向导「冻结 IWDG」复选框须删除（§6.6.22 定盘 3）");
+    }
 }
 
 // F8-1（2026-12-03）：F1/F2/F4/F7/H7 的 HSE 起振失败早退分支漏置 g_mcupack_clock_failed，

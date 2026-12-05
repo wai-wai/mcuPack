@@ -480,16 +480,10 @@ QWidget *DebugTab::createWidget(QWidget *parent)
     m_portBase->setRange(1024, 65500);
     form->addRow(Tr::tr("GDB Server 起始端口"), m_portBase);
 
-    m_freezeWatchdog = new QCheckBox(Tr::tr("调试时冻结看门狗（IWDG）"), page);
-    nameWidget(m_freezeWatchdog, "freezeWatchdog");
-    // v2.68（评审 A3）：三后端都没接线——pyOCD 只往 plan.notes 塞一句「本版未接线」，
-    // J-Link / OpenOCD 连 note 都没有，而它默认勾着。不能留一个"点了没反应"的控件：
-    // 先置灰 + 说清，等值仍照常读写，后端方言真机验收后恢复即可，不用再改 UI。
-    m_freezeWatchdog->setEnabled(false);
-    m_freezeWatchdog->setToolTip(QStringLiteral(
-        "当前 pyOCD / J-Link / OpenOCD 三后端均未接线，此设置暂不生效"
-        "（见规划文档 §6.6.14 不支持矩阵）。"));
-    form->addRow(QString(), m_freezeWatchdog);
+    // v2.163（§6.6.22 定盘 3）：v2.68 置灰的「调试时冻结看门狗」复选框删除——
+    // M48 后固件 SystemInit 末尾已无条件注入 DBGMCU 冻结位（调试器在位才生效），
+    // 该开关本就 obsolete。SettingsStore 的 debug/freezeWatchdog 键照常读写保留
+    // 兼容（老 ini 的值不丢，不再有 UI 入口）。
 
     m_flashVerify = new QCheckBox(Tr::tr("烧录后校验（compare-sections）"), page);
     nameWidget(m_flashVerify, "flashVerify");
@@ -523,7 +517,6 @@ void DebugTab::load(SettingsStore &store)
     m_backend->setCurrentText(opt.backend);
     m_probePref->setCurrentText(opt.probePreference);
     m_portBase->setValue(opt.portBase);
-    m_freezeWatchdog->setChecked(opt.freezeWatchdog);
     m_flashVerify->setChecked(opt.flashVerify);
     m_eraseMode->setCurrentText(opt.eraseMode);
     m_debugTimeout->setValue(opt.timeoutSec);
@@ -536,7 +529,8 @@ void DebugTab::save(SettingsStore &store) const
     opt.backend = m_backend->currentText();
     opt.probePreference = m_probePref->currentText();
     opt.portBase = m_portBase->value();
-    opt.freezeWatchdog = m_freezeWatchdog->isChecked();
+    // freezeWatchdog 无 UI 入口（v2.163 删除）：opt 从 store.read() 带出旧值，
+    // 原样随 write 落回——老 ini 的值不丢（§6.6.22 兼容口径）
     opt.flashVerify = m_flashVerify->isChecked();
     opt.eraseMode = m_eraseMode->currentText();
     opt.timeoutSec = m_debugTimeout->value();

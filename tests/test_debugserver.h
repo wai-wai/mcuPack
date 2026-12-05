@@ -55,6 +55,9 @@ private slots:
     // v2.68（评审 A3 / P1）：F5 连接命令序列真接线 + 逐字节回归基线
     void f5ConnectCommandsHonourProjectSettings();
 
+    // v2.163（§6.6.14 留项收口）：F5 复位运行——前缀尾部不发复位停住，方言由调用方尾追
+    void f5RunAfterFlashOmitsResetHalt();
+
     // v2.115（M3 适配器速率）：三后端方言 + 零值基线 + 钳位
     void speedKhzReachesEachBackendDialect();
 

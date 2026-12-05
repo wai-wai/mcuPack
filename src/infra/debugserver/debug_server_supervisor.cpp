@@ -131,7 +131,11 @@ QStringList buildF5ConnectCommands(const F5ConnectOptions &o)
                                                         Qt::CaseInsensitive) == 0,
                                     o.deviceName);
     cmds << debugLoadVerifyGdbCommands(true, o.flashVerify);
-    cmds << debugMonitorResetCommand(o.backend);
+    // v2.163：复位运行时尾部不发「复位停住」——方言序列（debugResetRunCommands）
+    // 由调用方在软启动/DWT/看门注入之后追加；默认 false 输出与旧串逐字节一致
+    //（回归基线在 test_debugserver 的 F5 baseline 与 f5RunAfterFlashOmitsResetHalt）。
+    if (!o.runAfterFlash)
+        cmds << debugMonitorResetCommand(o.backend);
     return cmds;
 }
 
@@ -650,8 +654,8 @@ DebugServerPlan buildDebugServerPlan(const DebugServerRequest &request)
         plan.arguments << QStringLiteral("-p") << port << QStringLiteral("--persist");   // v2.155：默认单会话，首 client detach 即退出——continue 竞态兜底的重连会话会撞死 server（真机实证），常驻交给 sup.stop() 收口
         if (!request.packPath.isEmpty())
             plan.arguments << QStringLiteral("--pack") << request.packPath;
-        if (request.freezeWatchdog)
-            plan.notes << Tr::tr("看门狗冻结：pyOCD 侧要靠 target 的 SVD/device 描述，本版未接线");
+        if (request.freezeWatchdog)   // v2.163：文案指向 M48 固件侧冻结，不再说「未接线」
+            plan.notes << Tr::tr("看门狗冻结：由固件 SystemInit 注入 DBGMCU 冻结位（M48），调试器在位时生效，server 侧无需配置");
         break;
 
     case DebugBackend::JLink:

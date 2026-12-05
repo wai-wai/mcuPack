@@ -86,8 +86,9 @@ DebugPage::DebugPage(App::SettingsStore &settings, QWidget *parent)
     m_timeout->setSuffix(tr(" 秒"));
     m_timeout->setValue(settings.debug().read().timeoutSec);
 
-    m_freeze = new QCheckBox(tr("调试时冻结 IWDG（D31 建议③）"), this);
-    m_freeze->setChecked(settings.debug().read().freezeWatchdog);
+    // v2.163（§6.6.22 定盘 3）：向导的「调试时冻结 IWDG（D31 建议③）」复选框删除——
+    // M48 后固件 SystemInit 末尾无条件注入 DBGMCU 冻结位（调试器在位才生效），
+    // 生成器 req.freezeWatchdog 固定 true = json 默认值，生成物与旧工程兼容。
 
     m_verify = new QCheckBox(tr("烧录后校验（读回比对）"), this);
     m_verify->setChecked(settings.debug().read().flashVerify);
@@ -110,7 +111,6 @@ DebugPage::DebugPage(App::SettingsStore &settings, QWidget *parent)
     form->addRow(tr("烧录擦除："), m_erase);
     form->addRow(tr("GDB Server 起始端口："), m_port);
     form->addRow(tr("调试超时："), m_timeout);
-    form->addRow(QString(), m_freeze);
     form->addRow(QString(), m_verify);
 
     QVBoxLayout *root = new QVBoxLayout(this);
@@ -169,11 +169,6 @@ QString DebugPage::eraseMode() const
 int DebugPage::portBase() const
 {
     return m_port->value();
-}
-
-bool DebugPage::freezeWatchdog() const
-{
-    return m_freeze->isChecked();
 }
 
 bool DebugPage::flashVerify() const

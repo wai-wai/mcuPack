@@ -150,11 +150,12 @@ void McuRunConfiguration::registerDebugAspects()
     // v2.114（M3 attach）：第三态——仅连接已运行目标，不下载不复位不停 main。
     // F5 / CLI 都认这一态（CLI 侧对应 --no-load + 无 monitor reset）。
     m_runAfterFlash->addOption({tr("仅连接（不烧录）"), {}, QStringLiteral("attach")});
-    // v2.68（评审 A3）：halt/run 只对 CLI / 菜单烧录生效，F5 调试会话始终停在 main。
-    // v2.114：attach 是唯一在 F5 也生效的选项（连上即调试，不改目标状态）。
+    // v2.163（§6.6.14 留项收口）：复位运行在 F5 也真接线了（pyOCD / J-Link）——
+    // 烧录校验通过后目标全速运行，会话保持，可随时暂停/下断点；OpenOCD 暂不支持
+    //（resume 语义未真机验收，F5 给显式指引）。仅连接仍然三后端通用。
     m_runAfterFlash->setToolTip(tr(
-        "停在 main 断点 / 复位运行仅命令行、菜单烧录（mcupack_debug --run）生效，"
-        "F5 调试会话始终停在 main 断点；选「仅连接」时 F5 不下载、不复位，"
+        "选「复位运行」时 F5 烧录校验通过后目标全速运行（OpenOCD 后端暂不支持，"
+        "会给指引）；命令行 / 菜单烧录同样生效。选「仅连接」时 F5 不下载、不复位，"
         "直接连到目标当前状态。"));
 
     // M63-②：复位类型细分。pyOCD 无等价——后端切到 pyocd 时置灰（见 connect 链）

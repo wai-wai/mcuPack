@@ -227,6 +227,12 @@ struct F5ConnectOptions
     // 命令序列只保留连接前置（remotetimeout + mem inaccessible），由调用方
     // 另行决定 breakOnMain 与软启动是否跳过。默认 false = 历史烧录调试行为。
     bool attachOnly = false;
+    // v2.163（§6.6.14 留项收口）：true = 复位运行（纯烧录，Keil "Reset and Run"
+    // 对标）——序列尾部不发「复位停住」（monitor reset halt）；复位运行方言
+    // debugResetRunCommands(backend) 由调用方在软启动/DWT/看门注入**全部完成
+    // 之后**追加（continue 必须是整批命令的最后一条，否则运行中的 gdb 内存写
+    // 会打断目标）。默认 false = 历史复位停住行为，输出逐字节不变。
+    bool runAfterFlash = false;
 };
 
 // gdb 的 `set remotetimeout` 单位是秒：0 / 负数会让每条 RSP 包立刻超时，

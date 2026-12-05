@@ -387,19 +387,19 @@ QtTaskTree::Group mcuDebugRecipe(ProjectExplorer::RunControl *rc)
         return rc->errorTask(
             McuPack::Tr::tr("调试：读不到 mcupack/mcu_project.json：%1").arg(data.error));
 
-    // v2.68（评审 A3 / P1）：F5 是调试会话，必然停在 main 断点；旧实现静默忽略工程里
-    // 的「下载后 = 复位运行（纯烧录）」，用户以为在烧录、实际进了调试（设置项说谎）。
-    // v2.114（M3 attach）：新增「仅连接」第三态——此时不下载、不停 main，直接连到
-    // 目标当前状态，是合法的 F5 会话，不再被下面的冲突检查挡住。
+    // v2.68（评审 A3）：F5 遇「复位运行」旧版给显式冲突指引（errorTask）；v2.114：新增「仅连接」第三态（合法 F5 会话）。
+    // v2.163（§6.6.22）：复位运行真接线——pyOCD（v2.159 真机）/ J-Link（v2.48 基线）resume 成立：会话照常建立、
+    // breakOnMain 关、注入完成后尾追 debugResetRunCommands 全速跑；OpenOCD 无真机基线，维持指引（判定表「后端差异」分支）。
     const bool attachOnly = data.debug.startMode == QLatin1String("attach");
     const bool runMode = attachOnly ? false
                          : data.debug.startMode.isEmpty()
                              ? data.debug.runAfterFlash
                              : data.debug.startMode == QLatin1String("run");
-    if (runMode)
+    const Infra::DebugBackend backend = Infra::debugBackendFromName(data.debug.backend);
+    if (runMode && backend == Infra::DebugBackend::OpenOcd)
         return rc->errorTask(McuPack::Tr::tr(
-            "调试：工程里「下载后」选的是「复位运行（纯烧录）」，与 F5 调试会话冲突。"
-            "请在 Run 页改回「停在 main 断点（调试）」或「仅连接」；"
+            "调试：工程里「下载后」选的是「复位运行（纯烧录）」，OpenOCD 后端暂不支持"
+            "（断连 resume 语义未真机验收）。请改回「停在 main 断点（调试）」或「仅连接」，"
             "纯烧录请用工具菜单或 mcupack_debug --run 命令行。"));
 
     // B1-3：起飞前准备（产物定位/gdb 解析/server plan/探针匹配）收进 helper
@@ -432,22 +432,30 @@ QtTaskTree::Group mcuDebugRecipe(ProjectExplorer::RunControl *rc)
             pyocdEraseArgs = Infra::buildPyocdEraseArguments(launch.request.targetName,
                                                              launch.request.packPath, eraseUid);
     }
-    // B1-3：连接后命令串收进 helper（F5 前缀 + 软启动 + DWT + bp 看门）
+    // B1-3：连接后命令串收进 helper（F5 前缀 + 软启动 + DWT + bp 看门；
+    // v2.163：runMode 时软启动跳过、尾追复位运行方言）
     const QString afterConnect = buildAfterConnectCommands(
-        rc, mcuRc, data, launch.request.backend, attachOnly, launch.exe.path, mcuRc->buildKey());
+        rc, mcuRc, data, backend, attachOnly, runMode, launch.exe.path, mcuRc->buildKey());
     rp.setCommandsAfterConnect(afterConnect);
     if (attachOnly)
-        rc->postMessage(McuPack::Tr::tr("仅连接模式：不下载、不复位；gdb 连到目标当前状态，"
-                                        "可直接看寄存器/手动暂停下断点"),
-                        Utils::LogMessageFormat);
-    else
-        rc->postMessage(McuPack::Tr::tr("运行时间测量已开启：观察窗口加 *(unsigned int*)0xE0001004，"
-                                        "两次停点差值 ÷ SystemCoreClock = 秒"),
-                        Utils::LogMessageFormat);
+        rc->postMessage(McuPack::Tr::tr("仅连接模式：不下载、不复位；gdb 连到目标当前状态，可直接看寄存器/手动暂停下断点"), Utils::LogMessageFormat);
+    else if (runMode)
+        rc->postMessage(McuPack::Tr::tr("复位运行（纯烧录）：烧录校验通过后目标全速运行，可随时暂停或下断点"), Utils::LogMessageFormat);
+    if (!attachOnly)
+        rc->postMessage(McuPack::Tr::tr("运行时间测量已开启：观察窗口加 *(unsigned int*)0xE0001004，两次停点差值 ÷ SystemCoreClock = 秒"), Utils::LogMessageFormat);
     rp.setUseExtendedRemote(true);
     rp.setUseContinueInsteadOfRun(true);
-    // v2.114：attach 连已运行目标，"停在 main"没有意义（main 早已越过）——关闭
-    rp.setBreakOnMain(!attachOnly);
+    // v2.114：attach 不停 main（早已越过）；v2.163：复位运行同样关——否则 QtC 先插的
+    // main 断点会把复位后全速运行的目标停回 main（breakOnMain 是 QtC 侧行为）
+    rp.setBreakOnMain(!attachOnly && !runMode);
+    // v2.163：commandsAfterConnect 尾部 continue 之后，QtC 引擎 attach 初始装配还会打断
+    // 一次停在暂停态（真机实测不开即 COM8 零字节）——打开让引擎装配完自动续跑
+    // v2.163：停止会话也走 detach——复位运行是纯烧录语义，会话结束后目标应保持全速
+    //（kill 会把目标留在 halt，真机实测停止后 COM8 零字节；detach resume 见 v2.159 结论）
+    if (runMode) {
+        rp.setContinueAfterAttach(true);
+        rp.setCloseMode(Debugger::DetachAtClose);
+    }
     // 全速运行后「暂停」能停的关键：QtC 的 interruptInferior 只在 target-async
     // 打开时走 -exec-interrupt（gdb 向 gdbserver 发 \x03，JLink/pyOCD 都会停住
     // 目标）；否则 Windows 上改走按 PID 发信号，远程会话 inferiorPid 为 0，

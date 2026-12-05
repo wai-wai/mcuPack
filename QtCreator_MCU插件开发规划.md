@@ -1315,6 +1315,24 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 
 **2026-12-06 真机验收结论（v2.162 收官，M3S 板 + Air32 CMSIS-DAP，pyOCD 后端，QtC 20.0.2 + 本版 DLL 全程 UIA 驱动）**：①OTA 菜单 → 检测槽：`活动：OTA_B @ 0x08042000 → 备用：OTA_A @ 0x08004000（运行期表有效（seq=3）；表记录将写入 0x0807f800）`——v2.161 写入的表被正确读回（seq=3、写槽取最新槽^1）；②槽互换全链成功：烧 stm32f103ze.bin（=app_a）进 OTA_A + 写表，日志区子进程中文行**全部正常显示、零乱码**——`[ota] 镜像/记录已烧入并校验通过：0x0807f800`（v2.161 此处为 `删除/擦板擦若在蕾鐾…` 状乱码），状态行「完成：OTA_A 已就绪」；③复位复验：`boot.elf --run` EXIT=0 → COM8@115200 6 秒 19 行**全为 `[OTA_A] tick`（OTA_B=0）**——回滚路径闭环。离线侧：test_ota_dialog `gbkOutputRendersWithoutGarbage`（真 cmd.exe 报 GBK 中文 → 日志正确解码、无 U+FFFD）+ test_layering `v2162OtaLogDecodeGuard` 双锚 PASS，门禁 ctest 27/27 + 真编译 + host_sim 全绿。
 
+#### 6.6.22 F5「复位运行（纯烧录）」真接线 + freezeWatchdog UI 清理（v2.163 定盘，2026-12-06；§6.6.14 留项收口——§6.6.16.2 判定表触发条件已满足）
+
+**问题**（§6.6.14 留项）：Run 页「下载后 = 复位运行（纯烧录）」在 F5 只给 `errorTask` 显式冲突指引、不真执行（用户被迫改设置或去 CLI）；freezeWatchdog 在 M48 之后成了双重 obsolete——固件侧 `SystemInit` 末尾已无条件注入 DBGMCU 冻结位（位只在调试器在位时生效），Settings 的置灰复选框与向导 P5 的复选框都成了"点了没反应/不需要点"的遗留开关。当时不接线的理由（§6.6.14 边界分析 + §6.6.16.2 判定表）如今已消解：①QtC 侧 `breakOnMain` 是我们自己设的（`rp.setBreakOnMain(!attachOnly)`），关掉即行，与后端无关；②后端 resume 语义——pyOCD 于 v2.159 真机验证（`--run` 后 COM8 tick 全速在跑、attach 收尾 detach 不打断运行）、J-Link 有 v2.48 `--run` 真机基线；③CLI/F5 的复位运行方言序列 `debugResetRunCommands` 早已同源共享（v2.148 B1-1）。
+
+**定盘（四条）**：
+1. **F5 复位运行真接线（pyOCD / J-Link）**：`startMode=run` 不再 `errorTask`——调试会话照常建立（外设视图/断点/暂停全部可用），`rp.setBreakOnMain(!attachOnly && !runMode)`；连接后命令序列尾部**不再发「复位停住」**（`F5ConnectOptions` 增 `runAfterFlash` 字段：true = `buildF5ConnectCommands` 尾部省略 `monitor reset halt`），复位运行方言 `debugResetRunCommands(backend)` 由 `buildAfterConnectCommands` 在**软启动（跳过——复位运行与 CLI `--run` 同语义，经 boot 正常跳转）/ DWT 三条 / 看门脚本注入全部完成之后**尾追，但**只发方言的「复位」段（`monitor reset [0]`），不发 console `continue`**（真机首验教训：console 续跑让 QtC 引擎与 gdb 运行态失配——引擎以为停着、读寄存器又去打断目标，40s 无响应弹窗；续跑交 `rp.setContinueAfterAttach(true)` 由引擎以 MI `-exec-continue` 收口，运行态由引擎自己记账；停止会话走 **`rp.setCloseMode(Debugger::DetachAtClose)`**（gdb detach = resume，v2.159 结论）——kill 会把目标留在 halt（真机实测停止后 COM8 零字节），与纯烧录语义相悖）。会话开启 postMessage 明示「复位运行：烧录后目标全速运行，可随时暂停/下断点」。
+2. **OpenOCD 维持显式指引（按 §6.6.16.2 判定表后端分派）**：其断连 resume 语义未真机验收（v2.48=J-Link、v2.159=pyOCD、OpenOCD 无基线），F5 遇「复位运行」仍 `errorTask`，文案更新为说明"OpenOCD 后端暂不支持，请改用「停在 main」/「仅连接」或命令行纯烧录"。
+3. **freezeWatchdog UI 清理**：Settings「调试与烧录」置灰复选框删除；向导 P5「调试时冻结 IWDG（D31 建议③）」复选框删除（`req.freezeWatchdog` 固定 true = json 默认值，生成物与旧工程逐字节兼容）；`mcu_project.json` / SettingsStore 的 `freezeWatchdog` 字段照常读写保留兼容；pyOCD plan note 文案改为指向 M48 固件侧冻结（不再说"本版未接线"——固件侧已接线）。
+4. **Run 页 tooltip 同步**：「复位运行」对 F5 也生效（OpenOCD 除外），不再写"仅命令行、菜单烧录生效"。
+
+**可离线断言**：test_debugserver 新用例 `f5RunAfterFlashOmitsResetHalt`——`runAfterFlash=true` 时序列尾部无 `monitor reset halt`、末条为 `compare-sections`（方言留给调用方追加）；attach 与 run 同时置位时 attach 优先（只出两条连接前置）；默认 false 逐字节回归基线不变。test_layering 新锚 `v2163F5RunAfterFlashWired`——factory 含 `setBreakOnMain(!attachOnly && !runMode)` 与 OpenOCD 分派、recipe 含 `debugResetRunCommands` 尾追 + `runAfterFlash = runMode`、settings_tabs.cpp 与 debug_page.cpp 不含 freeze 复选框成员。
+
+**验收**：门禁全绿；真机 = Temp 工程 Run 页选「复位运行（纯烧录）」（pyOCD 后端）→ F5 → 输出窗见「复位运行」诊断行且会话建立、无 errorTask → 会话期间 COM8 tick 全速滚动（全速运行证据）→ 调试器手动暂停能停住 → 结束会话后 COM8 tick 仍连续（pyOCD resume，v2.159 同源结论复核）。
+
+**首版不做**：OpenOCD 后端 F5 复位运行（等真机验收）；`freezeWatchdog` 字段从 json/settings 删除（留兼容读写，老工程升级零迁移）。
+
+
+
 ### 6.7 IDE 集成点清单（20.0.2 版）
 
 | 能力 | 接入点 | 备注 |
