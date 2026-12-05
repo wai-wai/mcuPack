@@ -12,6 +12,7 @@
 #include "repo_root.h"
 #include "ota_update_dialog.h"
 
+#include "executable_locator.h"
 #include "partitions.h"
 #include "project_renderer.h"
 
@@ -66,6 +67,7 @@ class TestOtaDialog : public QObject
 
 private slots:
     void failedToStartReenablesDetectButton();   // D7
+    void allPhasesCarryGdbPath();                // v2.161
 };
 
 void TestOtaDialog::failedToStartReenablesDetectButton()
@@ -138,6 +140,83 @@ void TestOtaDialog::failedToStartReenablesDetectButton()
              qPrintable(logEdit->toPlainText().right(200)));
 
     // 复位环境，不污染同进程后续用例
+    qunsetenv("MCUPACK_DEBUG_TOOL");
+}
+
+// v2.161：OTA 对话框烧镜像两阶段（FlashImage / FlashRecord）此前只拼
+// debugBaseArguments() 而漏 --gdb（只有 startDetect 手工追加）——
+// --flash-image 模式 toolRootForGdb("") 空 → pyocd 解析只剩 PATH → E061 exit 2。
+// 修 = --gdb 收进 debugBaseArguments() 唯一来源。用例借 D7 的 FailedToStart
+// 路径让 collectInputs 跑通（m_gdbPath 已按 gccDir 解析），直连断言基础参数。
+void TestOtaDialog::allPhasesCarryGdbPath()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    put(dir.path(), QStringLiteral("mcupack/mcu_project.json"), projectJson());
+
+    Domain::PartitionLayout layout;
+    layout.activeImage = QStringLiteral("OTA_A");
+    layout.partitions = {
+        {QStringLiteral("BOOT"), Domain::PartitionKind::Boot, 0x08000000u, 0x4000u},
+        {QStringLiteral("OTA_A"), Domain::PartitionKind::App, 0x08004000u, 0x3E000u},
+        {QStringLiteral("OTA_B"), Domain::PartitionKind::App, 0x08042000u, 0x3E000u},
+        {QStringLiteral("PARAM"), Domain::PartitionKind::Param, 0x08082000u, 0x1000u}};
+    put(dir.path(), QStringLiteral("src/partitions.c"),
+        App::ProjectRenderer::partitionsTableSource(layout));
+    put(dir.path(), QStringLiteral("firmware.bin"), QStringLiteral("binpayload"));
+
+    const QString fakeTool = QDir(dir.path()).filePath(QStringLiteral("mcupack_debug_fake.exe"));
+    put(dir.path(), QStringLiteral("mcupack_debug_fake.exe"),
+        QStringLiteral("definitely not an executable"));
+    qputenv("MCUPACK_DEBUG_TOOL", QDir::toNativeSeparators(fakeTool).toLocal8Bit());
+
+    McuPack::Internal::OtaUpdateDialog dialog(dir.path());
+    auto *detect = [&dialog]() -> QPushButton * {
+        for (QPushButton *b : dialog.findChildren<QPushButton *>()) {
+            if (b->text() == QStringLiteral("检测槽"))
+                return b;
+        }
+        return nullptr;
+    }();
+    QVERIFY(detect);
+
+    // 镜像路径是第二个非工程目录的行编辑（控件无 objectName，按文本定位）
+    auto *imageEdit = [&dialog, &dir]() -> QLineEdit * {
+        for (QLineEdit *le : dialog.findChildren<QLineEdit *>()) {
+            if (le->text() != dir.path() && !le->text().contains(QDir::separator()))
+                return le;
+        }
+        return nullptr;
+    }();
+    QVERIFY(imageEdit);
+    imageEdit->setText(QDir(dir.path()).filePath(QStringLiteral("firmware.bin")));
+
+    QTimer closer;
+    closer.setInterval(100);
+    connect(&closer, &QTimer::timeout, this, []() {
+        if (QWidget *modal = QApplication::activeModalWidget())
+            modal->close();
+    });
+    closer.start();
+
+    detect->click();   // collectInputs 过 → start（伪工具）→ FailedToStart
+
+    for (int i = 0; i < 100 && !detect->isEnabled(); ++i)
+        QTest::qWait(100);
+    closer.stop();
+    QVERIFY2(detect->isEnabled(), "FailedToStart 后「检测槽」必须归位");
+
+    // 至此 collectInputs 已跑通，m_gdbPath 已按 gcc-12.3 解析——
+    // 基础参数必须自带 --gdb（FlashImage / FlashRecord 两阶段同源）
+    const QStringList args = dialog.debugBaseArguments();
+    const int gdbIdx = args.indexOf(QStringLiteral("--gdb"));
+    QVERIFY2(gdbIdx >= 0, "debugBaseArguments 必须含 --gdb（v2.161）");
+    QVERIFY2(gdbIdx + 1 < args.size(), "--gdb 后必须跟 gdb 路径");
+    // 期望值与 collectInputs 同一解析函数（gcc-12.3 里有 gdb-py3.exe，优先 py3 版）
+    const QString expectedGdb = App::resolveArmGdbExecutable(
+        mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3"));
+    QCOMPARE(args.at(gdbIdx + 1), expectedGdb);
+
     qunsetenv("MCUPACK_DEBUG_TOOL");
 }
 

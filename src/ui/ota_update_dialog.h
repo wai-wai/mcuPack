@@ -32,6 +32,9 @@ public:
     explicit OtaUpdateDialog(const QString &initialProjectDir, QWidget *parent = nullptr);
     ~OtaUpdateDialog() override;
 
+    // v2.161 移 public：test_ota_dialog 直连断言 --gdb 在基础参数里
+    QStringList debugBaseArguments() const;
+
 private slots:
     void browseProjectDir();
     void browseImage();
@@ -52,7 +55,6 @@ private:
     bool collectInputs(QString *error);   // 工程 json + partitions.c + 工具路径
     void log(const QString &line);
     bool runDebugTool(const QStringList &args, const QString &phase);
-    QStringList debugBaseArguments() const;
 
     QLineEdit *m_projectDir = nullptr;
     QLineEdit *m_imagePath = nullptr;

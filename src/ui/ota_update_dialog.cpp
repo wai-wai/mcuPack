@@ -203,6 +203,11 @@ QStringList OtaUpdateDialog::debugBaseArguments() const
         args << QStringLiteral("--uid") << m_project.debug.probeSerial;
     if (!m_project.debug.probeKind.isEmpty())
         args << QStringLiteral("--probe-kind") << m_project.debug.probeKind;
+    // v2.161：--gdb 只在这一处来源——FlashImage / FlashRecord 两阶段经
+    // debugBaseArguments() 自动带上（此前只有 startDetect 手工追加，
+    // --flash-image 模式 toolRootForGdb("") 空 → pyocd 解析只剩 PATH → E061）。
+    // collectInputs() 已保证 m_gdbPath 存在且可执行。
+    args << QStringLiteral("--gdb") << m_gdbPath;
     return args;
 }
 
@@ -237,7 +242,6 @@ void OtaUpdateDialog::startDetect()
          << QStringLiteral("0x%1").arg(param->start, 8, 16, QLatin1Char('0'))
          << QStringLiteral("--length") << QString::number(int(slotSize) * 2)
          << QStringLiteral("--out") << outPath
-         << QStringLiteral("--gdb") << m_gdbPath
          << QStringLiteral("--port") << QString::number(m_project.debug.portBase);
     m_step = Step::Detect;
     log(tr("读参数区运行期表（%1 字节）…").arg(int(slotSize) * 2));

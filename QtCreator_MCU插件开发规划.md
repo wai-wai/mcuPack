@@ -794,7 +794,7 @@ project/
 | 2 | ✅ 已落地 | `upgrade_project_structure`：读现状 → 三纯函数 → 生成三份 ld / partitions / boot main → 事务落盘 | `CMakeLists`/presets 由调用方给，编排层不重造生成器；`link.script` 必须已是 `ld/boot.ld` |
 | 3 | ✅ 已落地 | `McuPack.UpgradePartitions` 独立菜单 + 对话框（几何可调 / 清单预览 / 二次确认）+ `build_upgrade_artifacts` 真实拼装 | 不重跑生成器、不另写 CMake 模板；`CMakePresets.json` 只删 `MCU_LD_SCRIPT`、`mcu_project.json` 只改 `link.script`；签名见 `test_build_upgrade_artifacts` / `test_upgrade_dialog` |
 | 4 | ✅ 已落地 | 字段回写：`mcu_project.json` 的 layout/activeImage/多 target 标记 + **PARAM 分区支持**（`partition_store.c` / `partition_flash_f1.c` / UI 复选框） | 顶层 schema 保持 `mcupack/1`（只前向兼容读 `/2`），新增可选 `layout` 段带子版本 `mcupack-layout/1`；写入端唯一来源 + 编排层一致性校验闭环；运行期表只挂 boot 目标；目标无 PARAM 时清理源工程遗留孤儿生成物 |
-| 5 | ⬜ 待办 | 真机验收：升级后 `cmake --preset debug` 三 target 全编译、boot 跳转 app_a、串口 `[OTA_A] tick` | 板子当前已刷回用户三分区固件；升级实验须用临时工程，不动 `Documents/stmfze555555` |
+| 5 | ✅ 已落地（升级链 2026-12-05 真机验收通过；第 ⑥ 项 OTA 备用槽烧录坐实漏 `--gdb` 缺陷 → v2.161 修复，见 §6.6.20） | 真机验收：升级后 `cmake --preset debug` 三 target 全编译、boot 跳转 app_a、串口 `[OTA_A] tick` | 升级实验用临时工程（Temp 目录）完成，未动 `Documents/stmfze555555` 用户固件 |
 
 **第四阶段门禁（2026-11-15 20:20 实跑）**：`build.ps1 -Test -NoSim` 退出码 0（2m37s）——编译 OK（`McuPack.dll` 4215.5 KB / 版本串 **2.70.0**，二进制里核到 `mcupack-layout/1` 子版本串）、**ctest 23/23 全绿**（新增 `project_layout_record` Passed、`layering` 分层纪律仍绿）、**真交叉编译 18 组全 OK**（20:18 后 `xc-build-*.log` 全刷新）；host_sim 由 `-NoSim` 跳过。四个改动测试实跑 `Totals`：`project_layout_record 7` / `build_upgrade_artifacts 7` / `upgrade_project 10` / `upgrade_dialog 6`。快速门禁首轮两个编译错误（`Domain::PartitionLayout` 缺命名空间限定、`QByteArrayLiteral` 是 const 不能链式 `replace`）已修。日志 `build/gate-20261115-2015.log`（快速）、`build/gate-20261115-2020.log`（完整）。
 
@@ -1285,6 +1285,19 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 **验收**：门禁全绿；真机 = M3S 板 pyOCD 后端 `--target STM32F103ZET6`（订购型号）`--run` → `[target]` 归一化行 + EXIT=0 + tick 在跑；`--target stm32f103rc` 回归 EXIT=0。
 
 **2026-12-05 真机验收结论（v2.160 收官，M3S 板 + Air32 CMSIS-DAP，pyOCD 后端）**：①订购型号 `--target STM32F103ZET6 --run`（gdb 10.3）：`[target] 订购型号 STM32F103ZET6 按前缀匹配到器件 STM32F103ZE（--target 已归一化）`，pyocd gdbserver 收到改写后的 `--target STM32F103ZE`（旧版此场景直接 not recognized exit 2），load ×4 + Transfer rate + 复位回显齐全、EXIT=0；②回归 `--target stm32f103rc --attach`：server 参数**原样零改写**（exact 语义），EXIT=0；③事后 COM8 4 秒 12 行 tick（目标全速在跑）、无残留 server 进程。门禁 ctest 27/27 + 真编译 33 组 + host_sim 全绿（commit `1a47567`）。
+
+#### 6.6.20 OTA 对话框烧镜像两阶段漏 `--gdb`（v2.161 定盘，2026-12-05；M 表 #5 真机验收发现的真缺陷。fix 类不 bump manifest）
+
+**问题**（M 表 #5 真机验收第 ⑥ 项坐实）：OTA「更新备用槽」对话框的三个调试器调用点里只有「检测槽」带 `--gdb`——`startDetect()` 在 `--read-memory` 参数后显式追加 `<< "--gdb" << m_gdbPath << "--port" << portBase`（ota_update_dialog.cpp L235-241），而「开始更新」的两个阶段都只拼 `debugBaseArguments() + --flash-image <bin> --address <addr>`：FlashImage 阶段（L421-431）烧备用槽、FlashRecord 阶段（L371-374）写运行期表，**两处都没传 `--gdb`**。`mcupack_debug --flash-image` 模式里 `toolRootForGdb("")` 对空 gdbPath 返回空 toolRoot → `resolvePyOcdProbeUid` 的 pyocd 查找序只剩 PATH 裸名兜底（MCUPACK_PYOCD → `<toolRoot>/sdk/pyocd/…` → PATH）→ QtC 进程环境（WMI 启动，PATH 无 pyocd）报 MCU-E061「pyocd.exe 沿能跑起来…无法核对配置的 uid」exit 2。真机已复现并坐实：同一台板、同参数命令，带 `--gdb` 的 `--flash-image` EXIT=0，不带则 EXIT=2 同报错；检测槽（带 `--gdb`）成功——**烧备用槽失败不是探针/板子问题，是对话框拼参数漏传**。
+
+**定盘（三条）**：
+1. **`--gdb` 收进 `debugBaseArguments()` 唯一来源**：函数末尾无条件追加 `<< "--gdb" << m_gdbPath`（`collectInputs()` 已保证 `m_gdbPath` 存在且可执行才放行，无需条件分支）——FlashImage / FlashRecord 两阶段经此函数自动带上，口径与 startDetect 一致。
+2. **`startDetect()` 去重**：删掉 L240 的 `--gdb`/`m_gdbPath` 手工追加，只保留 `--port`（检测模式专属）；`--gdb` 从此只有 `debugBaseArguments()` 一处来源，不会再出现「加了一处漏两处」。
+3. **`debugBaseArguments()` 移 public**：供 test_ota_dialog 直连断言（原本 private 仅类内可用）。
+
+**可离线断言**：test_ota_dialog 新用例 `allPhasesCarryGdbPath`——复用 D7 fixture（mcu_project.json + 真渲染器 partitions.c + firmware.bin + 伪工具 + FailedToStart 路径让 `collectInputs` 跑通、`m_gdbPath` 已按 gcc-12.3 解析），`detect->click()` 归位后断言 `dialog.debugBaseArguments()` 同时含 `"--gdb"` 与 `<repo>/tools/sdk/gcc-12.3/bin/arm-none-eabi-gdb.exe`。**首版不做**：逐阶段命令快照回归（阶段参数在 UI 内拼装，直连 `debugBaseArguments()` + 各阶段追加段已覆盖差异点）。
+
+**验收**：门禁全绿（ctest + 真编译 + host_sim）；真机 = M3S 板 OTA 菜单全链——重开对话框选 app_b.bin → 检测槽（活动 OTA_A @0x08004000 → 备用 OTA_B @0x08042000）→ 开始更新（烧备用槽 + 写表不再 exit 2）→ 复位运行 → COM8 断言 `[OTA_B] tick`。
 
 ### 6.7 IDE 集成点清单（20.0.2 版）
 
