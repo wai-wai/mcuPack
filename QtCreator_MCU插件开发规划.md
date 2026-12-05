@@ -1299,6 +1299,8 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 
 **验收**：门禁全绿（ctest + 真编译 + host_sim）；真机 = M3S 板 OTA 菜单全链——重开对话框选 app_b.bin → 检测槽（活动 OTA_A @0x08004000 → 备用 OTA_B @0x08042000）→ 开始更新（烧备用槽 + 写表不再 exit 2）→ 复位运行 → COM8 断言 `[OTA_B] tick`。
 
+**2026-12-05 真机验收结论（v2.161 收官，M3S 板 + Air32 CMSIS-DAP，pyOCD 后端，QtC 20.0.2 + 本版 DLL 全程 UIA 驱动）**：①OTA 菜单 → 对话框（工程目录预填 Temp 临时工程）→ 填 app_b.bin → **检测槽成功**：`活动：OTA_A @ 0x08004000 → 备用：OTA_B @ 0x08042000（无有效运行期表（首次更新，boot 回落第一个 App）；表记录将写入 0x0807f000）`；②**开始更新两阶段全部通过**（旧版在此 exit 2）——`[probe] Erased 2048 bytes / programmed 1024 bytes @ 9.90 kB/s (loader)`（备用槽烧录）+ 写表阶段落 0x0807F000，完成模态「更新完成：新镜像已在备用槽、运行期表已切换」、状态行「完成：OTA_B 已就绪」；③复位复验：`mcupack_debug --elf boot.elf --run`（gdb 10.3，load/verify 证据齐全）EXIT=0 → COM8@115200 6 秒 20 行**全为 `[OTA_B] tick`（OTA_A=0）**——boot 按新表跳转 OTA_B，全链闭环。附带记档：验收过程中 QtC 在关闭原生「浏览目录」对话框链时崩溃两次（Windows 事件日志 APPCRASH：COMDLG32.dll / Qt6Core.dll，c0000005，00:52:39/00:52:53）——v2.161 只改 `--gdb` 拼参、不触对话框生命周期，判定与本版改动无关，留观。
+
 ### 6.7 IDE 集成点清单（20.0.2 版）
 
 | 能力 | 接入点 | 备注 |
