@@ -66,6 +66,12 @@ struct ProbeOptions
 
 int parseArguments(const QStringList &args, ProbeOptions *o);
 
+// v2.160（§6.6.19）：--target 订购型号归一化（debug_probe_args TU）。有 --pack 且
+// --target 非空时按 M38 的 App::DeviceResolver 三级匹配归一：order-code-prefix
+// 命中改写为 pack 器件名 + [target] 人话行；exact 命中保持原样；未命中警示后
+// 原样透传（pyOCD 通用目标名 cortex_m 不在 pack 里，不硬拦）。
+void normalizeTargetOption(ProbeOptions &o);
+
 // v2.146（A5）：模式完备性校验（--gdb 存在性 + fault/read/主流程各自必填项），
 // 从 main.cpp 逐字搬——main.cpp 贴着 800 行 files 基线，A5 统一出口收敛
 // 触发"新增超限必须先拆再合"。纯参数层校验，归属 args TU（v2.113 先例）。

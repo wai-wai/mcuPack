@@ -433,7 +433,10 @@ add_executable(mcupack_debug
   tools/debug_probe/debug_probe_flashsession.cpp
   tools/debug_probe/debug_probe_internal.h
 )
-target_link_libraries(mcupack_debug PRIVATE mcupack_infra)
+target_link_libraries(mcupack_debug PRIVATE mcupack_infra mcupack_app)
+# v2.160（§6.6.19）：mcupack_debug 链 mcupack_app——--target 订购型号归一化复用
+# App::DeviceResolver（M38 三级匹配唯一事实源，不复制第二份规则）；
+# 依赖方向 tools→app→infra 不变。
 
 # 注意：外部构建必须写 QtCreator:: 前缀。
 # IDE 内部构建时目标名是裸 `Core`，而 QtCreatorAPI.cmake 是先 get_property(TARGET)

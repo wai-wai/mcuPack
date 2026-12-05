@@ -703,28 +703,12 @@ static int runGdbFlashSession(DebugServerSupervisor &sup, const ProbeOptions &o,
 
 } // namespace
 
-// v2.113：out()/usage() 提到全局供 args TU 共用（函数体逐字）
+// v2.113：out() 提到全局供 args TU 共用（函数体逐字）；usage() 定义体 v2.160
+// 搬 debug_probe_args TU（main.cpp 贴 800 行 files 基线，声明仍在 internal.h）。
 QTextStream &out()
 {
     static QTextStream s(stdout);
     return s;
-}
-
-void usage()
-{
-    out() << "mcupack_debug --elf <elf> --gdb <gdb> --target <device>\n"
-          << "  [--backend pyocd|jlink|openocd] [--probe-kind cmsis-dap|stlink|jlink]\n"
-          << "  [--pack <pack>] [--port 3333] [--uid <sn>]\n"
-          << "  [--server <exe> --server-args \"a;b;c\"] [--no-monitor] [--no-load]\n"
-          << "  [--verify] [--erase sector|chip] [--run] [--reset-type auto|hw|sysresetreq|core|vectreset]\n"
-          << "  [--speed <kHz>] [--connect auto|under-reset|pre-reset] [--timeout 30] [--dry-run]\n"
-          << "      --speed 0=后端默认(1..12000)  --connect 空/auto=后端默认（仅 pyOCD 生效）\n"
-          << "      --attach  仅连接已运行目标：不下载/不复位/不擦除/不停 main（对应 startMode=attach）\n"
-          << "OTA（v2.56，与主流程互斥）：\n"
-          << "  --flash-image <bin> --address 0xADDR      探针直写指定地址并 verify\n"
-          << "  --read-memory 0xADDR --length N --out F   server+gdb 读一段内存\n"
-          << "  --decode-fault                            读 SCB 0xE000ED28 20B 解码 HardFault\n"
-          << Qt::endl;
 }
 
 int main(int argc, char **argv)
@@ -745,6 +729,10 @@ int main(int argc, char **argv)
         out() << "--flash-image / --read-memory / --decode-fault 不能同时使用" << Qt::endl;
         return 5;
     }
+
+    // v2.160（§6.6.19）：--target 订购型号归一化，OTA 分诊前收口 = 四模式全覆盖
+    normalizeTargetOption(opts);
+
     const DebugBackend backend = debugBackendFromName(opts.backendName);
     if (flashMode)
         return runFlashImageEntry(opts, backend);

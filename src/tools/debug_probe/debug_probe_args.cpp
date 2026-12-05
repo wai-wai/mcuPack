@@ -2,11 +2,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // v2.113（M2 收官）：CLI 参数解析层，从 main.cpp 逐字搬（仅去 static）。
-// out()/usage() 经 debug_probe_internal.h 声明指向 main.cpp 的全局定义。
+// out() 经 debug_probe_internal.h 声明指向 main.cpp 的全局定义；usage() 定义体
+// v2.160 也搬到本 TU（main.cpp 贴 800 行基线）。
 // F12-4（v2.144）：数值旗标统一校验（缺值/吞旗标/非法值都报错）；局部引用
 // 别名改为直接 o-> 访问并拆出 applyNumericFlag，守住 noGiantFunctions 护栏。
 
 #include "debug_probe_internal.h"
+
+// v2.160（§6.6.19）：--target 订购型号归一化——复用 M38 的三级匹配（app 层唯一事实源）
+#include "device_resolver.h"
+#include "pack/pack_locator.h"
 
 #include <QFileInfo>
 
@@ -28,6 +33,59 @@ void applyNumericFlag(const QString &flag, int v, ProbeOptions *o)
 }
 
 } // namespace
+
+// v2.160（§6.6.19）：usage() 定义体从 main.cpp 逐字搬（main.cpp 贴 800 行 files
+// 基线；声明在 internal.h，v2.113 起两 TU 共用）。文案逐字，口径零变化。
+void usage()
+{
+    out() << "mcupack_debug --elf <elf> --gdb <gdb> --target <device>\n"
+          << "  [--backend pyocd|jlink|openocd] [--probe-kind cmsis-dap|stlink|jlink]\n"
+          << "  [--pack <pack>] [--port 3333] [--uid <sn>]\n"
+          << "  [--server <exe> --server-args \"a;b;c\"] [--no-monitor] [--no-load]\n"
+          << "  [--verify] [--erase sector|chip] [--run] [--reset-type auto|hw|sysresetreq|core|vectreset]\n"
+          << "  [--speed <kHz>] [--connect auto|under-reset|pre-reset] [--timeout 30] [--dry-run]\n"
+          << "      --speed 0=后端默认(1..12000)  --connect 空/auto=后端默认（仅 pyOCD 生效）\n"
+          << "      --attach  仅连接已运行目标：不下载/不复位/不擦除/不停 main（对应 startMode=attach）\n"
+          << "OTA（v2.56，与主流程互斥）：\n"
+          << "  --flash-image <bin> --address 0xADDR      探针直写指定地址并 verify\n"
+          << "  --read-memory 0xADDR --length N --out F   server+gdb 读一段内存\n"
+          << "  --decode-fault                            读 SCB 0xE000ED28 20B 解码 HardFault\n"
+          << Qt::endl;
+}
+
+// v2.160（§6.6.19）：--target 订购型号归一化。pyOCD 的 --target 只认 pack 里的
+// 器件名（STM32F103ZE），传订购型号（STM32F103ZET6）直接 "Target type … not
+// recognized"（§6.6.17 第 1 条使用约束）；J-Link GDBServer 对未知 -device 早期
+// 退出 + ready 假阳性（v2.157 新坑①）。有 --pack 时按 M38 的 DeviceResolver
+// 三级匹配归一：exact 命中保持原样（现行配方如 stm32f103rc 零变化）；
+// order-code-prefix 命中改写为 pack 器件名并打印人话；未命中不拦截——pyOCD
+// 通用目标名（cortex_m）不在 pack 里，硬拦会误伤，警示后原样透传，错误仍由
+// 后端自己的报错收口。调用点在 main() OTA 分诊之前（四模式全覆盖）。
+void normalizeTargetOption(ProbeOptions &o)
+{
+    if (o.packPath.isEmpty() || o.targetName.isEmpty())
+        return;
+    McuPack::Infra::PackLocator locator;
+    if (const McuPack::Domain::DeviceIndex *idx = locator.deviceIndex(o.packPath)) {
+        const McuPack::App::ResolvedDevice resolved =
+            McuPack::App::DeviceResolver::resolve(*idx, o.targetName);
+        if (resolved.device) {
+            if (resolved.strategy == QLatin1String("order-code-prefix")
+                && resolved.device->name != o.targetName) {
+                out() << "[target] 订购型号 " << o.targetName << " 按前缀匹配到器件 "
+                      << resolved.device->name << "（--target 已归一化）" << Qt::endl;
+                o.targetName = resolved.device->name;
+            }
+        } else {
+            out() << "[target] 警示：pack 里没有器件 " << o.targetName
+                  << "（已按器件名/订购型号/前缀三级匹配），--target 原样透传"
+                  << "（若后端认不出请核对器件名）" << Qt::endl;
+        }
+    } else {
+        out() << "[target] 警示：pack 打不开或解析失败（" << locator.lastError()
+              << "），--target 原样透传" << Qt::endl;
+    }
+}
 
 int parseArguments(const QStringList &args, ProbeOptions *o)
 {

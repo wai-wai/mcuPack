@@ -378,6 +378,7 @@ private slots:
     void f72CiGateDocGuard();                      // F7-2：CI 门禁注释口径与实际用例数一致（23/19 陈旧值不得复活）
     void f81HseFallbackFlagGuard();                // F8-1：五个 ST 家族 HSE 起振失败分支必须置降级标志（+ host_sim 场景 C）
     void v2151VersionSingleSourceGuard();          // 箱4：插件版本唯一真源=McuPack.json，kPluginVersion 必须消费注入宏（手写字面量双源漂移不得复活）
+    void v2160TargetOrderingCodeGuard();          // v2.160：CLI --target 订购型号归一化须复用 App::DeviceResolver（M38 唯一事实源），接线不得拆
     void v2127BoardPresetGuard();                  // v2.127：M4-3 板级预设三件套（数据表/UI/CLI）
     void v2125RegenerateChainGuard();              // v2.125：再生成三段式 + diff + CLI + IDE 接线
     void c2AutoResumeSettingGuard();             // C2：autoResumeAfterArm 设置页接线（键统一/复选框/实时读）
@@ -3560,6 +3561,36 @@ void TestLayering::v2151VersionSingleSourceGuard()
                  qPrintable(QStringLiteral("v2.151：%1 须注入 MCUPACK_PLUGIN_VERSION（缺一处=该 target 版本显示失真）")
                                 .arg(QLatin1String(t))));
     }
+}
+
+// v2.160（§6.6.19，2026-12-05）：CLI --target 订购型号归一化接线护栏。
+// pyOCD --target 只认 pack 器件名，订购型号（STM32F103ZET6）直接不识别
+// （§6.6.17 第 1 条使用约束）。修复 = main() 里复用 App::DeviceResolver 三级
+// 匹配归一，不许复制第二份前缀推导规则（B1 精神），也不许拆掉接线。
+void TestLayering::v2160TargetOrderingCodeGuard()
+{
+    const QString repo = repoRoot();
+    QString argsCpp, cmake;
+    {
+        QFile f(repo + QStringLiteral("/src/tools/debug_probe/debug_probe_args.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
+                 "读不到 tools/debug_probe/debug_probe_args.cpp");
+        argsCpp = QString::fromUtf8(f.readAll());
+    }
+    {
+        QFile f(repo + QStringLiteral("/src/CMakeLists.txt"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
+                 "读不到 src/CMakeLists.txt");
+        cmake = QString::fromUtf8(f.readAll());
+    }
+    QVERIFY2(argsCpp.contains(QStringLiteral("#include \"device_resolver.h\"")),
+             "v2.160：args TU 须 include device_resolver.h（M38 三级匹配唯一事实源）");
+    QVERIFY2(argsCpp.contains(QStringLiteral("App::DeviceResolver::resolve(*idx, o.targetName)")),
+             "v2.160：--target 归一化须复用 App::DeviceResolver，不得自造前缀推导");
+    QVERIFY2(argsCpp.contains(QStringLiteral("按前缀匹配到器件")),
+             "v2.160：order-code-prefix 改写须打 [target] 人话行");
+    QVERIFY2(cmake.contains(QStringLiteral("target_link_libraries(mcupack_debug PRIVATE mcupack_infra mcupack_app)")),
+             "v2.160：mcupack_debug 须链 mcupack_app（DeviceResolver 所在层）");
 }
 
 // F8-1（2026-12-03）：F1/F2/F4/F7/H7 的 HSE 起振失败早退分支漏置 g_mcupack_clock_failed，

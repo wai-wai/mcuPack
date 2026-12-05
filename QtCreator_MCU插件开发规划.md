@@ -1271,6 +1271,19 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 
 **2026-12-05 真机验收结论（v2.159 收官，M3S 板 + Air32 CMSIS-DAP 新 UID `…68909a5a…`，pyOCD 后端）**：①T3 `--run`（gdb 10.3、--speed 4000）：`Loading section` ×4 + `Transfer rate` + **`Resetting target with halt` / `Resetting target` 回显与定盘预言完全一致**，`[result] 烧录完成，已复位运行（load/verify 证据齐全）`，退出码 0——烧录后 COM8@115200 5 秒 16 行 `[mcupack] tick`，目标全速在跑；②attach（gdb 13.2、--speed 500、under-reset）：PC 行 + `[Inferior 1 (Remote target) detached]`，退出码 0，事后 4 秒 13 行 tick（attach 未打断运行）；无残留 pyocd/gdb 进程。门禁 ctest 27/27 + 真编译 25 组 + host_sim 全绿（commit `d480286`）。
 
+#### 6.6.19 CLI `--target` 订购型号归一化（v2.160 定盘，2026-12-05；§6.6.17 第 1 条使用约束的接线收口。fix 类不 bump manifest）
+
+**问题**（§6.6.17 第 1 条记档的使用约束）：pyOCD 0.46.1 的 `--target` 只认 pack 里的器件名 `STM32F103ZE`，传订购型号 `STM32F103ZET6` 直接 `Target type … not recognized`（exit 2）；J-Link GDBServer 对未知 `-device` 更糟——早期退出且 banner 先打，ready 判据假阳性、gdb 连到超时（v2.157 新坑①）。与 M38「订购型号 vs 器件名」既有结论同源：**规则早就存在且测试齐全**（`App::DeviceResolver` 三级匹配 exact-name / exact-variant / order-code-prefix，test_generator 已覆盖），只是 debug CLI 的 `--target` 纯透传没接。
+
+**定盘（三条）**：
+1. **归一化收口在 `main()` OTA 分诊之前**（唯一咽喉，flash-image / read-memory / decode-fault / gdb 会话四模式全覆盖）；仅当 `--pack` 与 `--target` 同时给出才介入——J-Link 流程不传 pack、现行配方逐字节不变。
+2. **复用 M38 的 `App::DeviceResolver`，不复制第二份规则**（B1 精神）：exact-name / exact-variant 命中保持输入原样（`--target stm32f103rc` 等现行配方零变化）；order-code-prefix 命中改写为 pack 器件名并打 `[target] 订购型号 X 按前缀匹配到器件 Y（--target 已归一化）` 人话行；**未命中不拦截**——pyOCD 通用目标名（如 `cortex_m`）不在 pack 里，硬拦会误伤，打一行警示后原样透传，错误仍由后端自己的报错收口。
+3. `mcupack_debug` 链接 `mcupack_app`（依赖方向 tools→app→infra 不变，app 的 PUBLIC include 直接可用 `device_resolver.h`）。
+
+**可离线断言**：DeviceResolver 三级匹配由 test_generator 既有用例覆盖（M38）；本版新增 test_layering 源码级锚（main.cpp 含 `DeviceResolver::resolve` 与 `[target]` 归一化行、CMake 对 mcupack_debug 链 mcupack_app）钉住接线不被拆。**首版不做**：未命中快速失败（cortex_m 类通用名须放行，等真实需求再议）、大小写 canonical 改写（exact 命中保持原样）、IDE 侧（生成器落 `mcu_project.json` 时已归一为器件名，F5 不受此约束）。
+
+**验收**：门禁全绿；真机 = M3S 板 pyOCD 后端 `--target STM32F103ZET6`（订购型号）`--run` → `[target]` 归一化行 + EXIT=0 + tick 在跑；`--target stm32f103rc` 回归 EXIT=0。
+
 ### 6.7 IDE 集成点清单（20.0.2 版）
 
 | 能力 | 接入点 | 备注 |
