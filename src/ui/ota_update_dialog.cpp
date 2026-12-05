@@ -3,6 +3,7 @@
 
 #include "ota_update_dialog.h"
 
+#include "debugserver/debug_server_supervisor.h"
 #include "executable_locator.h"
 #include "error_codes.h"
 #include "rt_table.h"
@@ -251,9 +252,13 @@ void OtaUpdateDialog::startDetect()
 void OtaUpdateDialog::onProcessFinished(int exitCode, QProcess::ExitStatus status)
 {
     // D2-M12：stderr 也进日志——mcupack_debug 的排障信息（探针未接/权限）走 stderr，
-    // 只读 stdout 时失败原因全丢
-    const QString output = QString::fromLocal8Bit(m_proc.readAllStandardOutput())
-                           + QString::fromLocal8Bit(m_proc.readAllStandardError());
+    // 只读 stdout 时失败原因全丢。
+    // v2.162：解码换 infra 的 decodeProcessOutput（v2.69 A4 成果）——mcupack_debug
+    // 与 pyocd 子进程输出为 UTF-8，按本地代码页硬解必乱码；这里 stdout /
+    // stderr 分别解码再拼（两路各自保住行界与编码判定）。
+    const QString output = Infra::decodeProcessOutput(m_proc.readAllStandardOutput())
+                           + QLatin1Char('\n')
+                           + Infra::decodeProcessOutput(m_proc.readAllStandardError());
     for (const QString &line : output.split(QLatin1Char('\n'))) {
         if (!line.trimmed().isEmpty())
             log(QStringLiteral("  | %1").arg(line));

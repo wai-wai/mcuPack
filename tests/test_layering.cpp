@@ -379,6 +379,7 @@ private slots:
     void f81HseFallbackFlagGuard();                // F8-1：五个 ST 家族 HSE 起振失败分支必须置降级标志（+ host_sim 场景 C）
     void v2151VersionSingleSourceGuard();          // 箱4：插件版本唯一真源=McuPack.json，kPluginVersion 必须消费注入宏（手写字面量双源漂移不得复活）
     void v2160TargetOrderingCodeGuard();          // v2.160：CLI --target 订购型号归一化须复用 App::DeviceResolver（M38 唯一事实源），接线不得拆
+    void v2162OtaLogDecodeGuard();                // v2.162：OTA 对话框日志解码须用 decodeProcessOutput（UTF-8 优先），fromLocal8Bit 硬解不得复活
     void v2127BoardPresetGuard();                  // v2.127：M4-3 板级预设三件套（数据表/UI/CLI）
     void v2125RegenerateChainGuard();              // v2.125：再生成三段式 + diff + CLI + IDE 接线
     void c2AutoResumeSettingGuard();             // C2：autoResumeAfterArm 设置页接线（键统一/复选框/实时读）
@@ -3591,6 +3592,23 @@ void TestLayering::v2160TargetOrderingCodeGuard()
              "v2.160：order-code-prefix 改写须打 [target] 人话行");
     QVERIFY2(cmake.contains(QStringLiteral("target_link_libraries(mcupack_debug PRIVATE mcupack_infra mcupack_app)")),
              "v2.160：mcupack_debug 须链 mcupack_app（DeviceResolver 所在层）");
+}
+
+// v2.162（2026-12-06）：OTA 对话框日志区中文乱码——onProcessFinished 用
+// fromLocal8Bit 硬解 UTF-8 输出（mcupack_debug / pyocd 子进程），是 v2.69 A4
+// 「同类残留」治理的最后一处。解码必须走 infra 的 decodeProcessOutput
+//（严格 UTF-8 往返校验、非法回退本地代码页），fromLocal8Bit 硬解不得复活。
+void TestLayering::v2162OtaLogDecodeGuard()
+{
+    QFile f(repoRoot() + QStringLiteral("/src/ui/ota_update_dialog.cpp"));
+    QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
+             "读不到 ui/ota_update_dialog.cpp");
+    const QString cpp = QString::fromUtf8(f.readAll());
+    QVERIFY2(cpp.contains(QStringLiteral("Infra::decodeProcessOutput(m_proc.readAllStandardOutput())"))
+                 && cpp.contains(QStringLiteral("Infra::decodeProcessOutput(m_proc.readAllStandardError())")),
+             "v2.162：OTA 日志解码须用 Infra::decodeProcessOutput（UTF-8 优先/GBK 回退）");
+    QVERIFY2(!cpp.contains(QStringLiteral("fromLocal8Bit")),
+             "v2.162：ota_update_dialog.cpp 不得残留 fromLocal8Bit 硬解（乱码根因）");
 }
 
 // F8-1（2026-12-03）：F1/F2/F4/F7/H7 的 HSE 起振失败早退分支漏置 g_mcupack_clock_failed，

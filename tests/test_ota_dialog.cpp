@@ -68,6 +68,7 @@ class TestOtaDialog : public QObject
 private slots:
     void failedToStartReenablesDetectButton();   // D7
     void allPhasesCarryGdbPath();                // v2.161
+    void gbkOutputRendersWithoutGarbage();       // v2.162
 };
 
 void TestOtaDialog::failedToStartReenablesDetectButton()
@@ -216,6 +217,84 @@ void TestOtaDialog::allPhasesCarryGdbPath()
     const QString expectedGdb = App::resolveArmGdbExecutable(
         mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3"));
     QCOMPARE(args.at(gdbIdx + 1), expectedGdb);
+
+    qunsetenv("MCUPACK_DEBUG_TOOL");
+}
+
+// v2.162：OTA 日志解码回归——onProcessFinished 此前按本地代码页硬解子进程输出，
+// mcupack_debug / pyocd 的 UTF-8 中文行全部乱码。修 = 换 infra 的
+// decodeProcessOutput（严格 UTF-8 往返校验、非法序列回退本地代码页）。
+// 用例让伪工具输出真 GBK 字节：MCUPACK_DEBUG_TOOL 指向真 cmd.exe，它对
+// '--target …' 参数报「不是内部或外部命令」（936 系统固定输出，stderr 为 GBK），
+// 走 Detect 失败路径但日志照记——断言 GBK 行被正确回退解码、无 U+FFFD。
+// UTF-8 优先路径由 test_debugserver 的纯函数用例覆盖，不在此重复。
+void TestOtaDialog::gbkOutputRendersWithoutGarbage()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    put(dir.path(), QStringLiteral("mcupack/mcu_project.json"), projectJson());
+
+    Domain::PartitionLayout layout;
+    layout.activeImage = QStringLiteral("OTA_A");
+    layout.partitions = {
+        {QStringLiteral("BOOT"), Domain::PartitionKind::Boot, 0x08000000u, 0x4000u},
+        {QStringLiteral("OTA_A"), Domain::PartitionKind::App, 0x08004000u, 0x3E000u},
+        {QStringLiteral("OTA_B"), Domain::PartitionKind::App, 0x08042000u, 0x3E000u},
+        {QStringLiteral("PARAM"), Domain::PartitionKind::Param, 0x08082000u, 0x1000u}};
+    put(dir.path(), QStringLiteral("src/partitions.c"),
+        App::ProjectRenderer::partitionsTableSource(layout));
+    put(dir.path(), QStringLiteral("firmware.bin"), QStringLiteral("binpayload"));
+
+    const QString cmd = qEnvironmentVariable("COMSPEC");
+    QVERIFY2(!cmd.isEmpty(), "COMSPEC 不可用——找不到 cmd.exe");
+    qputenv("MCUPACK_DEBUG_TOOL", QDir::toNativeSeparators(cmd).toLocal8Bit());
+
+    McuPack::Internal::OtaUpdateDialog dialog(dir.path());
+    auto *detect = [&dialog]() -> QPushButton * {
+        for (QPushButton *b : dialog.findChildren<QPushButton *>()) {
+            if (b->text() == QStringLiteral("检测槽"))
+                return b;
+        }
+        return nullptr;
+    }();
+    QVERIFY(detect);
+
+    auto *imageEdit = [&dialog, &dir]() -> QLineEdit * {
+        for (QLineEdit *le : dialog.findChildren<QLineEdit *>()) {
+            if (le->text() != dir.path() && !le->text().contains(QDir::separator()))
+                return le;
+        }
+        return nullptr;
+    }();
+    QVERIFY(imageEdit);
+    imageEdit->setText(QDir(dir.path()).filePath(QStringLiteral("firmware.bin")));
+
+    // cmd 对未知命令可能弹窗/交互分支，预排常驻定时器兜底关模态
+    QTimer closer;
+    closer.setInterval(100);
+    connect(&closer, &QTimer::timeout, this, []() {
+        if (QWidget *modal = QApplication::activeModalWidget())
+            modal->close();
+    });
+    closer.start();
+
+    detect->click();   // cmd.exe 启动成功 → 报错退出 → Detect 失败路径
+
+    for (int i = 0; i < 100 && !detect->isEnabled(); ++i)
+        QTest::qWait(100);
+    closer.stop();
+    QVERIFY2(detect->isEnabled(), "失败后「检测槽」必须归位");
+
+    auto *logEdit = dialog.findChild<QPlainTextEdit *>();
+    QVERIFY(logEdit);
+    const QString logText = logEdit->toPlainText();
+    // GBK 行正确回退解码：中文报错可读（英文系统的 cmd 走 not recognized 分支）
+    QVERIFY2(logText.contains(QStringLiteral("不是内部或外部命令"))
+                 || logText.contains(QStringLiteral("not recognized")),
+             qPrintable(logText.right(300)));
+    // 解码失败最直观的破相标记是 U+FFFD 替换符，一行都不许有
+    QVERIFY2(!logText.contains(QChar(0xFFFD)),
+             qPrintable(logText.right(300)));
 
     qunsetenv("MCUPACK_DEBUG_TOOL");
 }

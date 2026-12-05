@@ -1301,6 +1301,18 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 
 **2026-12-05 真机验收结论（v2.161 收官，M3S 板 + Air32 CMSIS-DAP，pyOCD 后端，QtC 20.0.2 + 本版 DLL 全程 UIA 驱动）**：①OTA 菜单 → 对话框（工程目录预填 Temp 临时工程）→ 填 app_b.bin → **检测槽成功**：`活动：OTA_A @ 0x08004000 → 备用：OTA_B @ 0x08042000（无有效运行期表（首次更新，boot 回落第一个 App）；表记录将写入 0x0807f000）`；②**开始更新两阶段全部通过**（旧版在此 exit 2）——`[probe] Erased 2048 bytes / programmed 1024 bytes @ 9.90 kB/s (loader)`（备用槽烧录）+ 写表阶段落 0x0807F000，完成模态「更新完成：新镜像已在备用槽、运行期表已切换」、状态行「完成：OTA_B 已就绪」；③复位复验：`mcupack_debug --elf boot.elf --run`（gdb 10.3，load/verify 证据齐全）EXIT=0 → COM8@115200 6 秒 20 行**全为 `[OTA_B] tick`（OTA_A=0）**——boot 按新表跳转 OTA_B，全链闭环。附带记档：验收过程中 QtC 在关闭原生「浏览目录」对话框链时崩溃两次（Windows 事件日志 APPCRASH：COMDLG32.dll / Qt6Core.dll，c0000005，00:52:39/00:52:53）——v2.161 只改 `--gdb` 拼参、不触对话框生命周期，判定与本版改动无关，留观。
 
+#### 6.6.21 OTA 对话框日志区中文乱码——`fromLocal8Bit` 最后一处残留（v2.162 定盘，2026-12-06；v2.161 真机验收截图坐实的 A4 同类残留收官。fix 类不 bump manifest）
+
+**问题**（v2.161 真机验收截图坐实）：OTA「更新备用槽」对话框日志区中文行乱码——`[ota] 删除/擦除…写表` 一类行显示成 `删除/擦板擦若在蕾鐾> 腾鳃?鸌墓翠谘钎0x0807f000` 状。根因 = `onProcessFinished` 仍用 `QString::fromLocal8Bit(readAllStandardOutput/Error)` 整块硬解（ota_update_dialog.cpp L255-256）：`mcupack_debug` 自身中文行与 pyocd 子进程输出（`PYTHONIOENCODING=utf-8`）都是 UTF-8，按 zh-CN 的 GBK 解必乱。这是 v2.69 A4 / v2.70「A4 同类残留」治理的**最后一处**——CLI 4 处与 infra supervisor 都已换成字节层攒行 + `decodeProcessOutput`（严格 UTF-8 往返校验、非法回退本地代码页），唯独 UI 这处漏网。
+
+**全面审核结论（本版一并排查全仓 `fromLocal8Bit`）**：①`ota_update_dialog.cpp:255-256` = 唯一真乱码现场（进程输出显示），本版修；②`debug_server_supervisor.cpp:919` = `decodeServerLine` 的合法回退路径本身，不动；③`probe_detector.cpp:335` = 探测后按 `utf8Output` 分支解码，语义正确，不动；④`toolchain_probe.cpp:99` / `aria2_downloader.cpp:437` = 编译器版本与 aria2 输出（ASCII 场景），无中文乱码风险，留观不动；⑤`generation_defaults.cpp:74` = Linux `dlinfo` 路径非进程输出，无关。**首版不做**：把 decodeProcessOutput 下沉成公共解码工具供更多层复用（只有一处调用，等第二处出现再抽）。
+
+**定盘（两条）**：
+1. **调用点换 `App/Infra::decodeProcessOutput`**：stdout 与 stderr 分别解码再拼（两路都可能是 UTF-8 或 GBK；拼接后再逐行会跨路混淆行界）。`mcupack_ui` 经 `mcupack_app → mcupack_infra` 已传递链接，include `debugserver/debug_server_supervisor.h` 即可，不动 CMake。
+2. **测试双锚**：test_ota_dialog 新用例 `gbkOutputRendersWithoutGarbage`——`MCUPACK_DEBUG_TOOL` 指向真 `cmd.exe`（启动成功路径，非 FailedToStart），cmd 报「'--target' 不是内部或外部命令」为 GBK 中文（936 系统固定），断言日志含 ASCII 子串 `not recognized` 且**不含 U+FFFD**——GBK 回退正确解码；UTF-8 优先路径由 test_debugserver 既有纯函数用例覆盖，不重复造。test_layering 加源码级锚钉住：ota_update_dialog.cpp 含 `decodeProcessOutput` 且不含 `fromLocal8Bit`（口径同 v2.160 main.cpp 锚）。
+
+**验收**：门禁全绿；真机 = OTA 菜单「槽互换再执行一次」（镜像选 app_a.bin，活动 OTA_B → 备用 OTA_A，兼验回滚路径）——日志区 `[probe]`/`[ota]` 中文行全部正常显示、更新完成、复位后 COM8 断言 `[OTA_A] tick`。
+
 ### 6.7 IDE 集成点清单（20.0.2 版）
 
 | 能力 | 接入点 | 备注 |
