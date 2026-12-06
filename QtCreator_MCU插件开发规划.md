@@ -1399,7 +1399,7 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 
 **验收**：真机 = QtC 打开 工具→MCU Pack→环境诊断 渲染（顺带复核 v2.166 语义色）+ `-Package` 产物清单核对。
 
-**真机结论**（待验收后回填）。
+**真机结论**（2026-12-06 实测，全链 PASS）：装 DLL（kill QtC 14020 前身 + 重装 6 055 936 B）→ WMI 重启 QtC 20.0.2 → ①插件加载正常：工具(T)→MCU Pack 子菜单 12 项全量在位且全 enabled（新建工程…/环境诊断/设置…/调试器设置…/解析 Pack/工具链下载中心/检查 Pack 更新/OTA 备用槽/调整分区/升级 Boot+双 App/再生成工程/导出诊断包）；②环境诊断真跑：12 项检查 **0 错误 2 警告**（CMake 不在 PATH、aria2 未找到，均为本机已知状态非回归），结论「可以生成工程」，对话框截图渲染无错乱，UIA 读全文逐字核对通过（v2.166 语义色无回归迹象）；③`-Package` 产物核对：`dist/McuPack-2.167.0.zip`（1 680 317 B）四件齐全——McuPack.dll 6 055 936 B（与装机 dll 字节数一致）+ mcupack-setup.ps1 23 280 B + mcupack-setup.cmd 202 B + LICENSE 35 147 B，ZipFile 自校验通过。M7-② 无 UI 面，由 test_project_layout_record 10 slot 离线覆盖（9f001af 门禁 exit 0）。工程化经验：本机命令宿主退出会连带终止其 Start-Process 启动的子进程（沙箱/非沙箱皆然），QtC 常驻必须走 `Invoke-CimMethod Win32_Process Create` 脱离 job；UIA 树中 QtC 顶层菜单不在主窗口 Children 而在 Descendants 深层。
 
 ### 6.7 IDE 集成点清单（20.0.2 版）
 
