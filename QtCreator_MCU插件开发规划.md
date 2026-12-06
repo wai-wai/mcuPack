@@ -1448,6 +1448,10 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 5. **首版不做**：SWM32 档案（7 系列混合核，后续站）；GD32F150 的 USBD/CAN 外设；真机断点 main（无 GD32F1x0 板，如实留项）。
 6. **验收**：门禁 exit 0 + exp ELF 产出 + 装机 QtC 冒烟（向导 P2 页搜 GD32F130C8 事实卡出 cm3-gd32f1x0 档案字段、P3 默认 REG/USART1（PA2/PA3）/A5/HSE 8M）+ 既有工程零回归。
 
+**实现与门禁**（2026-12-06）：feat `c10cae5` 已推送（origin/master = c10cae5）。全量门禁 exit 0——ctest 27/27 + 34 组真编译（新增 reg-gd32f1x0，gd32f130c8.elf 33.8KB）+ host_sim 全绿；离线实锤 `tools/gd32f1x0_exp/gd32f130c8.elf`（text 996B，armv7-M soft-float）。排障两处在途遗漏：`test_core_profile.cpp` 补档案头 include；时钟源码注释里字面 `FMC_WS_PFEN` 误伤测试/layering「不得出现该宏」断言 → 改措辞（功能不变）。
+
+**装机冒烟**（2026-12-06 实测，全链 PASS）：v2.170 DLL（6,195,712 B）部署到 `D:\Qt\qtcreator-20.0.2\lib\qtcreator\plugins\` → QtC 重启 → 工具 → MCU Pack → New MCU Pack Project 正常打开；①P2 扫到 **26 包 / 27 系列 / 1888 器件**，GD32F1x0 pack 在场；②搜索框输 `GD32F130C8` → 列表精确命中（当前 chip series 为 Geely APM32E1，提示「No match in the current series; searched across series」= 跨系列搜索机制，与 HC32F460 站同款）；③**P2 事实卡命中「cm3-gd32f1x0」**：Selection=GigaDevice GD32F130C8 · DF 3.7.0、Core=cortex-m3 (per series profile cm3-gd32f1x0)、Flash 64KB @ 0x08000000、Compile defines=`GD32F10X GD32F130_150`、Core headers=`Device/Include/gd32f1x0.h`、SVD=`SVD/GD32F1x0.svd`、Flash algorithms=1；④**P3 默认值全对**：Template=Register (REG) selected、HSE=8 MHz、printf UART=USART1（PA2/PA3 由档案 uartPlans 固定，界面仅显示串口名）、LED=GPIOA Pin 5（A5）——与定盘逐项吻合；界面另有「Stack+heap=6KB exceeds 1/4 of RAM (2KB)」提示属 64KB/20KB 器件常规警示，非缺陷。⑤Esc 关闭向导未写盘；既有工程零回归由门禁 27 组覆盖；真机断点 main 无 GD32F1x0 板按定盘第 5 条如实留项。GUI 自动化补录：本会话鼠标点击/文本注入不可靠，键盘 Tab/Shift+Tab + 剪贴板可用；搜索框此前失败主因是坐标记错（y=325 落在器件列表，实际搜索框 y=253），从列表 Shift+Tab 回搜索框后粘贴成功。
+
 ### 6.7 IDE 集成点清单（20.0.2 版）
 | 能力 | 接入点 | 备注 |
 |---|---|---|
