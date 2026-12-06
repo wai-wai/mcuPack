@@ -1430,6 +1430,10 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 5. **首版不做**：SWM32 / GD32F1x0 档案（后续站）；SPL/LL/HAL 与外设目录勾选（无兼容资产）；真机断点 main（无 HC32 板，如实留项）。
 6. **验收**：门禁 exit 0 + exp ELF 产出 + 装机 QtC 冒烟（向导 P2 页搜 HC32F460JETA 可见、事实卡出 cm4-hc32f460 档案字段）+ 既有 F1 工程零回归。
 
+**实现与门禁**（2026-12-06）：离线实锤 tools/hc32f460_exp 四源（main/system_clock/startup/ld，LED PA5 + USART1 PA2/PA3）用 tools/sdk/gcc-13.2 编译 0 警告、**1436B hard-float ELF**（Flags 0x5000400）；门禁 exit 0——ctest 27 组全过 + 20 组真编译全过（reg-hc32f460：6440B text ELF）；中途修复三处：systemClockSource 拆 helper 后残留多余 `}`、三处测试断言、noGiant 120 行护栏拆分。feat 11543bc 已推送（origin/master = 11543bc，14 文件 +833）。
+
+**真机结论**（2026-12-06 实测，全链 PASS）：新 DLL（5983KB）装机 → QtC 重启（Invoke-CimMethod）→ ①MCU Pack 子菜单 12 项全 enabled（新 DLL 加载正常）；②P2 扫到 **27 包/1888 器件**（本机 pack root 已含 tools，无需临时改 roots）；③搜索框输 HC32F460JETA → 列表命中「HC32F460JETA」（带跨系列搜索提示——HC32F460JETA 不属当前 Geehy 系列，机制正常）→ 键盘 Enter 提交跳 P3；④**P3 默认值全对**：模板=寄存器（REG）selected、printf 串口=USART1、LED=GPIOA 引脚 5（即档案门禁 A5）、HSE 8 MHz——与 uartPlans 首方案/gpioPortRange="AB"/门禁 A5 逐项吻合；⑤P4 工具链自动填 gcc-12.3、P5 后端 pyOCD+pyocd.exe 🟢、P6 汇总卡 select_text 命中 HC32F460JETA（汇总卡不含档案 id 属设计——档案 id 落在 P2 事实卡）；⑥**P2 事实卡 select_text 命中「cm4-hc32f460」**（回退到 P2 后探测）。验收通过后向导点「取消」关闭（不写盘）；本次 pack root 未改动，无需复原。UIA 边界补录：select_text 首探针 HIT 后选区/观察基线变化，后续探针报 ambiguous/stale——属探针机制限制而非功能问题。真机断点 main 仍无 HC32 板，按定盘第 5 条如实留项；既有工程零回归由门禁 27 组回归测试覆盖。
+
 ### 6.7 IDE 集成点清单（20.0.2 版）
 
 | 能力 | 接入点 | 备注 |
