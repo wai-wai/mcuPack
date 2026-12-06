@@ -1416,7 +1416,7 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 
 **验收**：真机 = 向导 P2 页对多来源器件看到「（N 来源）」标记 + 事实卡来源下拉可切（切换后事实卡字段与后续生成用上手选 pack）+ UIA 遍历「新建项目」对话框树定性向导之谜。
 
-**真机结论**（待验收后回填）。
+**真机结论**（2026-12-06 实测，全链 PASS）：新 DLL（6 064 128 B）装机 → WMI 重启 QtC → ①P2 页搜 `STM32F103ZE`：列表「**STM32F103ZE（2 来源）**」标记出现（本机 tools 下 F1 DFP 2.3.0+2.4.0 真实多来源对聚合命中），事实卡默认胜者 2.4.0、底部「来源」下拉可见且选项「2.4.0（默认在前）/2.3.0」与 chipSourceLabels 一致；②**手选切换 PASS（用户实点留证）**：下拉切 2.3.0 → 事实卡「来源：」行 2.4.0 → 2.3.0 跟随，其余字段（内核 cm3-f1 档案/Flash 512K/RAM 64K/宏/头/SVD/算法）同 die 描述一致——`packPath()` 同步切换，生成链自然用上手选 pack；③**向导之谜完全定性（v2.167 留项兑现）**：文件→New Project 对话框左树「项目」根下「**MCU**」分类在列，点开右侧模板列表「**MCU Pack 工程**」完整呈现（描述 + 支持平台 WebAssembly Runtime/桌面）——v2.167「分类树未见项目根/向导缺席」确认为**纯探针误判**（坐标映射漂移 + Qt UIA 对树/下拉的 Select 不提交真实选择的机制限制），注册链路（category=MCU → IWizardFactory 枚举）实际完好；UIA 定性边界如实入库：Qt UIA 的 Select/Invoke 对 QComboBox popup 不触发 currentIndexChanged，手选类交互必须真人实点（本版即用此法）。验收后 pack roots 设置已复原（tests/data/packs），临时验收 pack 根已清理。
 
 ### 6.7 IDE 集成点清单（20.0.2 版）
 
