@@ -5,7 +5,9 @@
 
 #include "mcupacktr.h"
 
+#include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonParseError>
@@ -81,6 +83,27 @@ void parseDebugSection(McuProject &p, const QJsonObject &dbg)
     p.debug.speedKhz = dbg.value(QStringLiteral("speedKhz")).toInt(0);
 }
 
+// v2.167（M7-②）：顶层 projectName 读取 + 旧工程目录名派生兜底。v2.22 之前的
+// 旧工程顶层没有 projectName——先尝试从目录名派生；派生失败（目录名没有可用
+// ASCII 成分）才维持原拒绝口径：Run 配置要靠它拼 <构建目录>/<projectName> 找产物。
+// 抽成自由函数（同 readStringListField / parseDebugSection 款）把 parse() 压回
+// 120 行护栏。返回空 ⟺ *error 已置。
+QString resolveProjectName(const QJsonObject &root, const QString &fallbackName,
+                           QString *error)
+{
+    const QString name = root.value(QStringLiteral("projectName")).toString();
+    if (!name.isEmpty())
+        return name;
+    const QString derived =
+        fallbackName.isNull() ? QString() : McuProject::deriveProjectName(fallbackName);
+    if (derived.isEmpty()) {
+        *error = Tr::tr("顶层 projectName 为空，且无法从目录名派生"
+                        "（v2.22 之前生成的旧工程，用当前生成器重生成一次）");
+        return QString();
+    }
+    return derived;
+}
+
 } // namespace
 
 U32FieldResult readU32Field(const QJsonObject &object, const U32FieldSpec &spec,
@@ -129,10 +152,35 @@ McuProject McuProject::read(const QString &path)
         p.error = Tr::tr("打不开 %1").arg(path);
         return p;
     }
-    return parse(file.readAll());
+    // v2.167（M7-②）：旧工程缺顶层 projectName 时用目录名派生兜底
+    return parse(file.readAll(), QFileInfo(path).absoluteDir().dirName());
 }
 
-McuProject McuProject::parse(const QByteArray &json)
+QString McuProject::deriveProjectName(const QString &dirName)
+{
+    const QString trimmed = dirName.trimmed();
+    QString out;
+    out.reserve(trimmed.size());
+    for (const QChar c : trimmed) {
+        const ushort u = c.unicode();
+        out += ((u >= QLatin1Char('A').unicode() && u <= QLatin1Char('Z').unicode())
+                || (u >= QLatin1Char('a').unicode() && u <= QLatin1Char('z').unicode())
+                || (u >= QLatin1Char('0').unicode() && u <= QLatin1Char('9').unicode())
+                || u == QLatin1Char('_').unicode())
+                   ? c
+                   : QLatin1Char('_');
+    }
+    if (out.isEmpty())                  // 目录名本身就是空的
+        return QString();
+    if (out.front().isNumber())         // CMake/目标名不以数字开头
+        out.prepend(QLatin1Char('_'));
+    // 全 _（目录名没有可用的 ASCII 成分，比如纯中文）→ 派生失败
+    if (QString(out).remove(QLatin1Char('_')).isEmpty())
+        return QString();
+    return out;
+}
+
+McuProject McuProject::parse(const QByteArray &json, const QString &fallbackName)
 {
     McuProject p;
     QJsonParseError err{};
@@ -159,8 +207,6 @@ McuProject McuProject::parse(const QByteArray &json)
         return p;
     }
 
-    p.projectName = root.value(QStringLiteral("projectName")).toString();
-
     const QJsonObject dev = root.value(QStringLiteral("device")).toObject();
     p.deviceName = dev.value(QStringLiteral("name")).toString();
     p.devicePack = dev.value(QStringLiteral("pack")).toString();
@@ -172,10 +218,13 @@ McuProject McuProject::parse(const QByteArray &json)
         p.error = Tr::tr("device.name 为空（生成的 json 不完整）");
         return p;
     }
+
+    // v2.167（M7-②）：projectName 读取 + 旧工程目录名派生兜底，抽 helper 护住
+    // parse 的 120 行护栏；返回空 ⟺ nameError 已置。
+    QString nameError;
+    p.projectName = resolveProjectName(root, fallbackName, &nameError);
     if (p.projectName.isEmpty()) {
-        // v2.22 之前的生成器只在 device 段写字号，顶层没有 projectName。
-        // 这里不能"容忍"：Run 配置要靠它拼 <构建目录>/<projectName> 找产物。
-        p.error = Tr::tr("顶层 projectName 为空（v2.22 之前生成的旧工程，用当前生成器重生成一次）");
+        p.error = nameError;
         return p;
     }
 

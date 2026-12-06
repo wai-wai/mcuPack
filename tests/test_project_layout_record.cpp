@@ -9,9 +9,12 @@
 
 #include "partitions.h"
 
+#include <QDir>
+#include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QTemporaryDir>
 #include <QtTest>
 
 #include <utility>
@@ -66,6 +69,10 @@ private slots:
     void rejectsMalformedSections();
     void detectsMismatchedLayout();
     void readsForwardCompatibleTopLevelSchema();
+    // v2.167（M7-②，§6.6.26）：旧工程 projectName 缺失 → 目录名派生兜底
+    void deriveProjectNameSanitizes();
+    void legacyProjectDerivesNameFromDirectory();
+    void legacyProjectWithoutDerivableNameStillRejected();
 };
 
 void TestProjectLayoutRecord::roundTripsLayoutSection()
@@ -245,6 +252,73 @@ void TestProjectLayoutRecord::readsForwardCompatibleTopLevelSchema()
         minimal.arg(QStringLiteral("other/1")).toUtf8());
     QVERIFY(!other.valid);
     QVERIFY(other.error.contains(QStringLiteral("mcupack/1 或 mcupack/2")));
+}
+
+// v2.167（M7-②，§6.6.26）：目录名 → 工程名的净化规则——合法名原样、非法字符
+// 映射 '_'、数字开头前缀 '_'、纯中文目录派生失败返回空。
+void TestProjectLayoutRecord::deriveProjectNameSanitizes()
+{
+    using McuPack::App::McuProject;
+    QCOMPARE(McuProject::deriveProjectName(QStringLiteral("my_proj")),
+             QStringLiteral("my_proj"));
+    QCOMPARE(McuProject::deriveProjectName(QStringLiteral(" my app! ")),
+             QStringLiteral("my_app_"));   // 空格/感叹号映射 '_'；尾随空格已 trim，首字符字母不前缀
+    QCOMPARE(McuProject::deriveProjectName(QStringLiteral("9proj")),
+             QStringLiteral("_9proj"));      // 数字开头非法 → 前缀 '_'
+    QCOMPARE(McuProject::deriveProjectName(QStringLiteral(" STM32F103ZE ")),
+             QStringLiteral("STM32F103ZE"));
+    QVERIFY(McuProject::deriveProjectName(QStringLiteral("纯中文目录")).isEmpty());
+    QVERIFY(McuProject::deriveProjectName(QString()).isEmpty());
+}
+
+// 旧工程缺顶层 projectName + 目录名可派生 → 解析成功且名字=派生名；
+// 无 fallback（老调用点口径不变）→ 维持原拒绝。
+void TestProjectLayoutRecord::legacyProjectDerivesNameFromDirectory()
+{
+    using McuPack::App::McuProject;
+    const QByteArray legacyJson =
+        "{\"schema\":\"mcupack/1\",\"device\":{\"name\":\"STM32F103ZE\"},"
+        "\"link\":{},\"runtime\":{}}";
+
+    const auto derived = McuProject::parse(legacyJson, QStringLiteral("legacy_app"));
+    QVERIFY2(derived.valid, qPrintable(derived.error));
+    QCOMPARE(derived.projectName, QStringLiteral("legacy_app"));
+
+    const auto rejected = McuProject::parse(legacyJson);
+    QVERIFY(!rejected.valid);
+    QVERIFY(rejected.error.contains(QStringLiteral("projectName")));
+}
+
+// 端到端：read(path) 用工程目录名兜底——临时目录里放缺 projectName 的旧 json，
+// 读出后 projectName 必须等于目录名（不写回 json，原文件保持 v2.22 原貌）。
+void TestProjectLayoutRecord::legacyProjectWithoutDerivableNameStillRejected()
+{
+    using McuPack::App::McuProject;
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString projDir = dir.filePath(QStringLiteral("legacy_app"));
+    QVERIFY(QDir().mkpath(projDir));
+    QFile f(projDir + QStringLiteral("/mcu_project.json"));
+    QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+    f.write("{\"schema\":\"mcupack/1\",\"device\":{\"name\":\"STM32F103ZE\"},"
+            "\"link\":{},\"runtime\":{}}");
+    f.close();
+
+    const auto p = McuProject::read(f.fileName());
+    QVERIFY2(p.valid, qPrintable(p.error));
+    QCOMPARE(p.projectName, QStringLiteral("legacy_app"));
+
+    // 派生失败的目录（纯中文）→ 维持人话拒绝
+    const QString cnDir = dir.filePath(QStringLiteral("中文工程"));
+    QVERIFY(QDir().mkpath(cnDir));
+    QFile f2(cnDir + QStringLiteral("/mcu_project.json"));
+    QVERIFY(f2.open(QIODevice::WriteOnly | QIODevice::Text));
+    f2.write("{\"schema\":\"mcupack/1\",\"device\":{\"name\":\"STM32F103ZE\"},"
+             "\"link\":{},\"runtime\":{}}");
+    f2.close();
+    const auto r = McuProject::read(f2.fileName());
+    QVERIFY(!r.valid);
+    QVERIFY(r.error.contains(QStringLiteral("无法从目录名派生")));
 }
 
 QTEST_MAIN(TestProjectLayoutRecord)

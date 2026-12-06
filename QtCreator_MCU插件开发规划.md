@@ -1384,6 +1384,23 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 
 **2026-12-06 真机验收结论（v2.166 收官，QtC 20.0.2 + 本版 DLL 2.166.0，亮色主题）**：①新 DLL 装载后 QtC 正常启动、OTA 工程加载无异常、亮色主题下全部状态色与历史值逐字节一致（回归零风险——test_project_page 旧 hex 断言在真控件上自然命中自证）；②**暗色可读性**由 offscreen 真渲染截图钉死（`.workbuddy/v2166-dark-render.png`）：深底 #1e1f22 上绿 #3fb950/黄 #e3b341/红 #ff7b72/灰 #8b949e 四色对比清晰（同一 QLabel+statusStyle 控件管线，palette 真调暗；offscreen 无中文字体回退汉字呈方框，不影响取色验收点）；③QtC 向导自动化验证半途收手——新建文件对话框为模态且分类树无「项目」根可见、坐标点击在对话框上不可靠（UIA invoke 可用），代价收益比差，改以 offscreen 真渲染附证；门禁 exit 0（ctest 27/27 + 冒烟 + 真编译全组 + host_sim 全绿）。**教训入库**：强杀 QtC 不会回收其 openocd/gdb 子进程——残留 openocd 占 3333 端口让 test_debugserver 四例连红；杀 QtC 后须连 openocd/arm-none-eabi-gdb-py3 一并清（本次门禁排障实录）。
 
+#### 6.6.26 v2.167 双小项：M7-② 旧工程 projectName 目录名派生 + M34 发布 zip（定盘，2026-12-06）
+
+**问题**：①M7 最后一道拒收——`mcu_project_file.cpp` 对 v2.22 之前旧工程缺 `projectName` 直接报错"用当前生成器重生成一次"（Run 配置要靠它拼产物路径，不能裸容忍），但其实可从**工程目录名**无歧义派生，用户不必重生成；②M34 发布链——仓库只有 `tools/setup/mcupack-setup.ps1/.cmd`（M53 的安装/回滚工具）与 `LICENSE`，没有一键出**版本化发布包**的脚本，发版靠手工拼目录。
+
+**定盘（五条）**：
+1. **派生规则（保守）**：新纯函数 `App::deriveProjectName(dirName)`——取目录名，`[^A-Za-z0-9_] → _`，数字开头前缀 `_`，结果为空或全 `_`（如全中文目录）→ 返回空字符串沿用原报错；合法则用作 projectName。**不写回 json**（读取端兼容，原文件保持 v2.22 原貌）。
+2. **接线点**：`McuProject::parse` 加默认参数 `fallbackName`（零改动既有两个调用点）；`read(path)` 传 `QFileInfo(path).absoluteDir().dirName()`。`upgrade_project_structure.cpp` 的 parse 不传（升级链自产 json，projectName 必在）。
+3. **M34 发布 zip**：`build.ps1 -Package` → `dist\McuPack-<版本>.zip`（版本读 `src/McuPack.json` 的 Version），内容三件套：`McuPack.dll`（build 产物）、`tools/setup/mcupack-setup.ps1`、`tools/setup/mcupack-setup.cmd` + 根目录 `LICENSE`；Compress-Archive 打包，缺件即红灯。**不做签名**（无证书，留项）。
+4. **测试**：test_project_layout_record +3 例——deriveProjectName 合法/净化/全中文目录回归 + read() 端到端（旧工程 json 缺 projectName + 目录名合法 → 解析成功且名字=目录名）。
+5. **向导之谜如实留项**：QtC 20.0.2「新建项目」对话框分类树未见任何「项目」根（连 QtC 自带工程向导都缺席），本版勘察确认为探针不可靠（坐标纵向映射漂移 + 豆包浮窗焦点劫持 + 模态对话框挡菜单）而非定性；直达入口 `menu_actions.cpp` 的 runWizard 直调路径代码健全，用户可从 工具(T)→MCU Pack→新建 MCU Pack 工程… 绕过对话框树。留下版线索：UIA 遍历向导对话框树元素（而非截图坐标）定性。
+
+**可离线断言**：ctest 3 例新增；`build.ps1 -Package` 后 zip 存在且含三件套（脚本自校验打印清单）；门禁照跑全绿。
+
+**验收**：真机 = QtC 打开 工具→MCU Pack→环境诊断 渲染（顺带复核 v2.166 语义色）+ `-Package` 产物清单核对。
+
+**真机结论**（待验收后回填）。
+
 ### 6.7 IDE 集成点清单（20.0.2 版）
 
 | 能力 | 接入点 | 备注 |

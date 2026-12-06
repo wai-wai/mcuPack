@@ -24,6 +24,9 @@
     默认不跳：ctest 只断言生成文本，`system_stm32f10x.h` 缺头这类问题它照不出来（M63）。
 .EXAMPLE
     .\build.ps1 -Install -Test
+.PARAMETER Package
+    构建成功后把发布三件套（McuPack.dll + tools\setup\mcupack-setup.{ps1,cmd} + LICENSE）
+    打成 dist\McuPack-<版本>.zip（版本读 src\McuPack.json）。不做签名（无证书，留项 M34）。
 .PARAMETER 环境变量（CI / 换机器用）
     MCUPACK_SRC / MCUPACK_BUILD       源码根与构建目录（SRC 默认取脚本所在目录）
     MCUPACK_VCVARS / MCUPACK_MSVC_VER vcvars64.bat 路径与 -vcvars_ver
@@ -38,7 +41,8 @@ param(
     [switch]$Clean,
     [switch]$Test,
     [switch]$NoSim,
-    [switch]$NoCompile
+    [switch]$NoCompile,
+    [switch]$Package
 )
 
 $ErrorActionPreference = 'Stop'
@@ -137,6 +141,55 @@ if (-not (Test-Path -LiteralPath $dll)) {
 if (-not (Test-Path -LiteralPath $dll)) { throw "未找到产物 McuPack.dll（查过 build 与 build\lib\qtcreator\plugins）" }
 $info = Get-Item -LiteralPath $dll
 Write-Host ('[3/3] OK  ' + $info.FullName + '  ' + [math]::Round($info.Length / 1KB, 1) + ' KB') -ForegroundColor Green
+
+if ($Package) {
+    # v2.167（M34）：版本化发布 zip——三件套 + LICENSE，缺件即红灯。
+    # 版本从 src\McuPack.json 读（manifest 是唯一版本事实源）。
+    $manifest = Join-Path $SrcDir 'src\McuPack.json'
+    $setupPs1 = Join-Path $SrcDir 'tools\setup\mcupack-setup.ps1'
+    $setupCmd = Join-Path $SrcDir 'tools\setup\mcupack-setup.cmd'
+    $license  = Join-Path $SrcDir 'LICENSE'
+    foreach ($p in @($manifest, $setupPs1, $setupCmd, $license)) {
+        if (-not (Test-Path -LiteralPath $p)) { throw "打包缺件: $p" }
+    }
+    $manifestText = Get-Content -LiteralPath $manifest -Raw -Encoding UTF8
+    if ($manifestText -notmatch '"Version"\s*:\s*"(\d+\.\d+\.\d+)"') {
+        throw "McuPack.json 里读不到 Version 字段: $manifest"
+    }
+    $version = $Matches[1]
+    $distDir = Join-Path $SrcDir 'dist'
+    if (-not (Test-Path -LiteralPath $distDir)) {
+        New-Item -ItemType Directory -Path $distDir | Out-Null
+    }
+    $stage = Join-Path $env:Temp ("mcupack-pkg-" + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $stage | Out-Null
+    try {
+        # dll 平铺在包根（setup 脚本按 PluginName 找当前目录/指定路径）
+        Copy-Item -LiteralPath $dll     (Join-Path $stage 'McuPack.dll')
+        Copy-Item -LiteralPath $setupPs1 (Join-Path $stage 'mcupack-setup.ps1')
+        Copy-Item -LiteralPath $setupCmd (Join-Path $stage 'mcupack-setup.cmd')
+        Copy-Item -LiteralPath $license  (Join-Path $stage 'LICENSE')
+        $zip = Join-Path $distDir ("McuPack-$version.zip")
+        if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
+        Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip
+    } finally {
+        Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    if (-not (Test-Path -LiteralPath $zip)) { throw "打包失败：未生成 $zip" }
+    # 打包后自校验：zip 必须含四件（dll/ps1/cmd/LICENSE）
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $entries = [System.IO.Compression.ZipFile]::OpenRead($zip)
+    try {
+        $names = $entries.Entries | ForEach-Object { $_.Name }
+    } finally {
+        $entries.Dispose()
+    }
+    foreach ($need in @('McuPack.dll', 'mcupack-setup.ps1', 'mcupack-setup.cmd', 'LICENSE')) {
+        if ($names -notcontains $need) { throw "zip 缺件: $need（实际 $($names -join ', ')）" }
+    }
+    $zipInfo = Get-Item -LiteralPath $zip
+    Write-Host ('[package] OK  ' + $zipInfo.FullName + '  ' + [math]::Round($zipInfo.Length / 1KB, 1) + ' KB  entries=' + ($names -join ', ')) -ForegroundColor Green
+}
 
 if ($Test) {
     $ctest = Join-Path (Split-Path $CMake -Parent) 'ctest.exe'

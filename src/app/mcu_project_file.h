@@ -114,7 +114,14 @@ struct McuProject
 
     // 不存在 / 读不开 / 不是 mcupack/1 → valid=false 且 error 有人话
     static McuProject read(const QString &path);
-    static McuProject parse(const QByteArray &json);
+    // v2.167（M7-②）：fallbackName 非空且经 deriveProjectName 净化后合法时，
+    // 旧工程缺失的顶层 projectName 用它兜底（v2.22 之前的工程不再硬拒）。
+    static McuProject parse(const QByteArray &json,
+                            const QString &fallbackName = QString());
+
+    // v2.167（M7-②）：目录名 → 合法工程名。[^A-Za-z0-9_] → _，数字开头前缀 _，
+    // 结果为空或全 _（如全中文目录）→ 返回空串（调用方沿用原报错）。
+    static QString deriveProjectName(const QString &dirName);
 
     // v2.46-C「Run 页随时换调试器」：把 debug 段写回 mcupack/mcu_project.json，
     // 其余段原样保留。字段名的唯一来源是 debugSectionToJson——生成器与这里
