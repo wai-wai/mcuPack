@@ -103,6 +103,10 @@ add_library(mcupack_domain STATIC
   domain/cm4_gd32f4_profile.cpp
   domain/cm4_gd32f4_clock.cpp
   domain/cm4_gd32f4_uart.cpp
+  domain/cm4_hc32f460_profile.h
+  domain/cm4_hc32f460_profile.cpp
+  domain/cm4_hc32f460_clock.cpp
+  domain/cm4_hc32f460_uart.cpp
 )
 target_include_directories(mcupack_domain PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/domain)
 target_link_libraries(mcupack_domain PUBLIC Qt6::Core)

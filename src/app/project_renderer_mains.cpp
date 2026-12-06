@@ -134,8 +134,12 @@ QString mainSource(const Domain::ICoreProfile &profile, const QString &deviceHea
         // 写法：输出电平走 GPIO_OCTL、翻转走 GPIO_TG（寄存器式翻转）。
         // v2.85：GD32F4xx（cm4-gd32f4）同为 GD 宏式，改用 id 含 gd32 判定（覆盖所有
         // GD 宏式档案，不再绑定具体内核前缀）；ST 各家（cm3/cm4-f4/cm7…）不含 gd32。
+        // v2.169：HC32F460（cm4-hc32f460）是 HDSC 位段式（M4_PORT + 寄存器名内嵌
+        // 引脚号 PCRxy/PODRx/POTRx）——电平走 PODR<port>、翻转走 POTR<port>（写 1
+        // 翻转）；LED_PORT 只挂端口字母，寄存器名按字母拼。
         const bool gdMacroStyle = profile.id().contains(QStringLiteral("gd32"));
-        out << QStringLiteral("#define LED_PORT  %1").arg(portObj);
+        const bool hc32Style = profile.id().contains(QStringLiteral("hc32"));
+        out << QStringLiteral("#define LED_PORT  %1").arg(hc32Style ? port : portObj);
         out << QStringLiteral("#define LED_PIN   %1u").arg(pin);
         out << QStringLiteral("#define LED_ON    %1").arg(req.ledActiveLow ? QStringLiteral("0u") : QStringLiteral("1u"));
         out << QStringLiteral("#define LED_OFF   %1").arg(req.ledActiveLow ? QStringLiteral("1u") : QStringLiteral("0u"));
@@ -145,6 +149,9 @@ QString mainSource(const Domain::ICoreProfile &profile, const QString &deviceHea
         out << profile.gpioInitLines(port, QStringLiteral("LED_PORT"), pin, 0x2u);
         if (gdMacroStyle) {
             out << QStringLiteral("    GPIO_OCTL(LED_PORT) = (GPIO_OCTL(LED_PORT) & ~(1u << LED_PIN)) | (LED_OFF << LED_PIN);");
+        } else if (hc32Style) {
+            out << QStringLiteral("    M4_PORT->PODR%1 = (M4_PORT->PODR%1 & ~(1u << LED_PIN)) | (LED_OFF << LED_PIN);")
+                       .arg(port);
         } else {
             out << QStringLiteral("    LED_PORT->ODR = (LED_PORT->ODR & ~(1u << LED_PIN)) | (LED_OFF << LED_PIN);");
         }
@@ -154,6 +161,8 @@ QString mainSource(const Domain::ICoreProfile &profile, const QString &deviceHea
         out << QStringLiteral("{");
         if (gdMacroStyle) {
             out << QStringLiteral("    GPIO_TG(LED_PORT) = (1u << LED_PIN);");
+        } else if (hc32Style) {
+            out << QStringLiteral("    M4_PORT->POTR%1 = (1u << LED_PIN);   /* 写 1 翻转 */").arg(port);
         } else {
             out << QStringLiteral("    LED_PORT->ODR ^= (1u << LED_PIN);");
         }

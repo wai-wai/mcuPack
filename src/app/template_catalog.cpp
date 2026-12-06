@@ -63,6 +63,21 @@ FamilyTraits familyTraitsFor(const QString &deviceName)
                              QStringLiteral("Device/F4XX/Firmware/Peripherals/inc/")};
         return f;
     }
+    if (deviceName.startsWith(QLatin1String("HC32F460"), Qt::CaseInsensitive)) {
+        // v2.169：HC32F460 归自己（REG-only，M4F）。pack（HDSC 1.0.7）设备头自包含
+        // —— HC32F460JETA.h 只 include <core_cm4.h>+<stdint.h>，无 GD 式"壳 + 全家桶"
+        // → 无需 extraHeaderDirs。寄存器 API 是 HDSC 自有体系（M4_XXX 实例宏 +
+        // stc_*_field_t 位段族），硬碰硬件的代码全在档案四件套里；GPIO 挂 HCLK 无
+        // 时钟门控、外设时钟 FCG 位=0 供时钟。deviceHeader 按器件名逐字推（九个封装
+        // 各自一个头，pdsc compile@header 逐器件指名）；LL/HAL 由 deviceSupportError
+        // 拒绝（HDSC 固件库自有 API 体系，模板不兼容——GD 同款裁定）。
+        f.key = QStringLiteral("hc32f460");
+        const QString up = deviceName.toUpper();
+        f.deviceHeader = up.endsWith(QLatin1String(".H")) ? up : up + QStringLiteral(".h");
+        f.systemHeader = QStringLiteral("system_hc32f460.h");
+        f.supportsSpl = false;
+        return f;
+    }
     if (deviceName.startsWith(QLatin1String("STM32L5"), Qt::CaseInsensitive)) {
         // v2.80：L5 归自己（REG-only，M33 + FPU + TrustZone 关闭态）。pack（DFP 1.4.0）
         // 设备头是"壳 + 分发"（stm32l5xx.h 按 define include stm32l552xx.h），双拷/
@@ -312,6 +327,7 @@ FamilyTraits traitsForFamilyKey(const QString &familyKey)
         {QStringLiteral("l0"),      QStringLiteral("STM32L072CZTx")},
         {QStringLiteral("gd32e23"), QStringLiteral("GD32E230C8T6")},
         {QStringLiteral("gd32f4"),  QStringLiteral("GD32F407ZG")},
+        {QStringLiteral("hc32f460"), QStringLiteral("HC32F460JETA")},
         {QStringLiteral("l5"),      QStringLiteral("STM32L552ZETxQ")},
         {QStringLiteral("u5"),      QStringLiteral("STM32U575ZITxQ")},
         {QStringLiteral("h5"),      QStringLiteral("STM32H563ZITxQ")},

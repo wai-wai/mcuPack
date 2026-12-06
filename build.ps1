@@ -287,6 +287,12 @@ if ($Test) {
             # 设备头"壳 + 全家桶"但 libopt/外设头都在 Include 同目录（无需 extraHeaderDirs）。
             # tools/gd32f4_exp 已实锤（1408B hard-float ELF）；GD 固件库自有 API，LL/HAL 不进门
             $RealPackGd32f4 = Join-Path $SrcDir 'tools\GigaDevice.GD32F4xx_DFP.3.5.0.pack'
+            # v2.169：HC32F460（CM4F，HDSC 自有寄存器 API 第三档案）。HDSC 1.0.7 已在 tools/
+            # （无需下载）；200 MHz = XTAL8 ÷1 ×50 ÷2（VCO 400M）+ 超高速模式 DVS=00/MDSWCR
+            # + FLWT=5 + SCFGR 二进制连续分频 + FCG 位=0 供时钟 + GPIO 无门控（头结构体
+            # 只有 A/B 全口 → LED 选 A5）。tools/hc32f460_exp 已实锤（1436B hard-float
+            # ELF）；HDSC 固件库自有 API，LL/HAL 不进门
+            $RealPackHc32f460 = Join-Path $SrcDir 'tools\HDSC.HC32F460.1.0.7.pack'
             # v2.80：L5（CM33 + FPv5-SP FPU，TrustZone 关闭态）。DFP 1.4.0 从
             # keilpack.azureedge.net 直取（1.5+ 已 404）；110 MHz = MSI ×55 ÷2，
             # VOS Range 0 + AHB 两段式 + 5WS；tools/l5_exp 已实锤（1132B
@@ -343,6 +349,10 @@ if ($Test) {
                 # target 名取 Dname，T6 封装码不进工程名）
                 @{ id = 'reg-gd32e23'; pack = $RealPackGd32e23; cube = $null; peri = $null; dev = 'GD32E230C8T6'; elf = 'gd32e230c8.elf'; syshdr = 'system_gd32e23x.h'; led = 'C13' },
                 @{ id = 'reg-gd32f4'; pack = $RealPackGd32f4; cube = $null; peri = $null; dev = 'GD32F407ZG'; elf = 'gd32f407zg.elf'; syshdr = 'system_gd32f4xx.h'; led = 'A5' },
+                # v2.169：HC32F460 REG 门——200 MHz 上限（XTAL8 ÷1 ×50 ÷2）+ 超高速模式
+                #（DVS=00 + MDSWCR=0x10）+ FLWT=5；LED 用 A5（pack 头 PORT 结构体只有
+                # A/B 全口，E5 无成员——exp 实锤），M4F hard FPU
+                @{ id = 'reg-hc32f460'; pack = $RealPackHc32f460; cube = $null; peri = $null; dev = 'HC32F460JETA'; elf = 'hc32f460jeta.elf'; syshdr = 'system_hc32f460.h'; led = 'A5' },
                 # v2.80：L5 REG 门——110 MHz 上限（MSI 4M ×55 ÷2）+ VOS0 + 5WS；
                 # LED 用 PB13（Nucleo-L552ZE-Q 用户 LED），M33 FPv5-SP hard FPU
                 @{ id = 'reg-l5'; pack = $RealPackL5; cube = $null; peri = $null; dev = 'STM32L552ZETxQ'; elf = 'stm32l552zetxq.elf'; syshdr = 'system_stm32l5xx.h'; led = 'B13' },
@@ -390,7 +400,7 @@ if ($Test) {
             foreach ($tpl in $Templates) {
                 # 标签 → 模板 id：hal-peri / hal-peri-f4 都用 hal 模板；
                 # m64-* 组合显式指定基模板（m64-f1→reg、m64-f4→hal）
-                $tplId = if ($tpl.base) { $tpl.base } else { ($tpl.id -replace '-peri(-f[24])?$', '') -replace '-(f[0247]|g0|c0|l0|air001|h7|h5|gd32e23|gd32f4|l5|u5)$', '' }
+                $tplId = if ($tpl.base) { $tpl.base } else { ($tpl.id -replace '-peri(-f[24])?$', '') -replace '-(f[0247]|g0|c0|l0|air001|h7|h5|gd32e23|gd32f4|hc32f460|l5|u5)$', '' }
                 if (-not (Test-Path -LiteralPath $tpl.pack)) {
                     Write-Host ('[test] 跳过 ' + $tpl.id + ' 真编译：没有 pack ' + $tpl.pack) -ForegroundColor Yellow
                     continue

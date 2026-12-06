@@ -11,7 +11,7 @@
 #   3. 仓库 .gitignore 不收 tools/sdk/gcc、*.pack、cube 资产（约 4 GB），
 #      因此默认 -NoCompile -NoSim（只跑 ctest 27 组 + CLI 冒烟）。若自有主机
 #      已预置这些资产并把它们放到源码根的 tools/ 下，把 EXTRA_ARGS 里的开关
-#      去掉即可开启 32 组真交叉编译 + host_sim。
+#      去掉即可开启 33 组真交叉编译 + host_sim。
 #      ⚠ CI 的 -NoCompile -NoSim 只是"资产不全时的最小门"，本地交付前必须
 #      跑一次不带任何 -NoX 的 `build.ps1 -Test` 全量门：F6-3（--cmsis 漏 1 处）
 #      与 v2.138（host_sim 漏 3 处）都是被 CI 跳过的那两段长期漏检的。

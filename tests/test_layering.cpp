@@ -358,6 +358,7 @@ private slots:
     void v283C0GuardSourcePatterns();            // v2.83：CM0+/C0 落地（无PLL/HSI48直达/SYSDIV-HSIDIV清零/LATENCY_1/IOPENR/APBENR/TXE_TXFNF/USART1 PB6-7 AF0）
     void v284L0GuardSourcePatterns();            // v2.84：CM0+/L0 落地（MSI复位/HSI16÷2×4 PLL查表/双APB PPRE1-2/DBGMCU/APB1ENR-2ENR/裸TXE/USART AF4）
     void v285Gd32f4GuardSourcePatterns();        // v2.85：CM4F/GD32F4 落地（第二份GD宏式/独立RCU_PLL+PMU升压三步/走PLLP/无FMC等待/RCU_AHB1EN/STAT0+共享DATA/AF7）
+    void v169Hc32F460ProfileGuardSourcePatterns();  // v2.169：CM4F/HC32F460 落地（第三份HDSC位段式/PLLCFGR同寄存器+MPLLOFF关闭极性/CKSW=101/超高速模式DVS/FLWT/FCG=0供时钟/FSEL直写Func号/PCLK1S@4/BRR商−1）
     void v286ErrorCodesGuardSourcePatterns();    // v2.86：M28 统一错误码（domain 唯一数据源/诊断包 error_codes.txt/依赖单向 ide→domain）
     void v287ErrorCodesWiredAtSites();           // v2.87：M28 第二步——5 条核心码挂进报错现场（E001 探针/E002 工具链/E003 pack/E004 资产/E005 超频 15 档案）
     void v288ErrorCodesExpandedSegments();       // v2.88：M28 二期扩段——码表 5→14 条（E010/E011 环境自检、E030-E033 调试服务器、E040-E042 串口挂码）
@@ -2512,6 +2513,108 @@ void TestLayering::v285Gd32f4GuardSourcePatterns()
     // 5) 生成器零改动：内核向量布局 M4 已由 F4 覆盖（GD32F4 不新增向量分支）
 }
 
+// v2.169：HC32F460 REG 档案站（M67 家族第十五站）——门禁形态同 gd32f4 段：
+// 时钟/uart/profile 三源的关键寄存器实锤 + 四处接线（CMakeLists/template_catalog/
+// build.ps1/renderer）。
+void TestLayering::v169Hc32F460ProfileGuardSourcePatterns()
+{
+    const QString repo = repoRoot();
+    // 1) clock：HDSC 自有 API 的 200M 达标解（XTAL8 ÷1 ×50 ÷2，VCO 400M）
+    {
+        QFile f(repo + QStringLiteral("/src/domain/cm4_hc32f460_clock.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm4_hc32f460_clock.cpp");
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
+        QVERIFY2(code.contains(QStringLiteral("M4_SYSREG->CMU_PLLCFGR")),
+                 "v2.169：PLL 配置寄存器 CMU_PLLCFGR（M/N/P/Q/R 同寄存器，非 GD 的 RCU_PLL）");
+        QVERIFY2(code.contains(QStringLiteral("M4_SYSREG->CMU_PLLCR_f.MPLLOFF = 0u;")),
+                 "v2.169：使能位是关闭极性（MPLLOFF=0 动作开始，复位 0x01=停止）");
+        QVERIFY2(code.contains(QStringLiteral("M4_SYSREG->CMU_CKSWR_f.CKSW = 5u;")),
+                 "v2.169：SYSCLK 走 CKSW=101（MPLL；复位默认 MRC=CKSW 1）");
+        QVERIFY2(code.contains(QStringLiteral("M4_SYSREG->PWR_MDSWCR = 0x10u;")),
+                 "v2.169：200MHz 属超高速模式（DVS=00+DDAS=1111+MDSWCR=0x10，RM §5.4.1）");
+        QVERIFY2(code.contains(QStringLiteral("M4_EFM->FRMC_f.FLWT = 5u;")),
+                 "v2.169：FLASH 等待 FRMC.FLWT=5（≤200MHz 档，提速前先配）");
+        QVERIFY2(code.contains(QStringLiteral("(49u << 8)")),
+                 "v2.169：MPLLN=49（寄存值=系数−1，×50）；VCO=400MHz ∈ 240~480");
+        QVERIFY2(code.contains(QStringLiteral("SCB->VTOR = (uint32_t)&__MCUPACK_ACTIVE_BASE;")),
+                 "v2.169：M4 有 VTOR");
+        QVERIFY2(code.contains(QStringLiteral("M4_DBGC->MCUSTPCTL_f.SWDTSTP = 1u;")),
+                 "v2.169：看门狗冻结在 MCUSTPCTL（HDSC 无 ST 的 DBGMCU 位名族）");
+    }
+    // 2) profile：门槛 HC32F460 / 200MHz 上限 / M4F hard-fp / AB 端口（pack 头结构体只有 A/B 全口）
+    {
+        QFile f(repo + QStringLiteral("/src/domain/cm4_hc32f460_profile.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm4_hc32f460_profile.cpp");
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
+        QVERIFY2(code.contains(QStringLiteral("QStringLiteral(\"cm4-hc32f460\")")),
+                 "v2.169：档案 id 须为 cm4-hc32f460");
+        QVERIFY2(code.contains(QStringLiteral("HC32F460"), Qt::CaseInsensitive),
+                 "v2.169：门槛须认 HC32F460 前缀");
+        QVERIFY2(code.contains(QStringLiteral("200000000u")),
+                 "v2.169：上限 200MHz（超高速运行模式）");
+        QVERIFY2(code.contains(QStringLiteral("thumb/v7e-m+fp/hard")),
+                 "v2.169：M4F hard-float multilib");
+        QVERIFY2(code.contains(QStringLiteral("M4_PORT->%1.POUTE = 1u;")),
+                 "v2.169：GPIO 推挽只差 POUTE（复位默认 FSEL=0 GPO + 高阻，无时钟门控行）");
+    }
+    // 3) uart：FCG 位=0 供时钟 / FSEL 直接写 Func 号 / PCLK1S@4 / BRR 商−1 / SR_f.TXE
+    {
+        QFile f(repo + QStringLiteral("/src/domain/cm4_hc32f460_uart.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm4_hc32f460_uart.cpp");
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
+        QVERIFY2(code.contains(QStringLiteral("M4_MSTP->%1_f.%2 = 0u;")),
+                 "v2.169：外设时钟 FCG 位=0 供时钟（与 ST/GD 的 |= 使能极性相反）");
+        QVERIFY2(code.contains(QStringLiteral("M4_PORT->%1.FSEL = %2u;")),
+                 "v2.169：引脚复用 PFSRxy.FSEL（通信功能任意映射，Func 号直写）");
+        QVERIFY2(code.contains(QStringLiteral("(M4_SYSREG->CMU_SCFGR >> 4) & 0x7u")),
+                 "v2.169：PCLK1S@4..6（USART 挂 PCLK1；GD32F4 的 APB1PSC@10）");
+        QVERIFY2(code.contains(QStringLiteral("(16u * baud)) - 1u")),
+                 "v2.169：B = C/(16×(DIV_INTEGER+1))，寄存值=商−1（RM 表 25-9）");
+        QVERIFY2(code.contains(QStringLiteral("M4_%1->SR_f.TXE")),
+                 "v2.169：状态位 SR.TXE@7（位段族，无 GD 的 STAT0 宏名）");
+        QVERIFY2(code.contains(QStringLiteral("M4_%1->DR_f.TDR = (uint8_t)ptr[i];")),
+                 "v2.169：TDR/RDR 同址共享，写 DR_f.TDR");
+    }
+    // 4) 注册链路：CMakeLists / template_catalog / build.ps1 / renderer
+    {
+        QFile f(repo + QStringLiteral("/src/CMakeLists.txt"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 CMakeLists.txt");
+        QVERIFY2(QString::fromUtf8(f.readAll()).contains(QStringLiteral("domain/cm4_hc32f460_clock.cpp")),
+                 "v2.169：CMakeLists 须含 HC32F460 三件套");
+    }
+    {
+        QFile f(repo + QStringLiteral("/src/app/template_catalog.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 template_catalog.cpp");
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
+        QVERIFY2(code.contains(QStringLiteral("HC32F460"), Qt::CaseInsensitive),
+                 "v2.169：FamilyTraits 须认 HC32F460");
+        QVERIFY2(code.contains(QStringLiteral("HC32F460JETA")),
+                 "v2.169：三处 probe 反推须指向 HC32F460JETA");
+    }
+    {
+        QFile f(repo + QStringLiteral("/build.ps1"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 build.ps1");
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
+        QVERIFY2(code.contains(QStringLiteral("HDSC.HC32F460.1.0.7.pack")),
+                 "v2.169：真编译门须用 HDSC 1.0.7");
+        QVERIFY2(code.contains(QStringLiteral("id = 'reg-hc32f460'")),
+                 "v2.169：真编译门须含 reg-hc32f460 组合");
+    }
+    {
+        QFile f(repo + QStringLiteral("/src/app/project_renderer_mains.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 project_renderer_mains.cpp");
+        QVERIFY2(QString::fromUtf8(f.readAll()).contains(QStringLiteral("hc32Style = profile.id().contains(QStringLiteral(\"hc32\"))")),
+                 "v2.169：LED 位段式分支须按 id 含 hc32 判定（第三种寄存器形态：PODR/POTR + 端口字母拼名）");
+    }
+    // 5) 生成器零改动：内核向量布局 M4 已由 F4 覆盖（HC32F460 不新增向量分支；
+    //    pack 的 SVD 无 <interrupt> 条目，向量走设备头 IRQn_Type 路径——HeaderIrqs 既有）
+}
+
 // v2.86：M28 统一错误码与诊断 ID。钉住三处口径同一数据源——domain/error_codes.h
 // 是唯一码表；诊断包恒导出 diagnostics/error_codes.txt；依赖单向（ide → domain，
 // domain 头不得反向 include ide/infra/app）。
@@ -3521,7 +3624,7 @@ void TestLayering::f72CiGateDocGuard()
              "D81：ci_gate.ps1 职责注释须保留（防止回填 cmd 语法时丢上下文）");
 
     QVERIFY2(yml.contains(QStringLiteral("27 组")), "F7-2：CI 注释须写 ctest 27 组");
-    QVERIFY2(yml.contains(QStringLiteral("32 组")), "F7-2：CI 注释须写 32 组真编译");
+    QVERIFY2(yml.contains(QStringLiteral("33 组")), "F7-2：CI 注释须写 33 组真编译");
     QVERIFY2(!yml.contains(QStringLiteral("23 组")) && !yml.contains(QStringLiteral("19 组")),
              "F7-2：CI 注释出现陈旧的 23/19 组口径");
     QVERIFY2(yml.contains(QStringLiteral("build.ps1 -Test")),
@@ -3531,7 +3634,7 @@ void TestLayering::f72CiGateDocGuard()
     const int tplEnd = ps.indexOf(QStringLiteral("            )"), tplStart);
     QVERIFY2(tplStart >= 0 && tplEnd > tplStart, "F7-2：build.ps1 找不到 $Templates 数组");
     const int count = ps.mid(tplStart, tplEnd - tplStart).count(QStringLiteral("@{ id = "));
-    QVERIFY2(count == 32, qPrintable(QStringLiteral("F7-2：真编译模板数变成 %1（CI 注释需同步）").arg(count)));
+    QVERIFY2(count == 33, qPrintable(QStringLiteral("F7-2：真编译模板数变成 %1（CI 注释需同步）").arg(count)));
 }
 
 // 箱 4（2026-12-04，v2.151）：插件版本双源漂移——v2.109 D2-M2 只把 McuPack.json

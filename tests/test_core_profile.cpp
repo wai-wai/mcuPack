@@ -22,6 +22,7 @@
 #include "cm3_f2_profile.h"
 #include "cm4_f4_profile.h"
 #include "cm4_gd32f4_profile.h"
+#include "cm4_hc32f460_profile.h"
 #include "cm7_f7_profile.h"
 #include "cm7_h7_profile.h"
 #include "core_profile.h"
@@ -170,6 +171,18 @@ Domain::DeviceDescriptor makeGd32F4()
     dev.name = QStringLiteral("GD32F407ZG");
     dev.compileHeader = QStringLiteral("Device/F4XX/Include/gd32f4xx.h");
     dev.compileDefines = {QStringLiteral("GD32F407")};
+    dev.clockHz = 200000000u;
+    return dev;
+}
+
+// HC32F460JETA（HDSC.HC32F460 1.0.7）：pdsc compile@header 逐器件指名（九个封装各自
+// 一个自包含头），Dclock 200 MHz = 档案上限（超高速运行模式）
+Domain::DeviceDescriptor makeHc32F460()
+{
+    Domain::DeviceDescriptor dev;
+    dev.name = QStringLiteral("HC32F460JETA");
+    dev.compileHeader = QStringLiteral("Device/Include/HC32F460JETA.h");
+    dev.compileDefines = {};
     dev.clockHz = 200000000u;
     return dev;
 }
@@ -337,6 +350,12 @@ private slots:
     void cm4gd32f4UartPlansAndCode();
     void cm4gd32f4ClockPll200M();
     void cm4gd32f4SystemHeaderIsDeclarationsOnly();
+    void cm4hc32f460IdentityAndCore();
+    void cm4hc32f460EvaluateGate();
+    void cm4hc32f460GpioInitLines();
+    void cm4hc32f460UartPlansAndCode();
+    void cm4hc32f460ClockPll200M();
+    void cm4hc32f460SystemHeaderIsDeclarationsOnly();
     void cm33l5IdentityAndCore();
     void cm33l5EvaluateGate();
     void cm33l5GpioInitLines();
@@ -1810,6 +1829,156 @@ void TestCoreProfile::cm4gd32f4SystemHeaderIsDeclarationsOnly()
     QVERIFY(h.contains(QStringLiteral("SYSTEM_GD32F4XX_H")));
 }
 
+void TestCoreProfile::cm4hc32f460IdentityAndCore()
+{
+    const Domain::CM4Hc32F460Profile p;
+    QCOMPARE(p.id(), QStringLiteral("cm4-hc32f460"));
+    QCOMPARE(p.coreHeader(), QStringLiteral("core_cm4.h"));
+    QCOMPARE(p.systemHeaderName(), QStringLiteral("system_hc32f460.h"));
+    QCOMPARE(p.maxClockHz(), 200000000u);                        // 超高速运行模式上限
+    QCOMPARE(p.gpioPortRange(), QStringLiteral("AB"));           // pack 头 PORT 结构体只有 A/B 全口
+
+    const Domain::ProcessorProfile proc = p.processor();
+    QCOMPARE(proc.cpu, QStringLiteral("cortex-m4"));
+    QCOMPARE(proc.floatAbi, QStringLiteral("hard"));
+    QCOMPARE(proc.runtimeDir, QStringLiteral("thumb/v7e-m+fp/hard"));  // 离线真编译 hard-float ELF
+    QVERIFY(proc.thumb);
+}
+
+void TestCoreProfile::cm4hc32f460EvaluateGate()
+{
+    const Domain::CM4Hc32F460Profile p;
+    const Domain::CoreSupport hc = p.evaluate(makeHc32F460());
+    QVERIFY(hc.matches);
+    QVERIFY(hc.error.isEmpty());
+
+    // 头是 HC32F460 前缀即认（九个封装 JETA/JEUA/KETA/KEUA/PETB/PEHB/JCTA/KCTA/PCTB）
+    Domain::DeviceDescriptor other = makeHc32F460();
+    other.compileHeader = QStringLiteral("Device/Include/HC32F460KEUA.h");
+    QVERIFY(p.evaluate(other).matches);
+
+    // 与所有既有档案门槛互斥
+    QVERIFY(!p.evaluate(makeGd32F4()).matches);
+    QVERIFY(!p.evaluate(makeF1()).matches);
+    QVERIFY(!p.evaluate(makeF4()).matches);
+    QVERIFY(!p.evaluate(makeF7()).matches);
+    QVERIFY(!p.evaluate(makeH7()).matches);
+    QVERIFY(!p.evaluate(makeF0()).matches);
+    QVERIFY(!p.evaluate(makeG0()).matches);
+    QVERIFY(!p.evaluate(makeC0()).matches);
+    QVERIFY(!p.evaluate(makeL0()).matches);
+    QVERIFY(!p.evaluate(makeAir001()).matches);
+
+    Domain::DeviceDescriptor overclocked = makeHc32F460();
+    overclocked.clockHz = 240000000u;
+    const Domain::CoreSupport oc = p.evaluate(overclocked);
+    QVERIFY(oc.matches);                       // 系列相符……
+    QVERIFY(!oc.error.isEmpty());              // ……但超 200 MHz 不可生成
+
+    Domain::DeviceDescriptor noClock = makeHc32F460();
+    noClock.clockHz = 0;
+    QVERIFY(p.evaluate(noClock).error.isEmpty());
+}
+
+void TestCoreProfile::cm4hc32f460GpioInitLines()
+{
+    const Domain::CM4Hc32F460Profile p;
+    // HDSC 位段式（非 ST/GD）：GPIO 挂 HCLK 无时钟门控（不出时钟行）——复位默认
+    // FSEL=0（GPO）+ 高阻，推挽输出只差 PCRxy.POUTE=1
+    const QStringList lines = p.gpioInitLines(QStringLiteral("A"), QStringLiteral("LED_PORT"), 5, 0x2u);
+    QCOMPARE(lines.size(), 2);
+    QVERIFY(lines.at(0).contains(QStringLiteral("推挽输出")));
+    QVERIFY(lines.at(1).contains(QStringLiteral("M4_PORT->PCRA5_f.POUTE = 1u;")));
+}
+
+void TestCoreProfile::cm4hc32f460UartPlansAndCode()
+{
+    const Domain::CM4Hc32F460Profile p;
+    const QVector<Domain::UartPlan> plans = p.uartPlans();
+    QCOMPARE(plans.size(), 2);
+    // 通信功能任意映射（Datasheet 表 2-2）：USART1 PA2/PA3（Grp1，Func32/33）、
+    // USART4 PB6/PB7（Grp2，Func36/37）
+    QCOMPARE(plans.at(0).name, QStringLiteral("USART1"));
+    QCOMPARE(plans.at(0).txPin, 2);
+    QCOMPARE(plans.at(0).rxPin, 3);
+    QCOMPARE(plans.at(0).af, 32u);
+    QVERIFY(plans.at(0).onApb1);               // USART1~4 都挂 PCLK1
+    QVERIFY(plans.at(0).portClockBit.isEmpty());   // GPIO 无时钟门控
+    QCOMPARE(plans.at(1).name, QStringLiteral("USART4"));
+    QCOMPARE(plans.at(1).txPin, 6);
+    QCOMPARE(plans.at(1).rxPin, 7);
+    QCOMPARE(plans.at(1).af, 36u);
+
+    // 时钟门控 FCG 位 =0 供时钟（M4_MSTP->FCG1_f.USART1）；FSEL 直接写 Func 号
+    //（RX = TX+1）；BRR 寄存值 = 商−1（RM 表 25-9）
+    const Domain::UartCode u1 = p.uartCode(plans.at(0));
+    const QString b1 = u1.baudBody.join(QLatin1Char('\n'));
+    QVERIFY(b1.contains(QStringLiteral("M4_MSTP->FCG1_f.USART1 = 0u;")));
+    QVERIFY(b1.contains(QStringLiteral("M4_PORT->PFSRA2_f.FSEL = 32u;")));
+    QVERIFY(b1.contains(QStringLiteral("M4_PORT->PFSRA3_f.FSEL = 33u;")));
+    QVERIFY(b1.contains(QStringLiteral("M4_PORT->PCRA3_f.PUU = 1u;")));
+    // PCLK1S@4..6（GD32F4 的 APB1PSC@10）
+    QVERIFY(b1.contains(QStringLiteral("const uint32_t psc = (M4_SYSREG->CMU_SCFGR >> 4) & 0x7u;")));
+    QVERIFY(b1.contains(QStringLiteral("M4_USART1->BRR_f.DIV_INTEGER = ((pclk + baud / 2u) / (16u * baud)) - 1u;")));
+    QVERIFY(b1.contains(QStringLiteral("M4_USART1->CR1_f.TE = 1u;")));
+    QVERIFY(b1.contains(QStringLiteral("M4_USART1->CR1_f.RE = 1u;")));
+    // TXE@7 轮询 + TDR/RDR 同址共享写 TDR
+    QVERIFY(u1.writeBody.join(QLatin1Char('\n')).contains(QStringLiteral("M4_USART1->SR_f.TXE")));
+    QVERIFY(u1.writeBody.join(QLatin1Char('\n')).contains(QStringLiteral("M4_USART1->DR_f.TDR = (uint8_t)ptr[i];")));
+
+    const Domain::UartCode u4 = p.uartCode(plans.at(1));
+    const QString b4 = u4.baudBody.join(QLatin1Char('\n'));
+    QVERIFY(b4.contains(QStringLiteral("M4_MSTP->FCG1_f.USART4 = 0u;")));
+    QVERIFY(b4.contains(QStringLiteral("M4_PORT->PFSRB6_f.FSEL = 36u;")));
+    QVERIFY(b4.contains(QStringLiteral("M4_PORT->PFSRB7_f.FSEL = 37u;")));
+    QVERIFY(u4.writeBody.join(QLatin1Char('\n')).contains(QStringLiteral("M4_USART4->DR_f.TDR = (uint8_t)ptr[i];")));
+}
+
+void TestCoreProfile::cm4hc32f460ClockPll200M()
+{
+    const Domain::CM4Hc32F460Profile p;
+    // REG 固定档：XTAL 8M ÷1 ×50 ÷2 = 200 MHz（VCO 400M，M/N/P 寄存值 = 系数−1）
+    const QString c = p.systemClockSource(QStringLiteral("HC32F460JETA.h"), 8000000u);
+    QVERIFY(c.contains(QStringLiteral("#include \"HC32F460JETA.h\"")));
+    QVERIFY(c.contains(QStringLiteral("uint32_t SystemCoreClock = 8000000u;")));  // 复位默认 MRC
+    // PLL 配置：M=0 / N=49 / P=1（寄存值 = 系数−1：MPLLP 写 0），源 XTAL（PLLSRC=0）
+    QVERIFY(c.contains(QStringLiteral("(49u << 8)")));
+    QVERIFY(c.contains(QStringLiteral("(0u << 28)")));
+    // MPLLOFF=0 才动作（关闭极性，复位 0x01 = 停止）
+    QVERIFY(c.contains(QStringLiteral("M4_SYSREG->CMU_PLLCR_f.MPLLOFF = 0u;")));
+    // 超高速模式切换（复位默认高速模式只到 168 MHz）
+    QVERIFY(c.contains(QStringLiteral("M4_SYSREG->PWR_PWRC2_f.DVS = 0u;")));
+    QVERIFY(c.contains(QStringLiteral("M4_SYSREG->PWR_MDSWCR = 0x10u;")));
+    // FLASH 等待先配（200 MHz 档 FLWT=5）
+    QVERIFY(c.contains(QStringLiteral("M4_EFM->FRMC_f.FLWT = 5u;")));
+    // 总线 SCFGR：HCLKS=÷1 / PCLK1=÷2 / PCLK3=÷4 / PCLK4=÷2
+    QVERIFY(c.contains(QStringLiteral("(0u << 24)")));
+    QVERIFY(c.contains(QStringLiteral("(1u << 16)")));
+    QVERIFY(c.contains(QStringLiteral("(2u << 12)")));
+    // SYSCLK 走 CKSW=101（MPLL），等稳定 ≥30 us
+    QVERIFY(c.contains(QStringLiteral("M4_SYSREG->CMU_CKSWR_f.CKSW = 5u;")));
+    QVERIFY(c.contains(QStringLiteral("SystemCoreClock = 200000000u;")));
+    // 降级：XTAL/PLL 没锁 → 保持 MRC 8 MHz
+    QVERIFY(c.contains(QStringLiteral("g_mcupack_clock_failed = 1u;")));
+    // M4 有 VTOR + hard-float 开 CPACR（官方 system 同款）
+    QVERIFY(c.contains(QStringLiteral("SCB->VTOR = (uint32_t)&__MCUPACK_ACTIVE_BASE;")));
+    QVERIFY(c.contains(QStringLiteral("SCB->CPACR |= (0xFu << 20);")));
+    // 看门狗冻结在 MCUSTPCTL（HDSC 无 ST 的 DBGMCU 位名族）
+    QVERIFY(c.contains(QStringLiteral("M4_DBGC->MCUSTPCTL_f.SWDTSTP = 1u;")));
+    QVERIFY(c.contains(QStringLiteral("M4_DBGC->MCUSTPCTL_f.WDTSTP = 1u;")));
+}
+
+void TestCoreProfile::cm4hc32f460SystemHeaderIsDeclarationsOnly()
+{
+    const Domain::CM4Hc32F460Profile p;
+    const QString h = p.systemHeaderSource(QStringLiteral("HC32F460JETA.h"));
+    QVERIFY(h.contains(QStringLiteral("extern uint32_t SystemCoreClock;")));
+    QVERIFY(h.contains(QStringLiteral("extern void SystemInit(void);")));
+    QVERIFY(h.contains(QStringLiteral("extern void SystemCoreClockUpdate(void);")));
+    QVERIFY(!h.contains(QStringLiteral("SystemInit(void)\n{")));
+    QVERIFY(h.contains(QStringLiteral("SYSTEM_HC32F460_H")));
+}
+
 void TestCoreProfile::cm33l5IdentityAndCore()
 {
     const Domain::CM33L5Profile p;
@@ -2555,10 +2724,11 @@ void TestCoreProfile::cm7h7SystemHeaderIsDeclarationsOnly()
 
 void TestCoreProfile::catalogSelectsByDevice()
 {
-    // 注册顺序即声明顺序；加系列 = all() 里加一行，这里钉住十五个都在
+    // 注册顺序即声明顺序；加系列 = all() 里加一行，这里钉住十六个都在
     QCOMPARE(Domain::CoreProfileCatalog::ids(),
              (QStringList{QStringLiteral("cm3-f1"), QStringLiteral("cm3-f2"),
                           QStringLiteral("cm4-f4"), QStringLiteral("cm4-gd32f4"),
+                          QStringLiteral("cm4-hc32f460"),
                           QStringLiteral("cm0-air001"), QStringLiteral("cm0-f0"),
                           QStringLiteral("cm0-g0"), QStringLiteral("cm0-c0"),
                           QStringLiteral("cm0-l0"), QStringLiteral("cm7-f7"),
@@ -2579,6 +2749,11 @@ void TestCoreProfile::catalogSelectsByDevice()
     const Domain::ICoreProfile *gd4 = Domain::CoreProfileCatalog::forDevice(makeGd32F4());
     QVERIFY(gd4 != nullptr);
     QCOMPARE(gd4->id(), QStringLiteral("cm4-gd32f4"));
+
+    // v2.169：HC32F460 = 第三份非 ST 寄存器 API 档案 + 一行注册，生成器一行没动
+    const Domain::ICoreProfile *hc460 = Domain::CoreProfileCatalog::forDevice(makeHc32F460());
+    QVERIFY(hc460 != nullptr);
+    QCOMPARE(hc460->id(), QStringLiteral("cm4-hc32f460"));
 
     // v2.73：F2 = 一份档案 + 一行注册，同样生成器一行没动
     const Domain::ICoreProfile *f2 = Domain::CoreProfileCatalog::forDevice(makeF2());
