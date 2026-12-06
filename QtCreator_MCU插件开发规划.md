@@ -1333,6 +1333,21 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 
 **2026-12-06 真机验收结论（v2.163 收官，M3S 板 + Air32 CMSIS-DAP，pyOCD 后端，QtC 20.0.2 + 本版 DLL 全程 UIA 驱动）**：①Temp 工程 `startMode=run` → F5 **会话照常建立**（调试工具条/外设寄存器视图/寄存器窗口全出，无 errorTask 弹窗——旧版此处直接拦死）；②**复位运行真生效**：会话期间 COM8@115200 6 秒 19 行 tick 全速滚动；③**手动暂停能停住**：调试工具条「中断」→ COM8 4 秒零字节，「继续」→ 4 秒 13 行 tick 恢复；④**停止会话目标保持运行**：「停止调试」→ COM8 6 秒 19 行 tick 仍连续（DetachAtClose 收口）。**开发过程三轮真机排障**（全部当场修复入版）：Ⅰ.首验 COM8 零字节=QtC 引擎 attach 初始装配打断目标后停在暂停态 → 补 `setContinueAfterAttach(true)`；Ⅱ.二验 40s「GDB Not Responding」弹窗=console `continue` 让引擎与 gdb 运行态失配（引擎以为停着、读寄存器又去打断目标）→ F5 只发方言复位段、续跑归引擎 MI 收口；Ⅲ.三验停止后 COM8 零字节=kill 把目标留在 halt → `setCloseMode(DetachAtClose)`（gdb detach=resume，v2.159 结论）。**附带记档（板级现象，非本版缺陷）**：运行期表在验收期间从 seq=4/OTA_A 变为 seq=8/OTA_B——读表核实 seq=7 记录 attempts=3（Temp 工程 app 模板不调 confirm，每次复位 attempts+1，3 次触发 OTA v2 自动回退到 OTA_B）；插件全程不写参数区，tick 内容 [OTA_B] 即回退后当前活动槽，复位运行语义不受影响。离线侧：test_debugserver `f5RunAfterFlashOmitsResetHalt` + test_layering `v2163F5RunAfterFlashWired` PASS，门禁 ctest 27/27 + 真编译 + host_sim 全绿。
 
+#### 6.6.23 OpenOCD F5 复位运行放开（v2.164 定盘，2026-12-06；§6.6.22「首版不做」留项收口——判定表后端差异分支消除）
+
+**问题**：v2.163 按判定表把 OpenOCD 挡在 F5 复位运行之外（`mcurunconfigurationfactory.cpp` 显式 `errorTask`「OpenOCD 后端暂不支持」）——唯一依据是「OpenOCD 断连 resume 语义无真机基线」。本版开工前 `tools/sdk/openocd`（xPack 0.12.0+dev）已在位，先补真机事实再动代码：CLI 探针 `mcupack_debug --backend openocd --probe-kind cmsis-dap --uid <Air32> --speed 4000 --run`（M3S 板 / Temp 工程 stm32f103ze.elf）**EXIT=0**，load/verify 证据齐全、gdb `[Inferior 1 (Remote target) detached]` 收口；CLI 退出后 COM8@115200 **8 秒 27 行 `[OTA_B]` tick 全速滚动**——OpenOCD gdbserver 断连即 resume 成立，判定表命中「tick 连续 → 断连即 resume」分支，F5 放开的阻塞条件消解。
+
+**定盘（三条）**：
+1. **factory 放开**：删「runMode && backend==OpenOcd → errorTask」整段（`debugResetRunCommands(OpenOcd)` 无 continue 段可剥，直接尾追 `monitor reset run` 会让目标先跑、引擎再 `-exec-continue` 失配——v2.163 教训Ⅱ同型，**F5 不得复用 CLI 方言的 run 段**）。三后端 F5 复位运行语义统一：会话照常建立、`setBreakOnMain(!attachOnly && !runMode)`、`setContinueAfterAttach(true)`、`setCloseMode(DetachAtClose)` 全部按 v2.163 同一份事实生效。
+2. **F5 OpenOCD 复位段 = 复位停住**：`buildAfterConnectCommands` 的 runMode 分支对 OpenOCD 尾追 `Infra::debugMonitorResetCommand(OpenOcd)`（= `monitor reset halt`，与 pyOCD 同型——复位后核心停住，续跑统一交引擎 `-exec-continue` 收口）；pyOCD/J-Link 维持 v2.163 逐字节基线不动（strip-continue 路径）。CLI `--run` 的 OpenOCD 方言 `monitor reset run` **一字不动**（真机已验）。
+3. **Run 页 tooltip 不再写「OpenOCD 除外」**：「复位运行」对 F5 三后端全生效（v2.163 定盘第 4 条同步收口）。
+
+**可离线断言**：test_debugserver 新用例 `openocdRunAfterFlashDialects`——`debugResetRunCommands(OpenOcd)` 逐字 = `monitor reset run`（CLI 方言防漂移基线）+ `debugMonitorResetCommand(OpenOcd)` = `monitor reset halt`（F5 复位停住）；test_layering 新锚 `v2164OpenOcdRunAfterFlashOpen`——factory 不含「OpenOCD 后端暂不支持」分派文案、recipe runMode 分支含 OpenOcd → `debugMonitorResetCommand` 分支。
+
+**验收**：门禁全绿；真机 = Temp 工程 `startMode=run` + `backend=openocd` → F5 → 会话建立无 errorTask → COM8 tick 全速 → 手动暂停停住 / 继续恢复 → 停止会话后 COM8 tick 仍连续（OpenOCD detach=resume，与 CLI 探针同源复核）。
+
+**首版不做**：OpenOCD 的 `resetType` 已有方言命令（`monitor reset …`），接线层 v2.161 起统一，无新增；多算法双 bank 器件（M63-③）仍无硬件，维持留项。
+
 
 
 ### 6.7 IDE 集成点清单（20.0.2 版）

@@ -238,18 +238,24 @@ QString buildAfterConnectCommands(ProjectExplorer::RunControl *rc, McuRunConfigu
                             Utils::LogMessageFormat);
         }
     }
-    // v2.163：复位运行（pyOCD / J-Link）——软启动/DWT/看门注入全部完成后只发方言的
-    // 「复位」段（monitor reset [0]），**不发 console continue**：console 续跑会让 QtC
-    // 引擎与 gdb 运行态失配（引擎以为停着，读寄存器又去打断目标，真机 40s 无响应
-    // 弹窗）；续跑交给 rp.setContinueAfterAttach(true)，由引擎以 MI -exec-continue
-    // 收口，运行态由引擎自己记账。OpenOCD 走不到这里：factory 侧已按 §6.6.16.2
-    // 判定表 errorTask 分派。
+    // v2.163：复位运行——软启动/DWT/看门注入全部完成后只发方言的「复位」段
+    //（monitor reset [0]），**不发 console continue**：console 续跑会让 QtC 引擎与
+    // gdb 运行态失配（引擎以为停着，读寄存器又去打断目标，真机 40s 无响应弹窗）；
+    // 续跑交给 rp.setContinueAfterAttach(true)，由引擎以 MI -exec-continue 收口，
+    // 运行态由引擎自己记账。
+    // v2.164（§6.6.23）：OpenOCD 的方言是单条 monitor reset run（无 continue 段可剥），
+    // 直接尾追目标先跑、引擎再 continue 失配——改尾追复位停住（monitor reset halt），
+    // 续跑同样归引擎，与 pyOCD 同型；CLI --run 方言一字不动（真机已验）。
     if (runMode) {
-        QStringList resetOnly;
-        for (const QString &cmd : Infra::debugResetRunCommands(backend))
-            if (cmd != QLatin1String("continue"))
-                resetOnly << cmd;
-        afterConnect += QLatin1Char('\n') + resetOnly.join(QLatin1Char('\n'));
+        if (backend == Infra::DebugBackend::OpenOcd) {
+            afterConnect += QLatin1Char('\n') + Infra::debugMonitorResetCommand(backend);
+        } else {
+            QStringList resetOnly;
+            for (const QString &cmd : Infra::debugResetRunCommands(backend))
+                if (cmd != QLatin1String("continue"))
+                    resetOnly << cmd;
+            afterConnect += QLatin1Char('\n') + resetOnly.join(QLatin1Char('\n'));
+        }
     }
     return afterConnect;
 }

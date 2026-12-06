@@ -381,6 +381,7 @@ private slots:
     void v2160TargetOrderingCodeGuard();          // v2.160：CLI --target 订购型号归一化须复用 App::DeviceResolver（M38 唯一事实源），接线不得拆
     void v2162OtaLogDecodeGuard();                // v2.162：OTA 对话框日志解码须用 decodeProcessOutput（UTF-8 优先），fromLocal8Bit 硬解不得复活
     void v2163F5RunAfterFlashWired();             // v2.163：F5 复位运行真接线（breakOnMain 关/OpenOCD 分派/方言尾追）+ freeze 复选框清零
+    void v2164OpenOcdRunAfterFlashOpen();         // v2.164：OpenOCD F5 复位运行放开（分派删除/复位停住后缀）
     void v2127BoardPresetGuard();                  // v2.127：M4-3 板级预设三件套（数据表/UI/CLI）
     void v2125RegenerateChainGuard();              // v2.125：再生成三段式 + diff + CLI + IDE 接线
     void c2AutoResumeSettingGuard();             // C2：autoResumeAfterArm 设置页接线（键统一/复选框/实时读）
@@ -3637,8 +3638,6 @@ void TestLayering::v2163F5RunAfterFlashWired()
                  "v2.163：复位运行须开 continueAfterAttach（引擎 attach 装配会打断目标，真机 COM8 零字节教训）");
         QVERIFY2(code.contains(QStringLiteral("rp.setCloseMode(Debugger::DetachAtClose)")),
                  "v2.163：复位运行停止会话须 detach（kill 留目标在 halt，真机停止后 COM8 零字节教训）");
-        QVERIFY2(code.contains(QStringLiteral("runMode && backend == Infra::DebugBackend::OpenOcd")),
-                 "v2.163：errorTask 只对 OpenOCD 分派（pyOCD/J-Link resume 已真机验收）");
         QVERIFY2(code.contains(QStringLiteral("attachOnly, runMode, launch.exe.path")),
                  "v2.163：runMode 必须传进 buildAfterConnectCommands");
     }
@@ -3663,6 +3662,44 @@ void TestLayering::v2163F5RunAfterFlashWired()
         readSrc(QStringLiteral("/src/ui/wizard/debug_page.cpp"), &wizardCode);
         QVERIFY2(!wizardCode.contains(QStringLiteral("m_freeze")),
                  "v2.163：向导「冻结 IWDG」复选框须删除（§6.6.22 定盘 3）");
+    }
+}
+
+// v2.164（§6.6.23）：OpenOCD F5 复位运行放开——CLI 真机探针验得 gdbserver 断连即
+// resume（EXIT=0 + COM8 tick 连续），判定表「断连即 resume」分支命中。锚住三件事：
+// factory 的 errorTask 分派删除、recipe 对 OpenOCD 尾追复位停住（不复用 CLI 的
+// monitor reset run——目标先跑、引擎再 continue 失配）、Run 页 tooltip 同步。
+void TestLayering::v2164OpenOcdRunAfterFlashOpen()
+{
+    const QString repo = repoRoot();
+    const auto readSrc = [&repo](const QString &relPath, QString *out) {
+        QFile f(repo + relPath);
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
+                 qPrintable(QStringLiteral("读不到 %1").arg(relPath)));
+        *out = QString::fromUtf8(f.readAll());
+    };
+
+    {
+        QString code;
+        readSrc(QStringLiteral("/src/ide/mcurunconfigurationfactory.cpp"), &code);
+        QVERIFY2(!code.contains(QStringLiteral("OpenOCD 后端暂不支持")),
+                 "v2.164：OpenOCD errorTask 分派须删除（resume 语义已真机验收）");
+        QVERIFY2(!code.contains(QStringLiteral("runMode && backend == Infra::DebugBackend::OpenOcd")),
+                 "v2.164：复位运行不再按后端拦截");
+    }
+    {
+        QString code;
+        readSrc(QStringLiteral("/src/ide/mcurundebugrecipe.cpp"), &code);
+        QVERIFY2(code.contains(QStringLiteral("backend == Infra::DebugBackend::OpenOcd")),
+                 "v2.164：recipe 须对 OpenOCD 单独给复位段");
+        QVERIFY2(code.contains(QStringLiteral("Infra::debugMonitorResetCommand(backend)")),
+                 "v2.164：OpenOCD F5 复位段 = 复位停住（续跑归引擎 -exec-continue）");
+    }
+    {
+        QString rcCode;
+        readSrc(QStringLiteral("/src/ide/mcurunconfiguration.cpp"), &rcCode);
+        QVERIFY2(!rcCode.contains(QStringLiteral("OpenOCD 后端暂不支持")),
+                 "v2.164：Run 页 tooltip 不再说 OpenOCD 除外");
     }
 }
 

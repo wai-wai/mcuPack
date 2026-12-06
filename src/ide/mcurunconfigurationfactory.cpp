@@ -388,19 +388,15 @@ QtTaskTree::Group mcuDebugRecipe(ProjectExplorer::RunControl *rc)
             McuPack::Tr::tr("调试：读不到 mcupack/mcu_project.json：%1").arg(data.error));
 
     // v2.68（评审 A3）：F5 遇「复位运行」旧版给显式冲突指引（errorTask）；v2.114：新增「仅连接」第三态（合法 F5 会话）。
-    // v2.163（§6.6.22）：复位运行真接线——pyOCD（v2.159 真机）/ J-Link（v2.48 基线）resume 成立：会话照常建立、
-    // breakOnMain 关、注入完成后尾追 debugResetRunCommands 全速跑；OpenOCD 无真机基线，维持指引（判定表「后端差异」分支）。
+    // v2.163（§6.6.22）：复位运行真接线——pyOCD（v2.159 真机）/ J-Link（v2.48 基线）resume 成立。
+    // v2.164（§6.6.23）：OpenOCD 放开——CLI 真机探针验得 gdbserver 断连即 resume（EXIT=0 + COM8 tick 连续），
+    // 判定表「断连即 resume」分支命中，三后端 F5 复位运行语义统一（OpenOCD 复位段走复位停住，见 recipe）。
     const bool attachOnly = data.debug.startMode == QLatin1String("attach");
     const bool runMode = attachOnly ? false
                          : data.debug.startMode.isEmpty()
                              ? data.debug.runAfterFlash
                              : data.debug.startMode == QLatin1String("run");
     const Infra::DebugBackend backend = Infra::debugBackendFromName(data.debug.backend);
-    if (runMode && backend == Infra::DebugBackend::OpenOcd)
-        return rc->errorTask(McuPack::Tr::tr(
-            "调试：工程里「下载后」选的是「复位运行（纯烧录）」，OpenOCD 后端暂不支持"
-            "（断连 resume 语义未真机验收）。请改回「停在 main 断点（调试）」或「仅连接」，"
-            "纯烧录请用工具菜单或 mcupack_debug --run 命令行。"));
 
     // B1-3：起飞前准备（产物定位/gdb 解析/server plan/探针匹配）收进 helper
     const F5DebugLaunch launch = makeF5DebugLaunch(rc, data, mcuRc);

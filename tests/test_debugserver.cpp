@@ -1026,6 +1026,34 @@ void TestDebugServer::f5RunAfterFlashOmitsResetHalt()
                             "monitor reset halt"));
 }
 
+// v2.164（§6.6.23）：OpenOCD F5 复位运行放开。两份方言各归各的入口：
+// CLI --run 用 debugResetRunCommands（monitor reset run，真机已验不许漂移）；
+// F5 尾追 debugMonitorResetCommand（monitor reset halt，续跑归引擎 -exec-continue，
+// 防「目标先跑、引擎再 continue」失配——v2.163 教训Ⅱ同型）。
+void TestDebugServer::openocdRunAfterFlashDialects()
+{
+    using McuPack::Infra::F5ConnectOptions;
+    using McuPack::Infra::buildF5ConnectCommands;
+    using McuPack::Infra::debugMonitorResetCommand;
+    using McuPack::Infra::debugResetRunCommands;
+
+    // CLI 方言逐字基线（2026-12-06 真机探针 EXIT=0 + COM8 tick 连续的那条序列）
+    QCOMPARE(debugResetRunCommands(DebugBackend::OpenOcd).join(QLatin1Char(' ')),
+             QStringLiteral("monitor reset run"));
+    // F5 复位段 = 复位停住（与 pyOCD 同型：引擎统一收口续跑）
+    QCOMPARE(debugMonitorResetCommand(DebugBackend::OpenOcd),
+             QStringLiteral("monitor reset halt"));
+
+    // F5 连接前缀对 OpenOCD 同样适用：runAfterFlash=true 时尾部无复位停住，
+    // 复位段由 recipe 尾追（前缀后端无关，回归护栏防「顺手」改坏三后端共用串）
+    F5ConnectOptions run;
+    run.runAfterFlash = true;
+    const QStringList runCmds = buildF5ConnectCommands(run);
+    QVERIFY2(!runCmds.contains(QStringLiteral("monitor reset halt")),
+             qPrintable(runCmds.join(QLatin1Char('\n'))));
+    QCOMPARE(runCmds.last(), QStringLiteral("compare-sections"));
+}
+
 // v2.120（M3 attach CLI 链）：gdb 会话 attachOnly 截断。
 // 与 F5 的 buildF5ConnectCommands attach 分支对称——所有会改变目标状态的开关
 // 全开时仍能证明无条件截断；默认 false 时逐字节不变（真机验证过的时序不漂移）。
