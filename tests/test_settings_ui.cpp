@@ -26,10 +26,12 @@
 #include <QComboBox>
 #include <QDir>
 #include <QFile>
+#include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QSpinBox>
 #include <QTemporaryDir>
+#include <QVBoxLayout>
 #include <QtTest>
 
 using McuPack::App::ScratchSettingsStore;
@@ -102,6 +104,32 @@ void TestSettingsUi::uiThemeAdaptsToPalette()
     QCOMPARE(McuPack::Ui::statusWarning().name(QColor::HexRgb), QStringLiteral("#e3b341"));
     QCOMPARE(McuPack::Ui::statusSuccess().name(QColor::HexRgb), QStringLiteral("#3fb950"));
     QCOMPARE(McuPack::Ui::statusNote().name(QColor::HexRgb), QStringLiteral("#8b949e"));
+
+    // 暗色主题真渲染截图（M41-① 真机验收附证：同一控件管线，深底上四色可读）。
+    // 落 .workbuddy 供验收台账引用；offscreen 平台 grab() 也有效。
+    {
+        QWidget canvas;
+        canvas.resize(420, 150);
+        canvas.setAutoFillBackground(true);
+        canvas.setPalette(dark);
+        auto *layout = new QVBoxLayout(&canvas);
+        const auto addLabel = [&layout](const QString &text, const QColor &c) {
+            auto *l = new QLabel(text);
+            l->setStyleSheet(McuPack::Ui::statusStyle(c));
+            layout->addWidget(l);
+        };
+        addLabel(QStringLiteral("🟢 找到：C:/Qt/qtcreator-20.0.2/bin（成功）"),
+                 McuPack::Ui::statusSuccess());
+        addLabel(QStringLiteral("⚠ 没探测到工具根：请手动选择（警告）"),
+                 McuPack::Ui::statusWarning());
+        addLabel(QStringLiteral("✗ 未找到探针驱动（错误）"), McuPack::Ui::statusError());
+        addLabel(QStringLiteral("说明：路径留空则按 SDK 目录兜底（灰注）"),
+                 McuPack::Ui::statusNote());
+        canvas.show();
+        const QString shot = qEnvironmentVariable("MCUPACK_REPO")
+                             + QStringLiteral("/.workbuddy/v2166-dark-render.png");
+        QVERIFY(canvas.grab().save(shot));
+    }
     QApplication::setPalette(light);
     QCOMPARE(McuPack::Ui::statusError().name(QColor::HexRgb), QStringLiteral("#c0392b"));
 }
