@@ -86,6 +86,9 @@ struct RenderCtx
     QString runtimeHeader;
     QStringList extraSources;
     QStringList extraIncludeDirs;
+    // M51（v2.165）：第三方头目录（include/vendor）——渲染层进 SYSTEM PRIVATE 块，
+    // 与用户目录（PRIVATE）分类承接，分区调整/存量升级往返按类回读。
+    QStringList vendorIncludeDirs;
     QVector<Infra::TextFile> vendorFiles;
     bool bootActive = false;
     bool multiTarget = false;

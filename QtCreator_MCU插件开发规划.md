@@ -1352,6 +1352,22 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 
 
 
+#### 6.6.24 M51 第三方头警告隔离：`include/vendor` 进 SYSTEM include（v2.165 定盘，2026-12-06）
+
+**问题**：M51（🟡 建议）遗留——用户勾 `-Wall -Wextra`（警告等级默认档）后，厂商头产生的警告与用户代码警告混在同一份编译输出里。HAL/LL 工程把 Cube 驱动 Inc 全量头（几十个文件、彼此互相 include）拷进 `include/vendor/`，`-isystem` 缺席意味着任何厂商头内部的推演警告都会刷屏，把用户自己代码里的真警告淹没。**勘察顺带修正两行陈旧台账**：①M40b「临时文件回收另一半没做」（§6.13.6.6 残留）——经查 OTA 对话框已用 `QTemporaryDir`、debug_probe 两处为作用域 `QTemporaryFile`、file_writer staging 为 RAII 且 rollback 失败保留是**有意为之**（防误删唯一备份），该项早已闭环；②M61「任务内部不可取消未验」——`thread_stop.cpp` 的 R-P2 契约已把 toolchain_probe / probe_detector / pack_archive 的 QProcess 阻塞等待改为 200ms 分片轮询 + `isInterruptionRequested`（v2.128），仅剩「10 万器件实机计时」无夹具维持留项。两行均在 M 表同步订正。
+
+**定盘（四条）**：
+1. **范围 = `include/vendor`（Cube LL/HAL）**：这是唯一由生成器集中落厂商头的目录（`collectCubeIncludeAssets` 一处加进 include 路径）。REG/SPL 的 pack 设备头/SPL 头落 `include/` 根（与用户头同目录，历史上就是 PRIVATE），本版**不动**——真编译门多年全绿说明其无警告噪音，拆分收益低、混合布局改动面大。范围如实写明，不假装覆盖全部厂商头。
+2. **渲染层拆块**：单 target 与多 target（`${t}` foreach）两个 CMakeLists 模板都新增 `target_include_directories(... SYSTEM PRIVATE ...)` 块承接 `include/vendor`；用户目录（`include/` + `src/` + M64-② 用户头目录）维持 PRIVATE 块原样。SYSTEM 块紧跟 PRIVATE 块之后，目录引用与转义逻辑共用同一 helper（防两处漂移）。
+3. **往返不丢**：分区调整（`adjust_partitions`，多 target `${t}` 块）与存量升级（`build_upgrade_artifacts`，单 target `${PROJECT_NAME}` 块）解析回读时，SYSTEM 块的目录进 `vendorIncludeDirs` 分类重渲染；**存量工程兜底**——旧生成物没有 SYSTEM 块、`include/vendor` 混在 PRIVATE 块里，解析时按固定名搬进 SYSTEM 分类（固定目录名，不猜任意路径归属）；单行写法守卫对 SYSTEM 块同样生效（fail-safe 放弃，不带病升级）。
+4. **manifest bump**：feature 类 → 2.165.0。
+
+**可离线断言**：test_generator 新用例——LL/HAL 工程 CMakeLists 含 `target_include_directories(${PROJECT_NAME} SYSTEM PRIVATE` 且 `include/vendor` 行在其中、PRIVATE 块**不含** `include/vendor`；多 target 变体对 `${t}` 同断言；REG/SPL 工程回归（无 SYSTEM 块或块为空，不误伤）。test_usecases——分区调整往返：旧 PRIVATE-only 生成物经 adjust 后 `include/vendor` 迁入 SYSTEM 块且目录清单不丢；build_upgrade_artifacts 同口径。test_layering 新锚 `v2165VendorIncludeSystem`。
+
+**验收**：门禁全绿（ctest + 真编译全组 + host_sim——真编译门天然验证 SYSTEM 语义不破坏编译）；真机 = LL 或 HAL 模板工程 F5/编译，确认编译输出中厂商头警告被静音、用户代码警告仍可见（有警告样本时对比），无警告则仅验收编译链不回归。
+
+**真机结论**（待验收后回填）。
+
 ### 6.7 IDE 集成点清单（20.0.2 版）
 
 | 能力 | 接入点 | 备注 |
@@ -2195,7 +2211,7 @@ QEMU 官方文档 `docs/system/arm/stm32.html` 写得很清楚，逐条和本机
 
 - **没人调用它**：Run 配置还没有 `runnable()`，所以它目前只被测试用到。v2.26 已由 `mcupack_debug` 接上（见 §6.13.6.7），但只接到「运行」模式，F5 仍待 P3。
 - 看门狗冻结没接线（pyOCD 侧要靠 target 描述），只写进 `plan.notes`。
-- 临时文件回收（M40b 的另一半）没做。
+- ~~临时文件回收（M40b 的另一半）没做。~~ **v2.165 勘察订正：早已闭环**——OTA 对话框 `QTemporaryDir`、debug_probe 作用域 `QTemporaryFile`、file_writer RAII staging（rollback 失败保留是有意防误删唯一备份）。
 
 ##### 6.13.6.7 P0-3 第二片 b：`runnable()` 接上 debug CLI（v2.26）
 
@@ -3295,7 +3311,7 @@ E:\work\mcuPlugin\
 | M48 | **调试期外设冻结**（IWDG/WWDG 停跑） | 断点一停就复位，被误判为"调试器不工作" | 模板 `dbgmcu_init()` + 运行配置开关（D31） | 🔴 必须 |
 | M49 | **C++ 工程变体**（`.cpp`、`__libc_init_array`、`-fno-exceptions -fno-rtti`） | Qt 用户写 C++，不带开关就体积爆炸/链接失败 | 同一套 CMake，切扩展名与开关 | 🟡 建议 |
 | M50 | **源码编码与路径约束**（`-finput-charset=UTF-8`、非 ASCII/超长路径在向导里拦） | 中文注释报 `converting to execution character set`；中文路径偶发失败 | 参数固定带（工具链文件早已带）+ **v2.35 向导路径检查已落**：第 1 页拦非 ASCII / 结尾空格点 / >200 字符（给建议目录），空格与 150~200 黄色提醒不拦（8 例 offscreen） | 🔴 必须 ✅ |
-| M51 | **第三方头警告隔离**（`SYSTEM` include） | 第三方几百条警告淹没用户代码警告 | `target_include_directories(SYSTEM ...)` | 🟡 建议 |
+| M51 | **第三方头警告隔离**（`SYSTEM` include） | 第三方几百条警告淹没用户代码警告 | `target_include_directories(SYSTEM ...)`。**v2.165 已落（§6.6.24）**：Cube LL/HAL 的 `include/vendor` 进 SYSTEM 块（单/多 target 两模板 + 分区调整/存量升级往返保全 + 存量 PRIVATE-only 生成物按固定名迁移）；REG/SPL 的 pack 头落 `include/` 根维持 PRIVATE（范围如实注明） | 🟡 建议 ✅（v2.165） |
 | M52 | **明确不做清单**（Option Bytes、~~bootloader/OTA~~、~~多 target~~、RTOS、多核、SVD 写回、非 ST 特调）｜**GUI 不在其列**（见 M55）。**2026-11-18 勘误**：bootloader/OTA 与多 target 已被 M68/M70 + v2.49~v2.72 实际推翻（A/B 槽、boot+app 三目标、OTA 表 v2 与 3 次失败自动回退均已落地），从"不做"清单移出；此处保留历史快照供追溯 | 边界不清会让需求无限膨胀 | §15.6 已写死；GUI 单列为 M55，排期 P6 | 🟡 建议（**部分作废，以 §6.6.17 / v2.72 为准**） |
 | M53 | **部署工具**（`mcupack-setup.ps1` + `.cmd`：探测 / 安装 / 回滚 / 卸载 / **解压离线包**，含 hash 校验与备份） | 换机器靠手抄路径必然装错版本；装完不校验就会出现"半截 dll"；包不解压则工具链永远缺失 | **已落地并实测**（§15.8，含 `Extract`） | ✅ 已实现 |
 | M54 | **pack 资产分类与商店索引**（20 个包的"能不能编"判定：core 头 / GCC startup / `.ld` / SVD / FLM 有无，精简版与完整版区分） | 商店里混装"只有器件描述"的精简包，用户装完编不了，会被当成插件 bug | 商店条目加"可构建性"字段（器件描述 only / 含 HAL / 含 GCC startup / 含 SPL）；解析器按字段给出"还缺什么"提示（附录 J 已有 20 个包的实测值） | 🔴 必须（P1 商店开工前） |
@@ -3310,7 +3326,7 @@ E:\work\mcuPlugin\
 | M58 | **ICoreProfile 抽取**（把时钟树、GPIO 初始化、printf 串口方案从生成器搬进内核/系列档案） | 原状：生成器 **100% F1 专用**（`kUartPlans` 只列 USART1/2/3、`RCC->APB2ENR` 位名、`GPIOA->CRL/CRH`、`stm32f10x.h`、`__ROM_SIZE`），不抽加 F4 就是重写生成器 | **v2.37 已落**：`domain/core_profile`（`ICoreProfile` + `CoreProfileCatalog::forDevice()` 唯一选档案入口）+ `CM3F1Profile`（`cm3_f1_clock/uart/pins`，M56 限时回退与问题 7 的 PPRE1 分频原样保留），渲染器/preset 改收档案、编排不再认识 F1 寄存器；`test_core_profile` 喂假 F4 档案（`FakeF4Profile`）证明产出随档案变、F1 的 `RCC->APB2ENR`/`CRL`/72 MHz 一个不剩（9 slot/11 例）。验收「加 F4 只加档案、生成器不改」成立。**未做**：真 `CM4F4` 档案（需 F4 pack 资产，留 M4） | 🔴 必须 ✅（v2.37） |
 | M59 | **模块归位**（`PackLocator` / `PackArchive` 归 `infra/pack`；`PdscReader` 纯化并留在 domain） | §5.4 说归 infra、§6.13.5 说归 app（同一份文档两处打架）；改造前 `pdsc_reader` 在 `domain/` 且直接 `QFile` 读 pdsc、`pack_locator` 在 `app/` | 已落地：`pack_archive` / `pack_locator` 移入 `src/infra/pack/`，命名空间 `McuPack::App → McuPack::Infra`；`PdscReader::readFile()` 删除，只剩 `parse(bytes)`（读文件由调用方/PackArchive 负责）。**裁定**：`PdscReader` 是纯解析器，留 `domain/device`，§5.4 表已同步。验收 = `grep QFile\|QDir src/domain/*.cpp` 为空（已实测） | ✅ 已完成 |
 | M62 | **Run 配置能否挂上 CMake 工程**（M25 的冒烟，P0-3 第一片） | 挂不上则整条 P0-3 断掉；IDE 不发布 ProjectExplorer 源码，`canHandle` 过滤语义只能从头文件与 dll 字符串推断 | 已取保守写法：显式 `addSupportedProjectType("CMakeProjectManager.CMakeProject")`（该 id 在 `CMakeProjectManager.dll` ASCII 出现 6 次、紧邻 `CMakeBuildConfiguration` id）+ `availableCreators` 按 `mcupack/mcu_project.json` 过滤。**实机验证待做**：新建一个 MCU 工程 → 看 Run 列表是否出现「MCU Pack 调试」→ 再看 `disabledReason` 是否只在未构建时出现 | 🔴 必须（代码就位，实机未验） |
-| M61 | **诊断与 pack 扫描不得占用 UI 线程**（改造前：`mcupackplugin.cpp:102` 同步跑 `EnvironmentCheck::run` 再 `box.exec()`；`ToolchainProbe` 内部 `waitForStarted/waitForFinished`；`PackLocator` 同步递归扫描+解析；全仓库 `QThread/QtConcurrent/QFuture/QRunnable` 命中 **0**） | 工具缺失、网络盘、杀毒拦截时一次诊断就卡数秒；向导第 3 步一接 `PackLocator` 就是"点开就卡"，M4「不阻塞 UI」当场失效 | 已落地（2026-11-09）：新增 `EnvironmentCheckTask` / `PackScanTask` / `PackParseTask` 三个 `QThread`；`EnvironmentCheck` 拆 `EnvironmentRequest` 纯数据快照（QSettings 只在主线程读，线程内只碰文件系统与 QProcess）；菜单三个动作全部改为"启动任务 → `QThread::finished` 回主线程 → 弹窗"，诊断进行中重复点击直接拦下。单测：快照与直调结论逐字一致 + 任务能跑完并发出 `finished`。**退出路径（v2.21 补）**：`app/thread_stop` 统一 `requestInterruption + wait(20 s) + terminate(2 s)` 兜底，`McuPackPlugin::aboutToShutdown()` 与析构都先停线程；`m_diagTask`/`m_parseTask` 改 `QPointer`，解析补防重入。**仍缺**：任务内部不可取消（`QProcess::waitForFinished` 无法安全中断，只靠 terminate 收尾），以及 10 万器件首扫的 IDE 实机计时（暂无该量级夹具） | ✅ 已实现（内部可取消与实机计时未验） |
+| M61 | **诊断与 pack 扫描不得占用 UI 线程**（改造前：`mcupackplugin.cpp:102` 同步跑 `EnvironmentCheck::run` 再 `box.exec()`；`ToolchainProbe` 内部 `waitForStarted/waitForFinished`；`PackLocator` 同步递归扫描+解析；全仓库 `QThread/QtConcurrent/QFuture/QRunnable` 命中 **0**） | 工具缺失、网络盘、杀毒拦截时一次诊断就卡数秒；向导第 3 步一接 `PackLocator` 就是"点开就卡"，M4「不阻塞 UI」当场失效 | 已落地（2026-11-09）：新增 `EnvironmentCheckTask` / `PackScanTask` / `PackParseTask` 三个 `QThread`；`EnvironmentCheck` 拆 `EnvironmentRequest` 纯数据快照（QSettings 只在主线程读，线程内只碰文件系统与 QProcess）；菜单三个动作全部改为"启动任务 → `QThread::finished` 回主线程 → 弹窗"，诊断进行中重复点击直接拦下。单测：快照与直调结论逐字一致 + 任务能跑完并发出 `finished`。**退出路径（v2.21 补）**：`app/thread_stop` 统一 `requestInterruption + wait(20 s) + terminate(2 s)` 兜底，`McuPackPlugin::aboutToShutdown()` 与析构都先停线程；`m_diagTask`/`m_parseTask` 改 `QPointer`，解析补防重入。**已实现**（v2.128 起内部可取消已闭环——thread_stop 的 R-P2 契约：QProcess 阻塞等待全部 200ms 分片轮询 + `isInterruptionRequested`；仅「10 万器件首扫实机计时」无该量级夹具维持留项） | ✅ 已实现（实机计时留项；v2.165 勘察订正，§6.6.24） |
 | M60 | **诊断与生成共用工具链探测**（`EnvironmentCheck` 复用 `ToolchainProbe`；`ToolchainProfile` 打通到生成链路） | 改造前：`EnvironmentCheck` 自己跑一遍 `--version` 取首行；生成器只 copy 静态 `cmake/arm-none-eabi.cmake`，`ToolchainProfile` 在 app 层零使用 | 已落地：诊断的 gcc 版本/程序完整性/newlib 能力三项全部来自 `ToolchainProbe::probe()`；生成器按探测结果把 `MCU_CPU/MCU_FPU/MCU_FLOAT_ABI/MCU_THUMB/MCU_USE_NANO/MCU_USE_NOSYS` 写进两套 preset，并写进 `mcu_project.json` 的 `toolchain` 段（含 profile/version/capabilities）。**验收已跑**：同一模板只把 `--gcc` 换成 `tools/sdk/gcc-15.2` → configure+build rc=0（FLASH 5564 B / RAM 436 B，text 5543） | ✅ 已完成 |
 
 

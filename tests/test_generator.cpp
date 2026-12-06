@@ -73,6 +73,24 @@ QString readFile(const QString &path)
     return QString::fromUtf8(f.readAll());
 }
 
+// M51（v2.165）：断言某 include 块（按块头行定位）里确实含某目录行——
+// PRIVATE 与 SYSTEM 两块并存时，contains() 全文匹配分不清目录落在哪一块。
+// 块闭合行允许缩进（多 target 模板是 `    )`），按「trim 后 == ")"」找。
+bool blockContainsDir(const QString &cmakeText, const QString &blockHead, const QString &dir)
+{
+    const int head = cmakeText.indexOf(blockHead);
+    if (head < 0)
+        return false;
+    const QStringList lines = cmakeText.mid(head).split(QLatin1Char('\n'));
+    QString block;
+    for (int i = 1; i < lines.size(); ++i) {
+        if (lines.at(i).trimmed() == QLatin1String(")"))
+            break;
+        block += lines.at(i) + QLatin1Char('\n');
+    }
+    return block.contains(dir);
+}
+
 bool writeFixtureFile(const QString &path, const QByteArray &data)
 {
     if (!QDir().mkpath(QFileInfo(path).absolutePath()))
@@ -1006,6 +1024,18 @@ void GeneratorTests::generateSplLlHalProjects()
             const QString cmake = readFile(out + QStringLiteral("/CMakeLists.txt"));
             QVERIFY(cmake.contains(QStringLiteral("${CMAKE_CURRENT_SOURCE_DIR}/include/vendor")));
             QVERIFY(cmake.contains(QStringLiteral("STM32F103xE")));
+            // M51（v2.165）：include/vendor 进 SYSTEM PRIVATE 块，且不得再混进
+            // 用户目录的 PRIVATE 块（v2165VendorIncludeSystem 的产物级复核）
+            // moc 对宏参数里的括号敏感——含 ( 的块头 needle 先落局部常量
+            const QString systemBlockHead =
+                QStringLiteral("target_include_directories(${PROJECT_NAME} SYSTEM PRIVATE");
+            const QString plainBlockHead =
+                QStringLiteral("target_include_directories(${PROJECT_NAME} PRIVATE");
+            const QString vendorDir =
+                QStringLiteral("${CMAKE_CURRENT_SOURCE_DIR}/include/vendor");
+            QVERIFY(cmake.contains(systemBlockHead));
+            QVERIFY(blockContainsDir(cmake, systemBlockHead, vendorDir));
+            QVERIFY(!blockContainsDir(cmake, plainBlockHead, vendorDir));
             if (qstrcmp(v.id, "ll") == 0) {
                 QVERIFY(QFileInfo::exists(out + QStringLiteral("/src/ll/stm32f1xx_ll_gpio.c")));
                 QVERIFY(QFileInfo::exists(out + QStringLiteral("/include/vendor/stm32f1xx_ll_gpio.h")));
@@ -1105,6 +1135,21 @@ void GeneratorTests::generateLlHalPartitionUsesCubeHeader()
             const QString bootMain = readFile(out + mainRel);
             QVERIFY(bootMain.contains(QStringLiteral("#include \"stm32f1xx.h\"")));
             QVERIFY(!bootMain.contains(QStringLiteral("stm32f10x.h")));
+
+            // M51（v2.165）：vendor 头目录进 SYSTEM PRIVATE 块——多 target 是
+            // `${t}` foreach 块、单 target 是 `${PROJECT_NAME}` 块，都在且不含于 PRIVATE
+            const QString cmake = readFile(out + QStringLiteral("/CMakeLists.txt"));
+            // moc 对宏参数里的括号敏感——含 ( 的 needle 全部先落局部常量
+            const QString vendorDir =
+                QStringLiteral("${CMAKE_CURRENT_SOURCE_DIR}/include/vendor");
+            const QString systemHead = s.multi
+                ? QStringLiteral("target_include_directories(${t} SYSTEM PRIVATE")
+                : QStringLiteral("target_include_directories(${PROJECT_NAME} SYSTEM PRIVATE");
+            const QString plainHead = s.multi
+                ? QStringLiteral("target_include_directories(${t} PRIVATE")
+                : QStringLiteral("target_include_directories(${PROJECT_NAME} PRIVATE");
+            QVERIFY(blockContainsDir(cmake, systemHead, vendorDir));
+            QVERIFY(!blockContainsDir(cmake, plainHead, vendorDir));
         }
     }
 }

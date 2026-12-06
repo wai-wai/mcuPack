@@ -412,6 +412,7 @@ bool emitProjectFiles(RenderCtx &c, const QString &mainSrc)
     QStringList &defines = c.defines;
     QStringList &extraSources = c.extraSources;
     QStringList &extraIncludeDirs = c.extraIncludeDirs;
+    QStringList &vendorIncludeDirs = c.vendorIncludeDirs;
     QStringList &bootExtraSources = c.bootExtraSources;
     QVector<Infra::TextFile> &vendorFiles = c.vendorFiles;
     const bool multiTarget = c.multiTarget;
@@ -461,7 +462,7 @@ bool emitProjectFiles(RenderCtx &c, const QString &mainSrc)
         mainPath = QStringLiteral("src/app/main.") + mainExt;
         cmakeLists = ProjectRenderer::cmakeListsMultiTargetSource(
             projectName, defines, extraIncludeDirs, bootExtraSources, extraSources, specs,
-            req.cpp, req.gccDir);
+            req.cpp, req.gccDir, vendorIncludeDirs);
         // boot 的 main 单独落 src/boot/main.c（C++ 变体随 mainExt，M49）
         files.append({QStringLiteral("src/boot/main.") + mainExt,
                       ProjectRenderer::bootMainSource(runtimeHeader, req.cpp, family.key)});
@@ -474,7 +475,7 @@ bool emitProjectFiles(RenderCtx &c, const QString &mainSrc)
                                            req.partitions.activeImage);
         cmakeLists = ProjectRenderer::cmakeListsSource(projectName, defines, extraSources,
                                                        extraIncludeDirs, slotName, req.cpp,
-                                                       req.gccDir);
+                                                       req.gccDir, vendorIncludeDirs);
     }
 
     // v2.74：startup 的核心异常段按内核出（M0+ 16 项布局与 M3/M4 不同，

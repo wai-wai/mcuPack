@@ -382,6 +382,7 @@ private slots:
     void v2162OtaLogDecodeGuard();                // v2.162：OTA 对话框日志解码须用 decodeProcessOutput（UTF-8 优先），fromLocal8Bit 硬解不得复活
     void v2163F5RunAfterFlashWired();             // v2.163：F5 复位运行真接线（breakOnMain 关/OpenOCD 分派/方言尾追）+ freeze 复选框清零
     void v2164OpenOcdRunAfterFlashOpen();         // v2.164：OpenOCD F5 复位运行放开（分派删除/复位停住后缀）
+    void v2165VendorIncludeSystem();             // v2.165：M51 include/vendor 进 SYSTEM 块（分类承接/往返回读）
     void v2127BoardPresetGuard();                  // v2.127：M4-3 板级预设三件套（数据表/UI/CLI）
     void v2125RegenerateChainGuard();              // v2.125：再生成三段式 + diff + CLI + IDE 接线
     void c2AutoResumeSettingGuard();             // C2：autoResumeAfterArm 设置页接线（键统一/复选框/实时读）
@@ -3700,6 +3701,65 @@ void TestLayering::v2164OpenOcdRunAfterFlashOpen()
         readSrc(QStringLiteral("/src/ide/mcurunconfiguration.cpp"), &rcCode);
         QVERIFY2(!rcCode.contains(QStringLiteral("OpenOCD 后端暂不支持")),
                  "v2.164：Run 页 tooltip 不再说 OpenOCD 除外");
+    }
+}
+
+// v2.165（M51，§6.6.24）：第三方头警告隔离——include/vendor 进 SYSTEM PRIVATE
+// 块（-isystem 静音厂商头警告）。分类承接（渲染层 vendorIncludeDirs）与两条
+// 往返链路（分区调整/存量升级）的按类回读不得拆；vendor 头目录不得再混进
+// 用户目录的 PRIVATE 块。
+void TestLayering::v2165VendorIncludeSystem()
+{
+    // moc 对宏参数里的括号敏感——含 ( ) 的 needle 全部先落局部常量再进断言
+    const QString kVendorAdd =
+        QStringLiteral("vendorIncludeDirs << QStringLiteral(\"include/vendor\")");
+    const QString kLegacyAdd =
+        QStringLiteral("extraIncludeDirs << QStringLiteral(\"include/vendor\")");
+    const QString kSystemMulti =
+        QStringLiteral("target_include_directories(${t} SYSTEM PRIVATE");
+    const QString kSystemSingle =
+        QStringLiteral("target_include_directories(${PROJECT_NAME} SYSTEM PRIVATE");
+    const QString kHelperUse = QStringLiteral("appendIncludeDirLines(out");
+
+    const QString repo = repoRoot();
+    const auto readSrc = [&repo](const QString &relPath, QString *out) {
+        QFile f(repo + relPath);
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
+                 qPrintable(QStringLiteral("读不到 %1").arg(relPath)));
+        *out = QString::fromUtf8(f.readAll());
+    };
+
+    {
+        QString code;
+        readSrc(QStringLiteral("/src/app/project_generator_assets.cpp"), &code);
+        QVERIFY2(code.contains(kVendorAdd),
+                 "v2.165：include/vendor 须进 vendorIncludeDirs（SYSTEM 分类承接）");
+        QVERIFY2(!code.contains(kLegacyAdd),
+                 "v2.165：include/vendor 不得再混进用户目录的 PRIVATE 块");
+    }
+    {
+        QString code;
+        readSrc(QStringLiteral("/src/app/project_renderer_cmake.cpp"), &code);
+        QVERIFY2(code.contains(QStringLiteral("SYSTEM PRIVATE")),
+                 "v2.165：渲染层须有 SYSTEM PRIVATE 块（-isystem 静音厂商头）");
+        QVERIFY2(code.count(kHelperUse) >= 4,
+                 "v2.165：PRIVATE/SYSTEM 两块 × 单/多 target 须共用同一目录行 helper");
+    }
+    {
+        QString code;
+        readSrc(QStringLiteral("/src/app/use_cases/adjust_partitions.cpp"), &code);
+        QVERIFY2(code.contains(kSystemMulti),
+                 "v2.165：分区调整须按类回读 SYSTEM 块");
+        QVERIFY2(code.contains(QStringLiteral("vendorIncludeDirs")),
+                 "v2.165：分区调整须把 vendor 目录传回渲染层");
+    }
+    {
+        QString code;
+        readSrc(QStringLiteral("/src/app/use_cases/build_upgrade_artifacts.cpp"), &code);
+        QVERIFY2(code.contains(kSystemSingle),
+                 "v2.165：存量升级须按类回读 SYSTEM 块");
+        QVERIFY2(code.contains(kSystemSingle) && code.contains(QStringLiteral("hasSingleLineBlock")),
+                 "v2.165：SYSTEM 块的单行写法守卫不得缺席");
     }
 }
 

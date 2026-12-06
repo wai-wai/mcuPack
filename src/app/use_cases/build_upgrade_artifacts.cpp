@@ -152,7 +152,9 @@ UpgradeArtifactsResult buildUpgradeArtifacts(const QString &projectDir,
     if (hasSingleLineBlock(cmakeText,
                            QStringLiteral("target_include_directories(${PROJECT_NAME} PRIVATE"))
         || hasSingleLineBlock(cmakeText,
-                              QStringLiteral("target_compile_definitions(${PROJECT_NAME} PRIVATE")))
+                              QStringLiteral("target_compile_definitions(${PROJECT_NAME} PRIVATE"))
+        || hasSingleLineBlock(cmakeText,
+                              QStringLiteral("target_include_directories(${PROJECT_NAME} SYSTEM PRIVATE")))
         return fail(Tr::tr("CMakeLists.txt 的 include / defines 块是单行写法，"
                                    "升级解析不出芯片配置，为避免丢失器件宏与头目录，本次升级放弃"));
 
@@ -168,6 +170,22 @@ UpgradeArtifactsResult buildUpgradeArtifacts(const QString &projectDir,
         if (dir == prefix + QStringLiteral("include"))
             continue;
         includeDirs << (dir.startsWith(prefix) ? dir.mid(prefix.size()) : dir);
+    }
+    // M51（v2.165）：include/vendor 按 SYSTEM 块回读；旧生成物没有 SYSTEM 块、
+    // include/vendor 混在 PRIVATE 块里——按固定名搬进 vendor 分类重渲染（不造没有的）。
+    QStringList vendorIncludeDirs;
+    for (const QString &line : blockLines(
+             cmakeText, QStringLiteral("target_include_directories(${PROJECT_NAME} SYSTEM PRIVATE"))) {
+        QString dir = line.trimmed();
+        if (dir.size() >= 2 && dir.startsWith(QLatin1Char('"')) && dir.endsWith(QLatin1Char('"')))
+            dir = dir.mid(1, dir.size() - 2);
+        // include/vendor 不跳过——SYSTEM 块里的 vendor 目录同样要进分类
+        vendorIncludeDirs << (dir.startsWith(prefix) ? dir.mid(prefix.size()) : dir);
+    }
+    if (includeDirs.contains(QStringLiteral("include/vendor"))) {
+        includeDirs.removeAll(QStringLiteral("include/vendor"));
+        if (!vendorIncludeDirs.contains(QStringLiteral("include/vendor")))
+            vendorIncludeDirs << QStringLiteral("include/vendor");
     }
     // partitions.h 落在 src/，boot 跳转样板和用户代码都直接 include 它。
     if (!includeDirs.contains(QStringLiteral("src")))
@@ -260,7 +278,7 @@ UpgradeArtifactsResult buildUpgradeArtifacts(const QString &projectDir,
     }
     const QString cmakeLists = ProjectRenderer::cmakeListsMultiTargetSource(
         projectName, defines, includeDirs, bootExtraSources, appExtraSources, specs,
-        project.cpp, project.gccDir);
+        project.cpp, project.gccDir, vendorIncludeDirs);
 
     out.artifacts.files = {
         Infra::TextFile{QStringLiteral("CMakeLists.txt"), cmakeLists},

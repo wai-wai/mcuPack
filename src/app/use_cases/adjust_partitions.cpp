@@ -28,6 +28,41 @@ namespace McuPack::App {
 
 namespace {
 
+// M51（v2.165）No-Giant：PRIVATE/SYSTEM 两个 include 块按类回读。
+// A10（对齐 build_upgrade_artifacts）：新模板把头目录引起来，旧版裸写——两种
+// 格式都要剥掉引号读回来，否则带引号的整行进白名单会被拒、目录静默丢失。
+// 旧生成物没有 SYSTEM 块、include/vendor 混在 PRIVATE 块里——按固定名搬进
+// SYSTEM 分类；本来就没有（REG/SPL）则不造。
+void parseIncludeClassifications(const QString &cmakeText, QStringList &includeDirs,
+                                 QStringList &vendorIncludeDirs)
+{
+    const QString prefix = QStringLiteral("${CMAKE_CURRENT_SOURCE_DIR}/");
+    const auto stripQuotes = [](const QString &line) {
+        QString dir = line.trimmed();
+        if (dir.size() >= 2 && dir.startsWith(QLatin1Char('"')) && dir.endsWith(QLatin1Char('"')))
+            dir = dir.mid(1, dir.size() - 2);
+        return dir;
+    };
+    for (const QString &line : blockLines(
+             cmakeText, QStringLiteral("target_include_directories(${t} PRIVATE"))) {
+        const QString dir = stripQuotes(line);
+        if (dir == prefix + QStringLiteral("include"))
+            continue;
+        includeDirs << (dir.startsWith(prefix) ? dir.mid(prefix.size()) : dir);
+    }
+    for (const QString &line : blockLines(
+             cmakeText, QStringLiteral("target_include_directories(${t} SYSTEM PRIVATE"))) {
+        const QString dir = stripQuotes(line);
+        // include/vendor 不跳过——SYSTEM 块里的 vendor 目录也要进分类
+        vendorIncludeDirs << (dir.startsWith(prefix) ? dir.mid(prefix.size()) : dir);
+    }
+    if (includeDirs.contains(QStringLiteral("include/vendor"))) {
+        includeDirs.removeAll(QStringLiteral("include/vendor"));
+        if (!vendorIncludeDirs.contains(QStringLiteral("include/vendor")))
+            vendorIncludeDirs << QStringLiteral("include/vendor");
+    }
+}
+
 // target 集变化时从现有 CMakeLists 抽上下文重渲染（v2.66 泛化配套）：
 // 共享 defines/include 目录在 foreach(${t}) 块里；boot/app 的显式额外源在各自
 // add_executable 块里（排除 main 与 glob 变量——它们由渲染器重出）。
@@ -73,14 +108,10 @@ QString rerenderMultiTargetCMakeLists(const QString &projectDir,
             defines << line;
     }
 
-    const QString prefix = QStringLiteral("${CMAKE_CURRENT_SOURCE_DIR}/");
     QStringList includeDirs;
-    for (const QString &line : blockLines(
-             cmakeText, QStringLiteral("target_include_directories(${t} PRIVATE"))) {
-        if (line == prefix + QStringLiteral("include"))
-            continue;
-        includeDirs << (line.startsWith(prefix) ? line.mid(prefix.size()) : line);
-    }
+    QStringList vendorIncludeDirs;
+    // M51（v2.165）：PRIVATE/SYSTEM 两个 include 块按类回读（No-Giant 拆 helper）
+    parseIncludeClassifications(cmakeText, includeDirs, vendorIncludeDirs);
 
     auto extraSourcesOf = [&cmakeText](const QVector<ProjectRenderer::MultiTargetSpec> &specs,
                                        bool boot) {
@@ -128,7 +159,7 @@ QString rerenderMultiTargetCMakeLists(const QString &projectDir,
 
     return ProjectRenderer::cmakeListsMultiTargetSource(
         projectName, defines, includeDirs, bootExtraSources, appExtraSources, specsNew,
-        facts.project.cpp, facts.project.gccDir);
+        facts.project.cpp, facts.project.gccDir, vendorIncludeDirs);
 }
 
 // OtaPartition（解析产物）→ Domain 布局行（校验器/ld 渲染吃这一套）

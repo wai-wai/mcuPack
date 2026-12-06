@@ -129,11 +129,14 @@ QString cmakeQuotedString(const QString &raw, bool escapeDollar = true);
 // main.c 的 tick 打印带槽名（v2.61 ⑥）；非分区工程传空（tick 走 #ifdef 兜底）。
 // cpp：C++ 变体（M49）——project() 开 CXX、用户区 glob 加收 .cpp、main 换 .cpp；
 // startup/system_clock/syscalls 等生成物保持 .c。
+// vendorIncludeDirs：第三方头目录（M51，v2.165）——进 SYSTEM PRIVATE 块（-isystem），
+// 厂商头警告不再淹没用户代码；用户目录维持 PRIVATE 块。
 QString cmakeListsSource(const QString &projectName, const QStringList &defines,
                          const QStringList &extraSources = {},
                          const QStringList &extraIncludeDirs = {},
                          const QString &slotName = {}, bool cpp = false,
-                         const QString &gccDir = {});
+                         const QString &gccDir = {},
+                         const QStringList &vendorIncludeDirs = {});
 
 // M70-④ / v2.66 泛化：boot+app 单工程多 target（布局含 ≥1 BOOT 且 ≥1 App 时启用）。
 // 每 BOOT/App 分区一个可执行目标：boot 链 BOOT 分区（跳转样板 + 运行期表三件套），
@@ -173,7 +176,8 @@ QString cmakeListsMultiTargetSource(const QString &projectName, const QStringLis
                                     const QStringList &bootExtraSources,
                                     const QStringList &appExtraSources,
                                     const QVector<MultiTargetSpec> &targets, bool cpp = false,
-                                    const QString &gccDir = {});
+                                    const QString &gccDir = {},
+                                    const QStringList &vendorIncludeDirs = {});
 
 // preset 的内核开关（-mcpu/-mfpu/-mfloat-abi/-mthumb）来自档案的 ProcessorProfile，
 // 不再写死 cortex-m3（M58 / D27）。

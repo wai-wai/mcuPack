@@ -157,9 +157,27 @@ QString jsonEscape(const QString &raw)
     return out;
 }
 
+// M51（v2.165）：include 目录行（相对拼工程根、绝对原样、cmakeQuotedString 转义），
+// PRIVATE 与 SYSTEM 两个块共用同一份逻辑，防两处漂移。
+void appendIncludeDirLines(QStringList &out, const QStringList &dirs, const QString &indent)
+{
+    const QString prefix = QStringLiteral("${CMAKE_CURRENT_SOURCE_DIR}/");
+    for (const QString &dir : dirs) {
+        if (!isSafeCMakeDir(dir))
+            continue;  // A10：注入值丢弃（生成器侧已记 warning）
+        const bool absolute = dir.startsWith(QLatin1Char('/'))
+                              || (dir.size() > 1 && dir.at(1) == QLatin1Char(':'));
+        out << QStringLiteral("%1%2").arg(
+            indent,
+            absolute ? cmakeQuotedString(dir)
+                     : cmakeQuotedString(prefix + dir, false));
+    }
+}
+
 QString cmakeListsSource(const QString &projectName, const QStringList &defines,
                          const QStringList &extraSources, const QStringList &extraIncludeDirs,
-                         const QString &slotName, bool cpp, const QString &gccDir)
+                         const QString &slotName, bool cpp, const QString &gccDir,
+                         const QStringList &vendorIncludeDirs)
 {
     QStringList out;
     out << QStringLiteral("# 由 McuPack 生成，请勿手改（重新生成会覆盖）");
@@ -224,17 +242,15 @@ QString cmakeListsSource(const QString &projectName, const QStringList &defines,
     out << QStringLiteral("target_include_directories(${PROJECT_NAME} PRIVATE");
     out << QStringLiteral("    ${CMAKE_CURRENT_SOURCE_DIR}/include");
     // M64-②：相对路径拼工程根；绝对路径（盘符或 / 开头）原样透传。
-    for (const QString &dir : extraIncludeDirs) {
-        if (!isSafeCMakeDir(dir))
-            continue;  // A10：注入值丢弃（生成器侧已记 warning）
-        const bool absolute = dir.startsWith(QLatin1Char('/'))
-                              || (dir.size() > 1 && dir.at(1) == QLatin1Char(':'));
-        out << QStringLiteral("    %1").arg(
-            absolute ? cmakeQuotedString(dir)
-                     : cmakeQuotedString(QStringLiteral("${CMAKE_CURRENT_SOURCE_DIR}/") + dir,
-                                         false));
-    }
+    appendIncludeDirLines(out, extraIncludeDirs, QStringLiteral("    "));
     out << QStringLiteral(")");
+    // M51（v2.165）：第三方头进 SYSTEM（-isystem）——厂商头内部的推演警告
+    // 不再淹没用户代码的警告。块紧跟 PRIVATE 之后，空则不出块。
+    if (!vendorIncludeDirs.isEmpty()) {
+        out << QStringLiteral("target_include_directories(${PROJECT_NAME} SYSTEM PRIVATE");
+        appendIncludeDirLines(out, vendorIncludeDirs, QStringLiteral("    "));
+        out << QStringLiteral(")");
+    }
     // 器件头靠宏分派（stm32f10x.h 的 STM32F10X_HD）：宏必须来自 pdsc 的 compile@define，
     // 漏了就会报 "Please select first the target STM32F10x device"（实测）
     // v2.61 ⑥：分区工程再带上启动镜像槽名（main.c 的 tick 打印用，#ifdef 兜底）
@@ -418,7 +434,8 @@ QString cmakeListsMultiTargetSource(const QString &projectName, const QStringLis
                                     const QStringList &bootExtraSources,
                                     const QStringList &appExtraSources,
                                     const QVector<MultiTargetSpec> &targets, bool cpp,
-                                    const QString &gccDir)
+                                    const QString &gccDir,
+                                    const QStringList &vendorIncludeDirs)
 {
     QStringList out;
     out << QStringLiteral("# 由 McuPack 生成，请勿手改（重新生成会覆盖）");
@@ -522,17 +539,14 @@ QString cmakeListsMultiTargetSource(const QString &projectName, const QStringLis
     out << QStringLiteral("foreach(t ${MCU_TARGETS})");
     out << QStringLiteral("    target_include_directories(${t} PRIVATE");
     out << QStringLiteral("        ${CMAKE_CURRENT_SOURCE_DIR}/include");
-    for (const QString &dir : extraIncludeDirs) {
-        if (!isSafeCMakeDir(dir))
-            continue;  // A10：注入值丢弃（生成器侧已记 warning）
-        const bool absolute = dir.startsWith(QLatin1Char('/'))
-                              || (dir.size() > 1 && dir.at(1) == QLatin1Char(':'));
-        out << QStringLiteral("        %1").arg(
-            absolute ? cmakeQuotedString(dir)
-                     : cmakeQuotedString(QStringLiteral("${CMAKE_CURRENT_SOURCE_DIR}/") + dir,
-                                         false));
-    }
+    appendIncludeDirLines(out, extraIncludeDirs, QStringLiteral("        "));
     out << QStringLiteral("    )");
+    // M51（v2.165）：多 target 同款 SYSTEM 块（-isystem 静音厂商头警告）
+    if (!vendorIncludeDirs.isEmpty()) {
+        out << QStringLiteral("    target_include_directories(${t} SYSTEM PRIVATE");
+        appendIncludeDirLines(out, vendorIncludeDirs, QStringLiteral("        "));
+        out << QStringLiteral("    )");
+    }
     if (!defines.isEmpty()) {
         out << QStringLiteral("    target_compile_definitions(${t} PRIVATE");
         for (const QString &d : defines) {

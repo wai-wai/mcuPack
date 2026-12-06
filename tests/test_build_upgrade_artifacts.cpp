@@ -134,6 +134,25 @@ QString artifactText(const UpgradeArtifacts &a, const QString &path)
     return {};
 }
 
+// M51（v2.165）：断言 include 块（按块头行定位）内含/不含某目录——
+// PRIVATE 与 SYSTEM 两块并存时全文 contains 分不清目录落在哪一块。
+// 块闭合行允许缩进（多 target 模板是 `    )`），按「trim 后 == ")"」找。
+bool blockHasDir(const QString &cmakeText, const QString &blockHead, const QString &dir,
+                 bool expected)
+{
+    const int head = cmakeText.indexOf(blockHead);
+    if (head < 0)
+        return !expected;
+    const QStringList lines = cmakeText.mid(head).split(QLatin1Char('\n'));
+    QString block;
+    for (int i = 1; i < lines.size(); ++i) {
+        if (lines.at(i).trimmed() == QLatin1String(")"))
+            break;
+        block += lines.at(i) + QLatin1Char('\n');
+    }
+    return block.contains(dir) == expected;
+}
+
 } // namespace
 
 class TestBuildUpgradeArtifacts : public QObject
@@ -146,6 +165,7 @@ private slots:
     void buildsArtifactsWithParamPartition();
     void rejectsUnparseableOrMissingInputs();
     void rejectsAlreadyUpgradedProject();
+    void migratesLegacyVendorIncludeToSystemBlock();   // M51（v2.165）
 };
 
 void TestBuildUpgradeArtifacts::buildsArtifactsByMinimalEdits()
@@ -204,6 +224,37 @@ void TestBuildUpgradeArtifacts::buildsArtifactsByMinimalEdits()
     QVERIFY(!cmake.contains(QStringLiteral("src/partition_flash_f1.c")));
     QVERIFY2(McuPack::App::McuProject::parse(json.toUtf8()).valid,
              "升级后的工程 JSON 必须仍能被现有读取端解析");
+}
+
+// M51（v2.165）：旧生成物（v2.164 及更早）没有 SYSTEM 块，include/vendor 混在
+// 用户目录的 PRIVATE 块里——升级时按固定名搬进 SYSTEM 分类重渲染，用户目录留 PRIVATE。
+void TestBuildUpgradeArtifacts::migratesLegacyVendorIncludeToSystemBlock()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    makeSingleAppProject(dir.path());
+    // 覆写为「旧版生成物形状」：include/vendor 与用户头目录同在 PRIVATE 块
+    put(dir.path(), QStringLiteral("CMakeLists.txt"),
+        McuPack::App::ProjectRenderer::cmakeListsSource(
+            QStringLiteral("uptest"),
+            {QStringLiteral("STM32F10X_HD"), QStringLiteral("USE_STDPERIPH_DRIVER")},
+            {QStringLiteral("src/spl/stm32f10x_gpio.c")},
+            {QStringLiteral("src/driver"), QStringLiteral("include/vendor")}, QString(), false));
+    const auto r = McuPack::App::buildUpgradeArtifacts(dir.path(), f103ze(), targetLayout());
+    QVERIFY2(r.ok, qPrintable(r.error));
+
+    const QString cmake = artifactText(r.artifacts, QStringLiteral("CMakeLists.txt"));
+    const QString systemHead =
+        QStringLiteral("target_include_directories(${t} SYSTEM PRIVATE");
+    const QString plainHead = QStringLiteral("target_include_directories(${t} PRIVATE");
+    const QString vendorDir = QStringLiteral("${CMAKE_CURRENT_SOURCE_DIR}/include/vendor");
+    QVERIFY(cmake.contains(systemHead));
+    QVERIFY(blockHasDir(cmake, systemHead, vendorDir, true));
+    QVERIFY(blockHasDir(cmake, plainHead, vendorDir, false));
+    // 用户目录不陪跑：仍在 PRIVATE 块里
+    const QString userDir = QStringLiteral("${CMAKE_CURRENT_SOURCE_DIR}/src/driver");
+    QVERIFY(blockHasDir(cmake, plainHead, userDir, true));
+    QVERIFY(blockHasDir(cmake, systemHead, userDir, false));
 }
 
 void TestBuildUpgradeArtifacts::realArtifactsCompleteEndToEndUpgrade()

@@ -119,7 +119,7 @@ bool collectCubeIncludeAssets(RenderCtx &c, const CubeDirs &cube, const QString 
     auto &res = c.res;
     const Domain::DeviceDescriptor *dev = c.dev;
     const FamilyTraits &family = c.family;
-    QStringList &extraIncludeDirs = c.extraIncludeDirs;
+    QStringList &vendorIncludeDirs = c.vendorIncludeDirs;
     QVector<Infra::TextFile> &vendorFiles = c.vendorFiles;
     // 驱动 Inc 全部头 → include/vendor/（头之间互相 include，不猜依赖）；
     // Inc/Legacy/（stm32_hal_legacy.h 等）保留子目录结构，hal_def.h 按相对路径引它
@@ -157,7 +157,10 @@ bool collectCubeIncludeAssets(RenderCtx &c, const CubeDirs &cube, const QString 
         }
         vendorFiles.append({QStringLiteral("include/vendor/") + h, Domain::decodeVendorText(in.readAll())});
     }
-    extraIncludeDirs << QStringLiteral("include/vendor");
+    // M51（v2.165）：include/vendor 进 vendorIncludeDirs（渲染层 SYSTEM PRIVATE 块），
+    // 不再混进用户目录的 PRIVATE 块
+    if (!vendorIncludeDirs.contains(QStringLiteral("include/vendor")))
+        vendorIncludeDirs << QStringLiteral("include/vendor");
     return true;
 }
 

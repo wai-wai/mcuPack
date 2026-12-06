@@ -98,6 +98,8 @@ private slots:
     // L4 回归（stm321038888）：调整新增参数区必须补运行期表实现件 + CMakeLists 引用
     void adjustPartitionsAddsRtSourcesWhenParamAdded();
     void adjustPartitionsDeletesPartitionsAndCleansUp();
+    // M51（v2.165）：旧生成物 PRIVATE 块里的 include/vendor 迁进 SYSTEM 块
+    void adjustPartitionsMigratesVendorIncludeToSystemBlock();
     // M8 诊断包
     void diagnosticBundleZipsFilesWithManifest();
     void diagnosticBundleRejectsUnsafePaths();
@@ -773,6 +775,96 @@ void TestUseCases::adjustPartitionsReadsFactsAndComputesFiles()
     written.close();   // Windows 下开着不关，第二次 apply 备份会报占用
     QVERIFY(h.contains(QStringLiteral("MCUPACK_REGION_BOOT_SIZE 0x00008000")));
 
+}
+
+// M51（v2.165）：旧生成物（无 SYSTEM 块）的 include/vendor 混在 PRIVATE 块里，
+// 分区调整重渲染时按固定名迁进 SYSTEM 分类；用户目录不陪跑。
+// CMakeLists 只在 target 集变化时重写，所以走 adjustPartitionsRewritesCMakeWhenTargetsChange
+// 同款「先落真实形状多 target CMakeLists → 新布局加 BOOT2」的路径。
+void TestUseCases::adjustPartitionsMigratesVendorIncludeToSystemBlock()
+{
+    QTemporaryDir root;
+    QVERIFY(root.isValid());
+    const QString dir = root.path();
+    QVector<App::OtaPartition> parts;
+    makeProjectTree(dir, true, &parts);
+
+    // 先落一份「旧版生成物形状」的多 target CMakeLists：include/vendor 与
+    // 用户目录同在 PRIVATE 块（v2.164 及更早的渲染器行为）
+    Domain::PartitionLayout base;
+    base.activeImage = QStringLiteral("OTA_A");
+    for (const auto &p : parts) {
+        Domain::MemoryPartition mp;
+        mp.name = p.name;
+        mp.kind = p.kind == App::OtaPartitionKindBoot
+                      ? Domain::PartitionKind::Boot
+                      : p.kind == App::OtaPartitionKindParam ? Domain::PartitionKind::Param
+                                                             : Domain::PartitionKind::App;
+        mp.start = p.start;
+        mp.size = p.size;
+        base.partitions << mp;
+    }
+    const QVector<App::ProjectRenderer::MultiTargetSpec> baseSpecs =
+        App::ProjectRenderer::multiTargetSpecs(base);
+    const QString cmakeLists = App::ProjectRenderer::cmakeListsMultiTargetSource(
+        QStringLiteral("adjtest"), QStringList{QStringLiteral("MCU_DEF=1")},
+        QStringList{QStringLiteral("src"), QStringLiteral("include/vendor")},
+        QStringList{QStringLiteral("src/partitions.c"), QStringLiteral("src/partition_store.c"),
+                    QStringLiteral("src/partition_flash_f1.c")},
+        QStringList{QStringLiteral("src/vendor.c")}, baseSpecs, false, QString());
+    QVERIFY(!cmakeLists.isEmpty());
+    {
+        QFile f(dir + QStringLiteral("/CMakeLists.txt"));
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+        f.write(cmakeLists.toUtf8());
+    }
+
+    // 新布局：OTA_B 缩 16K 让位，新增 BOOT2（boot）→ target 集变化 → 重渲染
+    QVector<App::OtaPartition> next = parts;
+    next[2].size = 0x38000u;
+    next.append({QStringLiteral("BOOT2"), App::OtaPartitionKindBoot,
+                 0x08078000u, 0x4000u});
+
+    const App::DeviceIndexOutcome dev = App::loadDeviceIndex(miniPack());
+    const Domain::DeviceDescriptor *device = dev.index.find(QStringLiteral("STM32F103ZE"));
+    QVERIFY(device != nullptr);
+    QString error;
+    const auto plan = App::computeAdjustPartitionsFiles(dir,
+        App::readAdjustPartitionsFacts(dir), *device, next, &error);
+    QVERIFY2(plan.has_value(), qPrintable(error));
+
+    QString cmake;
+    for (const auto &file : plan->files) {
+        if (file.relativePath == QLatin1String("CMakeLists.txt"))
+            cmake = file.text;
+    }
+    QVERIFY2(!cmake.isEmpty(), "target 集变化必须重渲染 CMakeLists.txt");
+
+    // 块内断言：SYSTEM 块含 include/vendor，PRIVATE 块不含；用户目录不陪跑
+    // 块闭合行允许缩进（多 target 模板是 `    )`），按「trim 后 == ")"」找
+    const auto blockText = [&cmake](const QString &head) {
+        const int at = cmake.indexOf(head);
+        if (at < 0)
+            return QString();
+        const QStringList lines = cmake.mid(at).split(QLatin1Char('\n'));
+        QString block;
+        for (int i = 1; i < lines.size(); ++i) {
+            if (lines.at(i).trimmed() == QLatin1String(")"))
+                break;
+            block += lines.at(i) + QLatin1Char('\n');
+        }
+        return block;
+    };
+    const QString vendorDir = QStringLiteral("${CMAKE_CURRENT_SOURCE_DIR}/include/vendor");
+    const QString systemBlock = blockText(
+        QStringLiteral("target_include_directories(${t} SYSTEM PRIVATE"));
+    QVERIFY(!systemBlock.isEmpty());
+    QVERIFY(systemBlock.contains(vendorDir));
+    const QString plainBlock = blockText(
+        QStringLiteral("target_include_directories(${t} PRIVATE"));
+    QVERIFY(!plainBlock.isEmpty());
+    QVERIFY(!plainBlock.contains(QStringLiteral("include/vendor")));
+    QVERIFY(plainBlock.contains(QStringLiteral("${CMAKE_CURRENT_SOURCE_DIR}/src")));
 }
 
 void TestUseCases::adjustPartitionsSyncsLayoutWhenOnlyGeometryChanges()
