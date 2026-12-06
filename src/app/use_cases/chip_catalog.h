@@ -24,6 +24,9 @@ struct ChipEntry
     QString packPath;
     QString packName;
     QString packVersion;
+    // v2.168（M39，§6.6.27）：同名器件跨 pack 去重时落败的备选来源，完整
+    // 保留描述——向导事实卡手选换来源时零重解析；单来源器件为空。
+    QVector<ChipEntry> alternatives;
 };
 
 struct ChipSeries
@@ -45,5 +48,9 @@ struct ChipCatalog
 
 // 输入：{pack 绝对路径, 已解析的器件索引}（来自 loadDeviceIndex / PackParseTask）
 ChipCatalog buildChipCatalog(const QVector<QPair<QString, Domain::DeviceIndex>> &parsed);
+
+// v2.168（M39，§6.6.27）：器件的全部来源标签（胜者在前 + alternatives 依序），
+// 「packName 版本」格式。向导事实卡来源下拉与列表 tooltip 共用，防两处漂移。
+QStringList chipSourceLabels(const ChipEntry &entry);
 
 } // namespace McuPack::App

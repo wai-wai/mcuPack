@@ -443,6 +443,29 @@ void TestUseCases::chipCatalogGroupsFiltersAndDedupes()
     QCOMPARE(f1.at(1).packVersion, QStringLiteral("2.4.0"));
     QCOMPARE(f1.at(1).packPath, QStringLiteral("f1v24.pack"));
 
+    // v2.168（M39，§6.6.27）：落败来源完整保留进 alternatives——依遍历序
+    // （先 2.3.0 被 2.4.0 顶掉降级，后 2.5.0 无头落败追加），描述不丢
+    const App::ChipEntry &ze = f1.at(1);
+    QCOMPARE(ze.alternatives.size(), 2);
+    QCOMPARE(ze.alternatives.at(0).packVersion, QStringLiteral("2.3.0"));
+    QCOMPARE(ze.alternatives.at(0).packPath, QStringLiteral("f1v23.pack"));
+    QVERIFY(ze.alternatives.at(0).device.compileHeader.isEmpty());
+    QCOMPARE(ze.alternatives.at(1).packVersion, QStringLiteral("2.5.0"));
+    QCOMPARE(ze.alternatives.at(1).packPath, QStringLiteral("f1v25.pack"));
+    QVERIFY(ze.alternatives.at(1).device.compileHeader.isEmpty());
+    // 备选来源不再嵌套备选（一层扁平）
+    QVERIFY(ze.alternatives.at(0).alternatives.isEmpty());
+
+    // 单来源器件（STM32F101RG）无备选
+    QVERIFY(f1.at(0).alternatives.isEmpty());
+
+    // 来源标签纯函数：胜者在前 + alternatives 依序（向导事实卡下拉同源）
+    const QStringList labels = App::chipSourceLabels(ze);
+    QCOMPARE(labels.size(), 3);
+    QCOMPARE(labels.at(0), QStringLiteral("Keil.STM32F1xx_DFP 2.4.0"));
+    QCOMPARE(labels.at(1), QStringLiteral("Keil.STM32F1xx_DFP 2.3.0"));
+    QCOMPARE(labels.at(2), QStringLiteral("Keil.STM32F1xx_DFP 2.5.0"));
+
     QCOMPARE(catalog.deviceCount(), 3);
 }
 

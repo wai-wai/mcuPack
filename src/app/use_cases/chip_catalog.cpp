@@ -99,7 +99,7 @@ ChipCatalog buildChipCatalog(const QVector<QPair<QString, Domain::DeviceIndex>> 
                 // 也没有设备头文件），按版本号硬选它，REG 模板会以
                 // "header 字段为空"拒绝生成。口径：优先留带设备头的描述；
                 // 双方都有头或都没头时才按版本号取高。
-                const ChipEntry &kept =
+                ChipEntry &kept =
                     catalog.series[existing.value().first].entries[existing.value().second];
                 const bool keptHasHeader = !kept.device.compileHeader.isEmpty();
                 const bool candidateHasHeader = !d->compileHeader.isEmpty();
@@ -108,13 +108,27 @@ ChipCatalog buildChipCatalog(const QVector<QPair<QString, Domain::DeviceIndex>> 
                     ? (!keptHasHeader || candidateNewer)
                     : (!keptHasHeader && candidateNewer);
                 if (replace) {
+                    // v2.168（M39，§6.6.27）：原胜者降级为备选来源完整保留
+                    // （含 DeviceDescriptor 与它此前积累的 alternatives，
+                    // 手选零重解析、保序不丢）
+                    ChipEntry demoted = kept;
                     version.insert(nameKey, v);
                     ChipEntry entry;
                     entry.device = *d;
                     entry.packPath = packPath;
                     entry.packName = index.packName;
                     entry.packVersion = index.packVersion;
-                    catalog.series[existing.value().first].entries[existing.value().second] = entry;
+                    entry.alternatives.append(demoted);
+                    kept = entry;
+                } else {
+                    // 落败者进胜者的备选来源（v2.53 起被静默丢弃——M39 口径：
+                    // 多来源的内存映射差异不能吞掉，用户要看得见、选得了）
+                    ChipEntry alt;
+                    alt.device = *d;
+                    alt.packPath = packPath;
+                    alt.packName = index.packName;
+                    alt.packVersion = index.packVersion;
+                    kept.alternatives.append(alt);
                 }
             }
         }
@@ -130,6 +144,16 @@ ChipCatalog buildChipCatalog(const QVector<QPair<QString, Domain::DeviceIndex>> 
     }
     catalog.filteredPacks.sort();
     return catalog;
+}
+
+QStringList chipSourceLabels(const ChipEntry &entry)
+{
+    QStringList out;
+    out.reserve(1 + entry.alternatives.size());
+    out << QStringLiteral("%1 %2").arg(entry.packName, entry.packVersion);
+    for (const ChipEntry &alt : entry.alternatives)
+        out << QStringLiteral("%1 %2").arg(alt.packName, alt.packVersion);
+    return out;
 }
 
 } // namespace McuPack::App

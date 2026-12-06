@@ -45,6 +45,11 @@ PackDevicePage::PackDevicePage(App::SettingsStore &settings, QWidget *parent)
     m_facts->setOpenExternalLinks(false);
     m_facts->setPlaceholderText(tr("选中器件后显示 Flash/RAM/算法/SVD 等事实"));
 
+    // v2.168（M39，§6.6.27）：多来源手选下拉——同名器件被多个 pack 描述时
+    // 显示全部来源（聚合默认在前），切换即换事实卡与后续生成用的 pack。
+    m_sourceCombo = new QComboBox(this);
+    m_sourceCombo->setVisible(false);
+
     QSplitter *split = new QSplitter(Qt::Horizontal, this);
     split->addWidget(m_devices);
     split->addWidget(m_facts);
@@ -61,15 +66,28 @@ PackDevicePage::PackDevicePage(App::SettingsStore &settings, QWidget *parent)
     m_storeBtn->setToolTip(tr("打开 Pack 商店：从 Keil 官方索引下载安装 pack，装完自动重扫"));
     seriesRow->addWidget(m_storeBtn);
 
+    QHBoxLayout *sourceRow = new QHBoxLayout;
+    sourceRow->addWidget(new QLabel(tr("来源："), this));
+    sourceRow->addWidget(m_sourceCombo, 1);
+
     QVBoxLayout *root = new QVBoxLayout(this);
     root->addLayout(seriesRow);
     root->addWidget(m_search);
     root->addWidget(split, 1);
+    root->addLayout(sourceRow);
     root->addWidget(m_status);
 
     connect(m_seriesCombo, &QComboBox::currentIndexChanged, this, [this] { fillDevices(); });
     connect(m_search, &QLineEdit::textChanged, this, [this] { fillDevices(); });
     connect(m_devices, &QListWidget::currentRowChanged, this, [this] { showFacts(); });
+    connect(m_sourceCombo, &QComboBox::currentIndexChanged, this, [this](int idx) {
+        if (!m_winner || idx < 0 || idx == m_sourceIdx)
+            return;
+        m_sourceIdx = idx;
+        m_entry = idx == 0 ? m_winner : &m_winner->alternatives[idx - 1];
+        m_device = &m_entry->device;
+        renderFacts();
+    });
     // v2.51 M69-①：商店装完 pack → 重扫本页（pack 根目录多了新版本目录）
     connect(m_storeBtn, &QPushButton::clicked, this, [this] {
         PackStoreDialog dialog(m_settings, this);
@@ -214,10 +232,19 @@ void PackDevicePage::fillDevices()
     }
 
     auto addDevice = [this](int si, int ei, const Domain::DeviceDescriptor &d) {
-        QListWidgetItem *item = new QListWidgetItem(d.name, m_devices);
-        item->setToolTip(d.variants.isEmpty()
-                             ? d.name
-                             : tr("订购型号：%1").arg(d.variants.join(QStringLiteral(", "))));
+        // v2.168（M39）：同名器件被多个 pack 描述时列表可见——名字加来源数
+        // 后缀，tooltip 列出全部来源；单来源器件显示逐字节不变。
+        const App::ChipEntry &entry = m_catalog.series.at(si).entries.at(ei);
+        const int sources = 1 + entry.alternatives.size();
+        QListWidgetItem *item = new QListWidgetItem(
+            sources > 1 ? tr("%1（%2 来源）").arg(d.name).arg(sources) : d.name, m_devices);
+        QString tip = d.variants.isEmpty()
+                          ? d.name
+                          : tr("订购型号：%1").arg(d.variants.join(QStringLiteral(", ")));
+        if (sources > 1)
+            tip += QLatin1Char('\n') + tr("多来源（事实卡可手选）：%1")
+                       .arg(App::chipSourceLabels(entry).join(tr("；")));
+        item->setToolTip(tip);
         item->setData(Qt::UserRole, si);
         item->setData(Qt::UserRole + 1, ei);
     };
@@ -267,23 +294,41 @@ void PackDevicePage::showFacts()
     QListWidgetItem *item = m_devices->currentItem();
     m_device = nullptr;
     m_entry = nullptr;
+    m_winner = nullptr;
+    m_sourceIdx = 0;
 
     if (item) {
         const int si = item->data(Qt::UserRole).toInt();
         const int ei = item->data(Qt::UserRole + 1).toInt();
         if (si >= 0 && si < m_catalog.series.size()
             && ei >= 0 && ei < m_catalog.series.at(si).entries.size()) {
-            m_entry = &m_catalog.series[si].entries[ei];
-            m_device = &m_entry->device;
+            m_winner = &m_catalog.series[si].entries[ei];
+            m_entry = m_winner;
+            m_device = &m_winner->device;
         }
     }
+    renderFacts();
+}
 
-    if (!m_device) {
+// v2.168（M39，§6.6.27）：事实卡渲染。多来源时来源下拉可见（聚合默认在前），
+// 手选切换后 m_entry 指向 alternatives 中的完整条目，全字段与 packPath() 跟随。
+void PackDevicePage::renderFacts()
+{
+    if (!m_device || !m_entry || !m_winner) {
         m_facts->clear();
+        m_sourceCombo->setVisible(false);
         emit deviceChanged(nullptr);
         refreshState();
         return;
     }
+
+    const QStringList sources = App::chipSourceLabels(*m_winner);
+    m_sourceCombo->blockSignals(true);
+    m_sourceCombo->clear();
+    m_sourceCombo->addItems(sources);
+    m_sourceCombo->setCurrentIndex(m_sourceIdx);
+    m_sourceCombo->blockSignals(false);
+    m_sourceCombo->setVisible(sources.size() > 1);
 
     QStringList lines;
     lines << QStringLiteral("<b>%1</b>").arg(m_device->name.toHtmlEscaped());

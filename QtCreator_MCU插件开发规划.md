@@ -1401,6 +1401,23 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 
 **真机结论**（2026-12-06 实测，全链 PASS）：装 DLL（kill QtC 14020 前身 + 重装 6 055 936 B）→ WMI 重启 QtC 20.0.2 → ①插件加载正常：工具(T)→MCU Pack 子菜单 12 项全量在位且全 enabled（新建工程…/环境诊断/设置…/调试器设置…/解析 Pack/工具链下载中心/检查 Pack 更新/OTA 备用槽/调整分区/升级 Boot+双 App/再生成工程/导出诊断包）；②环境诊断真跑：12 项检查 **0 错误 2 警告**（CMake 不在 PATH、aria2 未找到，均为本机已知状态非回归），结论「可以生成工程」，对话框截图渲染无错乱，UIA 读全文逐字核对通过（v2.166 语义色无回归迹象）；③`-Package` 产物核对：`dist/McuPack-2.167.0.zip`（1 680 317 B）四件齐全——McuPack.dll 6 055 936 B（与装机 dll 字节数一致）+ mcupack-setup.ps1 23 280 B + mcupack-setup.cmd 202 B + LICENSE 35 147 B，ZipFile 自校验通过。M7-② 无 UI 面，由 test_project_layout_record 10 slot 离线覆盖（9f001af 门禁 exit 0）。工程化经验：本机命令宿主退出会连带终止其 Start-Process 启动的子进程（沙箱/非沙箱皆然），QtC 常驻必须走 `Invoke-CimMethod Win32_Process Create` 脱离 job；UIA 树中 QtC 顶层菜单不在主窗口 Children 而在 Descendants 深层。
 
+#### 6.6.27 v2.168 单项：M39 器件级多来源冲突——可见性 + 手选（定盘，2026-12-06）
+
+**问题**：M39 台账判「两个 pack 都含 `STM32F103ZE` 时静默取后者，内存映射可能悄悄变」。勘察修正：**生成链不成立**——`project_generator` 是单 pack 选定路径（向导选定 packPath → 只在该 pack 索引里 resolve），不存在跨 pack 静默覆盖；真正的缺口在**向导聚合层**：`buildChipCatalog`（v2.53）对同名器件跨 pack 静默去重，口径是「compileHeader 优先 → 版本号取高」（防纯 Flash 算法包顶掉带头文件的描述），但用户**看不到**备选来源的存在、更无法手选——多来源的内存映射差异（两个 pack 对同 die 的 Flash/RAM/算法描述可能不同）被静默吞掉。
+
+**定盘（五条）**：
+1. **备选来源完整保留**：`ChipEntry` 加 `QVector<ChipEntry> alternatives`——去重落败者不丢 `DeviceDescriptor`，手选零重解析（不引异步任务）。去重口径**保持 v2.53 不变**（header 优先+版本号已验证；M39 原设「厂商官方包>Keil 包>手工」三级优先**不可靠落地**——「厂商官方」无法从 pack 数据可靠判定，如实留项不硬编）。
+2. **来源标签纯函数**：`chipSourceLabels(const ChipEntry &)`（chip_catalog.{h,cpp}，app 层可测）——胜者在前 + alternatives 依序，拼「packName 版本」显示串。
+3. **向导页可见性**（pack_device_page）：器件列表项名后缀「（N 来源）」+ tooltip 列全部来源；事实卡「来源」行从单行文本改为 `QComboBox` 手选（单来源时维持普通文本，零 UI 回归），切换 = m_entry 指向 alternatives 中的完整条目 → 事实卡全字段与 `packPath()` 跟随刷新（生成链自然用上手选 pack）。
+4. **测试**：test_usecases 扩展 `chipCatalogGroupsFiltersAndDedupes`——2.3.0 落败记录进 2.4.0 胜者 alternatives（2.5.0 无头落败也记录），alternatives 条目的 packVersion/packPath/device 描述逐项断言；chipSourceLabels 单来源/多来源两态。
+5. **向导之谜留项线索兑现**：真机验收 M39 在向导 P2 页操作时，用 v2.167 打通的 WMI 常驻 + UIA Descendants 遍历，对「新建项目」对话框树定性（分类树是否真无「项目」根——上版确认为探针不可靠而非功能缺失）。
+
+**可离线断言**：test_usecases 扩展断言；layering 源码守卫照跑；pack_device_page 无离线 UI 测试（QWizardPage 依赖扫描任务链，与 v2.39 以来口径一致），UI 侧靠真机验收 + layering 守卫兜底。
+
+**验收**：真机 = 向导 P2 页对多来源器件看到「（N 来源）」标记 + 事实卡来源下拉可切（切换后事实卡字段与后续生成用上手选 pack）+ UIA 遍历「新建项目」对话框树定性向导之谜。
+
+**真机结论**（待验收后回填）。
+
 ### 6.7 IDE 集成点清单（20.0.2 版）
 
 | 能力 | 接入点 | 备注 |
@@ -3330,7 +3347,7 @@ E:\work\mcuPlugin\
 | M36 | **基础运行资产来源**（GCC startup `.s`、`system_stm32f10x.c`、CMSIS core 头 `core_cm3.h`） | **实测**：F1 pack 里 `core_cm3.h` **0 个**、`gcc` 条目 **0 个**、42 个 startup 全是 Keil ARM 语法，`system_stm32f10x.c` 只在 Keil 板级例程目录里 —— 即"只吃 pack"生成不出 GCC 工程 | 从 STM32CubeF1 的 `Drivers/CMSIS/Device/ST/STM32F1xx/Source/Templates/{gcc,system_stm32f10x.c}` + `Drivers/CMSIS/Include` 取，pack 只供 `stm32f10x.h`；**首次取回后缓存到 `tools\sdk\cmsis\`，之后离线可用**。**2026-11-09 再实测**：`ARM.CMSIS.5.9.0` 提供 30 个 core 头（含 `core_cm3/4.h`）与 ARMCM3/4 的 GCC startup+`.ld`，已落 `tools\sdk\cmsis`；`Keil.STM32F4xx_DFP.2.13/2.17` 自带 23 个 GCC startup（F1 仍是 0）| 🔴 必须（P1 立刻撞） |
 | M37 | **板级参数**（HSE 晶振频率、PLL 目标、Flash latency、向量表偏移、上电延时） | "一键"必须有个"默认板"的假设；用户板是 12 MHz 晶振时，按 8 MHz 推导会**跑飞且现象诡异**（串口波特率全错） | 默认 HSE=8 MHz、目标=器件 `Dclock`、VTOR=0x08000000；向导加一页"板级参数"（默认折叠，展开可改）；落到 `SystemInit` 里 | 🔴 必须 |
 | M38 | **订购型号 ↔ 器件名 别名规则**（`STM32F103ZET6` → `STM32F103ZE`） | P0-2 向导立刻要用；F1 在 pdsc 里**没有 `<variant>`**，别名只能靠规则推导 | 规则已实现：器件名全等 → `variant` 全等 → 最长器件名前缀（残差 ≤4 字符）；命中前缀时生成结果带"按前缀匹配"告警让用户确认。实测 `STM32F103VCT6→STM32F103VC`、`ZET6→ZE` 均命中 | 🔴 必须（✅ 已实现） |
-| M39 | **同一器件多来源冲突**（Keil pack / 厂商 pack / 手工导入） | 装两个 pack 后同一 `STM32F103ZE` 出现两份，静默取后者 = 内存映射可能错 | 优先级：厂商官方包 > Keil 包 > 手工；UI 标"多来源"并允许手选；**不静默覆盖** | 🟡 建议 |
+| M39 | **同一器件多来源冲突**（Keil pack / 厂商 pack / 手工导入） | 装两个 pack 后同一 `STM32F103ZE` 出现两份，静默取后者 = 内存映射可能错。**勘察修正（v2.168，§6.6.27）**：生成链是单 pack 选定不成立；真缺口 = `buildChipCatalog` 聚合层对同名器件静默去重（v2.53 口径 header 优先+版本号） | **✅ v2.168 落地**：去重口径不变，落败来源完整保留进 `ChipEntry.alternatives`；向导列表「（N 来源）」标记 + 事实卡来源下拉手选；「厂商官方包>Keil 包>手工」三级优先不可靠落地（留项不硬编） | 🟡 建议（✅ 已实现） |
 | M40a | **解析上限**（畸形 pdsc 不崩 IDE、zip bomb、XML 实体炸弹） | M5 只写了 zip-slip；解析炸在 IDE 主线程里就是"整个 IDE 崩了" | 三道上限已落（2026-11-09）：`PackArchive::Limits{maxEntries=20000, maxEntryBytes=512 MB, maxTotalBytes=4 GB}` —— 打开时判条目数与中央目录声明的解压总量，`read()` 读前按声明 size 预检、读后按实际长度复核并累计；`PdscReader::Limits{maxBytes=64 MB, maxDepth=32, maxElements=5 000 000}` —— 超限立即中止并报行号。已知局限：`QZipReader` 只能整条解压，单条上限是"预检 + 读后拒绝"，挡不住中央目录声明造假的单次内存峰值（已在代码注释与本节写明）。单测：条目数/单条/总量 + 深嵌套/元素数/体积共 6 例 | ✅ 已实现 |
 | M40b | **残留进程与临时文件回收**（debug server 会话结束必须退、临时目录不残留） | 失败会话留下 GDB server 会占端口，下次"连不上"被当成插件坏了 | **进程回收已落地（v2.25）**：`DebugServerSupervisor::stop()` 在 Windows 用 `taskkill /F /T` 杀进程树 + `terminate/kill` 兜底，析构也走 `stop()`；测试真起 `cmd /c ping` 假 server 验"停完 pid 不存在"、以及超时失败路径同样收干净。临时文件回收仍归 P0-3 后续（`QTemporaryDir` 未接） | 🟡 部分（进程✅ / 临时文件待） |
 | M63 | **生成器产出的工程必须能真编译**（不是「生成成功」就算完） | ctest 全是生成文本断言；夹具缺一张 `system_stm32f10x.h` 就能让「可编译」这个卖点在别人机器上是假的，而本机因为真 pack 里有这张头照不出来 | v2.27 落：生成器缺 `system_stm32f10x.h` 时按 `src/system_clock.c` 合成声明头 + warning；`build.ps1 -Test` 增真交叉编译段（夹具→cmake→gcc→必须有 elf，实测 35.9 KB），`-NoCompile` 可跳 | ✅ 已实现 |

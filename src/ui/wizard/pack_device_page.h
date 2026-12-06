@@ -53,6 +53,7 @@ private:
     void fillSeries();
     void fillDevices();
     void showFacts();
+    void renderFacts();   // v2.168（M39）：事实卡渲染（含多来源下拉），showFacts 收护栏
     void refreshState();
 
     QStringList m_roots;
@@ -66,10 +67,13 @@ private:
     QTextBrowser *m_facts = nullptr;
     QLabel *m_status = nullptr;
     QPushButton *m_storeBtn = nullptr;   // v2.51 M69-①：在线下载（Pack 商店）入口
+    QComboBox *m_sourceCombo = nullptr;  // v2.168 M39：多来源手选（单来源隐藏）
     App::PackScanTask *m_task = nullptr;
     App::ChipCatalogTask *m_catalogTask = nullptr;
     // 指向 m_catalog 内的条目：m_catalog 在 fillSeries 后不再变，指针稳定
-    const App::ChipEntry *m_entry = nullptr;
+    const App::ChipEntry *m_entry = nullptr;      // 当前生效来源（胜者或其备选）
+    const App::ChipEntry *m_winner = nullptr;     // v2.168 M39：列表条目锚，来源切换的参照
+    int m_sourceIdx = 0;                          // 0=聚合默认，>0 = winner->alternatives[i-1]
     const Domain::DeviceDescriptor *m_device = nullptr;
 };
 
