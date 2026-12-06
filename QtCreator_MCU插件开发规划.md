@@ -1366,7 +1366,7 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 
 **验收**：门禁全绿（ctest + 真编译全组 + host_sim——真编译门天然验证 SYSTEM 语义不破坏编译）；真机 = LL 或 HAL 模板工程 F5/编译，确认编译输出中厂商头警告被静音、用户代码警告仍可见（有警告样本时对比），无警告则仅验收编译链不回归。
 
-**真机结论**（待验收后回填）。
+**2026-12-06 真机验收结论（v2.165 收官，M3S 板 + Air32 CMSIS-DAP + OpenOCD，QtC 20.0.2 + 本版 DLL 2.165.0）**：①**HAL 警告样本工程**（CLI 生成 + 人为植入用户侧未用变量）编译：生成物 CMakeLists 确认 `target_include_directories(${PROJECT_NAME} SYSTEM PRIVATE` 块落位且唯一承接 `include/vendor`；`cmake --build` 全程编译输出**仅一条用户警告**（`src/user/main.c:80:9: warning: unused variable 'unused_demo_warning' [-Wunused-variable]`）、**厂商头零警告**，elf 98 544 B 正常产出——SYSTEM 语义生效且编译链无回归；②**QtC 在环回归**：新 DLL 装载后 QtC 正常启动、OTA 工程加载无异常；F5 全链（OpenOCD）会话建立 → COM8 全速 tick（8 秒 25 行）→ 停止调试 → COM8 8 秒 26 行 tick 连续——v2.164 的 gdb-detach 恢复钩子不回退，调试链完好。门禁 exit 0（ctest 27/27 + 冒烟 + 真编译全组 + host_sim 全绿）。
 
 ### 6.7 IDE 集成点清单（20.0.2 版）
 
