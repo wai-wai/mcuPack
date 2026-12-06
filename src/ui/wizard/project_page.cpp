@@ -1,7 +1,8 @@
-// Copyright (C) 2026 mcuPlugin project
+﻿// Copyright (C) 2026 mcuPlugin project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "mcupacktr.h"
+#include "theme_palette.h"
 #include "wizard/project_page.h"
 
 #include "settings_store.h"
@@ -252,8 +253,8 @@ void ProjectPage::refreshState()
 
     m_state->setText(text);
     m_state->setStyleSheet(ok ? (warning.isEmpty() ? QString()
-                                                   : QStringLiteral("color:#b8860b;"))
-                              : QStringLiteral("color:#c0392b;"));
+                                                   : statusStyle(statusWarning()))
+                              : statusStyle(statusError()));
     emit completeChanged();
 }
 

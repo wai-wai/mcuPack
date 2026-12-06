@@ -1,7 +1,8 @@
-// Copyright (C) 2026 mcuPlugin project
+﻿// Copyright (C) 2026 mcuPlugin project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "mcupacktr.h"
+#include "theme_palette.h"
 #include "wizard/partition_bar.h"
 #include "wizard/partition_page.h"
 
@@ -30,6 +31,8 @@ QString hexAddr(quint32 v)
 {
     return QStringLiteral("0x%1").arg(v, 8, 16, QLatin1Char('0')).toUpper();
 }
+
+// v2.166（M41-①）：状态行颜色走 theme_palette（亮/暗主题自适应），不再硬编码 hex
 
 } // namespace
 
@@ -177,7 +180,7 @@ PartitionPage::PartitionPage(QWidget *parent)
             // 映射成选中行；走到这里说明真没有选中，给提示不再静默（L4 实测
             // 「上下移动没反应」= 无选中行静默 return）
             m_state->setText(tr("🟡 先点选要移动的分区（点该行的容量框即可选中），再上移。"));
-            m_state->setStyleSheet(QStringLiteral("color:#b8860b;"));
+            m_state->setStyleSheet(statusStyle(statusWarning()));
             return;
         }
         if (r > 0) {
@@ -185,14 +188,14 @@ PartitionPage::PartitionPage(QWidget *parent)
         } else {
             // D62：已在首行，上移无效果——给提示，避免与「无选中」同样静默
             m_state->setText(tr("🟡 已是第一个分区，无法再上移。"));
-            m_state->setStyleSheet(QStringLiteral("color:#b8860b;"));
+            m_state->setStyleSheet(statusStyle(statusWarning()));
         }
     });
     connect(m_moveDown, &QPushButton::clicked, this, [this] {
         const int r = m_table->currentRow();
         if (r < 0) {
             m_state->setText(tr("🟡 先点选要移动的分区（点该行的容量框即可选中），再下移。"));
-            m_state->setStyleSheet(QStringLiteral("color:#b8860b;"));
+            m_state->setStyleSheet(statusStyle(statusWarning()));
             return;
         }
         if (r < m_table->rowCount() - 1) {
@@ -200,7 +203,7 @@ PartitionPage::PartitionPage(QWidget *parent)
         } else {
             // D62：已在末行，下移无效果——给提示
             m_state->setText(tr("🟡 已是最后一个分区，无法再下移。"));
-            m_state->setStyleSheet(QStringLiteral("color:#b8860b;"));
+            m_state->setStyleSheet(statusStyle(statusWarning()));
         }
     });
 
@@ -362,7 +365,7 @@ bool PartitionPage::addPartition(Domain::PartitionKind kind)
                                     .arg(base)
                                     .arg(limit);
             m_state->setText(tr("🟡 %1").arg(msg));
-            m_state->setStyleSheet(QStringLiteral("color:#b8860b;"));
+            m_state->setStyleSheet(statusStyle(statusWarning()));
             if (m_addRejectPopup)
                 QMessageBox::information(this, tr("无法添加分区"), msg);
             return false;
@@ -415,7 +418,7 @@ bool PartitionPage::addPartition(Domain::PartitionKind kind)
         m_state->setText(tr("🟡 剩余空间不足 1 KB，无法新增分区（已用到 %1，"
                             "代码区上限 %2）——请先缩小某个分区。")
                              .arg(hexAddr(cursor), hexAddr(codeEnd)));
-        m_state->setStyleSheet(QStringLiteral("color:#b8860b;"));
+        m_state->setStyleSheet(statusStyle(statusWarning()));
         if (m_addRejectPopup)
             QMessageBox::information(this, tr("代码区已满，无法添加分区"), msg);
         return false;
@@ -567,7 +570,7 @@ void PartitionPage::removeSelectedRows()
         rowIdx << m_table->currentRow();
     if (rowIdx.isEmpty()) {
         m_state->setText(tr("🟡 先选中要删除的分区行（或点进某一行），再点「删除选中行」。"));
-        m_state->setStyleSheet(QStringLiteral("color:#b8860b;"));
+        m_state->setStyleSheet(statusStyle(statusWarning()));
         return;
     }
 
@@ -591,7 +594,7 @@ void PartitionPage::removeSelectedRows()
         const QString msg = tr("至少要保留 1 个 BOOT 分区与 1 个 App 分区"
                                "（多 target 工程的最小形态）——当前选择会删空其中一类。");
         m_state->setText(tr("🟡 %1").arg(msg));
-        m_state->setStyleSheet(QStringLiteral("color:#b8860b;"));
+        m_state->setStyleSheet(statusStyle(statusWarning()));
         if (m_addRejectPopup)
             QMessageBox::information(this, tr("无法删除分区"), msg);
         return;
@@ -1023,7 +1026,7 @@ void PartitionPage::relayoutFrom(int changedRow)
                                  .arg(tailName.isEmpty() ? Tr::tr("尾部分区") : tailName)
                                  .arg(tailSizeKb - overflowKb)
                                  .arg(code->size / 1024u));
-            m_state->setStyleSheet(QStringLiteral("color:#b8860b;"));
+            m_state->setStyleSheet(statusStyle(statusWarning()));
             return;
         }
 
@@ -1060,7 +1063,7 @@ void PartitionPage::relayoutFrom(int changedRow)
                              .arg(allowedKb)
                              .arg(otherBytes / 1024u)
                              .arg(code->size / 1024u));
-        m_state->setStyleSheet(QStringLiteral("color:#b8860b;"));
+        m_state->setStyleSheet(statusStyle(statusWarning()));
         return;
     }
 
@@ -1101,7 +1104,7 @@ void PartitionPage::refreshState()
     if (!ramValid()) {
         m_layoutOk = false;
         m_state->setText(tr("🔴 RAM 覆写不是合法的 KB 数字（留空 = 默认取 pack）。"));
-        m_state->setStyleSheet(QStringLiteral("color:#c0392b;"));
+        m_state->setStyleSheet(statusStyle(statusError()));
         emit completeChanged();
         return;
     }
@@ -1111,7 +1114,7 @@ void PartitionPage::refreshState()
     if (!collectLayout(&layout, &err)) {
         m_layoutOk = false;
         m_state->setText(tr("🔴 %1").arg(err));
-        m_state->setStyleSheet(QStringLiteral("color:#c0392b;"));
+        m_state->setStyleSheet(statusStyle(statusError()));
         emit completeChanged();
         return;
     }
@@ -1119,7 +1122,7 @@ void PartitionPage::refreshState()
     if (layout.isEmpty()) {
         m_layoutOk = true;
         m_state->setText(tr("🟢 单镜像（不分区）：与既有行为一致"));
-        m_state->setStyleSheet(QStringLiteral("color:#1e8449;"));
+        m_state->setStyleSheet(statusStyle(statusSuccess()));
         emit completeChanged();
         return;
     }
@@ -1127,7 +1130,7 @@ void PartitionPage::refreshState()
     if (!m_hasDevice) {
         m_layoutOk = false;
         m_state->setText(tr("🟡 已填分区但还没选器件：回上一页选 pack / 器件后才能按代码区校验。"));
-        m_state->setStyleSheet(QStringLiteral("color:#b8860b;"));
+        m_state->setStyleSheet(statusStyle(statusWarning()));
         emit completeChanged();
         return;
     }
@@ -1136,7 +1139,7 @@ void PartitionPage::refreshState()
     if (!Domain::PartitionLayoutValidator::validate(layout, m_device, &vErr)) {
         m_layoutOk = false;
         m_state->setText(tr("🔴 %1").arg(vErr));
-        m_state->setStyleSheet(QStringLiteral("color:#c0392b;"));
+        m_state->setStyleSheet(statusStyle(statusError()));
         emit completeChanged();
         return;
     }
@@ -1193,11 +1196,11 @@ void PartitionPage::refreshState()
         m_state->setText(m_state->text() + tr("\n⚠ 分区 %1 载入时大小不足整 KB，"
                                               "已按 KB 取整显示——保存将缩界。")
                              .arg(m_nonKbPartitions.join(QStringLiteral("、"))));
-        m_state->setStyleSheet(QStringLiteral("color:#b8860b;"));
+        m_state->setStyleSheet(statusStyle(statusWarning()));
         emit completeChanged();
         return;
     }
-    m_state->setStyleSheet(QStringLiteral("color:#1e8449;"));
+    m_state->setStyleSheet(statusStyle(statusSuccess()));
     emit completeChanged();
 }
 

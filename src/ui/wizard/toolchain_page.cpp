@@ -1,6 +1,7 @@
-// Copyright (C) 2026 mcuPlugin project
+﻿// Copyright (C) 2026 mcuPlugin project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "theme_palette.h"
 #include "wizard/toolchain_page.h"
 
 #include "project_renderer.h"
@@ -111,7 +112,7 @@ ToolchainPage::ToolchainPage(App::SettingsStore &settings, QWidget *parent)
         tr("生成后由 IDE 打开 CMakeLists.txt；「生成后立即构建」尚未接线（P0-3 与调试/构建一起做）。"),
         this);
     note->setWordWrap(true);
-    note->setStyleSheet(QStringLiteral("color:#7f8c8d;"));
+    note->setStyleSheet(statusStyle(statusNote()));
     root->addWidget(note);
 
     connect(browse, &QPushButton::clicked, this, &ToolchainPage::browse);
@@ -250,8 +251,8 @@ void ToolchainPage::showReport()
     const bool ok = m_probeOk;
     m_probeState->setText((ok ? tr("🟢 可用：") : tr("🔴 不可用：")) + QStringLiteral("\n")
                           + m_probeSummary);
-    m_probeState->setStyleSheet(ok ? QStringLiteral("color:#1e8449;")
-                                   : QStringLiteral("color:#c0392b;"));
+    m_probeState->setStyleSheet(ok ? statusStyle(statusSuccess())
+                                   : statusStyle(statusError()));
     refreshState();
 }
 

@@ -1368,6 +1368,22 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 
 **2026-12-06 真机验收结论（v2.165 收官，M3S 板 + Air32 CMSIS-DAP + OpenOCD，QtC 20.0.2 + 本版 DLL 2.165.0）**：①**HAL 警告样本工程**（CLI 生成 + 人为植入用户侧未用变量）编译：生成物 CMakeLists 确认 `target_include_directories(${PROJECT_NAME} SYSTEM PRIVATE` 块落位且唯一承接 `include/vendor`；`cmake --build` 全程编译输出**仅一条用户警告**（`src/user/main.c:80:9: warning: unused variable 'unused_demo_warning' [-Wunused-variable]`）、**厂商头零警告**，elf 98 544 B 正常产出——SYSTEM 语义生效且编译链无回归；②**QtC 在环回归**：新 DLL 装载后 QtC 正常启动、OTA 工程加载无异常；F5 全链（OpenOCD）会话建立 → COM8 全速 tick（8 秒 25 行）→ 停止调试 → COM8 8 秒 26 行 tick 连续——v2.164 的 gdb-detach 恢复钩子不回退，调试链完好。门禁 exit 0（ctest 27/27 + 冒烟 + 真编译全组 + host_sim 全绿）。
 
+#### 6.6.25 M41-① UI 状态色主题一致性：语义色按 IDE 亮/暗主题自适应（v2.166 定盘，2026-12-06）
+
+**问题**：M41（🟡 建议）实勘缺口——`src/ui` 8 个文件 ~30 处硬编码 hex 状态色（`#c0392b` 错误 / `#b8860b` 警告 / `#1e8449` 成功 / `#7f8c8d` 灰注 / 设置诊断的 GitHub 亮色三件 #1a7f37/#9a6700/#cf222e），全部按亮色背景调校；QtC 切暗色主题后这些深色文字压在深底上可读性差（`#b8860b` 深金对深灰底几乎糊掉）。UI 库（mcupack_ui）只链 Qt6::Widgets 不链 QtC，拿不到 `Utils::CreatorTheme`，历史上因此直接写死。
+
+**定盘（四条）**：
+1. **纯 Qt 语义色层**：`src/ui/theme_palette.{h,cpp}` 新增 `Ui::uiTheme()`（文件名不得带 `ui_` 前缀——AUTOUIC 把 `#include "ui_*.h"` 当生成文件找 `.ui`，定盘当天即撞）——以 `QApplication::palette()` 窗口色亮度判亮/暗主题（lightness < 128 判暗），返回 `{error, warning, success, note}` 四色：亮色主题 = 现色不变（回归零风险），暗色主题 = 亮变体（GitHub Dark 系：#ff7b72/#e3b341/#3fb950/#8b949e）。**零跨层改动**（ui 库内自洽，不引 QtC 头）；页面在每次 setStyleSheet 时取值，向导页随打开重建、设置页随刷新重渲染，无需主题切换监听。
+2. **替换面 = 全部语义状态色**：向导五页（debug/project/template/toolchain/partition）样式表、summary_page 红字 span、settings_tabs 工具根警告 span、mcupack_settings_widget 诊断报告 `levelColor`（亮色档从 GitHub 亮色三件统一到全插件同一语义色，轻微变化如实记录）。`settings_tabs` 的 `[警告]` span 从可翻译源串里拆出（翻译串只留纯文本，颜色由调用点包 span）——`mcupack_en.ts` 同步改两条。
+3. **partition_bar 如实留项**：分区条是自绘内容语义配色（BOOT 蓝/App 绿/Param 金 + 自带深色底牌），双主题下都可读，不属于「状态色淹没」问题，本版不动。
+4. **manifest bump**：feature 类 → 2.166.0。
+
+**可离线断言**：test_layering 新锚 `v2166UiThemeSemanticColors`——src/ui 禁 `color:#` hex 字面量（theme_palette.cpp 白名单）+ 八文件消费 `uiTheme()` 断言；settings_tabs 源串不含内嵌 span。test_settings_ui +`uiThemeAdaptsToPalette` 用例：亮/暗两套值齐全、亮色档与历史常量逐字节一致（防漂移基线）。
+
+**验收**：门禁全绿；真机 = QtC（用户当前主题）打开向导分区页/调试页，状态标签颜色渲染正常且与主题底色可读；暗色档行为由 offscreen 单测钉住（测试环境调暗 palette 断言取到暗色变体）。
+
+**真机结论**（待验收后回填）。
+
 ### 6.7 IDE 集成点清单（20.0.2 版）
 
 | 能力 | 接入点 | 备注 |

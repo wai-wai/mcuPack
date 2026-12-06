@@ -1,4 +1,4 @@
-// Copyright (C) 2026 mcuPlugin project
+﻿// Copyright (C) 2026 mcuPlugin project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "wizard/summary_page.h"
@@ -6,6 +6,7 @@
 #include "partitions.h"
 #include "core_profile.h"
 #include "template_catalog.h"
+#include "theme_palette.h"
 #include "wizard/debug_page.h"
 #include "wizard/pack_device_page.h"
 #include "wizard/partition_page.h"
@@ -57,8 +58,9 @@ void SummaryPage::initializePage()
 
     const QFileInfo outInfo(out);
     if (outInfo.exists() && !QDir(out).isEmpty() && !m_project->overwrite()) {
-        lines << QStringLiteral("<span style='color:#c0392b'>%1</span>")
-                     .arg(tr("冲突：目标目录已有文件，且没有勾选覆盖 → 生成会被拒绝"));
+        lines << QStringLiteral("<span style='color:%1'>%2</span>")
+                     .arg(statusError().name(QColor::HexRgb),
+                          tr("冲突：目标目录已有文件，且没有勾选覆盖 → 生成会被拒绝"));
     }
 
     // ---- 器件 ----
@@ -68,7 +70,8 @@ void SummaryPage::initializePage()
         lines << tr("Flash / RAM：%1 KB / %2 KB").arg(dev->codeSizeBytes() / 1024)
                      .arg(dev->dataSizeBytes() / 1024);
     } else {
-        lines << QStringLiteral("<span style='color:#c0392b'>%1</span>").arg(tr("还没选器件"));
+        lines << QStringLiteral("<span style='color:%1'>%2</span>")
+                     .arg(statusError().name(QColor::HexRgb), tr("还没选器件"));
     }
 
     // ---- 模板与时钟 ----

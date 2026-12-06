@@ -383,6 +383,7 @@ private slots:
     void v2163F5RunAfterFlashWired();             // v2.163：F5 复位运行真接线（breakOnMain 关/OpenOCD 分派/方言尾追）+ freeze 复选框清零
     void v2164OpenOcdRunAfterFlashOpen();         // v2.164：OpenOCD F5 复位运行放开（分派删除/复位停住后缀）
     void v2165VendorIncludeSystem();             // v2.165：M51 include/vendor 进 SYSTEM 块（分类承接/往返回读）
+    void v2166UiThemeSemanticColors();           // v2.166：M41-① UI 状态色走 uiTheme（禁硬编码 hex）
     void v2127BoardPresetGuard();                  // v2.127：M4-3 板级预设三件套（数据表/UI/CLI）
     void v2125RegenerateChainGuard();              // v2.125：再生成三段式 + diff + CLI + IDE 接线
     void c2AutoResumeSettingGuard();             // C2：autoResumeAfterArm 设置页接线（键统一/复选框/实时读）
@@ -3763,7 +3764,75 @@ void TestLayering::v2165VendorIncludeSystem()
     }
 }
 
-// F8-1（2026-12-03）：F1/F2/F4/F7/H7 的 HSE 起振失败早退分支漏置 g_mcupack_clock_failed，
+// v2.166（M41-①，§6.6.25）：UI 状态色主题一致性——src/ui 的语义色全部走
+// uiTheme()（亮/暗自适应），不再散落硬编码 hex。白名单只有 theme_palette.cpp（常量
+// 唯一归属点）与 partition_bar.cpp（自绘内容语义配色，双主题可读，本版留项）。
+void TestLayering::v2166UiThemeSemanticColors()
+{
+    const QString repo = repoRoot();
+    // src/ui 下所有 .cpp（含子目录）递归收集
+    QStringList files;
+    QStringList pending;
+    const QDir root(repo + QStringLiteral("/src/ui"));
+    const QFileInfoList entries =
+        root.entryInfoList(QDir::Files | QDir::AllDirs | QDir::NoDotAndDotDot);
+    for (const QFileInfo &e : entries) {
+        if (e.isDir())
+            pending << e.absoluteFilePath();
+        else if (e.fileName().endsWith(QLatin1String(".cpp")))
+            files << e.absoluteFilePath();
+    }
+    while (!pending.isEmpty()) {
+        const QDir d(pending.takeFirst());
+        const QFileInfoList sub =
+            d.entryInfoList(QDir::Files | QDir::AllDirs | QDir::NoDotAndDotDot);
+        for (const QFileInfo &e : sub) {
+            if (e.isDir())
+                pending << e.absoluteFilePath();
+            else if (e.fileName().endsWith(QLatin1String(".cpp")))
+                files << e.absoluteFilePath();
+        }
+    }
+    QVERIFY2(files.size() >= 10, "src/ui 源码收集异常，递归扫描没生效");
+
+    // ① 禁 hex 状态色字面量（theme_palette.cpp 常量白名单；partition_bar.cpp 留项白名单）
+    for (const QString &path : std::as_const(files)) {
+        const QString name = QFileInfo(path).fileName();
+        if (name == QLatin1String("theme_palette.cpp")
+            || name == QLatin1String("partition_bar.cpp"))
+            continue;
+        QFile f(path);
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text),
+                 qPrintable(QStringLiteral("读不到 %1").arg(name)));
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(!code.contains(QStringLiteral("color:#")),
+                 qPrintable(QStringLiteral(
+                                "v2.166：%1 还有硬编码状态色，应改走 uiTheme()").arg(name)));
+    }
+
+    // ② theme_palette 常量点存在且亮/暗双档齐备
+    {
+        QFile f(repo + QStringLiteral("/src/ui/theme_palette.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 theme_palette.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("lightness() < 128")),
+                 "v2.166：theme_palette 须按窗口色亮度判亮/暗主题");
+        QVERIFY2(code.contains(QStringLiteral("darkError"))
+                     && code.contains(QStringLiteral("lightError")),
+                 "v2.166：亮/暗双档常量必须成对存在（亮档=历史值防漂移基线）");
+    }
+
+    // ③ settings_tabs 的可翻译源串不得内嵌 hex 样式（颜色由调用点按 uiTheme 包）
+    {
+        QFile f(repo + QStringLiteral("/src/ui/settings_page/settings_tabs.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 settings_tabs.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(!code.contains(QStringLiteral("color:#")),
+                 "v2.166：settings_tabs 不得硬编码色值（Tr::tr 源串只留纯文本）");
+        QVERIFY2(code.contains(QStringLiteral("statusWarning")),
+                 "v2.166：工具根警告 span 须走 statusWarning()");
+    }
+}
 // 导致 SystemCoreClockUpdate() 把 HSI 主频报回目标频率（串口差 9 倍 + 降级提示不打印）。
 // 源码级断言守住五个档案，host_sim 场景 C 守住运行时行为，两层缺一不可。
 void TestLayering::f81HseFallbackFlagGuard()

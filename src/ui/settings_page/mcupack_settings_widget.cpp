@@ -1,4 +1,4 @@
-// Copyright (C) 2026 mcuPlugin project
+﻿// Copyright (C) 2026 mcuPlugin project
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // 设置页的组装与诊断（v2.32：五个子页各自独立成类之后，这里只剩汇总）。
@@ -17,6 +17,7 @@
 #include "settings_scratch.h"
 #include "settings_store.h"
 #include "settings_page/settings_tabs.h"
+#include "theme_palette.h"
 
 #include <QPushButton>
 #include <QTabWidget>
@@ -30,13 +31,15 @@ namespace {
 
 QString levelColor(App::CheckLevel level)
 {
+    // v2.166（M41-①）：走 uiTheme（亮/暗主题自适应）——亮色档与历史 GitHub
+    // 亮色三件（#1a7f37/#9a6700/#cf222e）略有差异，统一到全插件同一语义色
     switch (level) {
     case App::CheckLevel::Ok:
-        return QStringLiteral("#1a7f37");
+        return McuPack::Ui::statusSuccess().name(QColor::HexRgb);
     case App::CheckLevel::Warn:
-        return QStringLiteral("#9a6700");
+        return McuPack::Ui::statusWarning().name(QColor::HexRgb);
     case App::CheckLevel::Error:
-        return QStringLiteral("#cf222e");
+        return McuPack::Ui::statusError().name(QColor::HexRgb);
     }
     return QString();
 }

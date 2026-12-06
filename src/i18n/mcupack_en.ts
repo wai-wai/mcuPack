@@ -2836,8 +2836,13 @@ Review before sending (sensitive settings are redacted).</translation>
         <name>QtC::McuPack</name>
         <message>
             <location filename="../ui/settings_page/settings_tabs.cpp" line="177" />
-            <source>&lt;span style="color:#9a6700"&gt;[警告]&lt;/span&gt; 没探测到工具根：请手动选择包含 &lt;b&gt;sdk/gcc-*/bin/arm-none-eabi-gcc.exe&lt;/b&gt; 的目录</source>
-            <translation>&lt;span style="color:#9a6700"&gt;[warning]&lt;/span&gt; No tools root detected: manually select the directory containing &lt;b&gt;sdk/gcc-*/bin/arm-none-eabi-gcc.exe&lt;/b&gt;</translation>
+            <source>[警告]</source>
+            <translation>[warning]</translation>
+        </message>
+        <message>
+            <location filename="../ui/settings_page/settings_tabs.cpp" line="178" />
+            <source>没探测到工具根：请手动选择包含 &lt;b&gt;sdk/gcc-*/bin/arm-none-eabi-gcc.exe&lt;/b&gt; 的目录</source>
+            <translation>No tools root detected: manually select the directory containing &lt;b&gt;sdk/gcc-*/bin/arm-none-eabi-gcc.exe&lt;/b&gt;</translation>
         </message>
     </context>
     <context>

@@ -1,4 +1,4 @@
-// Copyright (C) 2026 mcuPlugin project
+﻿// Copyright (C) 2026 mcuPlugin project
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // 设置页的真控件测试（v2.32）。
@@ -19,6 +19,7 @@
 #include "settings_page/settings_tabs.h"
 #include "settings_scratch.h"
 #include "settings_store.h"
+#include "theme_palette.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -77,7 +78,33 @@ private slots:
     void applyWritesAllFiveTabs();
     void revertDropsEdits();
     void derivedFieldsFillOnlyEmptyOnes();
+    void uiThemeAdaptsToPalette();   // v2.166：M41-① 语义色按亮/暗主题自适应
 };
+
+// v2.166（M41-①，§6.6.25）：语义状态色按 IDE 亮/暗主题自适应——
+// 亮色档与历史硬编码常量逐字节一致（防漂移基线）；把 QApplication palette
+// 调暗后取到亮变体（GitHub Dark 系）。offscreen 真建 QApplication，可真换调色板。
+void TestSettingsUi::uiThemeAdaptsToPalette()
+{
+    // 亮色基线：显式设回默认（浅色）调色板，不依赖 offscreen 环境初始值
+    const QPalette light;
+    QApplication::setPalette(light);
+    QCOMPARE(McuPack::Ui::statusError().name(QColor::HexRgb), QStringLiteral("#c0392b"));
+    QCOMPARE(McuPack::Ui::statusWarning().name(QColor::HexRgb), QStringLiteral("#b8860b"));
+    QCOMPARE(McuPack::Ui::statusSuccess().name(QColor::HexRgb), QStringLiteral("#1e8449"));
+    QCOMPARE(McuPack::Ui::statusNote().name(QColor::HexRgb), QStringLiteral("#7f8c8d"));
+
+    // 调暗窗底 → 暗色变体（深底可读），还原时回到亮色档
+    QPalette dark = light;
+    dark.setColor(QPalette::Window, QColor(0x1e, 0x1f, 0x22));
+    QApplication::setPalette(dark);
+    QCOMPARE(McuPack::Ui::statusError().name(QColor::HexRgb), QStringLiteral("#ff7b72"));
+    QCOMPARE(McuPack::Ui::statusWarning().name(QColor::HexRgb), QStringLiteral("#e3b341"));
+    QCOMPARE(McuPack::Ui::statusSuccess().name(QColor::HexRgb), QStringLiteral("#3fb950"));
+    QCOMPARE(McuPack::Ui::statusNote().name(QColor::HexRgb), QStringLiteral("#8b949e"));
+    QApplication::setPalette(light);
+    QCOMPARE(McuPack::Ui::statusError().name(QColor::HexRgb), QStringLiteral("#c0392b"));
+}
 
 void TestSettingsUi::defaultsAreClean()
 {

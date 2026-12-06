@@ -1,8 +1,9 @@
-// Copyright (C) 2026 mcuPlugin project
+﻿// Copyright (C) 2026 mcuPlugin project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "mcupacktr.h"
 #include "settings_page/settings_tabs.h"
+#include "theme_palette.h"
 
 #include "settings_options.h"
 #include "settings_store.h"
@@ -113,6 +114,16 @@ void nameWidget(QWidget *w, const char *name)
     w->setObjectName(QLatin1String(name));
 }
 
+// v2.166（M41-①）：工具根探测失败提示——颜色走 statusWarning（亮/暗自适应），
+// Tr::tr 源串只留纯文本，不内嵌样式（No-Giant：从 createWidget 拆出）
+QString toolsRootWarnHtml()
+{
+    return QStringLiteral("<span style=\"color:%1\">%2</span> %3")
+        .arg(McuPack::Ui::statusWarning().name(QColor::HexRgb), Tr::tr("[警告]"),
+             Tr::tr("没探测到工具根：请手动选择包含 "
+                    "<b>sdk/gcc-*/bin/arm-none-eabi-gcc.exe</b> 的目录"));
+}
+
 } // namespace
 
 QWidget *SettingsTab::widget(QWidget *parent)
@@ -174,9 +185,7 @@ QWidget *PathsTab::createWidget(QWidget *parent)
         QObject::connect(detect, &QToolButton::clicked, page, [this] {
             const QString found = EnvironmentSettings::guessToolsRoot();
             if (found.isEmpty()) {
-                m_report->setHtml(Tr::tr(
-                    "<span style=\"color:#9a6700\">[警告]</span> 没探测到工具根："
-                    "请手动选择包含 <b>sdk/gcc-*/bin/arm-none-eabi-gcc.exe</b> 的目录"));
+                m_report->setHtml(toolsRootWarnHtml());   // v2.166（M41-①）按主题取色
                 return;
             }
             m_toolsRoot->setText(QDir::toNativeSeparators(found));

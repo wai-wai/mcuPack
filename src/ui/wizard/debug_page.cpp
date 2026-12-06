@@ -1,7 +1,8 @@
-// Copyright (C) 2026 mcuPlugin project
+﻿// Copyright (C) 2026 mcuPlugin project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "mcupacktr.h"
+#include "theme_palette.h"
 #include "wizard/debug_page.h"
 
 #include "settings_store.h"
@@ -209,11 +210,11 @@ void DebugPage::refreshBackendHint()
                         + tr("🔴 没找到 %1（设置目录、工具根 sdk、PATH 都没有）；"
                              "生成不受影响，但 P0-3 之前点不了调试。")
                               .arg(Infra::debugServerExecutableNames(kind).constFirst()));
-        m_hint->setStyleSheet(QStringLiteral("color:#c0392b;"));
+        m_hint->setStyleSheet(statusStyle(statusError()));
         return;
     }
     m_hint->setText(tr("🟢 找到：%1").arg(QDir::toNativeSeparators(path)));
-    m_hint->setStyleSheet(QStringLiteral("color:#1e8449;"));
+    m_hint->setStyleSheet(statusStyle(statusSuccess()));
 }
 
 void DebugPage::refreshState()
@@ -252,7 +253,7 @@ void DebugPage::startProbeScan()
             // v2.89 M28：扫描失败一行式挂 MCU-E001（前缀 + 原选择器 reason 全保留）
             m_scanStatus->setText(tr("🔴 %1")
                                       .arg(Domain::errorTag(QStringLiteral("MCU-E001")) + reason));
-            m_scanStatus->setStyleSheet(QStringLiteral("color:#c0392b;"));
+            m_scanStatus->setStyleSheet(statusStyle(statusError()));
             refreshState();
             return;
         }
@@ -294,7 +295,7 @@ void DebugPage::adoptProbe(const ProbeInfo &probe, const QString &reason)
     }
 
     m_scanStatus->setText(tr("🟢 已选 %1 —— %2").arg(probe.describe(), reason));
-    m_scanStatus->setStyleSheet(QStringLiteral("color:#1e8449;"));
+    m_scanStatus->setStyleSheet(statusStyle(statusSuccess()));
     refreshState();
 }
 

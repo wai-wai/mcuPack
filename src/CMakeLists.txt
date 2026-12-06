@@ -1,4 +1,4 @@
-# ------------------------------------------------------------------------------
+﻿# ------------------------------------------------------------------------------
 # Qt Creator 20.0.2 外部插件构建（用 IDE 自带的 SDK，见 §3.1）
 #   必需：CMAKE_PREFIX_PATH 同时包含 IDE 与 Qt 6.11.x msvc2022_64
 #   公共设定（C++20 / AUTOMOC / QtCreator）在顶层 CMakeLists.txt
@@ -282,6 +282,9 @@ target_compile_definitions(mcupack_app PRIVATE ${MCUPACK_VERSION_DEF})
 
 # ui 层：只摆控件 + 校验 + 写回 SettingsStore；不认识 cmake、不写工程文件
 add_library(mcupack_ui STATIC
+  # v2.166（M41-①）：语义状态色按 IDE 亮/暗主题自适应（QPalette 亮度判别，纯 Qt）
+  ui/theme_palette.h
+  ui/theme_palette.cpp
   # v2.32：设置页拆成「纯 Qt 控件」+「ide 适配器」，ui 层不再 include coreplugin
   ui/settings_page/mcupack_settings_widget.h
   ui/settings_page/mcupack_settings_widget.cpp
