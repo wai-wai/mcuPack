@@ -1331,6 +1331,8 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 
 **首版不做**：OpenOCD 后端 F5 复位运行（等真机验收）；`freezeWatchdog` 字段从 json/settings 删除（留兼容读写，老工程升级零迁移）。
 
+**2026-12-06 真机验收结论（v2.163 收官，M3S 板 + Air32 CMSIS-DAP，pyOCD 后端，QtC 20.0.2 + 本版 DLL 全程 UIA 驱动）**：①Temp 工程 `startMode=run` → F5 **会话照常建立**（调试工具条/外设寄存器视图/寄存器窗口全出，无 errorTask 弹窗——旧版此处直接拦死）；②**复位运行真生效**：会话期间 COM8@115200 6 秒 19 行 tick 全速滚动；③**手动暂停能停住**：调试工具条「中断」→ COM8 4 秒零字节，「继续」→ 4 秒 13 行 tick 恢复；④**停止会话目标保持运行**：「停止调试」→ COM8 6 秒 19 行 tick 仍连续（DetachAtClose 收口）。**开发过程三轮真机排障**（全部当场修复入版）：Ⅰ.首验 COM8 零字节=QtC 引擎 attach 初始装配打断目标后停在暂停态 → 补 `setContinueAfterAttach(true)`；Ⅱ.二验 40s「GDB Not Responding」弹窗=console `continue` 让引擎与 gdb 运行态失配（引擎以为停着、读寄存器又去打断目标）→ F5 只发方言复位段、续跑归引擎 MI 收口；Ⅲ.三验停止后 COM8 零字节=kill 把目标留在 halt → `setCloseMode(DetachAtClose)`（gdb detach=resume，v2.159 结论）。**附带记档（板级现象，非本版缺陷）**：运行期表在验收期间从 seq=4/OTA_A 变为 seq=8/OTA_B——读表核实 seq=7 记录 attempts=3（Temp 工程 app 模板不调 confirm，每次复位 attempts+1，3 次触发 OTA v2 自动回退到 OTA_B）；插件全程不写参数区，tick 内容 [OTA_B] 即回退后当前活动槽，复位运行语义不受影响。离线侧：test_debugserver `f5RunAfterFlashOmitsResetHalt` + test_layering `v2163F5RunAfterFlashWired` PASS，门禁 ctest 27/27 + 真编译 + host_sim 全绿。
+
 
 
 ### 6.7 IDE 集成点清单（20.0.2 版）
