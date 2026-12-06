@@ -605,6 +605,86 @@ QString normalizeConnectMode(const QString &mode)
     return QString();
 }
 
+// pyocd gdbserver --target <dev> [--uid <sn>] [--connect <mode>] [-p port]（§6.6.5）
+void appendPyOcdServerArguments(DebugServerPlan &plan, const DebugServerRequest &request,
+                                const QString &uid, const QString &connectMode,
+                                int speedKhz, const QString &port)
+{
+    plan.arguments << QStringLiteral("gdbserver") << QStringLiteral("--target")
+                   << request.targetName;
+    // v2.155（真机修正）：pyOCD --frequency 单位是 Hz（填 4000 实测 "4 kHz"）；J-Link/OpenOCD 才是 kHz，须 ×1000
+    if (speedKhz > 0)
+        plan.arguments << QStringLiteral("--frequency") << QString::number(speedKhz * 1000);
+    if (!uid.isEmpty())
+        plan.arguments << QStringLiteral("--uid") << uid;
+    if (!connectMode.isEmpty()) {
+        // 老 ST-Link 断点停不住就靠这个：复位线上挂住再连（M47）
+        plan.arguments << QStringLiteral("--connect") << connectMode;
+    }
+    plan.arguments << QStringLiteral("-p") << port << QStringLiteral("--persist");   // v2.155：默认单会话，首 client detach 即退出——continue 竞态兜底的重连会话会撞死 server（真机实证），常驻交给 sup.stop() 收口
+    if (!request.packPath.isEmpty())
+        plan.arguments << QStringLiteral("--pack") << request.packPath;
+    if (request.freezeWatchdog)   // v2.163：文案指向 M48 固件侧冻结，不再说「未接线」
+        plan.notes << Tr::tr("看门狗冻结：由固件 SystemInit 注入 DBGMCU 冻结位（M48），调试器在位时生效，server 侧无需配置");
+}
+
+// openocd -f interface -c adapter serial/speed -f target -c gdb_port …（探针/器件映射）
+void appendOpenOcdServerArguments(DebugServerPlan &plan, const DebugServerRequest &request,
+                                  const QString &uid, int speedKhz, const QString &port,
+                                  const QString &connectMode)
+{
+    const QString interfaceCfg = openocdInterfaceConfig(plan.probeKind);
+    if (interfaceCfg.isEmpty()) {
+        // v2.87 M28：探针类报错挂 MCU-E001（errorTag 未登记返空串，此处必挂上）
+        plan.error = Domain::errorTag(QStringLiteral("MCU-E001"))
+                     + Tr::tr("OpenOCD 认不出探针类型 \"%1\"（可用：cmsis-dap / stlink / jlink）")
+                           .arg(plan.probeKind);
+        return;
+    }
+    const QString targetCfg = openocdTargetConfig(request.targetName);
+    if (targetCfg.isEmpty()) {
+        plan.error = Tr::tr("%1OpenOCD 暂不支持器件 \"%2\"（家族→target cfg 映射没有这条）")
+                         .arg(Domain::errorTag(QStringLiteral("MCU-E031")), request.targetName);
+        return;
+    }
+    plan.arguments << QStringLiteral("-f") << interfaceCfg;
+    if (!uid.isEmpty()) {
+        // A6/v2.101 同款防护补全：烧录路径（openocdFlashArgs）早过
+        // tclBracedLiteral，调试服务器计划这里也要过——uid 裸拼进
+        // "-c adapter serial" 可被 { } $ 等切词/展开成任意 Tcl 命令。
+        QString uidError;
+        const QString uidLiteral = tclBracedLiteral(uid, &uidError);
+        if (uidLiteral.isEmpty()) {
+            plan.error = Tr::tr("探针序列号无法写进 OpenOCD 命令：%1").arg(uidError);
+            return;
+        }
+        plan.arguments << QStringLiteral("-c")
+                       << QStringLiteral("adapter serial %1").arg(uidLiteral);
+    }
+    // v2.115（M3）：OpenOCD 的 SWD 时钟是 Tcl "adapter speed <kHz>"，紧跟
+    // interface 配置（uid 之后、target 之前）；0 时不带（沿用 cfg 默认）。
+    if (speedKhz > 0)
+        plan.arguments << QStringLiteral("-c")
+                       << QStringLiteral("adapter speed %1").arg(speedKhz);
+    plan.arguments << QStringLiteral("-f") << targetCfg
+                   << QStringLiteral("-c") << QStringLiteral("gdb_port %1").arg(port);
+    // v2.164（§6.6.23 真机排障）：OpenOCD 对 halt 态目标 detach 保持 halt（QtC 停止
+    // 会话 = 引擎 interrupt+detach，真机实测停止后 COM8 零字节；pyOCD/J-Link 断连
+    // 即 resume）。gdb_detach_resume 命令在本构建已移除，改钉 gdb-detach 事件钩子，
+    // 对 halt 态目标恢复全速——三后端 detach=resume 语义统一（MI 级对照实验验证）。
+    plan.arguments << QStringLiteral("-c")
+                   << QStringLiteral("foreach t [target names] { $t configure -event gdb-detach { resume } }");
+    // tcl(6666)/telnet(4444) 各自也会打一行 "listening on port"，不关掉会被
+    // parseListeningPort 捷足先登，gdb 去连一个根本没开的 gdb 端口
+    plan.arguments << QStringLiteral("-c") << QStringLiteral("telnet_port disabled")
+                   << QStringLiteral("-c") << QStringLiteral("tcl_port disabled");
+    plan.notes << Tr::tr("OpenOCD 不吃 .pack：target cfg 按器件家族映射（%1）")
+                      .arg(targetCfg);
+    if (!connectMode.isEmpty())
+        plan.notes << Tr::tr("OpenOCD 没有 pyOCD --connect 等价参数，连接模式 %1 仅对 pyOCD 生效")
+                          .arg(connectMode);
+}
+
 DebugServerPlan buildDebugServerPlan(const DebugServerRequest &request)
 {
     DebugServerPlan plan;
@@ -639,23 +719,7 @@ DebugServerPlan buildDebugServerPlan(const DebugServerRequest &request)
 
     switch (request.backend) {
     case DebugBackend::PyOcd:
-        // pyocd gdbserver --target <dev> [--uid <sn>] [--connect <mode>] [-p port]（§6.6.5）
-        plan.arguments << QStringLiteral("gdbserver") << QStringLiteral("--target")
-                       << request.targetName;
-        // v2.155（真机修正）：pyOCD --frequency 单位是 Hz（填 4000 实测 "4 kHz"）；J-Link/OpenOCD 才是 kHz，须 ×1000
-        if (speedKhz > 0)
-            plan.arguments << QStringLiteral("--frequency") << QString::number(speedKhz * 1000);
-        if (!uid.isEmpty())
-            plan.arguments << QStringLiteral("--uid") << uid;
-        if (!connectMode.isEmpty()) {
-            // 老 ST-Link 断点停不住就靠这个：复位线上挂住再连（M47）
-            plan.arguments << QStringLiteral("--connect") << connectMode;
-        }
-        plan.arguments << QStringLiteral("-p") << port << QStringLiteral("--persist");   // v2.155：默认单会话，首 client detach 即退出——continue 竞态兜底的重连会话会撞死 server（真机实证），常驻交给 sup.stop() 收口
-        if (!request.packPath.isEmpty())
-            plan.arguments << QStringLiteral("--pack") << request.packPath;
-        if (request.freezeWatchdog)   // v2.163：文案指向 M48 固件侧冻结，不再说「未接线」
-            plan.notes << Tr::tr("看门狗冻结：由固件 SystemInit 注入 DBGMCU 冻结位（M48），调试器在位时生效，server 侧无需配置");
+        appendPyOcdServerArguments(plan, request, uid, connectMode, speedKhz, port);
         break;
 
     case DebugBackend::JLink:
@@ -674,53 +738,9 @@ DebugServerPlan buildDebugServerPlan(const DebugServerRequest &request)
                               .arg(connectMode);
         break;
 
-    case DebugBackend::OpenOcd: {
-        const QString interfaceCfg = openocdInterfaceConfig(plan.probeKind);
-        if (interfaceCfg.isEmpty()) {
-            // v2.87 M28：探针类报错挂 MCU-E001（errorTag 未登记返空串，此处必挂上）
-            plan.error = Domain::errorTag(QStringLiteral("MCU-E001"))
-                         + Tr::tr("OpenOCD 认不出探针类型 \"%1\"（可用：cmsis-dap / stlink / jlink）")
-                               .arg(plan.probeKind);
-            break;
-        }
-        const QString targetCfg = openocdTargetConfig(request.targetName);
-        if (targetCfg.isEmpty()) {
-            plan.error = Tr::tr("%1OpenOCD 暂不支持器件 \"%2\"（家族→target cfg 映射没有这条）")
-                             .arg(Domain::errorTag(QStringLiteral("MCU-E031")), request.targetName);
-            break;
-        }
-        plan.arguments << QStringLiteral("-f") << interfaceCfg;
-        if (!uid.isEmpty()) {
-            // A6/v2.101 同款防护补全：烧录路径（openocdFlashArgs）早过
-            // tclBracedLiteral，调试服务器计划这里也要过——uid 裸拼进
-            // "-c adapter serial" 可被 { } $ 等切词/展开成任意 Tcl 命令。
-            QString uidError;
-            const QString uidLiteral = tclBracedLiteral(uid, &uidError);
-            if (uidLiteral.isEmpty()) {
-                plan.error = Tr::tr("探针序列号无法写进 OpenOCD 命令：%1").arg(uidError);
-                break;
-            }
-            plan.arguments << QStringLiteral("-c")
-                           << QStringLiteral("adapter serial %1").arg(uidLiteral);
-        }
-        // v2.115（M3）：OpenOCD 的 SWD 时钟是 Tcl "adapter speed <kHz>"，紧跟
-        // interface 配置（uid 之后、target 之前）；0 时不带（沿用 cfg 默认）。
-        if (speedKhz > 0)
-            plan.arguments << QStringLiteral("-c")
-                           << QStringLiteral("adapter speed %1").arg(speedKhz);
-        plan.arguments << QStringLiteral("-f") << targetCfg
-                       << QStringLiteral("-c") << QStringLiteral("gdb_port %1").arg(port);
-        // tcl(6666)/telnet(4444) 各自也会打一行 "listening on port"，不关掉会被
-        // parseListeningPort 捷足先登，gdb 去连一个根本没开的 gdb 端口
-        plan.arguments << QStringLiteral("-c") << QStringLiteral("telnet_port disabled")
-                       << QStringLiteral("-c") << QStringLiteral("tcl_port disabled");
-        plan.notes << Tr::tr("OpenOCD 不吃 .pack：target cfg 按器件家族映射（%1）")
-                          .arg(targetCfg);
-        if (!connectMode.isEmpty())
-            plan.notes << Tr::tr("OpenOCD 没有 pyOCD --connect 等价参数，连接模式 %1 仅对 pyOCD 生效")
-                              .arg(connectMode);
+    case DebugBackend::OpenOcd:
+        appendOpenOcdServerArguments(plan, request, uid, speedKhz, port, connectMode);
         break;
-    }
     }
 
     return plan;

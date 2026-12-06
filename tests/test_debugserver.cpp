@@ -127,6 +127,11 @@ void TestDebugServer::openOcdPlanMapsInterfaceTargetAndGdbPort()
     QVERIFY(args.contains(QStringLiteral("gdb_port 3333")));
     QVERIFY(args.contains(QStringLiteral("telnet_port disabled")));
     QVERIFY(args.contains(QStringLiteral("tcl_port disabled")));
+    // v2.164（§6.6.23 真机排障）：gdb-detach 事件钩子必须钉上——OpenOCD 对 halt 态
+    // 目标 detach 保持 halt（QtC 停止会话 = interrupt+detach，真机 COM8 零字节），
+    // 钩子把三后端 detach=resume 语义统一
+    QVERIFY(args.contains(QStringLiteral(
+        "foreach t [target names] { $t configure -event gdb-detach { resume } }")));
 
     // 探针类型/序列号进命令行（jlink 探针挂 openocd 的场景）
     DebugServerRequest jl = serverReq(DebugBackend::OpenOcd,

@@ -1346,6 +1346,8 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 
 **验收**：门禁全绿；真机 = Temp 工程 `startMode=run` + `backend=openocd` → F5 → 会话建立无 errorTask → COM8 tick 全速 → 手动暂停停住 / 继续恢复 → 停止会话后 COM8 tick 仍连续（OpenOCD detach=resume，与 CLI 探针同源复核）。
 
+**2026-12-06 真机验收结论（v2.164 收官，M3S 板 + Air32 CMSIS-DAP，OpenOCD 0.12.0 xPack，QtC 20.0.2 + 本版 DLL）**：①Temp 工程 `startMode=run + backend=openocd` → F5 **会话照常建立**（调试工具条/外设寄存器视图全出，无 errorTask——v2.163 此处被拦死）；②**复位运行真生效**：会话期间 COM8 全速 tick（8 秒 25 行）；③**手动暂停停住**：「中断」→ 5 秒零字节，「继续」→ tick 恢复；④**停止会话目标保持运行**：「停止调试」→ COM8 8 秒 26 行 tick 连续、server 正常回收——本版核心断言 PASS。**开发过程两轮真机/离线排障**（全部当场修复入版）：Ⅰ.首验停止会话后 COM8 零字节=OpenOCD 对 halt 态目标 detach **保持 halt**（QtC 停止会话 = 引擎 interrupt+detach；pyOCD/J-Link 的 gdbserver 断连即 resume，三者语义不一致）→ `gdb_detach_resume` 命令在本构建已移除（实测 invalid command name），改钉 **gdb-detach 事件钩子** `foreach t [target names] { $t configure -event gdb-detach { resume } }`；因果用 gdb MI 级对照实验钉死——复刻 QtC 序列（mi-async + `-exec-continue` → `-exec-interrupt` 见 *stopped → `-target-detach`）：无钩子 = COM8 零字节（= QtC 现象同源），带钩子 = 恢复 19 行 tick；Ⅱ.钩子首版用 `target list` 报 invalid command name（该子命令不存在）→ 改 `target names`。**No-Giant 回收**：钩子使 `buildDebugServerPlan` 超过 120 行护栏 → 三后端 plan 拼装拆出 `appendPyOcdServerArguments` / `appendOpenOcdServerArguments` 两个 helper（零行为变化，回归基线逐字不动）。离线侧：test_debugserver `openocdRunAfterFlashDialects`（CLI 方言防漂移 + F5 复位停住口径）+ `openOcdPlanMapsInterfaceTargetAndGdbPort` 扩钩子断言 + test_layering `v2164OpenOcdRunAfterFlashOpen` PASS，门禁 ctest 27/27 + 真编译全组 + host_sim 全绿。**附记（验收环境）**：QtC 两次重启后 F5 一度完全无反应——排查确认是桌面自动化焦点被覆盖窗口劫持（SendKeys 打到浏览器浮窗），前台校验（GetForegroundWindow 断言）后重发 F5 即恢复，非插件缺陷，不作记录项。
+
 **首版不做**：OpenOCD 的 `resetType` 已有方言命令（`monitor reset …`），接线层 v2.161 起统一，无新增；多算法双 bank 器件（M63-③）仍无硬件，维持留项。
 
 
