@@ -14,7 +14,7 @@ namespace {
 const QString kCrLf = QStringLiteral("\r\n");
 } // namespace
 
-QString CM3F1Profile::systemClockSource(const QString &deviceHeader, quint32 hseHz) const
+QString CM3F1Profile::systemClockSource(const QString &deviceHeader, quint32 hseHz, const QString &deviceName) const
 {
     const quint32 kTargetHz = 72000000u;
     // F1：HSE 直接进 PLL（PLLSRC=1、PLLXTPRE=0），倍数 2~16。倍数在生成期按晶振算好，

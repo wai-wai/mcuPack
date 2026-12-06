@@ -46,7 +46,7 @@ public:
     ProcessorProfile processor() const override;
     QString systemHeaderName() const override;
     QString systemHeaderSource(const QString &deviceHeader) const override;
-    QString systemClockSource(const QString &deviceHeader, quint32 hseHz) const override;
+    QString systemClockSource(const QString &deviceHeader, quint32 hseHz, const QString &deviceName) const override;
     quint32 maxClockHz() const override;
     QString gpioPortRange() const override;
     QStringList gpioInitLines(const QString &portLetter, const QString &portExpr,

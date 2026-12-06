@@ -483,7 +483,7 @@ bool emitProjectFiles(RenderCtx &c, const QString &mainSrc)
     files.append({QStringLiteral("src/startup.c"),
                   ProjectRenderer::startupSources(vectors, dev->name, coreCpu)});
     files.append({QStringLiteral("src/system_clock.c"),
-                  coreProfile->systemClockSource(runtimeHeader, req.hseHz)});
+                  coreProfile->systemClockSource(runtimeHeader, req.hseHz, dev->name)});
     files.append({QStringLiteral("src/syscalls.c"),
                   ProjectRenderer::syscallsSource(*coreProfile, runtimeHeader, req.printfUart,
                                                   &res.warnings)});

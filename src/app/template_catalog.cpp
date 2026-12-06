@@ -31,6 +31,24 @@ FamilyTraits familyTraitsFor(const QString &deviceName)
         f.supportsSpl = false;
         return f;
     }
+    if (deviceName.startsWith(QLatin1String("GD32F1"), Qt::CaseInsensitive)) {
+        // v2.170：GD32F1x0 归自己（REG-only，M3，首个 CM3+GD 宏式组合）。pack
+        //（DFP 3.7.0，25 器件全 GD32F130x/F150x）设备头是"壳 + 全家桶"：
+        // gd32f1x0.h include 同目录 gd32f1x0_libopt.h → libopt include
+        // Firmware/Peripherals/inc 的 21 个外设头 → extraHeaderDirs 补拷
+        // Device/Include + Peripherals/inc 两目录（E23/F4 同款处理）。双主频
+        //（F130=48M/F150=72M）在时钟档案按器件名前缀分档。寄存器 API 是 GD 宏式
+        //（非 ST 结构体），硬碰硬件的代码全在档案四件套里；F1x0 无 GPIO_TG 翻转
+        // 寄存器，LED 翻转走 GPIO_OCTL 读改写（渲染器按 id 细分）。LL/HAL 由
+        // deviceSupportError 自动拒绝（GD 固件库自有 API 体系）。
+        f.key = QStringLiteral("gd32f1x0");
+        f.deviceHeader = QStringLiteral("gd32f1x0.h");
+        f.systemHeader = QStringLiteral("system_gd32f1x0.h");
+        f.supportsSpl = false;
+        f.extraHeaderDirs = {QStringLiteral("Device/Include/"),
+                             QStringLiteral("Device/Firmware/Peripherals/inc/")};
+        return f;
+    }
     if (deviceName.startsWith(QLatin1String("GD32E23"), Qt::CaseInsensitive)) {
         // v2.79：GD32E23x 归自己（REG-only，M23）。pack（DFP 2.6.0，官网 AddOn）
         // 设备头是"壳 + 全家桶"：gd32e23x.h include gd32e23x_libopt.h（在 pack
@@ -326,6 +344,7 @@ FamilyTraits traitsForFamilyKey(const QString &familyKey)
         {QStringLiteral("c0"),      QStringLiteral("STM32C031C6Tx")},
         {QStringLiteral("l0"),      QStringLiteral("STM32L072CZTx")},
         {QStringLiteral("gd32e23"), QStringLiteral("GD32E230C8T6")},
+        {QStringLiteral("gd32f1x0"), QStringLiteral("GD32F130C8")},
         {QStringLiteral("gd32f4"),  QStringLiteral("GD32F407ZG")},
         {QStringLiteral("hc32f460"), QStringLiteral("HC32F460JETA")},
         {QStringLiteral("l5"),      QStringLiteral("STM32L552ZETxQ")},

@@ -266,11 +266,11 @@ void TestRenderer::mainSkipsLedWhenPortEmpty()
 void TestRenderer::systemClockCarriesHse()
 {
     const Domain::CM3F1Profile profile;
-    const QString txt = profile.systemClockSource(QStringLiteral("stm32f10x.h"), 8000000u);
+    const QString txt = profile.systemClockSource(QStringLiteral("stm32f10x.h"), 8000000u, QString());
     QVERIFY(txt.contains(QStringLiteral("#define MCU_HSE_HZ 8000000u")));
     QVERIFY(txt.contains(QStringLiteral("#include \"stm32f10x.h\"")));
 
-    const QString other = profile.systemClockSource(QStringLiteral("stm32f10x.h"), 12000000u);
+    const QString other = profile.systemClockSource(QStringLiteral("stm32f10x.h"), 12000000u, QString());
     QVERIFY(other.contains(QStringLiteral("#define MCU_HSE_HZ 12000000u")));
 }
 

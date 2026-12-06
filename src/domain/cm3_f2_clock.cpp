@@ -16,7 +16,7 @@ namespace {
 const QString kCrLf = QStringLiteral("\r\n");
 } // namespace
 
-QString CM3F2Profile::systemClockSource(const QString &deviceHeader, quint32 hseHz) const
+QString CM3F2Profile::systemClockSource(const QString &deviceHeader, quint32 hseHz, const QString &deviceName) const
 {
     const quint32 kTargetHz = 120000000u;
     // F2：VCO 输出固定 240 MHz、P=2（PLLCFGR 复位默认位 16..17=00 即 ÷2）→

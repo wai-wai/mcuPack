@@ -293,6 +293,16 @@ if ($Test) {
             # 只有 A/B 全口 → LED 选 A5）。tools/hc32f460_exp 已实锤（1436B hard-float
             # ELF）；HDSC 固件库自有 API，LL/HAL 不进门
             $RealPackHc32f460 = Join-Path $SrcDir 'tools\HDSC.HC32F460.1.0.7.pack'
+            # v2.170：GD32F1x0（CM3，首个 CM3+GD 宏式组合，第三份 GD 宏式档案）。
+            # DFP 3.7.0 已在 tools/（无需下载）；双主频按器件名前缀分档：门禁器件
+            # GD32F130C8 = 48M（HXTAL8 ×6，MUL6=编码 4，1WS）/GD32F150x = 72M（×9，
+            # 编码 7，2WS）；APB1 一律 DIV2（36M 上限）；FMC_WS 只有 WSCNT 无 PFEN
+            #（E23 照抄会编译失败）；无 GPIO_TG 翻转寄存器 → LED 走 GPIO_OCTL 读改写；
+            # USART1 PA2/PA3=AF2、USART0 PA9/PA10=AF1（Table 2-9 实锤，与 E23 不同）。
+            # 设备头"壳 + 全家桶"（libopt 与设备头同目录）→ extraHeaderDirs 补拷。
+            # tools/gd32f1x0_exp 已实锤（armv7E-M soft-float ELF）；GD 固件库自有
+            # API，LL/HAL 不进门
+            $RealPackGd32f1x0 = Join-Path $SrcDir 'tools\GigaDevice.GD32F1x0_DFP.3.7.0.pack'
             # v2.80：L5（CM33 + FPv5-SP FPU，TrustZone 关闭态）。DFP 1.4.0 从
             # keilpack.azureedge.net 直取（1.5+ 已 404）；110 MHz = MSI ×55 ÷2，
             # VOS Range 0 + AHB 两段式 + 5WS；tools/l5_exp 已实锤（1132B
@@ -349,6 +359,11 @@ if ($Test) {
                 # target 名取 Dname，T6 封装码不进工程名）
                 @{ id = 'reg-gd32e23'; pack = $RealPackGd32e23; cube = $null; peri = $null; dev = 'GD32E230C8T6'; elf = 'gd32e230c8.elf'; syshdr = 'system_gd32e23x.h'; led = 'C13' },
                 @{ id = 'reg-gd32f4'; pack = $RealPackGd32f4; cube = $null; peri = $null; dev = 'GD32F407ZG'; elf = 'gd32f407zg.elf'; syshdr = 'system_gd32f4xx.h'; led = 'A5' },
+                # v2.170：GD32F1x0 REG 门——48 MHz 档（HXTAL ×6，按器件名前缀分档，
+                # F150x 则 ×9=72M）；LED 用 A5（PA5 存在于 F1x0 全系端口 A），M3 无
+                # FPU soft（armv7E-M）。elf 名 = pdsc Dname（GD32F130C8，本 pack 无
+                # T6 封装码尾缀）
+                @{ id = 'reg-gd32f1x0'; pack = $RealPackGd32f1x0; cube = $null; peri = $null; dev = 'GD32F130C8'; elf = 'gd32f130c8.elf'; syshdr = 'system_gd32f1x0.h'; led = 'A5' },
                 # v2.169：HC32F460 REG 门——200 MHz 上限（XTAL8 ÷1 ×50 ÷2）+ 超高速模式
                 #（DVS=00 + MDSWCR=0x10）+ FLWT=5；LED 用 A5（pack 头 PORT 结构体只有
                 # A/B 全口，E5 无成员——exp 实锤），M4F hard FPU
@@ -400,7 +415,7 @@ if ($Test) {
             foreach ($tpl in $Templates) {
                 # 标签 → 模板 id：hal-peri / hal-peri-f4 都用 hal 模板；
                 # m64-* 组合显式指定基模板（m64-f1→reg、m64-f4→hal）
-                $tplId = if ($tpl.base) { $tpl.base } else { ($tpl.id -replace '-peri(-f[24])?$', '') -replace '-(f[0247]|g0|c0|l0|air001|h7|h5|gd32e23|gd32f4|hc32f460|l5|u5)$', '' }
+                $tplId = if ($tpl.base) { $tpl.base } else { ($tpl.id -replace '-peri(-f[24])?$', '') -replace '-(f[0247]|g0|c0|l0|air001|h7|h5|gd32e23|gd32f4|gd32f1x0|hc32f460|l5|u5)$', '' }
                 if (-not (Test-Path -LiteralPath $tpl.pack)) {
                     Write-Host ('[test] 跳过 ' + $tpl.id + ' 真编译：没有 pack ' + $tpl.pack) -ForegroundColor Yellow
                     continue

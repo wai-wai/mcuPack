@@ -50,6 +50,10 @@ add_library(mcupack_domain STATIC
   domain/cm3_f2_profile.cpp
   domain/cm3_f2_clock.cpp
   domain/cm3_f2_uart.cpp
+  domain/cm3_gd32f1x0_profile.h
+  domain/cm3_gd32f1x0_profile.cpp
+  domain/cm3_gd32f1x0_clock.cpp
+  domain/cm3_gd32f1x0_uart.cpp
   domain/cm0_air001_profile.h
   domain/cm0_air001_profile.cpp
   domain/cm0_air001_clock.cpp

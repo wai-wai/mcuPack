@@ -23,7 +23,7 @@ namespace {
 const QString kCrLf = QStringLiteral("\r\n");
 } // namespace
 
-QString CM0Air001Profile::systemClockSource(const QString &deviceHeader, quint32 hseHz) const
+QString CM0Air001Profile::systemClockSource(const QString &deviceHeader, quint32 hseHz, const QString &deviceName) const
 {
     const quint32 kTargetHz = 24000000u;
     QStringList out;

@@ -359,6 +359,7 @@ private slots:
     void v284L0GuardSourcePatterns();            // v2.84：CM0+/L0 落地（MSI复位/HSI16÷2×4 PLL查表/双APB PPRE1-2/DBGMCU/APB1ENR-2ENR/裸TXE/USART AF4）
     void v285Gd32f4GuardSourcePatterns();        // v2.85：CM4F/GD32F4 落地（第二份GD宏式/独立RCU_PLL+PMU升压三步/走PLLP/无FMC等待/RCU_AHB1EN/STAT0+共享DATA/AF7）
     void v169Hc32F460ProfileGuardSourcePatterns();  // v2.169：CM4F/HC32F460 落地（第三份HDSC位段式/PLLCFGR同寄存器+MPLLOFF关闭极性/CKSW=101/超高速模式DVS/FLWT/FCG=0供时钟/FSEL直写Func号/PCLK1S@4/BRR商−1）
+    void v170Gd32f1x0GuardSourcePatterns();      // v2.170：CM3/GD32F1x0 落地（首个CM3+GD宏式/双主频按前缀分档48M×6-72M×9/APB1一律DIV2/FMC_WS无PFEN/无GPIO_TG走OCTL读改写/USART1=AF2）
     void v286ErrorCodesGuardSourcePatterns();    // v2.86：M28 统一错误码（domain 唯一数据源/诊断包 error_codes.txt/依赖单向 ide→domain）
     void v287ErrorCodesWiredAtSites();           // v2.87：M28 第二步——5 条核心码挂进报错现场（E001 探针/E002 工具链/E003 pack/E004 资产/E005 超频 15 档案）
     void v288ErrorCodesExpandedSegments();       // v2.88：M28 二期扩段——码表 5→14 条（E010/E011 环境自检、E030-E033 调试服务器、E040-E042 串口挂码）
@@ -2615,6 +2616,87 @@ void TestLayering::v169Hc32F460ProfileGuardSourcePatterns()
     //    pack 的 SVD 无 <interrupt> 条目，向量走设备头 IRQn_Type 路径——HeaderIrqs 既有）
 }
 
+void TestLayering::v170Gd32f1x0GuardSourcePatterns()
+{
+    // v2.170：CM3/GD32F1x0 落地。护栏钉住 F1x0 与 E23 站的关键差异——
+    // 双主频按器件名前缀分档（F130=48M×6/F150=72M×9）、APB1 一律 DIV2（36M 上限）、
+    // FMC_WS 只有 WSCNT 无 PFEN、无 GPIO_TG（LED 翻转走 OCTL 读改写）、
+    // USART1 PA2/PA3=AF2（Table 2-9 实锤，与 E23 的 AF4 不同）。
+    const QString repo = repoRoot();
+    // 1) 时钟：双主频分档 + APB1 DIV2 + 无 PFEN + M3 有 VTOR
+    {
+        QFile f(repo + QStringLiteral("/src/domain/cm3_gd32f1x0_clock.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm3_gd32f1x0_clock.cpp");
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
+        QVERIFY2(code.contains(QStringLiteral("startsWith(QLatin1String(\"GD32F15\"), Qt::CaseInsensitive)")),
+                 "v2.170：双主频分档按器件名前缀（GD32F15x→72M，其余→48M）——pdsc 两子族 Dclock 都乐观标 72M");
+        QVERIFY2(code.contains(QStringLiteral("RCU_AHB_CKSYS_DIV4 | RCU_APB1_CKAHB_DIV2 | RCU_APB2_CKAHB_DIV1;")),
+                 "v2.170：APB1 一律 DIV2（36M 上限，F1x0 特有——E23 两口 APB 都 DIV1）");
+        QVERIFY2(code.contains(QStringLiteral("FMC_WS = (FMC_WS & (~FMC_WS_WSCNT))")),
+                 "v2.170：FLASH 等待寄存器叫 FMC_WS（WSCNT BITS(0,2)）");
+        QVERIFY2(!code.contains(QStringLiteral("FMC_WS_PFEN")),
+                 "v2.170：F1x0 的 FMC_WS 无 PFEN 预取位（E23 有——照抄会编译失败）");
+        QVERIFY2(code.contains(QStringLiteral("SCB->VTOR = (uint32_t)&__MCUPACK_ACTIVE_BASE;")),
+                 "v2.170：M3 有 VTOR（core_cm3.h 有该字段）——SystemInit 写 VTOR");
+        QVERIFY2(code.contains(QStringLiteral("DBG_CTL0 |= DBG_CTL0_WWDGT_HOLD | DBG_CTL0_FWDGT_HOLD;")),
+                 "v2.170：GD32F1x0 调试外设是宏式 DBG_CTL0（位宏带下划线 _HOLD，同 E23）");
+        QVERIFY2(code.contains(QStringLiteral("RCU_CFG0_USBDPSC);")),
+                 "v2.170：软复位清场含 GD32F130_150 特有的 ADCPSC/USBDPSC（官方 SystemInit 同款）");
+        QVERIFY2(!code.contains(QStringLiteral("RCC->")),
+                 "v2.170：GD32F1x0 是 GD 宏式寄存器（REG32 函数宏）——不得出现 ST 的 RCC-> 结构体写法");
+    }
+    // 2) 串口：GD 宏式（STAT_TBE/TDATA/CTL0 位名）+ AF 表铁实锤（USART1=AF2）
+    {
+        QFile f(repo + QStringLiteral("/src/domain/cm3_gd32f1x0_uart.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm3_gd32f1x0_uart.cpp");
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
+        QVERIFY2(code.contains(QStringLiteral("USART_STAT(%1) & USART_STAT_TBE")),
+                 "v2.170：GD32F1x0 发送轮询位是 USART_STAT_TBE@7（经典 SR 风格，非 F0/G0 的 ISR/TXE_TXFNF）");
+        QVERIFY2(code.contains(QStringLiteral("USART_TDATA(%1) = (uint8_t)ptr[i];")),
+                 "v2.170：GD32F1x0 数据口是 TDATA/RDATA 分离寄存器（非 F1 的共享 DR）");
+        QVERIFY2(code.contains(QStringLiteral("USART_CTL0_UEN | USART_CTL0_TEN | USART_CTL0_REN")),
+                 "v2.170：GD32F1x0 CR1 位名是 UEN/TEN/REN（非 ST 的 UE/TE/RE）");
+        QVERIFY2(code.contains(QStringLiteral("GPIO_AFSEL0(")),
+                 "v2.170：GD32F1x0 的 AF 编号在 GPIO_AFSEL0/1（4bit/pin，分半寄存器）");
+        QVERIFY2(!code.contains(QStringLiteral("GPIOA->")),
+                 "v2.170：GD32F1x0 是 GD 宏式寄存器——不得出现 ST 的 GPIOA-> 结构体写法");
+    }
+    // 3) 档案注册与家族分支（GD32F1 归自己 + extraHeaderDirs 补拷两目录）
+    {
+        QFile f(repo + QStringLiteral("/src/domain/core_profile.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 core_profile.cpp");
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
+        QVERIFY2(code.contains(QStringLiteral("CM3Gd32f1x0Profile")),
+                 "v2.170：CoreProfileCatalog 须注册 CM3Gd32f1x0Profile");
+    }
+    {
+        QFile f(repo + QStringLiteral("/src/app/template_catalog.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 template_catalog.cpp");
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
+        QVERIFY2(code.contains(QStringLiteral("startsWith(QLatin1String(\"GD32F1\"), Qt::CaseInsensitive)")),
+                 "v2.170：familyTraitsFor 须把 GD32F1x0 归 gd32f1x0 分支（防落回 F1 默认）");
+        QVERIFY2(code.contains(QStringLiteral("GD32F130C8")),
+                 "v2.170：家族 key 反推须映射 gd32f1x0 → GD32F130C8 代表器件");
+        QVERIFY2(code.contains(QStringLiteral("Device/Firmware/Peripherals/inc/")),
+                 "v2.170：FamilyTraits 须带 extraHeaderDirs（libopt 全家桶链：Device/Include + Peripherals/inc）");
+    }
+    // 4) 渲染器：LED 翻转按 id 细分 gd32f1x0（无 GPIO_TG——OCTL 读改写）
+    {
+        QFile fm(repo + QStringLiteral("/src/app/project_renderer_mains.cpp"));
+        QVERIFY2(fm.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 project_renderer_mains.cpp");
+        const QString mainCode = QString::fromUtf8(fm.readAll())
+                                        .replace(QLatin1String("\r\n"), QLatin1String("\n"));
+        QVERIFY2(mainCode.contains(QStringLiteral("GPIO_OCTL(LED_PORT) ^= (1u << LED_PIN);")),
+                 "v2.170：GD32F1x0 无 GPIO_TG 翻转寄存器——LED 翻转走 GPIO_OCTL 读改写（E23/F4 有 TG）");
+        QVERIFY2(mainCode.contains(QStringLiteral("profile.id().contains(QStringLiteral(\"gd32f1x0\"))")),
+                 "v2.170：gdMacroStyle 分支须按 id 含 gd32f1x0 细分翻转行（不破坏 E23/F4 的 GPIO_TG）");
+    }
+}
+
 // v2.86：M28 统一错误码与诊断 ID。钉住三处口径同一数据源——domain/error_codes.h
 // 是唯一码表；诊断包恒导出 diagnostics/error_codes.txt；依赖单向（ide → domain，
 // domain 头不得反向 include ide/infra/app）。
@@ -3624,7 +3706,7 @@ void TestLayering::f72CiGateDocGuard()
              "D81：ci_gate.ps1 职责注释须保留（防止回填 cmd 语法时丢上下文）");
 
     QVERIFY2(yml.contains(QStringLiteral("27 组")), "F7-2：CI 注释须写 ctest 27 组");
-    QVERIFY2(yml.contains(QStringLiteral("33 组")), "F7-2：CI 注释须写 33 组真编译");
+    QVERIFY2(yml.contains(QStringLiteral("34 组")), "F7-2：CI 注释须写 34 组真编译");
     QVERIFY2(!yml.contains(QStringLiteral("23 组")) && !yml.contains(QStringLiteral("19 组")),
              "F7-2：CI 注释出现陈旧的 23/19 组口径");
     QVERIFY2(yml.contains(QStringLiteral("build.ps1 -Test")),
@@ -3634,7 +3716,7 @@ void TestLayering::f72CiGateDocGuard()
     const int tplEnd = ps.indexOf(QStringLiteral("            )"), tplStart);
     QVERIFY2(tplStart >= 0 && tplEnd > tplStart, "F7-2：build.ps1 找不到 $Templates 数组");
     const int count = ps.mid(tplStart, tplEnd - tplStart).count(QStringLiteral("@{ id = "));
-    QVERIFY2(count == 33, qPrintable(QStringLiteral("F7-2：真编译模板数变成 %1（CI 注释需同步）").arg(count)));
+    QVERIFY2(count == 34, qPrintable(QStringLiteral("F7-2：真编译模板数变成 %1（CI 注释需同步）").arg(count)));
 }
 
 // 箱 4（2026-12-04，v2.151）：插件版本双源漂移——v2.109 D2-M2 只把 McuPack.json

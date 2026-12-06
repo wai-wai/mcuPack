@@ -70,7 +70,9 @@ public:
     virtual ProcessorProfile processor() const = 0;                       // -mcpu/-mfpu/-mfloat-abi
     virtual QString systemHeaderName() const = 0;                         // system_stm32f10x.h
     virtual QString systemHeaderSource(const QString &deviceHeader) const = 0;  // 合成声明头
-    virtual QString systemClockSource(const QString &deviceHeader, quint32 hseHz) const = 0;  // 时钟树整文件
+    // deviceName（v2.170）：器件名（如 GD32F130C8），双主频家族按前缀分档
+    // （GD32F130=48M / GD32F150=72M）；单主频档案忽略此参。
+    virtual QString systemClockSource(const QString &deviceHeader, quint32 hseHz, const QString &deviceName) const = 0;  // 时钟树整文件
     virtual quint32 maxClockHz() const = 0;                               // 系列主频上限
     virtual QString gpioPortRange() const = 0;                            // 合法端口字母 "ABCDEFG"
     // 配置一根 GPIO：时钟使能 + 模式位（F1 的 CRL/CRH）。portLetter 取时钟位，

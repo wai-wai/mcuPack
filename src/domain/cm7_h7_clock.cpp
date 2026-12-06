@@ -52,7 +52,7 @@ void solvePll(quint32 hseHz, quint32 &m, quint32 &n, quint32 &rge)
 }
 } // namespace
 
-QString CM7H7Profile::systemClockSource(const QString &deviceHeader, quint32 hseHz) const
+QString CM7H7Profile::systemClockSource(const QString &deviceHeader, quint32 hseHz, const QString &deviceName) const
 {
     const quint32 kTargetHz = 480000000u;
     quint32 m = 0u;

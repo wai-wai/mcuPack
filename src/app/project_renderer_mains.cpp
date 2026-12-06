@@ -160,7 +160,12 @@ QString mainSource(const Domain::ICoreProfile &profile, const QString &deviceHea
         out << QStringLiteral("static void led_toggle(void)");
         out << QStringLiteral("{");
         if (gdMacroStyle) {
-            out << QStringLiteral("    GPIO_TG(LED_PORT) = (1u << LED_PIN);");
+            if (profile.id().contains(QStringLiteral("gd32f1x0"))) {
+                // v2.170：GD32F1x0 无 GPIO_TG 翻转寄存器（E23/F4 有）——OCTL 读改写
+                out << QStringLiteral("    GPIO_OCTL(LED_PORT) ^= (1u << LED_PIN);");
+            } else {
+                out << QStringLiteral("    GPIO_TG(LED_PORT) = (1u << LED_PIN);");
+            }
         } else if (hc32Style) {
             out << QStringLiteral("    M4_PORT->POTR%1 = (1u << LED_PIN);   /* 写 1 翻转 */").arg(port);
         } else {

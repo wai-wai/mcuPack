@@ -13,7 +13,7 @@ namespace {
 const QString kCrLf = QStringLiteral("\r\n");
 } // namespace
 
-QString CM4F4Profile::systemClockSource(const QString &deviceHeader, quint32 hseHz) const
+QString CM4F4Profile::systemClockSource(const QString &deviceHeader, quint32 hseHz, const QString &deviceName) const
 {
     const quint32 kTargetHz = 168000000u;
     // F4：VCO 输出固定 336 MHz、P=2 → 168 MHz。VCO 输入优先 2 MHz（N=168），

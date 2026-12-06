@@ -31,7 +31,7 @@ namespace {
 const QString kCrLf = QStringLiteral("\r\n");
 } // namespace
 
-QString CM23Gd32e23Profile::systemClockSource(const QString &deviceHeader, quint32 hseHz) const
+QString CM23Gd32e23Profile::systemClockSource(const QString &deviceHeader, quint32 hseHz, const QString &deviceName) const
 {
     const quint32 kTargetHz = 72000000u;
     QStringList out;

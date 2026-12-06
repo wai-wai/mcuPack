@@ -19,7 +19,7 @@ namespace {
 const QString kCrLf = QStringLiteral("\r\n");
 } // namespace
 
-QString CM7F7Profile::systemClockSource(const QString &deviceHeader, quint32 hseHz) const
+QString CM7F7Profile::systemClockSource(const QString &deviceHeader, quint32 hseHz, const QString &deviceName) const
 {
     const quint32 kTargetHz = 216000000u;
     // F7：VCO 输出固定 432 MHz、P=2（PLLCFGR 复位默认位 16..17=00 即 ÷2）→
