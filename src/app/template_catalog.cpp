@@ -49,6 +49,23 @@ FamilyTraits familyTraitsFor(const QString &deviceName)
                              QStringLiteral("Device/Firmware/Peripherals/inc/")};
         return f;
     }
+    if (deviceName.startsWith(QLatin1String("SWM181"), Qt::CaseInsensitive)) {
+        // v2.172：SWM181 归自己（REG-only，CM0，48M 内部 HRC）。pack（Synwit DFP
+        // 2.0.0）设备头 SWM181.h 在 CSL/SWM181/CMSIS/DeviceSupport/，末尾 include
+        // 17 个 SWM181_*.h（在 CSL/SWM181/SWM181_StdPeriph_Driver/）——两个目录
+        // 都要补拷进 include/（GD 的 libopt 链同款处理）。pdsc 无 define 属性，
+        // 系列门槛靠头名/器件名前缀；寄存器是 SWM 自有结构体式（SYS->CLKEN /
+        // GPIOA->DATA / UART0->DATA），碰硬件代码全在档案四件套里；LED 电平/翻转
+        // 走 GPIOx->DATA（渲染器按 id 细分 swm 分支）。CSL 固件库自有 API 体系，
+        // SPL/LL/HAL 由 deviceSupportError 自动拒绝。
+        f.key = QStringLiteral("swm181");
+        f.deviceHeader = QStringLiteral("SWM181.h");
+        f.systemHeader = QStringLiteral("system_SWM181.h");
+        f.supportsSpl = false;
+        f.extraHeaderDirs = {QStringLiteral("CSL/SWM181/CMSIS/DeviceSupport/"),
+                             QStringLiteral("CSL/SWM181/SWM181_StdPeriph_Driver/")};
+        return f;
+    }
     if (deviceName.startsWith(QLatin1String("GD32E23"), Qt::CaseInsensitive)) {
         // v2.79：GD32E23x 归自己（REG-only，M23）。pack（DFP 2.6.0，官网 AddOn）
         // 设备头是"壳 + 全家桶"：gd32e23x.h include gd32e23x_libopt.h（在 pack
@@ -345,6 +362,7 @@ FamilyTraits traitsForFamilyKey(const QString &familyKey)
         {QStringLiteral("l0"),      QStringLiteral("STM32L072CZTx")},
         {QStringLiteral("gd32e23"), QStringLiteral("GD32E230C8T6")},
         {QStringLiteral("gd32f1x0"), QStringLiteral("GD32F130C8")},
+        {QStringLiteral("swm181"),  QStringLiteral("SWM181xC")},
         {QStringLiteral("gd32f4"),  QStringLiteral("GD32F407ZG")},
         {QStringLiteral("hc32f460"), QStringLiteral("HC32F460JETA")},
         {QStringLiteral("l5"),      QStringLiteral("STM32L552ZETxQ")},
@@ -507,9 +525,14 @@ QStringList TemplateCatalog::missingAssets(const TemplateSpec &spec,
     // LL/HAL 的设备头来自 Cube，但 startup 向量仍从 pack 设备头抽（§6.4.1），
     // 所以四套模板都过这道检查。
     const QString headerName = QFileInfo(dev.compileHeader).fileName();
+    // v2.172：pack 的 compile@header 会写成 Windows 反斜杠（Synwit DFP 就是
+    // CSL\SWM181\...\SWM181.h），而 zip 条目统一用正斜杠——直接比原串会把
+    // 真实存在的头误判成缺失（MCU-E004）。归一化后比对，正斜杠 pack 不受影响。
+    const QString headerPath = QString(dev.compileHeader).replace(QLatin1Char('\\'), QLatin1Char('/'));
     bool headerInPack = false;
     for (const QString &entry : packEntries) {
         if (entry.compare(dev.compileHeader, Qt::CaseInsensitive) == 0
+            || entry.compare(headerPath, Qt::CaseInsensitive) == 0
             || (entry.startsWith(QLatin1String("Device/Include/"), Qt::CaseInsensitive)
                 && QFileInfo(entry).fileName().compare(headerName, Qt::CaseInsensitive) == 0)) {
             headerInPack = true;

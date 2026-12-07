@@ -139,6 +139,9 @@ QString mainSource(const Domain::ICoreProfile &profile, const QString &deviceHea
         // 翻转）；LED_PORT 只挂端口字母，寄存器名按字母拼。
         const bool gdMacroStyle = profile.id().contains(QStringLiteral("gd32"));
         const bool hc32Style = profile.id().contains(QStringLiteral("hc32"));
+        // v2.172：SWM181（cm0-swm181）是 SWM 自有结构体式——GPIOx->DATA 读写
+        // 同一寄存器（无 ODR/BSRR/OCTL/TG），电平与翻转都走 DATA 读改写。
+        const bool swmStyle = profile.id().contains(QStringLiteral("swm181"));
         out << QStringLiteral("#define LED_PORT  %1").arg(hc32Style ? port : portObj);
         out << QStringLiteral("#define LED_PIN   %1u").arg(pin);
         out << QStringLiteral("#define LED_ON    %1").arg(req.ledActiveLow ? QStringLiteral("0u") : QStringLiteral("1u"));
@@ -147,7 +150,9 @@ QString mainSource(const Domain::ICoreProfile &profile, const QString &deviceHea
         out << QStringLiteral("static void led_init(void)");
         out << QStringLiteral("{");
         out << profile.gpioInitLines(port, QStringLiteral("LED_PORT"), pin, 0x2u);
-        if (gdMacroStyle) {
+        if (swmStyle) {
+            out << QStringLiteral("    LED_PORT->DATA = (LED_PORT->DATA & ~(1u << LED_PIN)) | (LED_OFF << LED_PIN);");
+        } else if (gdMacroStyle) {
             out << QStringLiteral("    GPIO_OCTL(LED_PORT) = (GPIO_OCTL(LED_PORT) & ~(1u << LED_PIN)) | (LED_OFF << LED_PIN);");
         } else if (hc32Style) {
             out << QStringLiteral("    M4_PORT->PODR%1 = (M4_PORT->PODR%1 & ~(1u << LED_PIN)) | (LED_OFF << LED_PIN);")
@@ -159,7 +164,10 @@ QString mainSource(const Domain::ICoreProfile &profile, const QString &deviceHea
         out << QString();
         out << QStringLiteral("static void led_toggle(void)");
         out << QStringLiteral("{");
-        if (gdMacroStyle) {
+        if (swmStyle) {
+            // v2.172：SWM181 无 ODR/TG——DATA 读写合一，翻转 = 读改写
+            out << QStringLiteral("    LED_PORT->DATA ^= (1u << LED_PIN);");
+        } else if (gdMacroStyle) {
             if (profile.id().contains(QStringLiteral("gd32f1x0"))) {
                 // v2.170：GD32F1x0 无 GPIO_TG 翻转寄存器（E23/F4 有）——OCTL 读改写
                 out << QStringLiteral("    GPIO_OCTL(LED_PORT) ^= (1u << LED_PIN);");

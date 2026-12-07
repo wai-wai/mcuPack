@@ -54,6 +54,11 @@ add_library(mcupack_domain STATIC
   domain/cm3_gd32f1x0_profile.cpp
   domain/cm3_gd32f1x0_clock.cpp
   domain/cm3_gd32f1x0_uart.cpp
+  # v2.172：SWM181（M0 / 48M 内部 HRC / GPIO DATA / UART0 单 DATA 寄存器）
+  domain/cm0_swm181_profile.h
+  domain/cm0_swm181_profile.cpp
+  domain/cm0_swm181_clock.cpp
+  domain/cm0_swm181_uart.cpp
   domain/cm0_air001_profile.h
   domain/cm0_air001_profile.cpp
   domain/cm0_air001_clock.cpp

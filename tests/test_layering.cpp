@@ -360,6 +360,7 @@ private slots:
     void v285Gd32f4GuardSourcePatterns();        // v2.85：CM4F/GD32F4 落地（第二份GD宏式/独立RCU_PLL+PMU升压三步/走PLLP/无FMC等待/RCU_AHB1EN/STAT0+共享DATA/AF7）
     void v169Hc32F460ProfileGuardSourcePatterns();  // v2.169：CM4F/HC32F460 落地（第三份HDSC位段式/PLLCFGR同寄存器+MPLLOFF关闭极性/CKSW=101/超高速模式DVS/FLWT/FCG=0供时钟/FSEL直写Func号/PCLK1S@4/BRR商−1）
     void v170Gd32f1x0GuardSourcePatterns();      // v2.170：CM3/GD32F1x0 落地（首个CM3+GD宏式/双主频按前缀分档48M×6-72M×9/APB1一律DIV2/FMC_WS无PFEN/无GPIO_TG走OCTL读改写/USART1=AF2）
+    void v172Swm181GuardSourcePatterns();        // v2.172：CM0/SWM181 落地（SWM32首站/内部HRC48M双档/SYS->CLKEN门控/GPIO DATA/FUNMUX UART0/BAUD=clk/16/baud-1/单DATA寄存器）
     void v286ErrorCodesGuardSourcePatterns();    // v2.86：M28 统一错误码（domain 唯一数据源/诊断包 error_codes.txt/依赖单向 ide→domain）
     void v287ErrorCodesWiredAtSites();           // v2.87：M28 第二步——5 条核心码挂进报错现场（E001 探针/E002 工具链/E003 pack/E004 资产/E005 超频 15 档案）
     void v288ErrorCodesExpandedSegments();       // v2.88：M28 二期扩段——码表 5→14 条（E010/E011 环境自检、E030-E033 调试服务器、E040-E042 串口挂码）
@@ -2697,6 +2698,94 @@ void TestLayering::v170Gd32f1x0GuardSourcePatterns()
     }
 }
 
+void TestLayering::v172Swm181GuardSourcePatterns()
+{
+    // v2.172：CM0/SWM181 落地。护栏钉住 SWM 与 ST/GD/HDSC 的关键差异——
+    // 内部 HRC 48M 双档（EN@0/DBL@1 + CLKSEL HFCK/SYS）、M0 无 VTOR、
+    // SYS->CLKEN 统一门控、GPIOx->DATA 读写合一、FUNMUX 任意引脚映射、
+    // BAUD=SystemCoreClock/16/baud-1、UART0->DATA 单寄存器 + TXIDLE@0。
+    const QString repo = repoRoot();
+    // 1) 时钟：双档 + 无 VTOR + 无 ST/GD 宏串
+    {
+        QFile f(repo + QStringLiteral("/src/domain/cm0_swm181_clock.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm0_swm181_clock.cpp");
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
+        QVERIFY2(code.contains(QStringLiteral("void switchToRC24MHz(void)")),
+                 "v2.172：SWM181 时钟树须给 RC24M 档（官方 system_SWM181.c 同款）");
+        QVERIFY2(code.contains(QStringLiteral("void switchToRC48MHz(void)")),
+                 "v2.172：SWM181 时钟树须给 RC48M 档（pdsc Dclock=48M）");
+        QVERIFY2(code.contains(QStringLiteral("(1u << SYS_HRCCR_DBL_Pos)")),
+                 "v2.172：48M = HRC 24M ×2（SYS_HRCCR.DB L@1），HSE 参数忽略");
+        QVERIFY2(code.contains(QStringLiteral("SYS->LRCCR = (1u << SYS_LRCCR_EN_Pos);")),
+                 "v2.172：改 HRC 频率前官方要求先切到稳定 LRC 32K");
+        QVERIFY2(!code.contains(QStringLiteral("SCB->VTOR")),
+                 "v2.172：M0 无 VTOR——不得照抄 M3/M4 的 SCB->VTOR 锚点");
+        QVERIFY2(!code.contains(QStringLiteral("RCC->")) && !code.contains(QStringLiteral("RCU_")),
+                 "v2.172：SWM181 是 SYS->CLKEN/HRCCR 结构体式，不得出现 ST/GD 寄存器宏串");
+    }
+    // 2) 串口：FUNMUX + BAUD 公式 + DATA 单寄存器
+    {
+        QFile f(repo + QStringLiteral("/src/domain/cm0_swm181_uart.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm0_swm181_uart.cpp");
+        const QString code = QString::fromUtf8(f.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
+        QVERIFY2(code.contains(QStringLiteral("FUNMUX_UART0_TXD - 100u")),
+                 "v2.172：SWM 的 UART 引脚是 FUNMUX 任意映射（TXD=101/RXD=100）");
+        QVERIFY2(code.contains(QStringLiteral("UART_CTRL_BAUDEN_Msk")),
+                 "v2.172：UART_CTRL.BAUDEN@13 必须写 1（官方 UART_Init 实锤）");
+        QVERIFY2(code.contains(QStringLiteral("SystemCoreClock / 16u / baud")),
+                 "v2.172：官方波特率公式 = clk/16/baud - 1（非 ST/GD 的半整数除法）");
+        QVERIFY2(code.contains(QStringLiteral("->DATA = (uint8_t)ptr[i];")),
+                 "v2.172：SWM 收发同一 DATA 寄存器（非 TDR/RDR，非 TDATA/RDATA）");
+        QVERIFY2(code.contains(QStringLiteral("UART_CTRL_TXIDLE_Msk")),
+                 "v2.172：发送轮询 TXIDLE@0（官方 UART_IsTXBusy 同款）");
+        QVERIFY2(!code.contains(QStringLiteral("USART_TDATA")) && !code.contains(QStringLiteral("GPIOA->MODER")),
+                 "v2.172：不得出现 GD/ST 的寄存器写法");
+    }
+    // 3) 档案注册与家族分支（SWM181 归自己 + 两目录补拷）
+    {
+        QFile f(repo + QStringLiteral("/src/domain/core_profile.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 core_profile.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("cm0_swm181_profile.h")) && code.contains(QStringLiteral("&cm0swm181")),
+                 "v2.172：第十八份档案须在 CoreProfileCatalog::all() 注册");
+        QFile t(repo + QStringLiteral("/src/app/template_catalog.cpp"));
+        QVERIFY2(t.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 template_catalog.cpp");
+        const QString tc = QString::fromUtf8(t.readAll());
+        QVERIFY2(tc.contains(QStringLiteral("startsWith(QLatin1String(\"SWM181\"), Qt::CaseInsensitive)")),
+                 "v2.172：familyTraitsFor 须把 SWM181 归 swm181 分支（防落回 F1 默认）");
+        QVERIFY2(tc.contains(QStringLiteral("CSL/SWM181/CMSIS/DeviceSupport/"))
+                 && tc.contains(QStringLiteral("CSL/SWM181/SWM181_StdPeriph_Driver/")),
+                 "v2.172：extraHeaderDirs 须补拷 DeviceSupport + StdPeriph 两目录（SWM181.h 壳 + 全家桶）");
+        QVERIFY2(tc.contains(QStringLiteral("SWM181xC")),
+                 "v2.172：家族 key 反推须映射 swm181 → SWM181xC 代表器件");
+        QVERIFY2(tc.contains(QStringLiteral("replace(QLatin1Char('\\\\'), QLatin1Char('/'))")),
+                 "v2.172：compile@header 反斜杠路径须归一化（Synwit DFP 实锤，否则误报 MCU-E004）");
+    }
+    // 4) 渲染器：LED 电平/翻转按 id 走 swm 分支（GPIOx->DATA）
+    {
+        QFile fm(repo + QStringLiteral("/src/app/project_renderer_mains.cpp"));
+        QVERIFY2(fm.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 project_renderer_mains.cpp");
+        const QString mainCode = QString::fromUtf8(fm.readAll())
+                                        .replace(QLatin1String("\r\n"), QLatin1String("\n"));
+        QVERIFY2(mainCode.contains(QStringLiteral("LED_PORT->DATA ^= (1u << LED_PIN);")),
+                 "v2.172：SWM181 无 ODR/TG/OCTL——LED 翻转走 GPIOx->DATA 读改写");
+        QVERIFY2(mainCode.contains(QStringLiteral("swmStyle")),
+                 "v2.172：mainSource 须按档案 id 出 swm 分支（不破坏 ST/GD/HDSC）");
+    }
+    // 5) 真编译门：reg-swm181 + pack 在位
+    {
+        QFile ps(repo + QStringLiteral("/build.ps1"));
+        QVERIFY2(ps.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 build.ps1");
+        const QString code = QString::fromUtf8(ps.readAll());
+        QVERIFY2(code.contains(QStringLiteral("reg-swm181")),
+                 "v2.172：build.ps1 真编译门须含 reg-swm181 组合");
+        QVERIFY2(code.contains(QStringLiteral("Synwit.SWM32_DFP.2.0.0.pack")),
+                 "v2.172：SWM32 DFP 2.0.0 pack 须在位");
+    }
+}
+
 // v2.86：M28 统一错误码与诊断 ID。钉住三处口径同一数据源——domain/error_codes.h
 // 是唯一码表；诊断包恒导出 diagnostics/error_codes.txt；依赖单向（ide → domain，
 // domain 头不得反向 include ide/infra/app）。
@@ -3706,7 +3795,7 @@ void TestLayering::f72CiGateDocGuard()
              "D81：ci_gate.ps1 职责注释须保留（防止回填 cmd 语法时丢上下文）");
 
     QVERIFY2(yml.contains(QStringLiteral("27 组")), "F7-2：CI 注释须写 ctest 27 组");
-    QVERIFY2(yml.contains(QStringLiteral("34 组")), "F7-2：CI 注释须写 34 组真编译");
+    QVERIFY2(yml.contains(QStringLiteral("35 组")), "F7-2：CI 注释须写 35 组真编译");
     QVERIFY2(!yml.contains(QStringLiteral("23 组")) && !yml.contains(QStringLiteral("19 组")),
              "F7-2：CI 注释出现陈旧的 23/19 组口径");
     QVERIFY2(yml.contains(QStringLiteral("build.ps1 -Test")),
@@ -3716,7 +3805,7 @@ void TestLayering::f72CiGateDocGuard()
     const int tplEnd = ps.indexOf(QStringLiteral("            )"), tplStart);
     QVERIFY2(tplStart >= 0 && tplEnd > tplStart, "F7-2：build.ps1 找不到 $Templates 数组");
     const int count = ps.mid(tplStart, tplEnd - tplStart).count(QStringLiteral("@{ id = "));
-    QVERIFY2(count == 34, qPrintable(QStringLiteral("F7-2：真编译模板数变成 %1（CI 注释需同步）").arg(count)));
+    QVERIFY2(count == 35, qPrintable(QStringLiteral("F7-2：真编译模板数变成 %1（CI 注释需同步）").arg(count)));
 }
 
 // 箱 4（2026-12-04，v2.151）：插件版本双源漂移——v2.109 D2-M2 只把 McuPack.json
