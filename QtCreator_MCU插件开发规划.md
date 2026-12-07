@@ -1482,6 +1482,27 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 5. **首版不做**：SWM190/201/211/260/320/341 六系列（3 内核 × 多代时钟，分后续独立站——每站一份档案、一次只开一个系列）；SPL/LL/HAL 模板；真机断点 main（无 SWM 板，如实留项）。
 6. **验收**：门禁 exit 0 + exp ELF 产出 + 装机 QtC 冒烟（P2 搜 `SWM181xC` 事实卡出 cm0-swm181、P3 默认 REG/USART0/A5/内部 HRC 48M）+ 既有工程零回归。
 
+#### 6.6.31 v2.172 实现：SWM181 首站落地（2026-12-08）
+
+**实现**（domain 四件套）：`cm0_swm181_profile.{h,cpp}` + `cm0_swm181_clock.cpp` + `cm0_swm181_uart.cpp`。逐项按 pack 原生实锤出码：
+- 时钟：`SYS->HRCCR EN@0/DBL@1` 的 RC24/48M 双档 + `SYS->CLKSEL HFCK@1/SYS@2`，改 HRC 频率前先切 LRC 32K（官方 `system_SWM181.c` 纪律），目标 48M，HSE 参数仅注释留痕；M0 无向量表重定位寄存器，`SystemInit` 不写锚点；`SystemCoreClockUpdate` 按 CLKSEL/HRCCR 实际位回读四路。
+- GPIO：`SYS->CLKEN |= SYS_CLKEN_GPIOx_Msk` 门控 + `GPIOx->DIR` 1bit/pin 定输出；电平与翻转统一 `GPIOx->DATA` 读改写（渲染器按 `swm181` id 走新分支，不碰 ST/GD/HDSC 的 ODR/TG/OCTL 写法）。
+- UART：PA0=TX / PA1=RX 由 `PORTA->FUNMUX0` 的 5bit/pin 落 `FUNMUX_UART0_TXD=101 / RXD=100`；`BAUDEN@13` 必须写 1，`BAUD = SystemCoreClock/16/baud - 1`（官方 `UART_SetBaudrate`），8N1，发送轮询 `CTRL.TXIDLE@0`、写 `UART0->DATA`（收发同一寄存器，与 ST 的 TDR/RDR、GD 的 TDATA/RDATA 全不同）。
+
+**接线面**：档案注册 17→18（`cm0-swm181`）、CMakeLists 四源、`familyTraitsFor` 的 `SWM181` 分支（`extraHeaderDirs` 补拷 `CSL/SWM181/CMSIS/DeviceSupport/` + `CSL/SWM181/SWM181_StdPeriph_Driver/`）、`kProbe` 映射、渲染器 swm 分支、build.ps1 `reg-swm181` 真编译门与 tplId 正则、CI 注释 34→35、版本 2.171.0→**2.172.0**。
+
+**排障三处**（已修，功能不变）：
+1. `TemplateCatalog::missingAssets` 把 `compile@header` 原串与 zip 条目比对；Synwit DFP 写成反斜杠 `CSL\SWM181\...\SWM181.h`（其它 pack 均为正斜杠）→ 真实存在的头被误判缺失（MCU-E004）。改为 `/` 归一化后比对，正斜杠 pack 不受影响，护栏已钉住。
+2. 时钟档案注释里写了 `SCB->VTOR` 字面串，被"不得出现该宏"的 layering 守卫误伤（与 v2.170 的 `FMC_WS_PFEN` 同款坑）→ 改成"向量表重定位寄存器"措辞。
+3. layering 守卫查的是档案模板源码（`%1->DATA`），而断言写成了生成后形态（`UART0->DATA`）→ 守卫改为匹配模板形态。
+
+**门禁与实锤**：ctest **27/27**（新增 `makeCm0Swm181` + 6 个档案用例 + v172 layering 守卫 + 注册钉扎 18 + CI 35 组计数）；CLI 生成 `SWM181xC` 工程成功，`cmake --preset debug` + 真交叉编译产出 `swm181xc.elf`（FLASH 5936B/248KB、RAM 440B/16KB）；`arm-none-eabi-readelf`：ELF32 ARM、`Tag_CPU_name=6S-M`、`Tag_CPU_arch=v6S-M`、`soft-float ABI`。离线实锤固化在 `tools/swm181_exp/`（四源 + inc 头全集 + ELF + `startup_official.s` 参考）。
+
+**已知风险 / 留项**（如实记录，不在首版擅自扩大改动面）：
+- **生成器 startup 缺 SWM181 的 boot 配置字**：官方 `startup/gcc/startup_SWM181.s` 在核心向量槽 8/9/10 填 `0x0B11FFAC` / `0x6000` / `SRAM_SWITCH`（后者决定 16K Flash / 16K RAM 等 SRAM 切换），而生成器的 `startupSources` 走通用 M0 布局（这三槽是 `Default_Handler`）。编译链接无碍，但真机能否正常启动**必须由 SWM181 板验证**；官方 startup 原件已存 `tools/swm181_exp/startup_official.s`，若真机确认需补，再在 generator 的 `coreVectorLayoutFor` 加 SWM181 专档（一次只开一个系列，不动其它 M0 档案）。
+- 真机断点 main：无 SWM181 板，按 §6.6.30 第 5 条如实留项。
+- 装机 QtC 冒烟（P2 事实卡 / P3 默认值）待部署 DLL 后执行。
+
 ### 6.7 IDE 集成点清单（20.0.2 版）
 | 能力 | 接入点 | 备注 |
 |---|---|---|
