@@ -1499,9 +1499,37 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 **门禁与实锤**：ctest **27/27**（新增 `makeCm0Swm181` + 6 个档案用例 + v172 layering 守卫 + 注册钉扎 18 + CI 35 组计数）；CLI 生成 `SWM181xC` 工程成功，`cmake --preset debug` + 真交叉编译产出 `swm181xc.elf`（FLASH 5936B/248KB、RAM 440B/16KB）；`arm-none-eabi-readelf`：ELF32 ARM、`Tag_CPU_name=6S-M`、`Tag_CPU_arch=v6S-M`、`soft-float ABI`。离线实锤固化在 `tools/swm181_exp/`（四源 + inc 头全集 + ELF + `startup_official.s` 参考）。
 
 **已知风险 / 留项**（如实记录，不在首版擅自扩大改动面）：
-- **生成器 startup 缺 SWM181 的 boot 配置字**：官方 `startup/gcc/startup_SWM181.s` 在核心向量槽 8/9/10 填 `0x0B11FFAC` / `0x6000` / `SRAM_SWITCH`（后者决定 16K Flash / 16K RAM 等 SRAM 切换），而生成器的 `startupSources` 走通用 M0 布局（这三槽是 `Default_Handler`）。编译链接无碍，但真机能否正常启动**必须由 SWM181 板验证**；官方 startup 原件已存 `tools/swm181_exp/startup_official.s`，若真机确认需补，再在 generator 的 `coreVectorLayoutFor` 加 SWM181 专档（一次只开一个系列，不动其它 M0 档案）。
+- **生成器 startup 缺 SWM181 的 boot 配置字**：官方 `startup/gcc/startup_SWM181.s` 在核心向量槽 8/9/10 填 `0x0B11FFAC` / `0x6000` / `SRAM_SWITCH`（后者决定 16K Flash / 16K RAM 等 SRAM 切换），而生成器的 `startupSources` 走通用 M0 布局（这三槽是 `Default_Handler`）。编译链接无碍，但真机能否正常启动**必须由 SWM181 板验证**；官方 startup 原件已存 `tools/swm181_exp/startup_official.s`。**→ v2.173 已补专档，见 §6.6.32。**
 - 真机断点 main：无 SWM181 板，按 §6.6.30 第 5 条如实留项。
 - 装机 QtC 冒烟（P2 事实卡 / P3 默认值）待部署 DLL 后执行。
+
+#### 6.6.32 v2.173 实现：SWM181 启动向量专档（2026-12-08）
+
+**背景**：§6.6.31 留项——生成器通用 M0 布局把核心向量槽 8/9/10 填 `Default_Handler`，而 SWM181 官方启动文件把这三槽当作启动配置魔数。编译链接无碍，但真机启动时 ROM 读不到配置字可能不启动。
+
+**实锤（三套官方 startup 交叉核对）**：
+
+| 工具链 | 槽 8 | 槽 9 | 槽 10（SRAM_SWITCH） |
+|---|---|---|---|
+| Keil ARM | `0x0B11FFAC` | `0x6000` | **0** → 16K code + 16K SRAM，Cache 使能，程序存储器 240K |
+| GCC | `0x0B11FFAC` | `0x6000` | 3 → 24K code + 8K SRAM |
+| IAR | `0x0B11FFAC` | `0x6000` | 3（同 GCC） |
+
+槽 10 取值判定：DFP pdsc 的 SWM181xC `IRAM1 = 0x4000`（16K），生成链接脚本 RAM 也是 16K；GCC/IAR 示例默认 3 只有 8K SRAM，与两者冲突。故取 **0**，与 Keil 官方 ARM 版一致。x9/xB/xC 三型号的 IRAM1 均为 16K，共用该配置。
+
+**实现**（只动渲染器布局映射；档案不动，其它 M0 档案零影响）：
+
+- `src/app/project_renderer.cpp`：`coreVectorLayoutFor(cpu, device)` 增加 device 维度，`startupSources` 把 device 传入；m0Like 分支内 `device.startsWith("SWM181")` 时覆盖 `layout.table[6..8]`（槽 8/9/10），槽位注释同步改为“保留 4..7；槽8..10 为 SWM181 启动配置”。外部中断向量槽及槽 11..15 完全不变。
+- 魔数写成 `(vector_t)0x0B11FFACu` / `(vector_t)0x6000u` / `(vector_t)0u`，与生成的 C 向量表类型 `vector_t` 兼容。
+
+**验证**：
+
+- `tests/test_renderer.cpp` 新增 `swm181StartupVectorMagic`：逐行钉住槽序（含槽 11 SVC 不断位）、x9/xB/xC 同配置、AIR001 零影响回归锚（仍 7+2 个 `Default_Handler`）。
+- `tests/test_layering.cpp` 新增 v173 守卫：钉住 device 分派、`table[6..8]` 只覆盖三槽、三魔数、`IRAM1=0x4000` 取值理由。
+- 门禁：ctest **27/27** + 真交叉编译全组（含 `reg-swm181`，ELF 37.7 KB）+ host_sim 全绿，零回归。
+- CLI 重新生成 `SWM181xC` 工程：`cmake --preset debug` 通过，FLASH 5936 B / 248 KB、RAM 440 B / 16 KB；`objdump -s -j .text` 实锤向量槽偏移 `0x20/0x24/0x28` 分别为 `0x0B11FFAC / 0x00006000 / 0x00000000`，槽 11 SVC 未错位。ELF 架构 `Tag_CPU_name=6S-M`。固化到 `tools/swm181_exp/swm181xc.elf`（exp 目录按惯例不进 git）。
+
+**留项**：真机启动仍无板验证——魔数与 Keil 官方 startup 对齐后风险已显著降低，但 `SRAM_SWITCH` 的实际效果是芯片 ROM 行为，只能上板确认；装机 QtC 冒烟仍待部署 DLL 后执行。
 
 ### 6.7 IDE 集成点清单（20.0.2 版）
 | 能力 | 接入点 | 备注 |
