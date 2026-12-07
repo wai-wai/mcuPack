@@ -48,7 +48,7 @@ struct CoreVectorLayout
 };
 
 namespace {
-CoreVectorLayout coreVectorLayoutFor(const QString &cpu)
+CoreVectorLayout coreVectorLayoutFor(const QString &cpu, const QString &device)
 {
     const bool m0Like = cpu.startsWith(QStringLiteral("cortex-m0"))
                         || cpu == QStringLiteral("cortex-m23");
@@ -56,7 +56,7 @@ CoreVectorLayout coreVectorLayoutFor(const QString &cpu)
     // SVC 间 7 保留、SVC 后 2 保留，无 MemManage/BusFault/UsageFault/DebugMon）
     // ——v2.79 加进 m0Like 分支，硬套 v7-M 布局会让外部中断向量整体错位 3 槽。
     if (m0Like) {
-        return {
+        CoreVectorLayout layout{
             {QStringLiteral("NMI_Handler"), QStringLiteral("HardFault_Handler"),
              QStringLiteral("SVC_Handler"), QStringLiteral("PendSV_Handler"),
              QStringLiteral("SysTick_Handler")},
@@ -75,6 +75,19 @@ CoreVectorLayout coreVectorLayoutFor(const QString &cpu)
              QStringLiteral("    PendSV_Handler,"),
              QStringLiteral("    SysTick_Handler,")},
         };
+        // v2.173：SWM181 把 ARMv6-M 架构保留槽 8/9/10 复用为启动配置魔数——
+        // 官方 startup_SWM181.s 三套工具链（arm/gcc/iar）实锤：槽8=0x0B11FFAC
+        // 识别码、槽9=0x6000 配置字、槽10=SRAM_SWITCH。填 Default_Handler 会让
+        // 芯片读不到配置字，真机可能不启动。槽10 取 0（16K code + 16K SRAM +
+        // Cache）而非 GCC/IAR 示例默认 3（8K SRAM）：DFP pdsc 的 IRAM1=0x4000
+        // 与生成链接脚本都是 16K，Keil ARM 版 startup 也是 0。
+        if (device.startsWith(QLatin1String("SWM181"), Qt::CaseInsensitive)) {
+            layout.table[2] = QStringLiteral("    Default_Handler,              /* 保留 4..7；槽8..10 为 SWM181 启动配置 */");
+            layout.table[6] = QStringLiteral("    (vector_t)0x0B11FFACu,        /* SWM181 槽8：启动识别码 */");
+            layout.table[7] = QStringLiteral("    (vector_t)0x6000u,             /* SWM181 槽9：启动配置字 */");
+            layout.table[8] = QStringLiteral("    (vector_t)0u,                  /* SWM181 槽10：SRAM_SWITCH=0 → 16K SRAM + Cache */");
+        }
+        return layout;
     }
     // v2.80：M33 核心异常 = v7-M 16 项 **+ SecureFault@槽7**（官方
     // startup_stm32l552xx.S 实锤：UsageFault 后是 SecureFault_Handler，再 3 保留、
@@ -131,7 +144,7 @@ CoreVectorLayout coreVectorLayoutFor(const QString &cpu)
 QString startupSources(const QVector<QString> &vectors, const QString &device,
                        const QString &coreCpu)
 {
-    const CoreVectorLayout layout = coreVectorLayoutFor(coreCpu);
+    const CoreVectorLayout layout = coreVectorLayoutFor(coreCpu, device);
     QStringList out;
     out << QStringLiteral("/*");
     out << QStringLiteral(" * startup.c —— 由 McuPack 生成，请勿手改（重新生成会覆盖）");

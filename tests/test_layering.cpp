@@ -361,6 +361,7 @@ private slots:
     void v169Hc32F460ProfileGuardSourcePatterns();  // v2.169：CM4F/HC32F460 落地（第三份HDSC位段式/PLLCFGR同寄存器+MPLLOFF关闭极性/CKSW=101/超高速模式DVS/FLWT/FCG=0供时钟/FSEL直写Func号/PCLK1S@4/BRR商−1）
     void v170Gd32f1x0GuardSourcePatterns();      // v2.170：CM3/GD32F1x0 落地（首个CM3+GD宏式/双主频按前缀分档48M×6-72M×9/APB1一律DIV2/FMC_WS无PFEN/无GPIO_TG走OCTL读改写/USART1=AF2）
     void v172Swm181GuardSourcePatterns();        // v2.172：CM0/SWM181 落地（SWM32首站/内部HRC48M双档/SYS->CLKEN门控/GPIO DATA/FUNMUX UART0/BAUD=clk/16/baud-1/单DATA寄存器）
+    void v173Swm181StartupVectorGuard();         // v2.173：SWM181 启动向量专档（保留槽8/9/10 魔数/SRAM_SWITCH=0 匹配16K IRAM/其它M0零影响）
     void v286ErrorCodesGuardSourcePatterns();    // v2.86：M28 统一错误码（domain 唯一数据源/诊断包 error_codes.txt/依赖单向 ide→domain）
     void v287ErrorCodesWiredAtSites();           // v2.87：M28 第二步——5 条核心码挂进报错现场（E001 探针/E002 工具链/E003 pack/E004 资产/E005 超频 15 档案）
     void v288ErrorCodesExpandedSegments();       // v2.88：M28 二期扩段——码表 5→14 条（E010/E011 环境自检、E030-E033 调试服务器、E040-E042 串口挂码）
@@ -2783,6 +2784,40 @@ void TestLayering::v172Swm181GuardSourcePatterns()
                  "v2.172：build.ps1 真编译门须含 reg-swm181 组合");
         QVERIFY2(code.contains(QStringLiteral("Synwit.SWM32_DFP.2.0.0.pack")),
                  "v2.172：SWM32 DFP 2.0.0 pack 须在位");
+    }
+}
+
+void TestLayering::v173Swm181StartupVectorGuard()
+{
+    // v2.173：启动向量专档必须留在渲染器的布局映射里，靠 device 维度分派，
+    // 不得散落到档案或生成器其它位置；槽8/9/10 的魔数与 SRAM_SWITCH 取值钉死。
+    const QString repo = repoRoot();
+    {
+        QFile f(repo + QStringLiteral("/src/app/project_renderer.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 project_renderer.cpp");
+        const QString code = QString::fromUtf8(f.readAll());
+        QVERIFY2(code.contains(QStringLiteral("coreVectorLayoutFor(const QString &cpu, const QString &device)")),
+                 "v2.173：核心向量布局须带 device 维度，按器件分派而非只按内核");
+        QVERIFY2(code.contains(QStringLiteral("coreVectorLayoutFor(coreCpu, device)")),
+                 "v2.173：startupSources 须把 device 传进布局函数");
+        QVERIFY2(code.contains(QStringLiteral("startsWith(QLatin1String(\"SWM181\"), Qt::CaseInsensitive)")),
+                 "v2.173：魔数覆盖须限定 SWM181 系列，不得污染其它 M0 档案");
+        QVERIFY2(code.contains(QStringLiteral("layout.table[6]"))
+                 && code.contains(QStringLiteral("layout.table[7]"))
+                 && code.contains(QStringLiteral("layout.table[8]")),
+                 "v2.173：须只覆盖槽8/9/10（table[6..8]），外部中断槽不得被顶掉");
+        QVERIFY2(code.contains(QStringLiteral("0x0B11FFACu"))
+                 && code.contains(QStringLiteral("0x6000u"))
+                 && code.contains(QStringLiteral("(vector_t)0u")),
+                 "v2.173：三槽魔数须与官方 startup_SWM181.s 对齐，槽10=SRAM_SWITCH 0");
+        QVERIFY2(code.contains(QStringLiteral("IRAM1=0x4000")),
+                 "v2.173：须留 SRAM_SWITCH 取 0 而非 GCC/IAR 默认 3 的理由（16K IRAM）");
+    }
+    {
+        QFile t(repo + QStringLiteral("/tests/test_renderer.cpp"));
+        QVERIFY2(t.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 test_renderer.cpp");
+        QVERIFY2(QString::fromUtf8(t.readAll()).contains(QStringLiteral("swm181StartupVectorMagic")),
+                 "v2.173：渲染器单测须钉住槽序与 AIR001 零影响回归锚");
     }
 }
 

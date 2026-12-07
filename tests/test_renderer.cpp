@@ -51,6 +51,7 @@ private slots:
     void cmakeRejectsUserTokenInjection();          // A10
     void flashDriverReportsErrors();                // A12
     void startupCoreVectorLayouts();                // v2.74：M0+ 与 M3/M4 核心异常段不同
+    void swm181StartupVectorMagic();                // v2.173：SWM181 保留槽8/9/10 启动配置魔数
 };
 
 void TestRenderer::cmakeListsCarriesElfSuffix()
@@ -814,6 +815,40 @@ void TestRenderer::startupCoreVectorLayouts()
     QCOMPARE(m7.count(QStringLiteral("    Default_Handler,")), 5);
     QVERIFY(m7.contains(QStringLiteral(
         "    PendSV_Handler,\r\n    SysTick_Handler,\r\n    WWDG_IRQHandler,")));
+}
+
+void TestRenderer::swm181StartupVectorMagic()
+{
+    // v2.173：官方 startup_SWM181.s（arm/gcc/iar 三套一致）把 ARMv6-M 的
+    // 架构保留槽 8/9/10 复用为启动配置魔数；填 Default_Handler 会让真机读不到
+    // 配置字。槽10 取 0（16K SRAM + Cache）而非 GCC/IAR 示例默认 3（8K SRAM），
+    // 与 DFP IRAM1=0x4000、生成链接脚本的 16K RAM 一致。
+    const QVector<QString> externals{QStringLiteral("WWDG"), QStringLiteral("PVD")};
+    const QString swm = ProjectRenderer::startupSources(
+        externals, QStringLiteral("SWM181xC"), QStringLiteral("cortex-m0"));
+    QVERIFY(swm.contains(QStringLiteral(
+        "    HardFault_Handler,\r\n"
+        "    Default_Handler,              /* 保留 4..7；槽8..10 为 SWM181 启动配置 */\r\n"
+        "    Default_Handler,              /* 保留 */\r\n"
+        "    Default_Handler,              /* 保留 */\r\n"
+        "    Default_Handler,              /* 保留 */\r\n"
+        "    (vector_t)0x0B11FFACu,        /* SWM181 槽8：启动识别码 */\r\n"
+        "    (vector_t)0x6000u,             /* SWM181 槽9：启动配置字 */\r\n"
+        "    (vector_t)0u,                  /* SWM181 槽10：SRAM_SWITCH=0 → 16K SRAM + Cache */\r\n"
+        "    SVC_Handler,")));
+
+    // 同系列 x9/xB/xC 的 IRAM1 都是 0x4000，共用同一组配置字
+    const QString swmB = ProjectRenderer::startupSources(
+        externals, QStringLiteral("SWM181xB"), QStringLiteral("cortex-m0"));
+    QVERIFY(swmB.contains(QStringLiteral("    (vector_t)0x0B11FFACu,")));
+    QVERIFY(swmB.contains(QStringLiteral("    (vector_t)0u,")));
+
+    // 其它 M0/M0+ 档案零影响（回归锚：AIR001 仍是 7+2 个 Default_Handler）
+    const QString air = ProjectRenderer::startupSources(
+        externals, QStringLiteral("AIR001Dev"), QStringLiteral("cortex-m0plus"));
+    QVERIFY(!air.contains(QStringLiteral("0x0B11FFAC")));
+    QVERIFY(!air.contains(QStringLiteral("SRAM_SWITCH")));
+    QCOMPARE(air.count(QStringLiteral("    Default_Handler,")), 9);
 }
 
 QTEST_GUILESS_MAIN(TestRenderer)
