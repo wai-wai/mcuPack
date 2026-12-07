@@ -1452,6 +1452,36 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 
 **装机冒烟**（2026-12-06 实测，全链 PASS）：v2.170 DLL（6,195,712 B）部署到 `D:\Qt\qtcreator-20.0.2\lib\qtcreator\plugins\` → QtC 重启 → 工具 → MCU Pack → New MCU Pack Project 正常打开；①P2 扫到 **26 包 / 27 系列 / 1888 器件**，GD32F1x0 pack 在场；②搜索框输 `GD32F130C8` → 列表精确命中（当前 chip series 为 Geely APM32E1，提示「No match in the current series; searched across series」= 跨系列搜索机制，与 HC32F460 站同款）；③**P2 事实卡命中「cm3-gd32f1x0」**：Selection=GigaDevice GD32F130C8 · DF 3.7.0、Core=cortex-m3 (per series profile cm3-gd32f1x0)、Flash 64KB @ 0x08000000、Compile defines=`GD32F10X GD32F130_150`、Core headers=`Device/Include/gd32f1x0.h`、SVD=`SVD/GD32F1x0.svd`、Flash algorithms=1；④**P3 默认值全对**：Template=Register (REG) selected、HSE=8 MHz、printf UART=USART1（PA2/PA3 由档案 uartPlans 固定，界面仅显示串口名）、LED=GPIOA Pin 5（A5）——与定盘逐项吻合；界面另有「Stack+heap=6KB exceeds 1/4 of RAM (2KB)」提示属 64KB/20KB 器件常规警示，非缺陷。⑤Esc 关闭向导未写盘；既有工程零回归由门禁 27 组覆盖；真机断点 main 无 GD32F1x0 板按定盘第 5 条如实留项。GUI 自动化补录：本会话鼠标点击/文本注入不可靠，键盘 Tab/Shift+Tab + 剪贴板可用；搜索框此前失败主因是坐标记错（y=325 落在器件列表，实际搜索框 y=253），从列表 Shift+Tab 回搜索框后粘贴成功。
 
+#### 6.6.30 v2.171 单项：M67 家族第十七站——SWM32 勘察与首版定盘（2026-12-07）
+
+**问题**（勘察盘点）：v2.170 收口后本地在位无档案 pack 只剩 `Synwit.SWM32_DFP.2.0.0`（5.7MB / 1168 条目）。这是全库最复杂的一份：**7 系列 × 3 内核**（M0×5：181/190/201/211/260；M4 无 FPU×1：320；M33 SP_FPU+DSP×1：341），6 套设备头（201/211 各有独立头，`SWM2X1.h` 只是按 `CHIP_SWM201/211/200` 宏转发的壳），3 代时钟寄存器布局、2 派 GPIO 数据寄存器、7 份 FLM + 7 份 SVD + 各系列 GCC startup/system 源齐全。v2.170 定盘时因复杂度搁置，本轮先勘察再定首版范围。
+
+**勘察实锤**（解包到 `tools/swm32_probe/`，pdsc + 设备头 + 固件库逐项核对）：
+
+| 系列 | 内核 | Dclock | 设备头（pdsc compile@header） | SYS 前 4 字段 | GPIO 首字段 | 端口基址 | FLM |
+|---|---|---|---|---|---|---|---|
+| SWM181 | M0 | 48M | `CSL/SWM181/CMSIS/DeviceSupport/SWM181.h` | CLKSEL/**CLKEN**/SLEEP/TWKCR | **DATA** | APB 0x50000000 | SWM181xC |
+| SWM190 | M0 | 64M | `CSL/SWM190/CMSIS/DeviceSupport/SWM190.h` | CLKSEL/**CLKDIVx_ON**/CLKEN0/CLKEN1 | **ODR** | APB1 0x40040000 | SWM190xC |
+| SWM201 | M0 | 60M | `CSL/SWM2X1/SWM2X1_StdPeriph_Driver/SWM2X1.h`→`SWM201.h` | CLKSEL/CLKDIVx_ON/CLKEN0/CLKEN1 | ODR | APB1 | SWM201x6 |
+| SWM211 | M0 | 60M | 同上壳→`SWM211.h` | 同上 | ODR | APB1 | SWM211x8 |
+| SWM260 | M0 | 64M | `CSL/SWM260/CMSIS/DeviceSupport/SWM260.h` | 同上 | ODR | APB1 | SWM260xB |
+| SWM320 | M4 无 FPU | 120M | `CSL/SWM320/CMSIS/DeviceSupport/SWM320.h` | CLKSEL/**CLKDIV**/CLKEN/SLEEP | **DATA** | APB 0x40010000 | SWM320xE |
+| SWM341 | M33 SP_FPU+DSP | 120M | `CSL/SWM341/CMSIS/DeviceSupport/SWM341.h` | CLKSEL/CLKDIVx_ON/CLKEN0/CLKEN1 | ODR | APB1/APB2 | SWM341xE |
+
+- **Flash 全是 `0x00000000` 起**（7 系列 IROM1 一致，IRAM1 0x20000000）——非常规但与生成器无冲突：`LdScriptBuilder::configFor` 从 pack 的 IROM1 取 `romStart`，不写死 0x08000000；M65 的 VTOR 走 `__MCUPACK_ACTIVE_BASE` ld 锚点（M0 无 VTOR 不写），分区链天然兼容。
+- **pdsc 无 define 属性**（`compile` 只有 `header`）——与 ST/GD 不同，编译宏要从别处实锤；SWM2X1 壳要靠 `CHIP_SWM201/211` 宏选择真头，但 pdsc 也没给该宏 → 首版避开 2X1 家族。
+- **设备头是 CMSIS 结构体自包含但 include SPL 头**（`SWM181.h` include `SWM181_port.h`/`SWM181_gpio.h`/`SWM181_uart.h`…；`UART_TypeDef` 在 `SWM181_uart.h`，GPIO/UART 基址宏在设备头）——`extraHeaderDirs` 须补拷 StdPeriph 目录（类比 GD 的 libopt 链）；`REG32` 风格不可用，走结构体 `SYS->CLKEN |= ...`、`GPIOA->DATA ^= ...`。
+- **时钟源以内部 HRC 为主**：`system_SWM181.c` 提供 `switchToRC24/48/6/12MHz()`——`SYS->HRCCR` 的 EN/DBL 位 + `SYS->CLKSEL` 的 HFCK/SYS 位，HSE（XTALCR）是可选源而非默认；HSE 8MHz 默认值在这套时钟树里不是入口条件（与 ST/GD/HD 全不同）。
+- **V2.170 前的 16 份档案 + 新 CM0 家族**全部有独立 `systemClockSource`/`gpioInitLines`/`uartCode`，3 内核混合若做单档案会出现 6 路分支——违背 §5.4「档案纯函数、不造上帝类」纪律。
+
+**定盘（六条，首版收窄到 SWM181）**：
+1. **档案 `cm0-swm181`（REG 单模板）**：domain 四件 `cm0_swm181_profile.{h,cpp}` + `cm0_swm181_clock.cpp` + `cm0_swm181_uart.cpp`。`coreHeader=core_cm0.h`、`processor()` = `-mcpu=cortex-m0 -mthumb`（armv6-m soft-float）、`maxClockHz=48M`、`gpioPortRange="ABCDE"`；时钟树照抄 `system_SWM181.c` 的 RC24/48M 双档（HSE 参数忽略，内部 HRC 入口），GPIO 初始化 `SYS->CLKEN |= SYS_CLKEN_GPIOx_Msk` + `GPIOA->DIR` 位设置，UART0 走设备头 `UART_TypeDef`（`UART0->BAUD` 的 BAUD_Pos 写 `SystemCoreClock/16/baud-1`、发送/接收统一 `UART0->DATA`——与 ST 的 TDR/RDR 分离不同，实锤 `SWM181_uart.c:57/112/125`）。
+2. **接线面**：FamilyTraits 加 swm181 分支（deviceHeader=`SWM181.h`、systemHeader=`system_SWM181.h`、`supportsSpl=false`、`extraHeaderDirs` 补拷 `CSL/SWM181/CMSIS/DeviceSupport/` + `CSL/SWM181/SWM181_StdPeriph_Driver/`）+ traitsForFamilyKey kProbe 加 `{"swm181","SWM181xC"}`；CoreProfileCatalog forDevice 映射 `SWM181\* → cm0-swm181`；project_renderer_mains 新增 swm 分支（LED 翻转走 `GPIOA->DATA ^= (1u<<pin)`，无 ST/GD 的 ODR/BSRR）；build.ps1 加 `reg-swm181` 真编译门（dev=SWM181xC、led=A5）+ tplId 正则；CI 注释 34→35。
+3. **离线实锤 + 真编译门**：`tools/swm181_exp`（main/startup/system_clock/ld 四源 + inc 拷 pack 头全集，armv6-m soft-float，ELF 即实锤）；build.ps1 真编译门加 `reg-swm181` 组合（缺资产自动 skip，资产齐必须过）。
+4. **测试**：test_core_profile 加 `makeCm0Swm181` + slot（身份/门槛/Flash 0x0/48M/RC 双档/GPIO DATA/UART0 的 DATA 单寄存器）；档案注册钉扎 17→18；test_layering v171 守卫源码模式（SWM 分支 + 无 ST/GD 宏串）+ f72CiGateDocGuard 34→35。
+5. **首版不做**：SWM190/201/211/260/320/341 六系列（3 内核 × 多代时钟，分后续独立站——每站一份档案、一次只开一个系列）；SPL/LL/HAL 模板；真机断点 main（无 SWM 板，如实留项）。
+6. **验收**：门禁 exit 0 + exp ELF 产出 + 装机 QtC 冒烟（P2 搜 `SWM181xC` 事实卡出 cm0-swm181、P3 默认 REG/USART0/A5/内部 HRC 48M）+ 既有工程零回归。
+
 ### 6.7 IDE 集成点清单（20.0.2 版）
 | 能力 | 接入点 | 备注 |
 |---|---|---|
