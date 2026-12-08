@@ -75,6 +75,10 @@ add_library(mcupack_domain STATIC
   domain/cm0_swm260_profile.cpp
   domain/cm0_swm260_clock.cpp
   domain/cm0_swm260_uart.cpp
+  domain/cm4_swm320_profile.h
+  domain/cm4_swm320_profile.cpp
+  domain/cm4_swm320_clock.cpp
+  domain/cm4_swm320_uart.cpp
   domain/cm0_air001_profile.h
   domain/cm0_air001_profile.cpp
   domain/cm0_air001_clock.cpp

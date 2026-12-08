@@ -366,6 +366,7 @@ private slots:
     void v175Swm201GuardSourcePatterns();        // v2.175：SWM201 第三站（共用SWM2X1/60M HRC/ODR/func=2/无BAUDEN/槽4..10+12..13全0）
     void v176Swm211GuardSourcePatterns();        // v2.176：SWM211 第四站（共用SWM2X1/60M PLL+PLLLOCK/ROM IAP Flash适应/func=3/BACKUP[3]+PGACR/槽全0）
     void v177Swm260GuardSourcePatterns();        // v2.177：SWM260 M0收官站（CSL独立/48M HRC DBL/直写Flash适应/PORTD func=1/BAUDEN必须有/无FRAC/槽全0）
+    void v178Swm320GuardSourcePatterns();        // v2.178：SWM320 首个soft M4（CSL独立/120M PLL+ROM IAP四档/FUNMUX映射/DATA读写合一/BAUDEN必须有）
     void v286ErrorCodesGuardSourcePatterns();    // v2.86：M28 统一错误码（domain 唯一数据源/诊断包 error_codes.txt/依赖单向 ide→domain）
     void v287ErrorCodesWiredAtSites();           // v2.87：M28 第二步——5 条核心码挂进报错现场（E001 探针/E002 工具链/E003 pack/E004 资产/E005 超频 15 档案）
     void v288ErrorCodesExpandedSegments();       // v2.88：M28 二期扩段——码表 5→14 条（E010/E011 环境自检、E030-E033 调试服务器、E040-E042 串口挂码）
@@ -3097,6 +3098,93 @@ void TestLayering::v176Swm211GuardSourcePatterns()
 // v2.177：SWM260 M0 收官站守卫——CSL 独立（SWM260.h 自足）、48M HRC DBL 档、
 // 直写 Flash 适应（非 211 ROM IAP）、UART0 PORTD func=1 + BAUDEN 必须有 +
 // 无 FRAC 纯整数分频、槽 4..10/12..13 全 0、CI 39 组。
+// v2.178：SWM320 首个 soft M4 守卫——CSL 独立（SWM320.h 自足）、120M PLL 档 +
+// ROM IAP 四档（0x11000681 每档独立参数对）、FUNMUX 通用映射（PORT 单例 + SEL/
+// MUX0）、GPIO DATA 读写合一（同 181，无 ODR）、BAUDEN 必须有 + 无 FRAC、
+// M4 有 VTOR 锚点、CI 40 组。
+void TestLayering::v178Swm320GuardSourcePatterns()
+{
+    const QString repo = repoRoot();
+    // 1) 时钟：120M PLL 固定档 + ROM IAP 四档 + VTOR 锚点（M4）
+    {
+        QFile f(repo + QStringLiteral("/src/domain/cm4_swm320_clock.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm4_swm320_clock.cpp");
+        const QString code = QString::fromUtf8(f.readAll())
+                                     .replace(QLatin1String("\r\n"), QLatin1String("\n"));
+        QVERIFY2(code.contains(QStringLiteral("void switchCLK_PLL(void)"))
+                 && code.contains(QStringLiteral("void PLLInit(void)")),
+                 "v2.178：SWM320 须给官方 switchCLK_PLL/PLLInit API（120M PLL 固定档）");
+        QVERIFY2(code.contains(QStringLiteral("(5u << SYS_PLLDIV_INDIV_Pos)"))
+                 && code.contains(QStringLiteral("(60u << SYS_PLLDIV_FBDIV_Pos)"))
+                 && code.contains(QStringLiteral("SYS->PLLLOCK")),
+                 "v2.178：须写官方 PLL 实参（INDIV=5/FB=60/OUT=÷8 → 120M）并等 PLLLOCK");
+        QVERIFY2(code.contains(QStringLiteral("0x11000681u"))
+                 && code.contains(QStringLiteral("0xabfc7a6eu")),
+                 "v2.178：Flash 适应必须走 ROM IAP 四档（320 专属 0x11000681，120 档 0xabfc7a6e）");
+        QVERIFY2(!code.contains(QStringLiteral("0x110004C1u")) && !code.contains(QStringLiteral("0x4004A010u")),
+                 "v2.178：**不得回灌 211 的 IAP 地址或 201/260 的直写**——320 是独立 ROM IAP 四档");
+        QVERIFY2(code.contains(QStringLiteral("SCB->VTOR = (uint32_t)&__MCUPACK_ACTIVE_BASE;")),
+                 "v2.178：M4 有重定位寄存器——SystemInit 须写 VTOR 锚点（与 M0 档案的关键差异）");
+        QVERIFY2(code.contains(QStringLiteral("SYS->CLKEN |= (1u << SYS_CLKEN_ANAC_Pos);")),
+                 "v2.178：SWM320 SystemInit 做 CLKEN 的 ANAC@22 + 官方保守 120 档");
+        QVERIFY2(!code.contains(QStringLiteral("RCC->")) && !code.contains(QStringLiteral("RCU_")),
+                 "v2.178：不得出现 ST/GD 寄存器");
+    }
+    // 2) 串口：FUNMUX 通用映射 + BAUDEN 必须有 + 无 FRAC 纯整数分频 + DATA 单寄存器
+    {
+        QFile f(repo + QStringLiteral("/src/domain/cm4_swm320_uart.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm4_swm320_uart.cpp");
+        const QString code = QString::fromUtf8(f.readAll())
+                                     .replace(QLatin1String("\r\n"), QLatin1String("\n"));
+        QVERIFY2(code.contains(QStringLiteral("PORT->PORTA_SEL")) && code.contains(QStringLiteral("PORT->PORTA_MUX0")),
+                 "v2.178：SWM320 的 PORT 复用是 **FUNMUX 通用映射**（PORT 单例 + SEL 2bit/pin + MUX0 5bit/pin），非 M0 家族 FUNC0/1");
+        QVERIFY2(!code.contains(QStringLiteral("FUNC0")),
+                 "v2.178：**不得出现 M0 家族的 FUNC0/1 4bit/pin 机制**——320 是 SEL/MUX 代际");
+        QVERIFY2(code.contains(QStringLiteral("UART_CTRL_BAUDEN_Msk")),
+                 "v2.178：**SWM320 的波特率使能位 @13 必须写 1**（同 190/260；201/211 无此位宏）");
+        QVERIFY2(!code.contains(QStringLiteral("UART_BAUD_FRAC")),
+                 "v2.178：**SWM320 BAUD 无 FRAC**——纯整数分频，不得照抄 201 的 FRAC 行");
+        QVERIFY2(code.contains(QStringLiteral("SystemCoreClock / 16u / baud - 1u")),
+                 "v2.178：BAUD 公式须官方 SystemCoreClock/16/baud - 1 逐句等价");
+        QVERIFY2(code.contains(QStringLiteral("%1->DATA = (uint8_t)ptr[i];"))
+                 && code.contains(QStringLiteral("UART_CTRL_TXIDLE_Msk")),
+                 "v2.178：收发同一 DATA + TXIDLE@0 轮询");
+    }
+    // 3) 家族：CSL/SWM320 两目录补拷 + SWM320.h + 代表器件 + 第 23 档案
+    {
+        QFile t(repo + QStringLiteral("/src/app/template_catalog.cpp"));
+        QVERIFY2(t.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 template_catalog.cpp");
+        const QString tc = QString::fromUtf8(t.readAll());
+        QVERIFY2(tc.contains(QStringLiteral("startsWith(QLatin1String(\"SWM320\"), Qt::CaseInsensitive)")),
+                 "v2.178：familyTraitsFor 须把 SWM320 归 swm320 分支");
+        QVERIFY2(tc.contains(QStringLiteral("SWM320xC")),
+                 "v2.178：家族 key 反推须映射 swm320 → SWM320xC 代表器件");
+        QVERIFY2(tc.contains(QStringLiteral("CSL/SWM320/SWM320_StdPeriph_Driver/")),
+                 "v2.178：须补拷 CSL/SWM320 两目录（CSL 独立）");
+        QFile c(repo + QStringLiteral("/src/domain/core_profile.cpp"));
+        QVERIFY2(c.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 core_profile.cpp");
+        QVERIFY2(QString::fromUtf8(c.readAll()).contains(QStringLiteral("cm4_swm320_profile.h")),
+                 "v2.178：core_profile 须注册第 23 档案");
+    }
+    // 4) 渲染器 LED DATA 分支（同 181，无 ODR）+ 真编译门
+    {
+        QFile fm(repo + QStringLiteral("/src/app/project_renderer_mains.cpp"));
+        QVERIFY2(fm.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 project_renderer_mains.cpp");
+        const QString mv = QString::fromUtf8(fm.readAll());
+        QVERIFY2(mv.contains(QStringLiteral("swm320Style")),
+                 "v2.178：mainSource 须按档案 id 出 swm320 分支（GPIO DATA 读写合一，同 181）");
+        QVERIFY2(!mv.contains(QStringLiteral("swm320Style || swm190Style")),
+                 "v2.178：swm320 **不得并入 ODR 分支**——320 无 ODR，DATA 与 ODR 是两代 GPIO");
+        QFile ps(repo + QStringLiteral("/build.ps1"));
+        QVERIFY2(ps.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 build.ps1");
+        QVERIFY2(QString::fromUtf8(ps.readAll()).contains(QStringLiteral("reg-swm320")),
+                 "v2.178：build.ps1 真编译门须含 reg-swm320 组合");
+        QFile c2(repo + QStringLiteral("/tests/test_core_profile.cpp"));
+        QVERIFY2(c2.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 test_core_profile.cpp");
+        QVERIFY2(QString::fromUtf8(c2.readAll()).contains(QStringLiteral("cm4swm320ClockPll120M")),
+                 "v2.178：core_profile 单测须钉住 120M PLL/ROM IAP 四档/FUNMUX 串口");
+    }
+}
 void TestLayering::v177Swm260GuardSourcePatterns()
 {
     const QString repo = repoRoot();
@@ -4192,7 +4280,7 @@ void TestLayering::f72CiGateDocGuard()
              "D81：ci_gate.ps1 职责注释须保留（防止回填 cmd 语法时丢上下文）");
 
     QVERIFY2(yml.contains(QStringLiteral("27 组")), "F7-2：CI 注释须写 ctest 27 组");
-    QVERIFY2(yml.contains(QStringLiteral("39 组")), "F7-2：CI 注释须写 39 组真编译");
+    QVERIFY2(yml.contains(QStringLiteral("40 组")), "F7-2：CI 注释须写 40 组真编译");
     QVERIFY2(!yml.contains(QStringLiteral("23 组")) && !yml.contains(QStringLiteral("19 组")),
              "F7-2：CI 注释出现陈旧的 23/19 组口径");
     QVERIFY2(yml.contains(QStringLiteral("build.ps1 -Test")),
@@ -4202,7 +4290,7 @@ void TestLayering::f72CiGateDocGuard()
     const int tplEnd = ps.indexOf(QStringLiteral("            )"), tplStart);
     QVERIFY2(tplStart >= 0 && tplEnd > tplStart, "F7-2：build.ps1 找不到 $Templates 数组");
     const int count = ps.mid(tplStart, tplEnd - tplStart).count(QStringLiteral("@{ id = "));
-    QVERIFY2(count == 39, qPrintable(QStringLiteral("F7-2：真编译模板数变成 %1（CI 注释需同步）").arg(count)));
+    QVERIFY2(count == 40, qPrintable(QStringLiteral("F7-2：真编译模板数变成 %1（CI 注释需同步）").arg(count)));
 }
 
 // 箱 4（2026-12-04，v2.151）：插件版本双源漂移——v2.109 D2-M2 只把 McuPack.json

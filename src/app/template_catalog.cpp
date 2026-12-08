@@ -140,6 +140,24 @@ FamilyTraits familyTraitsFor(const QString &deviceName)
                              QStringLiteral("CSL/SWM260/SWM260_StdPeriph_Driver/")};
         return f;
     }
+    if (deviceName.startsWith(QLatin1String("SWM320"), Qt::CaseInsensitive)) {
+        // v2.178：SWM320（REG-only，**CM4 无 FPU soft-float**——首个 soft M4，
+        // pdsc Dfpu=0；官方默认 120M PLL）。CSL 独立（CSL/SWM320/），设备头
+        // SWM320.h 自足。与 M0 家族的关键差异：GPIO 是 **DATA 读写合一**（同
+        // 181 风格，无 ODR）、PORT 复用是 FUNMUX 通用映射（PORT 单例 + SEL
+        // 2bit/pin + MUX0/1 5bit/pin，UART0 无固定引脚约定 PA0=RX/PA1=TX）、
+        // BAUDEN@13 必须写 1 + BAUD 无 FRAC 整数分频、Flash 适应走 ROM IAP
+        // 四档（0x11000681，每档独立参数对）。启动向量系统段标准 CM4 布局，
+        // 无需专档系统槽。SPL/LL/HAL 自动拒绝。
+        f.key = QStringLiteral("swm320");
+        f.deviceHeader = QStringLiteral("SWM320.h");
+        f.systemHeader = QStringLiteral("system_SWM320.h");
+        f.regDeviceHeader = QStringLiteral("SWM320.h");
+        f.supportsSpl = false;
+        f.extraHeaderDirs = {QStringLiteral("CSL/SWM320/CMSIS/DeviceSupport/"),
+                             QStringLiteral("CSL/SWM320/SWM320_StdPeriph_Driver/")};
+        return f;
+    }
     if (deviceName.startsWith(QLatin1String("GD32E23"), Qt::CaseInsensitive)) {
         // v2.79：GD32E23x 归自己（REG-only，M23）。pack（DFP 2.6.0，官网 AddOn）
         // 设备头是"壳 + 全家桶"：gd32e23x.h include gd32e23x_libopt.h（在 pack
@@ -441,6 +459,7 @@ FamilyTraits traitsForFamilyKey(const QString &familyKey)
         {QStringLiteral("swm201"),  QStringLiteral("SWM201x6")},
         {QStringLiteral("swm211"),  QStringLiteral("SWM211x8")},
         {QStringLiteral("swm260"),  QStringLiteral("SWM260xB")},
+        {QStringLiteral("swm320"),  QStringLiteral("SWM320xC")},
         {QStringLiteral("gd32f4"),  QStringLiteral("GD32F407ZG")},
         {QStringLiteral("hc32f460"), QStringLiteral("HC32F460JETA")},
         {QStringLiteral("l5"),      QStringLiteral("STM32L552ZETxQ")},

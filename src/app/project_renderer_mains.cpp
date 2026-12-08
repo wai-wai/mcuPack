@@ -156,6 +156,10 @@ QString mainSource(const Domain::ICoreProfile &profile, const QString &deviceHea
         // v2.177：SWM260（cm0-swm260）M0 收官站——与 190/201/211 同代，电平/
         // 翻转走 GPIOx->ODR（CSL 独立目录但 GPIO 代际相同），并列钉住。
         const bool swm260Style = profile.id().contains(QStringLiteral("swm260"));
+        // v2.178：SWM320（cm4-swm320）回归 **DATA 读写合一**（同 181 风格，
+        // 无 ODR）——电平/翻转走 DATA 读改写，与 190/201/211/260 的 ODR 分支
+        // 分开钉住（GPIO 代际差异最大的家族内分叉）。
+        const bool swm320Style = profile.id().contains(QStringLiteral("swm320"));
         out << QStringLiteral("#define LED_PORT  %1").arg(hc32Style ? port : portObj);
         out << QStringLiteral("#define LED_PIN   %1u").arg(pin);
         out << QStringLiteral("#define LED_ON    %1").arg(req.ledActiveLow ? QStringLiteral("0u") : QStringLiteral("1u"));
@@ -164,7 +168,7 @@ QString mainSource(const Domain::ICoreProfile &profile, const QString &deviceHea
         out << QStringLiteral("static void led_init(void)");
         out << QStringLiteral("{");
         out << profile.gpioInitLines(port, QStringLiteral("LED_PORT"), pin, 0x2u);
-        if (swmStyle) {
+        if (swmStyle || swm320Style) {
             out << QStringLiteral("    LED_PORT->DATA = (LED_PORT->DATA & ~(1u << LED_PIN)) | (LED_OFF << LED_PIN);");
         } else if (swm190Style || swm201Style || swm211Style || swm260Style) {
             out << QStringLiteral("    LED_PORT->ODR = (LED_PORT->ODR & ~(1u << LED_PIN)) | (LED_OFF << LED_PIN);");
@@ -180,8 +184,8 @@ QString mainSource(const Domain::ICoreProfile &profile, const QString &deviceHea
         out << QString();
         out << QStringLiteral("static void led_toggle(void)");
         out << QStringLiteral("{");
-        if (swmStyle) {
-            // v2.172：SWM181 无 ODR/TG——DATA 读写合一，翻转 = 读改写
+        if (swmStyle || swm320Style) {
+            // v2.172/178：SWM181/320 无 ODR——DATA 读写合一，翻转 = 读改写
             out << QStringLiteral("    LED_PORT->DATA ^= (1u << LED_PIN);");
         } else if (swm190Style || swm201Style || swm211Style || swm260Style) {
             // v2.174/175/176/177：SWM190/201/211/260 电平在 ODR（非 DATA），翻转 = ODR 读改写
