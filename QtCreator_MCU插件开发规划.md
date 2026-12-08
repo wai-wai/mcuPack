@@ -1629,6 +1629,47 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 
 **留项**：P2/P3 的 IDE 内事实卡截图（待 GUI 环境稳定或用户实点）；真机启动无 SWM201 板，保留槽填 0 与 60M Flash 适应位的 ROM 行为需上板确认。
 
+#### 6.6.38 v2.176 SWM211 勘察与首版定盘（2026-12-08）
+
+**勘察实锤**（`Synwit.SWM32_DFP.2.0.0`，官方 `system_SWM211.c`/`SWM211.h`/`SWM211_port.h`/`SWM211_flash.c`/startup arm+gcc 逐句核对）：
+
+1. **唯一型号 SWM211x8**：Flash 64K@0x0（IROM1=0x10000）、RAM 8K（IRAM1=0x2000）；pdsc 家族 Dclock=60M，描述 "running up to 90MHz"（PLL FBDIV 上限档）。compile@header 仍是 **SWM2X1.h 宏分派壳**（与 201 同坑）→ `regDeviceHeader="SWM211.h"`；与 SWM201 共用 `CSL/SWM2X1/`，门槛认头名 `SWM211.h` + 器件名前缀 SWM211（头名不同天然互斥）。
+2. **时钟：官方默认 SYS_CLK_PLL = 60M**——HRC **12M**（HRCCR ON@0，DBL 不用；与 201 的 30/60M 双档完全不同）→ PLLInit：PLLCR.INSEL=1(HRC)、PLLDIV INDIV=3/FBDIV=30/OUTDIV=÷8（VCO=12/3×4×30=480M）、清 OFF、**while(!PLLLOCK)** 等 lock、OUTEN=1 → CLKDIVx_ON=1 → CLKSEL CLK=1(PLL)/SYS=0。FBDIV=45 档即 90M 上限，首版不碰。
+3. **Flash 适应走 ROM IAP（与 201 直写 0x4004A010 完全不同）**：函数指针 `0x110004C1`（Thumb），调 `(param, 0x0B11FFAC)`；官方 `Flash_Param_at_xMHz`：<33M 与 <66M 同 0x89241（1WS 档）、≥66M 0x8A241（2WS）。官方顺序：切钟前先保守 `x=90`（0x8A241），切钟 update 后再按实际 60M 写 0x89241。
+4. **SystemInit 官方全链**（照官方拆两半）：SystemInit 侧 = CLKEN0|=ANAC@25 → `BACKUP[3]>>29==5` 时写 `*(volatile uint32_t*)(&SYS->HRCCR + 8)` = `BACKUP[3] & ~(7u<<29)`（HRC trim 恢复，官方未命名保留寄存器，逐句照抄）；SystemClock_Config 侧 = flashParam(90) → PLL 切钟 → SystemCoreClockUpdate → flashParam(60) → FMC->CACHE CEN|CCLR → 7×NOP → CEN|CPEN → PORTB PULLD 清 10/11、PULLU 清 12/14 → PGACR VRTRIM/DATRIM 从 CHIPID[3] 低/高 16bit 各取 4bit。
+5. **SystemCoreClockUpdate 分支表与 201 不同**：SYS@1=HRC 时恒 12M（无 DBL 分档）；CLK case0=LRC 32K / **case1=PLL**（=src/INDIV×FBDIV×4/(2<<(2−OUTDIV))，src=PLLCR.INSEL?12M:HSE——201 **没有** case 1）/ case3=HSE / case4=HRC 12M；CLKDIVx@1 → ÷8。
+6. **UART 同 201 形状**：BAUD=((clk/baud)−1)/16（14bit@0，Msk 0x3FFF）+ FRAC=%16（@28），**无 BAUDEN**；TXIDLE@0、EN@9、DATA 收发合一、8N1 清 DATA9b/PARITY/STOP2b。**PA0=RX/PA1=TX func=3**（190=1、201=2、211=3，三代各不同）。
+7. **GPIO 同 190/201 代**：ODR 电平/翻转、DIR、INEN、DATAPIN0..15 原子写；PORT FUNC0(n<8)/FUNC1(n≥8) 4bit/pin + INEN → 内联展开（不调 `PORT_Init`——190 同款链接坑）；端口只有 A/B/M（gpioPortRange "ABM"），PA5 存在 → LED=A5。
+8. **时钟门控**：CLKEN0 GPIOA@0/GPIOB@1/GPIOM@4、UART0@6、ANAC@25；CLKEN1 只有 IOFILT/BTIMR/QEI（四源模板用不到）→ 单 CLKEN0 门控即可。
+9. **启动向量**：官方 arm/gcc startup（**IAR 无 startup_SWM211.s**）槽 4..10/12..13 全 0、SVC@11、48 项（16 core+32 ext）——渲染器照 201 全 0 分支补 `device.startsWith("SWM211")`。
+
+**定盘六条**：
+
+| # | 决策 | 内容 |
+|---|---|---|
+| 1 | 档案 | `cm0-swm211` 四件套 `cm0_swm211_profile.{h,cpp}` + `cm0_swm211_clock.cpp` + `cm0_swm211_uart.cpp`；注册 20→21；evaluate 双路判定（头名 SWM211.h / 前缀 SWM211）；maxClock=90M（硬件上限，pdsc Dclock 60M 是官方默认档，门槛注释写明），首版目标 60M PLL |
+| 2 | 时钟 | SystemInit 只做官方前半（ANAC + BACKUP[3] trim 恢复）；SystemClock_Config（main 调）= flashParam(90) 保守档 → switchTo12MHz → PLLInit → CLKSEL → SystemCoreClockUpdate → flashParam(60) → FMC Cache → PORTB pull 修正 → PGACR trim；flashParam 生成 ROM IAP 调用 `((int(*)(uint32_t,uint32_t))0x110004C1u)(param, 0x0B11FFACu)`，分支表照官方 |
+| 3 | UART/GPIO | 照 201 四件套结构：BAUD+FRAC 无 BAUDEN、func=3、FUNC0/1 内联 + INEN、ODR 电平；渲染器加 swm211Style 与 190/201 并列钉住（ODR 分支） |
+| 4 | 启动向量 | 渲染器 `device.startsWith("SWM211")` 照 201 槽 4..10/12..13 全 0 |
+| 5 | 接线 | template_catalog swm211 分支（regDeviceHeader="SWM211.h"、extraHeaderDirs SWM2X1 两目录）、kProbe swm211→SWM211x8、CMakeLists 四源、build.ps1 reg-swm211（SWM211x8/swm211x8.elf/system_SWM211.h/LED A5）+ tplId 正则、CI 37→38、版本 2.176.0 |
+| 6 | 测试 | test_core_profile makeCm0Swm211 + 六用例（身份/门槛/Flash0x0/时钟/GPIO/UART）+ 注册钉扎 21；test_renderer swm211StartupVector 槽全 0 + AIR001 锚；test_layering v176 守卫（regDeviceHeader、0x110004C1 IAP、PLLDIV/PLLLOCK、func=3、CI 38）；CLI 生成 SWM211x8 真编译 + objdump 槽实锤 + ELF Tag_CPU_name=6S-M；离线 exp `tools/swm211_exp/` 不进 git |
+
+**风险留项**：真机无 SWM211 板——PLLLOCK 等待、IAP ROM 调用、BACKUP[3] trim 恢复、PGACR trim 的 ROM 行为均需上板确认；`(&SYS->HRCCR)+8` 是官方未命名保留寄存器，照抄不解读。
+
+#### 6.6.39 v2.176 实现：SWM211 第四站落地（2026-12-08）
+
+**实现**：domain 四件套 `cm0_swm211_profile.{h,cpp}` / `cm0_swm211_clock.cpp` / `cm0_swm211_uart.cpp`。官方默认 **60M PLL** 档（SWM32 家族首个 PLL 站）：HRC 12M → PLLInit（INSEL=HRC / INDIV=3 / FBDIV=30 / OUTDIV=÷8 / 清 OFF / **while(!PLLLOCK)** / OUTEN）→ CLKDIVx_ON=1 → CLKSEL CLK=1/SYS=0；SystemInit 拆两半——官方前半（CLKEN0|=ANAC@25 + `BACKUP[3]>>29==5` 时写 `(&SYS->HRCCR)+8` 恢复 HRC trim，官方未命名保留寄存器逐句照抄），SystemClock_Config（main 调）走官方后半顺序：flash_param(90) 保守 2WS → 切钟 → update → flash_param(实际 60) → FMC Cache CEN|CCLR→7×NOP→CEN|CPEN → PORTB PULLD/PULLU 修正 → PGACR VRTRIM/DATRIM 从 CHIPID[3]。**Flash 适应走 ROM IAP**（与 201 直写 0x4004A010 完全不同）：`((int(*)(uint32_t,uint32_t))0x110004C1u)(param, 0x0B11FFACu)`，官方三分支 <33M/<66M 同 0x89241、≥66M 0x8A241 逐句照抄。UART 同 201 形状（BAUD+FRAC 双段无使能位、TXIDLE@0、EN@9、DATA 收发合一）但 **PA0=RX/PA1=TX func=3**（190=1、201=2、211=3）；GPIO 同 190/201（ODR/DIR/INEN + FUNC0/1 4bit/pin 内联展开——190 同款链接坑：生成器四源链不到 SWM2X1_port.c）。evaluate 双路判定（头名 SWM211.h / 前缀 SWM211），maxClock=90M（硬件上限；pdsc Dclock=60M 是官方默认档）。
+
+**接线**：档案注册 20→21、CMakeLists 四源、familyTraits swm211 分支 + regDeviceHeader="SWM211.h"（SWM2X1.h 宏分派壳同 201 坑）+ kProbe SWM211x8、渲染器 device.startsWith("SWM211") 槽全 0 分支 + swm211Style（与 190/201 并列钉住 ODR）、build.ps1 reg-swm211（SWM211x8/swm211x8.elf/system_SWM211.h/LED A5）+ tplId 正则、CI 37→38、版本 2.176.0；test_core_profile 六用例 + makeCm0Swm211 + 注册钉扎 21（含显式排除共用 CSL 的 SWM201）、test_renderer swm211StartupVectorZeros（槽序逐行 + 181/190/201/AIR001 零污染锚）、test_layering v176 守卫（regDeviceHeader 重定向、ROM IAP 0x110004C1、禁直写 0x4004A010、PLLDIV/PLLLOCK、func=3、BACKUP[3]+PGACR、CI 38）。
+
+**排障两处（本站独有）**：① `systemClockSource` 首发 140 行超护栏（≤120 只许减不许增）→ 把 flash-param 与 PLLInit 两段发射拆成匿名命名空间独立函数（appendFlashParamEmission/appendPllInitEmission），主函数回到 120 行内；② 自踩 v2.170/v2.175 同款注释坑——v176 守卫断言 uart 源不含 `BAUDEN` 字面串，而文件头注释恰好写了它，改注释措辞（"190 头里有 @13 的波特率使能位宏，211 没有"）。另守卫首版误把 `SYS_PLLLOCK` 当位宏——211 头里 PLLLOCK 是 SYS 结构体成员（`SYS->PLLLOCK`），守卫改为成员写法。
+
+**门禁**：ctest **27/27** + **38 组真编译**（新增 reg-swm211，ELF 40,640 B）+ release-size + host_sim 全分支，零回归（中途两轮修复后全绿：layering 90/90、core_profile 136/136、renderer 33/33）。CLI 生成 `SWM211x8` 工程真编译通过（**FLASH 6,503 B / 64 KB、RAM 461 B / 8 KB**，text 6503+data 120+bss 341），`objdump -s -j .text` 实锤：槽 0 SP=0x2000 0020（8K RAM 顶）、槽 1 Reset=0x149、**槽 4..10/12..13（偏移 0x10~0x28/0x30~0x34）全 0**、槽 11 SVC（0x2c）非零未错位、槽 14/15 PendSV/SysTick 在位；ELF `Tag_CPU_name=6S-M`（armv6-M soft-float）。离线实锤固化 `tools/swm211_exp/`（四源 + inc 头全集 + ELF/bin/ld + output.map + 官方 startup_official.s，不进 git）。
+
+**装机冒烟（2026-12-08，PASS）**：`build.ps1 -Install` 部署 v2.176 DLL（6,396,416 B，16:46），构建与安装 SHA256 一致（DA35CD7D…91B6C6）。QtC 20.0.2 最大化主窗后走键盘通道（v2.174 成功条件复现）：向导 P2 扫 **26 包 / 27 系列 / 1888 器件**（第 21 档案注册未破坏索引）；搜索框直接键入 `SWM211` 一次命中——事实卡 **SWM211x8 / peri profile: cm0-swm211 / cortex-m0 / Flash 64KB@0x00000000 / RAM 8KB@0x20000000 / Core headers CSL/SWM2X1/…/SWM2X1.h / SVD SVD/SWM211.svd / Flash algorithms: 1**（跨系列搜索生效，"No match in the current series; searched across series"）。P3 默认值：**Register (REG)** ✓、Board Custom、HSE 8 MHz ✓、LED GPIOA / Pin 5 ✓；printf UART 下拉显示 USART1——**查明这是向导通用硬编码默认**（template_page.cpp 组合框固定 {"USART1","USART2","USART3"} + 全局设置默认值，从不出档案 plans；v2.174 日志 "printf USART0" 系记录笔误，190/201/211 同口径）；Stack 1KB/Heap 3KB 为 8K RAM 器件的向导默认（红字 "Stack+heap 4 KB exceeds 1/4 of RAM (2 KB)" 是合法告警）。截图 `​.workbuddy/shots/v2176_01~15`。Esc 关向导未写盘，随后关 QtC。本轮 GUI 通道比 v2.175 稳（窗口最大化 + 单次 Shift+Tab + 直接键入即命中，无需剪贴板）。
+
+**留项**：真机无 SWM211 板（PLLLOCK 死等、ROM IAP、BACKUP[3]/PGACR trim 行为需上板确认）；90M FBDIV=45 档未开（首版固定官方默认 60M）。SWM32 家族余站：SWM260（共用 CSL/SWM260/，64M）视需求另开。
+
 ### 6.7 IDE 集成点清单（20.0.2 版）
 | 能力 | 接入点 | 备注 |
 |---|---|---|
