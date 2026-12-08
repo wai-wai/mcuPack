@@ -1625,7 +1625,9 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 
 **排障一处（本站独有，关键）**：pdsc `compile@header=SWM2X1.h` 是**宏分派壳**——`#if CHIP_SWM201 → SWM201.h / #elif CHIP_SWM211 → SWM211.h / #else #error`，而 SWM32 pack 的 pdsc **没有 define 属性**，生成的工程不带 `CHIP_SWM201`。首轮 CLI 生成→真编译报 `UART_BAUD_BAUD_Pos` / `UART0` 等一系列 undeclared（壳走了 `#error` 分支，位宏全缺）。照 Air001 先例用 `FamilyTraits::regDeviceHeader = "SWM201.h"` 把 REG 的 main/syscalls include 重定向到自足设备头，一行解决——不改 define 注入机制、不影响 SWM190 与 211。layering 守卫钉住这行防回灌。
 
-**验证**：全量门禁 `build.ps1 -Test` 通过——ctest **27/27**、**37 组真编译**（新增 `reg-swm201`，ELF 38.5 KB）+ release-size + host_sim 全分支，零回归。CLI 重生成 `SWM201x6` 工程真编译通过（FLASH 5988 B / 32 KB、RAM 440 B / 8 KB），`objdump` 实锤向量表偏移 `0x10`~`0x20`（槽 4..10）与 `0x30`~`0x38`（槽 12/13）全 0、槽 11 SVC 在 `0x2c` 非零未错位；ELF `Tag_CPU_name=6S-M`。离线实锤 `tools/swm201_exp/`（四源 + `SWM2X1.h`/`SWM201.h` 等头全集 + ELF + 官方 startup），按惯例不进 git。**留项**：装机 QtC 冒烟（需部署 v2.175 DLL；P2 搜 `SWM201x6` 出 `cm0-swm201`、P3 默认 REG/USART0/A5/内部 HRC 60M）；真机启动无 SWM201 板，保留槽填 0 与 60M Flash 适应位的 ROM 行为需上板确认。
+**验证**：全量门禁 `build.ps1 -Test` 通过——ctest **27/27**、**37 组真编译**（新增 `reg-swm201`，ELF 38.5 KB）+ release-size + host_sim 全分支，零回归。CLI 重生成 `SWM201x6` 工程真编译通过（FLASH 5988 B / 32 KB、RAM 440 B / 8 KB），`objdump` 实锤向量表偏移 `0x10`~`0x20`（槽 4..10）与 `0x30`~`0x38`（槽 12/13）全 0、槽 11 SVC 在 `0x2c` 非零未错位；ELF `Tag_CPU_name=6S-M`。离线实锤 `tools/swm201_exp/`（四源 + `SWM2X1.h`/`SWM201.h` 等头全集 + ELF + 官方 startup），按惯例不进 git。**装机冒烟（2026-12-08，部分 PASS）**：v2.175 DLL（6,339,072 B，12:44）由 `build.ps1 -Install` 部署到 QtC 20.0.2；QtC 启动后 New MCU Pack Project 向导正常打开，P2 扫到 26 包 / 27 系列 / 1888 器件（与 v2.174 一致，说明第 20 档案注册未破坏索引）。**P2 搜索框的 `SWM201x6` 注入在本会话未完成**——虚拟桌面鼠标点击返回 ok 但 UI 不响应，键盘焦点在搜索框/列表/详情/按钮间的 Tab 链不稳定（上一轮 v2.174 冒烟时曾成功，本会话重试 10+ 次均未落在搜索框），故 `cm0-swm201` 事实卡与 P3 默认值**未能在 IDE 内截图确认**；该档案已由 CLI 生成→真编译→ELF 反汇编三重验证，属环境限制非代码缺陷。Esc 关向导未写盘。
+
+**留项**：P2/P3 的 IDE 内事实卡截图（待 GUI 环境稳定或用户实点）；真机启动无 SWM201 板，保留槽填 0 与 60M Flash 适应位的 ROM 行为需上板确认。
 
 ### 6.7 IDE 集成点清单（20.0.2 版）
 | 能力 | 接入点 | 备注 |
