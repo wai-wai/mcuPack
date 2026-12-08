@@ -1578,7 +1578,17 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 - 门禁：ctest **27/27** + 真交叉编译 **36 组**（新增 `reg-swm190`，ELF 39.6 KB）+ host_sim 全绿，零回归。
 - CLI 生成 `SWM190xB` 工程：`cmake --preset debug` 通过，FLASH 6064 B / 120 KB、RAM 440 B / 20 KB；`objdump -s -j .text` 实锤向量槽偏移 `0x28`（槽10）= `0x00000000`（MEM_CONFIG=0），槽11 SVC 在 `0x2c` 未错位；`readelf` 架构 `Tag_CPU_name=6S-M`。固化到 `tools/swm190_exp/`（四源 + inc 头全集 + ELF + 官方 `startup_official.s`，按惯例不进 git）。
 
-**留项**：真机断点 main / 启动（无 SWM190 板，如实留项）；装机 QtC 冒烟待部署 DLL 后执行（P2 搜 `SWM190xB` 出 `cm0-swm190`、P3 默认 REG/USART0/A5/HRC 48M）。`MEM_CONFIG=0` 的实际 Cache/SRAM 切换效果是 ROM 行为，需上板确认。
+**留项**：真机断点 main / 启动（无 SWM190 板，如实留项）；装机冒烟见 §6.6.35（2026-12-08 已完成）。`MEM_CONFIG=0` 的实际 Cache/SRAM 切换效果是 ROM 行为，需上板确认。
+
+#### 6.6.35 v2.174 装机冒烟：SWM181 + SWM190 双站事实卡（2026-12-08，全链 PASS）
+
+**部署**：v2.174 DLL（6,291,968 B，08:42 构建）由 `build.ps1 -Install` 落到 `D:\Qt\qtcreator-20.0.2\lib\qtcreator\plugins\`，同时部署 `McuPack/cmake/arm-none-eabi.cmake`、`McuPack/bin/ninja.exe`、`bin/mcupack_debug.exe`；部署 DLL 与 `build\lib\qtcreator\plugins\McuPack.dll` 的 SHA256 均为 `CFDC9234A68A21D5177D31B9F1BC6862622C88D1D5C0A9402762116F3033BB0C`，双端一致。QtC 启动后向导 `P2` 扫到 **26 包 / 27 系列 / 1888 器件**。
+
+**SWM190（v2.174）**：P2 搜索 `SWM190xB` → 列表精确命中，事实卡 **Core=cortex-m0 (per series profile `cm0-swm190`)**、Flash 120 KB @ 0x00000000、RAM 20 KB、DF=Synwit SWM32 DFP 2.0.0、Core headers=`CSL/SWM190/CMSIS/DeviceSupport/SWM190.h`、SVD=`SVD/SWM190.svd`、FLM×1；跨系列提示正常。P3 默认全对：Template=**Register (REG)**、Board preset=Custom、HSE=8 MHz、Stack/Heap=3KB/3KB、printf UART=**USART0**、LED=**GPIOA Pin5 (A5)** 低电平点亮——与 §6.6.33 定盘逐项吻合。
+
+**SWM181（v2.172/173 回归）**：同一新 DLL 中 P2 搜索 `SWM181xC` → 事实卡 **cm0-swm181**、Flash 248 KB @ 0x0、RAM 16 KB、头 `SWM181.h`、SVD `SWM181.svd`。两站档案在装机态同时可见，v2.172/173 未回退。
+
+**操作边界**：Esc 关闭向导、未写盘、未生成工程；QtC 随后关闭，不改动用户既有工程。GUI 自动化沿用 v2.170 经验：鼠标点击在此环境无效（返回 ok 但 UI 不响应），键盘 Tab/Shift+Tab + 剪贴板可用——从器件列表 5×Shift+Tab 回搜索框后 `ctrl+a`/`ctrl+v` 粘贴成功。截图留证 `.workbuddy/shots/smoke21_paste3.png`（190 事实卡）、`smoke23_back.png`（P3 默认）、`smoke26_swm181b.png`（181 事实卡）。`reg.exe` 被沙箱拦截属已知无害项（v2.174 门禁亦出现，不影响产物）。
 
 ### 6.7 IDE 集成点清单（20.0.2 版）
 | 能力 | 接入点 | 备注 |
