@@ -1531,6 +1531,34 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 
 **留项**：真机启动仍无板验证——魔数与 Keil 官方 startup 对齐后风险已显著降低，但 `SRAM_SWITCH` 的实际效果是芯片 ROM 行为，只能上板确认；装机 QtC 冒烟仍待部署 DLL 后执行。
 
+#### 6.6.33 v2.174 单项：M68 家族第十九站——SWM190 勘察与首版定盘（2026-12-08）
+
+**问题**：§6.6.30 首版收窄到 SWM181，SWM190/201/211/260/320/341 六系列按「每站一份档案、一次只开一个系列」分后续独立站。本轮勘察 SWM190（同 CM0 但寄存器布局是另一代），定首版范围。
+
+**勘察实锤**（`tools/swm32_probe/CSL/SWM190/` + pdsc 逐项核对，与已落地的 SWM181 对照）：
+
+| 面 | SWM181（已落地） | SWM190（本站） |
+|---|---|---|
+| 器件 | x9/xB/xC（xC 248K/16K） | **仅 x9/xB**（96K/120K Flash，均 20K SRAM；代表 `SWM190xB`） |
+| Dclock / 默认入口 | 48M / HRC 48M | 64M 上限 / **官方 `SYS_CLK = SYS_CLK_48MHz`**（HRC 48M，PLL 非默认入口） |
+| SYS 前 4 字段 | CLKSEL / **CLKEN** / SLEEP / TWKCR | CLKSEL / **CLKDIVx_ON** / **CLKEN0** / **CLKEN1** |
+| 时钟使能 | `SYS->CLKEN` 统一 | `CLKEN0` GPIOA-D@0..3 + UART0@6；`CLKEN1` GPIOE@0 |
+| GPIO 电平 | `GPIOx->DATA` 位图读写 | **`GPIOx->ODR`** 位图读写（另有 `DATAPIN0..15` 单引脚原子写寄存器）；方向仍是 `GPIOx->DIR` |
+| 端口基址 | APB 0x50000000 | GPIO **APB1 0x40040000**、PORT **APB2 0x40000000** |
+| UART 头 | 独立 `SWM181_uart.h` 的 `UART_TypeDef` | **设备头内** `UART_TypeDef`（DATA/CTRL/BAUD/FIFO/LINCR/CTSCR/CFG/TOCR） |
+| 波特率 | `(clk/16/baud) − 1` 单寄存器 | **`((clk/baud)−1)/16` 写 BAUD + `%16` 写 FRAC**（官方 `UART_SetBaudrate`），另有 `BAUDEN@13` |
+| UART0 引脚 | PA0=TX / PA1=RX（FUNMUX 101/100） | **PA0=RX / PA1=TX**（func=1，极性相反）；备选 PA14/15 func=3、PD0/1 func=2 |
+| 启动配置槽 | 槽8/9/10 = `0x0B11FFAC`/`0x6000`/`SRAM_SWITCH`（v2.173） | **仅槽10 = `MEM_CONFIG`**，0=Cache On 120K/20K（Keil ARM）、2=Cache Off 32K/4K（GCC/IAR 默认）——取 **0** 匹配 pdsc IRAM1=0x5000 |
+| Flash 基址 | 0x00000000 | 0x00000000（同，生成器无冲突） |
+
+**定盘（六条）**：
+1. **档案 `cm0-swm190`（REG 单模板）**：domain 四件 `cm0_swm190_profile.{h,cpp}` + `cm0_swm190_clock.cpp` + `cm0_swm190_uart.cpp`。`coreHeader=core_cm0.h`、`processor()` = `-mcpu=cortex-m0 -mthumb`、`maxClockHz=64M`（pdsc Dclock 上限）、**目标时钟 48M**（官方 `system_SWM190.c` 默认 `SYS_CLK_48MHz`，不启用 PLL——PLL 需外部晶振/分频链，首版不碰）。时钟树照抄 `switchTo24/48MHz()`：`SYS->HRCCR ON@0/DBL@1` + `SYS->CLKSEL SYS@0`，`SystemCoreClockUpdate` 按 CLKSEL/HRCCR/CLKDIVx 回读；`CLKDIVx_ON` 在 3M/6M 档才写，48M 不写。
+2. **GPIO/UART**：`SYS->CLKEN0/CLKEN1` 分档门控（GPIOE 走 CLKEN1）+ `GPIOx->DIR` 定输出；电平与翻转走 `GPIOx->ODR`（**不是** SWM181 的 `DATA`，也不是 DATAPINx 原子寄存器——后者是单引脚专用）。UART0 默认 **PA0=RX / PA1=TX**（`PORT_Init` func=1，与 SWM181 相反），`SYS->CLKEN0 |= SYS_CLKEN0_UART0_Msk`，`BAUDEN@13` 写 1，BAUD/FRAC 双段按官方公式，收发共用 `UART0->DATA`，`CTRL.TXIDLE@0` 轮询（位号以设备头为准，须实锤后再写）。
+3. **启动向量**：复用 v2.173 的 device 维度，在 `coreVectorLayoutFor` 增 `SWM190*` 分支，仅覆盖 `layout.table[8]`（槽10）为 `(vector_t)0u`（MEM_CONFIG=0，Cache On + 20K SRAM，匹配 pdsc）。槽8/9 保持默认 0（SWM190 官方 startup 这两槽本就是 0，与 SWM181 的三魔数不同），槽11 SVC 及外部中断槽不动。
+4. **接线面**：FamilyTraits 加 `SWM190` 分支（deviceHeader=`SWM190.h`、systemHeader=`system_SWM190.h`、extraHeaderDirs 补拷 `CSL/SWM190/CMSIS/DeviceSupport/` + `CSL/SWM190/SWM190_StdPeriph_Driver/`）+ kProbe `{"swm190","SWM190xB"}`；档案注册 18→19；`project_renderer_mains` 加 `swm190` LED 分支（`GPIOx->ODR ^=`）；build.ps1 加 `reg-swm190` 真编译门（dev=SWM190xB、led=A5）+ tplId 正则；CI 35→36。
+5. **测试与实锤**：test_core_profile 加 `makeCm0Swm190` + 用例（身份/门槛/Flash 0x0/48M 目标与 64M 上限/CLKEN0+CLKEN1/ODR/BAUD+FRAC/PA0 RX-PA1 TX）；注册钉扎 18→19；test_renderer 加 SWM190 槽10 魔数（槽8/9 仍为 0）；test_layering v174 守卫；`tools/swm190_exp` 建四源 + inc 头全集产出 ELF 实锤。
+6. **首版不做**：PLL 64M 档、3M/6M DIVx 档、XTAL/PLL 输入、SWM201/211/260/320/341 五系列、SPL/LL/HAL 模板、真机断点 main（无板，如实留项）。**验收**：门禁 exit 0 + exp ELF + 装机 QtC 冒烟（P2 搜 `SWM190xB` 出 `cm0-swm190`） + 既有工程零回归。
+
 ### 6.7 IDE 集成点清单（20.0.2 版）
 | 能力 | 接入点 | 备注 |
 |---|---|---|
