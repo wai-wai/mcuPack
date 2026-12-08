@@ -66,6 +66,21 @@ FamilyTraits familyTraitsFor(const QString &deviceName)
                              QStringLiteral("CSL/SWM181/SWM181_StdPeriph_Driver/")};
         return f;
     }
+    if (deviceName.startsWith(QLatin1String("SWM190"), Qt::CaseInsensitive)) {
+        // v2.174：SWM190 归自己（REG-only，CM0，48M 内部 HRC / 64M 上限）。与
+        // SWM181 同为 Synwit DFP 2.0.0，但寄存器是另一代：SYS->CLKEN0/1 双门控、
+        // GPIOx->ODR 电平（非 DATA）、UART0 PA0=RX/PA1=TX、BAUD+FRAC 双段。
+        // 设备头 CSL/SWM190/CMSIS/DeviceSupport/SWM190.h 末尾 include 17 个
+        // SWM190_*.h（在 CSL/SWM190/SWM190_StdPeriph_Driver/）——两目录都补拷。
+        // pdsc 无 define，门槛靠头名/器件名前缀。SPL/LL/HAL 自动拒绝。
+        f.key = QStringLiteral("swm190");
+        f.deviceHeader = QStringLiteral("SWM190.h");
+        f.systemHeader = QStringLiteral("system_SWM190.h");
+        f.supportsSpl = false;
+        f.extraHeaderDirs = {QStringLiteral("CSL/SWM190/CMSIS/DeviceSupport/"),
+                             QStringLiteral("CSL/SWM190/SWM190_StdPeriph_Driver/")};
+        return f;
+    }
     if (deviceName.startsWith(QLatin1String("GD32E23"), Qt::CaseInsensitive)) {
         // v2.79：GD32E23x 归自己（REG-only，M23）。pack（DFP 2.6.0，官网 AddOn）
         // 设备头是"壳 + 全家桶"：gd32e23x.h include gd32e23x_libopt.h（在 pack
@@ -363,6 +378,7 @@ FamilyTraits traitsForFamilyKey(const QString &familyKey)
         {QStringLiteral("gd32e23"), QStringLiteral("GD32E230C8T6")},
         {QStringLiteral("gd32f1x0"), QStringLiteral("GD32F130C8")},
         {QStringLiteral("swm181"),  QStringLiteral("SWM181xC")},
+        {QStringLiteral("swm190"),  QStringLiteral("SWM190xB")},
         {QStringLiteral("gd32f4"),  QStringLiteral("GD32F407ZG")},
         {QStringLiteral("hc32f460"), QStringLiteral("HC32F460JETA")},
         {QStringLiteral("l5"),      QStringLiteral("STM32L552ZETxQ")},

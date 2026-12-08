@@ -86,6 +86,11 @@ CoreVectorLayout coreVectorLayoutFor(const QString &cpu, const QString &device)
             layout.table[6] = QStringLiteral("    (vector_t)0x0B11FFACu,        /* SWM181 槽8：启动识别码 */");
             layout.table[7] = QStringLiteral("    (vector_t)0x6000u,             /* SWM181 槽9：启动配置字 */");
             layout.table[8] = QStringLiteral("    (vector_t)0u,                  /* SWM181 槽10：SRAM_SWITCH=0 → 16K SRAM + Cache */");
+        } else if (device.startsWith(QLatin1String("SWM190"), Qt::CaseInsensitive)) {
+            // v2.174：SWM190 官方 startup 仅槽10 是 MEM_CONFIG（0=Cache On
+            // 120K/20K，Keil ARM 默认；GCC/IAR 默认 2=Cache Off 32K/4K）。取 0
+            // 匹配 pdsc IRAM1=0x5000（20K SRAM）。槽8/9 官方本就是 0，不动。
+            layout.table[8] = QStringLiteral("    (vector_t)0u,                  /* SWM190 槽10：MEM_CONFIG=0 → Cache On + 20K SRAM */");
         }
         return layout;
     }

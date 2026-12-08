@@ -311,6 +311,10 @@ if ($Test) {
             # include 17 个外设头 → extraHeaderDirs 补拷 DeviceSupport + StdPeriph。
             # tools/swm181_exp 已实锤（armv6-m soft-float ELF）；CSL 固件库自有
             # API，SPL/LL/HAL 不进门
+            # v2.174：SWM190（CM0，SWM32 家族第二站，另一代寄存器）。同 DFP 2.0.0；
+            # 48M 内部 HRC 24M ×2（Dclock 64M 是 PLL 上限，首版不碰）；Flash 0x0 起；
+            # GPIOx->ODR 电平（非 DATA）、SYS->CLKEN0/1 双门控、UART0 PA0=RX/PA1=TX、
+            # BAUD+FRAC 双段、启动槽10 MEM_CONFIG=0；tools/swm190_exp 实锤。
             $RealPackSwm32 = Join-Path $SrcDir 'tools\Synwit.SWM32_DFP.2.0.0.pack'
             # v2.80：L5（CM33 + FPv5-SP FPU，TrustZone 关闭态）。DFP 1.4.0 从
             # keilpack.azureedge.net 直取（1.5+ 已 404）；110 MHz = MSI ×55 ÷2，
@@ -377,6 +381,10 @@ if ($Test) {
                 # A5（PA5 在 SWM181 五端口 A..E 全存在）；M0 无 FPU soft（armv6-m）；
                 # elf 名 = pdsc Dname（SWM181xC）
                 @{ id = 'reg-swm181'; pack = $RealPackSwm32; cube = $null; peri = $null; dev = 'SWM181xC'; elf = 'swm181xc.elf'; syshdr = 'system_SWM181.h'; led = 'A5' },
+                # v2.174：SWM190 REG 门——48 MHz 内部 HRC ×2（Dclock 64M 上限不碰）；LED 用
+                # A5（PA5 在五端口 A..E 全存在）；M0 无 FPU soft（armv6-m）；启动槽10
+                # MEM_CONFIG=0（Cache On + 20K SRAM）；elf 名 = pdsc Dname（SWM190xB）
+                @{ id = 'reg-swm190'; pack = $RealPackSwm32; cube = $null; peri = $null; dev = 'SWM190xB'; elf = 'swm190xb.elf'; syshdr = 'system_SWM190.h'; led = 'A5' },
                 # v2.169：HC32F460 REG 门——200 MHz 上限（XTAL8 ÷1 ×50 ÷2）+ 超高速模式
                 #（DVS=00 + MDSWCR=0x10）+ FLWT=5；LED 用 A5（pack 头 PORT 结构体只有
                 # A/B 全口，E5 无成员——exp 实锤），M4F hard FPU
@@ -428,7 +436,7 @@ if ($Test) {
             foreach ($tpl in $Templates) {
                 # 标签 → 模板 id：hal-peri / hal-peri-f4 都用 hal 模板；
                 # m64-* 组合显式指定基模板（m64-f1→reg、m64-f4→hal）
-                $tplId = if ($tpl.base) { $tpl.base } else { ($tpl.id -replace '-peri(-f[24])?$', '') -replace '-(f[0247]|g0|c0|l0|air001|h7|h5|gd32e23|gd32f4|gd32f1x0|swm181|hc32f460|l5|u5)$', '' }
+                $tplId = if ($tpl.base) { $tpl.base } else { ($tpl.id -replace '-peri(-f[24])?$', '') -replace '-(f[0247]|g0|c0|l0|air001|h7|h5|gd32e23|gd32f4|gd32f1x0|swm181|swm190|hc32f460|l5|u5)$', '' }
                 if (-not (Test-Path -LiteralPath $tpl.pack)) {
                     Write-Host ('[test] 跳过 ' + $tpl.id + ' 真编译：没有 pack ' + $tpl.pack) -ForegroundColor Yellow
                     continue

@@ -52,6 +52,7 @@ private slots:
     void flashDriverReportsErrors();                // A12
     void startupCoreVectorLayouts();                // v2.74：M0+ 与 M3/M4 核心异常段不同
     void swm181StartupVectorMagic();                // v2.173：SWM181 保留槽8/9/10 启动配置魔数
+    void swm190StartupVectorMagic();                // v2.174：SWM190 槽10 MEM_CONFIG=0，槽8/9 仍为 0
 };
 
 void TestRenderer::cmakeListsCarriesElfSuffix()
@@ -848,6 +849,40 @@ void TestRenderer::swm181StartupVectorMagic()
         externals, QStringLiteral("AIR001Dev"), QStringLiteral("cortex-m0plus"));
     QVERIFY(!air.contains(QStringLiteral("0x0B11FFAC")));
     QVERIFY(!air.contains(QStringLiteral("SRAM_SWITCH")));
+    QCOMPARE(air.count(QStringLiteral("    Default_Handler,")), 9);
+}
+
+void TestRenderer::swm190StartupVectorMagic()
+{
+    // v2.174：SWM190 官方 startup 仅槽10 是 MEM_CONFIG（0=Cache On 120K/20K，
+    // Keil ARM 默认；GCC/IAR 默认 2=Cache Off 32K/4K）。取 0 匹配 pdsc IRAM1=20K。
+    // 槽8/9 官方本就是 0（与 SWM181 的三魔数不同），槽11 SVC 不得错位。
+    const QVector<QString> externals{QStringLiteral("WWDG"), QStringLiteral("PVD")};
+    const QString swm = ProjectRenderer::startupSources(
+        externals, QStringLiteral("SWM190xB"), QStringLiteral("cortex-m0"));
+    QVERIFY(swm.contains(QStringLiteral(
+        "    HardFault_Handler,\r\n"
+        "    Default_Handler,              /* 保留 4..10（M0+ 无 MemManage/BusFault/UsageFault） */\r\n"
+        "    Default_Handler,              /* 保留 */\r\n"
+        "    Default_Handler,              /* 保留 */\r\n"
+        "    Default_Handler,              /* 保留 */\r\n"
+        "    Default_Handler,              /* 保留 */\r\n"
+        "    Default_Handler,              /* 保留 */\r\n"
+        "    (vector_t)0u,                  /* SWM190 槽10：MEM_CONFIG=0 → Cache On + 20K SRAM */\r\n"
+        "    SVC_Handler,")));
+    // x9 同配置（两型号 IRAM1 都是 20K）
+    const QString swm9 = ProjectRenderer::startupSources(
+        externals, QStringLiteral("SWM190x9"), QStringLiteral("cortex-m0"));
+    QVERIFY(swm9.contains(QStringLiteral("    (vector_t)0u,                  /* SWM190 槽10")));
+
+    // SWM181 三魔数不被 190 分支污染；其它 M0 零影响
+    const QString swm181 = ProjectRenderer::startupSources(
+        externals, QStringLiteral("SWM181xC"), QStringLiteral("cortex-m0"));
+    QVERIFY(swm181.contains(QStringLiteral("0x0B11FFACu")));
+    QVERIFY(!swm181.contains(QStringLiteral("MEM_CONFIG")));
+    const QString air = ProjectRenderer::startupSources(
+        externals, QStringLiteral("AIR001Dev"), QStringLiteral("cortex-m0plus"));
+    QVERIFY(!air.contains(QStringLiteral("MEM_CONFIG")));
     QCOMPARE(air.count(QStringLiteral("    Default_Handler,")), 9);
 }
 
