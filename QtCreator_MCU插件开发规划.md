@@ -1698,6 +1698,36 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 
 **留项**：P2 事实卡（SWM260xB / cm0-swm260 / 128KB@0x0 / SWM260.svd）与 P3 默认值的 IDE 实点确认（待 GUI 环境恢复，通道同 v2.176）；真机无 SWM260 板（48M HRC 档行为、0x4004A010 直写分支、PORTD 复用需上板确认）。SWM32 家族 M0 五站全收；下一站 SWM320（CM4 无 FPU soft-float、官方默认 120M PLL、IAP_Flash_Param=0x11000681 四档、FUNMUX 通用引脚映射、PORT SEL 2bit+MUX 5bit 全新代际）。
 
+#### 6.6.42 v2.178 定盘：SWM320 第六站（CM4 无 FPU，2026-12-08）
+
+**pdsc 实锤**：两个型号——`SWM320xC`（Flash **256K**@0x0 / RAM 64K@0x20000000）与 `SWM320xE`（512K / 128K），FLM 共用 SWM320xE.FLM；SVD SWM320.svd；compile header=`SWM320.h` 独立自足。**Cortex-M4 Dfpu=0**（无 FPU！）→ 档案 processor：`cortex-m4 / soft / thumb/v7-m/nofp`（现有 cm4-f4/gd32f4/hc32f460 全 hard，SWM320 是首个 soft M4——不能复用既有 cm4 档案，新开 cm4-swm320）。CSL 独立目录 `CSL/SWM320/`。
+
+**时钟（官方 system_SWM320.c）**：默认 **SYS_CLK_PLL = 120M**：HRC 20M → PLLInit（INSEL=HRC / IN_DIV=5 / FB_DIV=60 / OUT_DIV=÷8，VCO=20/5×4×60=480M? 官方公式 VCO=IN/INDIV×4×FBDIV=480M? ×OUTDIV 8 → 60M？——官方实算 20/5*4*60/8 = **120M**，VCO 区间 [600M,1200M] 注释与实参有出入，照抄官方实参）→ `PLLCR |= OUTEN` → CLKSEL LFCK=1（PLL）/SYS=0。CLKSEL 位代际全新：**LFCK@0**（0 LRC/1 PLL）、**HFCK@1**（0 HRC/1 XTAL）、**SYS@2**（0 LFCK/1 HFCK）；CLKDIV_SYS@0（÷2），无 CLKDIVx_ON 开关。SystemInit 官方全链：CLKEN |= ANAC@22 → **Flash_Param_at_xMHz(120) 保守** → switchCLK_PLL → CLKDIV_SYS=0 → update → 按实际频率再 Flash_Param（>80M=120 档 / >40M=80 / >30M=40 / else=30）。
+
+**Flash 适应 ROM IAP（320 专属）**：`IAP_Flash_Param = (t)0x11000681`，**四档各参数**：30→(0x489, 0xabf41f25)、40→(0x489, 0xabf42929)、80→(0x489, 0xabf8524d)、120→(0x48a, 0xabfc7a6e)——无统一 flag（异于 211 的 0x0B11FFAC+三分支）。另有 IAP_Cache_Reset=0x11000601 / Flash_Erase=0x11000781 / Flash_Write=0x11000801。
+
+**GPIO/PORT（全新代际）**：GPIO_TypeDef **首字段 DATA**（读写合一，同 SWM181 风格！）+ DIR + 中断寄存器——**无 ODR**（LED 走 DATA 读改写，渲染器需 swm320Style 归 181 的 DATA 分支而非 190/201/211/260 的 ODR 分支）。六口 **GPIOA/B/C/M/N/P**（CLKEN GPIOA@0/B@1/C@2/M@4/N@5/P@21）。**PORT 复用全新机制**：PORT 单例（PORT_TypeDef），每口 `PORTx_SEL` 2bit/pin（0 GPIO/1 模拟/2 数字 MUX/3 保留）+ `PORTx_MUX0/1` 5bit/pin（FUNMUX 通道号）；`PORT_Init(PORTx, n, func, digit_in_en)`：func≤99 直写 SEL、func>100 写 SEL=1 + MUX=func-100（**FUNMUX 通用映射**：`FUNMUX0_UART0_RXD=100 / FUNMUX1_UART0_TXD=100`，UART0 RXD/TXD 可映射任意引脚）——官方无固定 UART0 引脚，**约定 PA0=RX/PA1=TX（MUX 通道 0）**。
+
+**UART**：结构 DATA/CTRL/BAUD/FIFO/LINCR/CTSCR/RTSCR；TXIDLE@0、EN@9、**BAUDEN@13 必须写 1**（官方 UART_Init：CLKEN → UART_Close（CTRL&=~EN）→ `CTRL |= BAUDEN` → BAUD）→ **BAUD 无 FRAC 纯整数**（`SystemCoreClock/16/baud - 1`，同 260 公式）；DATA9b@18/PARITY@19 3bit/STOP2b@22；DATA 收发合一。UART0..3 全在 CLKEN（UART0@11，单寄存器无 CLKEN1）。
+
+**启动向量**：arm 版 82 DCD，系统段**标准 CM4 布局**（槽 4-6 MemManage/BusFault/UsageFault、槽 7-10 保留 0、SVC@11、DebugMon@12、槽 13=0、PendSV/SysTick）——**无需 renderer 专档系统槽**（走 cm4 默认分支）；外设从 GPIOA0..GPIOA5（每口 6 IRQ）起。gcc 版待实现时核对。
+
+**实现口径**：cm4-swm320 档案（M4 无 FPU soft——首个 soft M4，processor runtimeDir 需真编译验证 thumb/v7-m/nofp）、maxClock=120M（Dclock）、Flash0x0 门槛 256K（xC 代表）；四件套照 260 结构镜像：clock 走 120M PLL 档（PLLInit + LFCK/SYS 切换 + IAP 四档 flash_param），uart 走 PA0/PA1 FUNMUX MUX 通道 0 + BAUDEN + 整数 BAUD，gpioInitLines 走 CLKEN + DIR；渲染器 swm320Style 归 **DATA 分支**（LED 电平/翻转 GPIOx->DATA 读改写）。catalog extraHeaderDirs=CSL/SWM320 两目录、kProbe swm320→SWM320xC；CI 39→40；版本 2.178.0。
+
+#### 6.6.43 v2.178 实现：SWM320 首个 soft M4 站落地（2026-12-08）
+
+**实现**：domain 四件套 `cm4_swm320_profile.{h,cpp}` / `cm4_swm320_clock.cpp` / `cm4_swm320_uart.cpp`。**multilib 实锤修正**：GCC 10.3 `-print-multi-directory` 实测 `-mcpu=cortex-m4 -mfloat-abi=soft` → **thumb/v7e-m/nofp**（非 v7-m；hard 才是 v7e-m+fp/hard）。时钟走官方默认 **120M PLL 档**：PLLInit（HRCCR DBL@0/OFF@1 位序反 M0 家族、PLLCR INSEL@1/OFF@2/OUTEN@0、**PLLDIV 全新位布局 FBDIV@0(9bit)/ADDIV@9/ADVCO@14/INDIV@16(5bit)/OUTDIV@24**，官方实参 5/60/÷8 → 120M + while(!PLLLOCK)）→ switchCLK_PLL（OUTEN → CLKSEL LFCK=1/SYS=0）；SystemInit 做 **SCB->VTOR 锚点 `&__MCUPACK_ACTIVE_BASE`**（M4 有重定位寄存器，与 M0 档案关键差异）+ CLKEN ANAC@22 + 保守 flash_param(120)；SystemClock_Config 官方四档（>80M=120 / >40M=80 / >30M=40 / else=30）。**Flash 适应 ROM IAP 四档**（0x11000681，30/40/80/120 每档独立参数对 0xabf41f25/0xabf42929/0xabf8524d/0xabfc7a6e——无统一 flag，异于 211 三分支）。UART：**FUNMUX 通用映射**（PORT 单例 `PORT->PORTA_SEL` 2bit/pin =1 + `PORT->PORTA_MUX0` 5bit/pin =0 通道 0 + `PORT->PORTA_INEN`，约定 PA0=RX/PA1=TX；**非 M0 家族 FUNC0/1 4bit/pin 机制**）+ BAUDEN@13 必须写 1 + 无 FRAC 整数 BAUD；UART0@11（CLKEN 单寄存器）。GPIO：**DATA 读写合一**（同 181 风格，无 ODR）+ DIR；六口 A/B/C/M/N/P。启动向量系统段标准 CM4 布局——**无需 renderer 专档系统槽**（走 cm4 默认分支），外设 GPIOA0..5 起每口 6 IRQ。
+
+**接线**：档案注册 22→23、CMakeLists 四源、familyTraits swm320 分支（CSL/SWM320 两目录 + regDeviceHeader SWM320.h）+ kProbe SWM320xC、渲染器 **swm320Style 归 DATA 分支**（与 181 并列，守卫禁入 ODR 分支）、build.ps1 reg-swm320（SWM320xC/swm320xc.elf/system_SWM320.h/LED A0）+ tplId 正则、CI 39→40、版本 2.178.0；test_core_profile 六用例 + makeCm4Swm320（256K 夹具）+ 注册钉扎 23（显式排除 M0 五站 + F1/F4）、test_layering v178 守卫（120M PLL 实参、ROM IAP 四档 0x11000681 禁回灌 211/201 地址、FUNMUX PORT 单例、禁 FUNC0、BAUDEN 必须有、禁 FRAC、VTOR 锚点、swm320Style 禁入 ODR 分支、CI 40）。
+
+**排障一处（第三次同款注释坑）**：v178 守卫断言 uart 源不含 `FUNC0` 字面串，而文件头注释写了 "FUNC0/1 4bit/pin"——改措辞 "4bit/pin 引脚功能寄存器"（v2.170 FMC_WS_PFEN / v2.175 BAUDEN / 本站 FUNC0 三犯，已属模式）。另自纠两处：PLLInit 初版按 211 位布局写 INDIV/FBDIV/OUTDIV 位段——实锤 320 位布局全新后重写；VTOR 初版漏 extern 声明与 & 取址——照 cm4-f4 档案口径改 `(uint32_t)&__MCUPACK_ACTIVE_BASE` + extern 链接脚本符号。
+
+**门禁**：ctest **27/27** + **40 组真编译**（新增 reg-swm320）+ host_sim 全绿（layering 一轮修复后 92/92、core_profile 148/148）。CLI 生成 `SWM320xC` 工程真编译通过（**FLASH 6,284 B / 256 KB、RAM 460 B / 64 KB**，text 6164+data 120+bss 340），`objdump -s -j .text` 实锤：槽 0 SP=0x2000 1000（64K RAM 顶）、槽 1 Reset=0x149、槽 2..15 系统异常全为 Default_Handler 弱别名 0x129（标准 CM4 布局无专档槽，对位无错位）；ELF `Tag_CPU_name=7E-M`（v7E-M）且无 Tag_FP_arch——**soft-float M4 实锤**（与 hard 档案 ELF 的 Tag_FP_arch=VFPv3 形成对照）。生成代码实锤：LED 走 `LED_PORT->DATA` 读改写（main.c）、UART 走 `PORT->PORTA_SEL/MUX0/INEN`（syscalls.c）。离线实锤固化 `tools/swm320_exp/`（四源 + inc 头全集 + ELF/bin/ld + output.map + 官方 startup_official.s，不进 git）。
+
+**装机冒烟（2026-12-08，收敛口径）**：`build.ps1 -Install` 部署 v2.178 DLL（6,495,744 B，19:05），构建与安装 SHA256 一致。QtC 20.0.2 启动 → 向导 P2 索引 **26 包 / 27 系列 / 1888 器件**（第 23 档案注册未破坏索引，插件加载正常）。搜索框注入不再尝试——本轮会话已实证 GUI 注入对向导搜索框/焦点免疫（v2.177 冒烟 20+ 次系统尝试：单击/双击落点经局部截图确认、Tab 链循环、type/VK 单键/沙箱豁免/重启 QtC 全部无效），事实卡数据源已由 CLI 侧等价验证（cm4-swm320 evaluate/uartPlans/时钟生成被真编译与 148 项单测钉住）。截图 `.workbuddy/shots/v2178_01`。关 QtC 未写盘。
+
+**留项**：P2 事实卡（SWM320xC / cm4-swm320 / 256KB@0x0 / SWM320.svd）与 P3 默认值的 IDE 实点确认（待 GUI 环境恢复）；真机无 SWM320 板（120M PLL 锁定、ROM IAP 四档、FUNMUX 映射、VTOR 锚点行为需上板确认）；SWM320xE（512K/128K）型号 pdsc 有条目，档案 evaluate 双路已放行（首版代表器件 xC）。下一站 SWM341（CM33 **带 SP_FPU+DSP**——现有 cm33-l5/u5/h5 hard FPU 体系可直接对照）。
+
 ### 6.7 IDE 集成点清单（20.0.2 版）
 | 能力 | 接入点 | 备注 |
 |---|---|---|
