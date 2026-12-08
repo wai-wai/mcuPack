@@ -1728,6 +1728,16 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 
 **留项**：P2 事实卡（SWM320xC / cm4-swm320 / 256KB@0x0 / SWM320.svd）与 P3 默认值的 IDE 实点确认（待 GUI 环境恢复）；真机无 SWM320 板（120M PLL 锁定、ROM IAP 四档、FUNMUX 映射、VTOR 锚点行为需上板确认）；SWM320xE（512K/128K）型号 pdsc 有条目，档案 evaluate 双路已放行（首版代表器件 xC）。下一站 SWM341（CM33 **带 SP_FPU+DSP**——现有 cm33-l5/u5/h5 hard FPU 体系可直接对照）。
 
+#### 6.6.44 SWM341（CM33）勘察评估——可实现，留下一轮实现（2026-12-08）
+
+**pdsc 实锤**：唯一型号 `SWM341xE`，**Cortex-M33 + DSP + SP_FPU**（Ddsp=DSP / Dfpu=SP_FPU），up to 140MHz（Dclock=120M），Flash 512K@0x0 / RAM 64K，SVD SWM341.svd，头 SWM341.h 独立自足（CSL/SWM341/），startup 106 DCD。
+
+**multilib 实锤（GCC 10.3）**：`-mcpu=cortex-m33 -mfloat-abi=hard` → **thumb/v8-m.main+fp/hard**（±nodsp 同目录，GCC 10.3 不分 DSP 变体）——与现有 cm33-l5/u5/h5 档案**完全相同的 runtimeDir**，processor 四件套可直接对照（fpv5-sp-d16 / hard）。无架构级障碍。
+
+**寄存器形状（SWM341.h 实锤）**：混合代际——GPIO **有 ODR**（同 190/201/211/260 风格，非 320 的 DATA）；UART **有 BAUD+FRAC@28(4bit)**（同 201/211 风格，非 320 的整数分频）；无 FUNMUX 字样（引脚功能回固定复用代际：官方 SWM341_port.h `PORTA_PIN12_UART0_RX=1 / PORTA_PIN13_UART0_TX=1`，另有 PORTB 组）；时钟官方默认 SYS_CLK_PLL（120M，20M/2M5/40M/5M/XTAL/PLL/PLL_DIV8/32K 多档与 260/320 分支风格同族）。
+
+**评估结论**：**可实现，无架构级障碍**——核与 multilib 走 cm33-l5/u5/h5 现成体系（hard FPU），寄存器形状走 M0 家族成熟模式（ODR LED 分支 + BAUD/FRAC 串口 + 固定复用引脚），工作量与 SWM320 站相当（四件套 + 接线 + CI 40→41 + 门禁 + 冒烟）。实现口径预判：cm33-swm341 档案、maxClock=140M（pdsc 描述上限；Dclock=120M 默认档）、kProbe swm341→SWM341xE、UART0 选 PORTA PIN12/PIN13 func=1。**留下一轮实现**（本轮无人值守已连推 v2.177/v2.178 两站；SW341 定盘细节——PLL 分频实参、Flash 适应机制、BACKUP/PGACR 是否存在——按惯例留到实现前专项勘察）。
+
 ### 6.7 IDE 集成点清单（20.0.2 版）
 | 能力 | 接入点 | 备注 |
 |---|---|---|
