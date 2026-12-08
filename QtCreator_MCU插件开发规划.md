@@ -1590,6 +1590,43 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 
 **操作边界**：Esc 关闭向导、未写盘、未生成工程；QtC 随后关闭，不改动用户既有工程。GUI 自动化沿用 v2.170 经验：鼠标点击在此环境无效（返回 ok 但 UI 不响应），键盘 Tab/Shift+Tab + 剪贴板可用——从器件列表 5×Shift+Tab 回搜索框后 `ctrl+a`/`ctrl+v` 粘贴成功。截图留证 `.workbuddy/shots/smoke21_paste3.png`（190 事实卡）、`smoke23_back.png`（P3 默认）、`smoke26_swm181b.png`（181 事实卡）。`reg.exe` 被沙箱拦截属已知无害项（v2.174 门禁亦出现，不影响产物）。
 
+#### 6.6.36 v2.175 单项：M68 家族第二十站——SWM201 勘察与首版定盘（2026-12-08）
+
+**背景**：§6.6.30 定盘 SWM32 七系列，181/190 已落地+装机冒烟 PASS（§6.6.35）。本站按 pdsc 顺序推进 SWM201。勘察发现一个与之前不同的结构事实：**SWM201 与 SWM211 共用 `CSL/SWM2X1/`（同一套 SWM2X1.h 与 StdPeriph 驱动），由 `CHIP_SWM201`/`CHIP_SWM211` 宏切换设备头（SWM201.h / SWM211.h）**——与 181/190 各自独立 CSL 目录不同，但接线口径不变（每站一档案）。
+
+**pack 实锤**（`Synwit.SWM32_DFP.2.0.0.pdsc` + `CSL/SWM2X1/`）：
+- `SWM201x6`：Cortex-M0，`Dclock=60MHz`，IROM1 `0x00000000/0x8000`（32K），IRAM1 `0x20000000/0x2000`（8K），FLM `Flash/SWM201x6.FLM`，SVD `SVD/SWM201.svd`。
+- compile@header = `CSL\SWM2X1\SWM2X1_StdPeriph_Driver\SWM2X1.h`（反斜杠，v2.172 已做归一化；该头按 `CHIP_SWM201` include `SWM201.h`）。
+- 时钟（`system_SWM201.c` 实锤）：`__HSI=30MHz`；`SYS->HRCCR ON@0/DBL@1`（DBL=1→60M）；`SYS->CLKSEL SYS@0`（1=HRC / 0=CLK_DIVx）、`CLK@2`（0 LRC / 2 XTAL32K / 3 XTAL / 4 HRC）、`CLK_DIVx@1`；`SYS->CLKDIVx_ON=1`；`CLKEN0 ANAC@25`。官方 `SYS_CLK=SYS_CLK_XTAL`（默认外部晶振），**首版不跟**——按内部 HRC 60M 出码（与 181/190 内部 RC 口径一致，HSE 仅留痕）。
+- GPIO（`SWM201.h` 实锤）：`GPIO_TypeDef` 首字段 `ODR`（电平/翻转读改写，同 190 非 181 的 DATA），方向 `DIR`；另有 `DATAPIN0..15` 原子写（首版不用）。`SYS->CLKEN0` GPIOA@0 / GPIOB@1 / GPIOM@4。
+- UART（`SWM201.h` + `SWM2X1_uart.c` 实锤）：`UART_TypeDef` = DATA/CTRL/BAUD/FIFO/…；`BAUD = ((clk/baud)−1)/16`（BAUD@0）、`FRAC = ((clk/baud)−1)%16`（FRAC@28）；`CTRL EN@9 / TXIDLE@0`；`CLKEN0 UART0@6 / UART1@7`；收发共用 `DATA`。PA0=RX / PA1=TX，func=2（官方 `SWM201_port.h`：`PORTA_PIN0_UART0_RX=2` / `PORTA_PIN1_UART0_TX=2`），引脚复用写 `PORTA->FUNC0/1` 4bit/pin + `INEN`（同 190 内联展开，不调 `PORT_Init`）。
+- 启动向量（`startup/gcc/startup_SWM201.s` 实锤）：核心槽 4..10 与 12..13 **官方全填 0**（非 181 的魔数、非 190 的单槽 MEM_CONFIG），槽 11 SVC、14/15 PendSV/SysTick 不变。生成器通用 M0 布局在这些槽填 `Default_Handler`——保留槽填 0 或 handler 通常都不影响启动，但**按"照抄官方"原则首版补 SWM201 专档把槽 4..10 / 12..13 置 0**，与其它 M0 档案零交叉。
+
+**首版定盘（收窄 SWM201x6 单站，SWM211 留后续）**：
+1. 档案 `cm0-swm201` 四件套：`cm0_swm201_profile.{h,cpp}` / `cm0_swm201_clock.cpp` / `cm0_swm201_uart.cpp`；身份 CM0 / 60M 上限、目标 60M HRC、Flash 0x0/32K、RAM 8K。
+2. 接线面：core_profile 注册 19→20、CMakeLists 四源、FamilyTraits 分支 + kProbe `SWM201x6`、渲染器 `swm201Style`（ODR，与 190 同形）、`project_renderer.cpp` 启动槽 4..10/12..13=0 专档、build.ps1 `reg-swm201` 真编译门 + tplId 正则、CI 36→37、版本 2.175.0。
+3. 测试：test_core_profile 六用例（身份/门槛/Flash0x0/60M双档/ODR/UART0 DATA+FRAC）+ 注册钉扎 20；test_renderer 启动槽专档；test_layering v175 守卫 + CI 计数 37。
+4. 离线实锤：CLI 生成 `SWM201x6` 工程真编译，`tools/swm201_exp/` 固化四源 + `SWM2X1.h`/`SWM201.h` 等头 + ELF，核对向量槽与 BAUD/FRAC 出码。
+5. **SWM211 不做进本站**：其 90M 需 PLL（`/3×30×4/8` + PLLLOCK 轮询）、`Flash_Param_at_xMHz(90)`、`BACKUP[3]` 校验、`PGACR` CHIPID trim、FMC CACHE，且 pdsc `Dclock=60M` 与描述 90M 冲突——单独一站定盘，避免把复杂时钟塞进首版。
+6. 验收：全量门禁（ctest + 37 组真编译 + host_sim）零回归 + exp ELF + 装机冒烟（P2 搜 `SWM201x6` 出 `cm0-swm201`、P3 默认 REG/USART0/A5/内部 HRC 60M）+ 既有工程零回归。
+
+#### 6.6.37 v2.175 实现：SWM201 第三站落地（2026-12-08）
+
+**实现**（domain 四件套，按 §6.6.36 定盘 + pack 原生源码实锤出码）：
+
+| 面 | 实现要点（与 SWM190 差异） |
+|---|---|
+| 身份 | `cm0-swm201`；门槛认 `SWM201.h` 头名或 `SWM201` 器件名前缀，**明确排除共用 CSL 的 SWM211**（不能认 `SWM2X1.h`，否则两系列互吞）；CM0 / 60M 上限 / Flash 0x0·32K / RAM 8K / 端口 A/B/M |
+| 时钟 | 内部 HRC 60M：`SYS->HRCCR ON@0/DBL@1`（30M→60M）+ `CLKSEL SYS@0`；`SystemCoreClockUpdate` 分支表用 0/2/3/4（无 PLL case 1），**>48M 写 `0x4004A010` Flash 适应位**（官方实锤，60M 档必需）；`CLKEN0 ANAC@25`；不碰 DIVx/XTAL |
+| GPIO | `SYS->CLKEN0` 单门控（A@0/B@1/M@4，无 190 的 CLKEN1）；`DIR` 定方向、**`ODR` 电平/翻转**（同 190，非 181 的 DATA）；另有 DATAPIN0..15 原子写首版不用 |
+| UART | PA0=RX / PA1=TX 且 **func=2**（190 是 func=1）；FUNC0/1 4bit/pin + INEN 内联展开；BAUD@0 + FRAC@28 双段 `((clk/baud)−1)/16` 与 `%16`；**无波特率使能位**（190 有 @13，不能照抄）；DATA 收发同一寄存器、TXIDLE@0、CTRL.EN@9 |
+| 启动 | 官方 `startup_SWM201.s` 槽 4..10 / 12..13 全填 0（既无 181 魔数、也无 190 MEM_CONFIG）——生成器加 SWM201 专档把这些保留槽置 0，槽 11 SVC / 14·15 不变 |
+| 接线 | 档案注册 19→20、CMakeLists 四源、family 分支 + kProbe `SWM201x6`、渲染器 `swm201Style`（ODR）、`reg-swm201` 真编译门、tplId 正则、CI 36→37、版本 2.175.0 |
+
+**排障一处（本站独有，关键）**：pdsc `compile@header=SWM2X1.h` 是**宏分派壳**——`#if CHIP_SWM201 → SWM201.h / #elif CHIP_SWM211 → SWM211.h / #else #error`，而 SWM32 pack 的 pdsc **没有 define 属性**，生成的工程不带 `CHIP_SWM201`。首轮 CLI 生成→真编译报 `UART_BAUD_BAUD_Pos` / `UART0` 等一系列 undeclared（壳走了 `#error` 分支，位宏全缺）。照 Air001 先例用 `FamilyTraits::regDeviceHeader = "SWM201.h"` 把 REG 的 main/syscalls include 重定向到自足设备头，一行解决——不改 define 注入机制、不影响 SWM190 与 211。layering 守卫钉住这行防回灌。
+
+**验证**：全量门禁 `build.ps1 -Test` 通过——ctest **27/27**、**37 组真编译**（新增 `reg-swm201`，ELF 38.5 KB）+ release-size + host_sim 全分支，零回归。CLI 重生成 `SWM201x6` 工程真编译通过（FLASH 5988 B / 32 KB、RAM 440 B / 8 KB），`objdump` 实锤向量表偏移 `0x10`~`0x20`（槽 4..10）与 `0x30`~`0x38`（槽 12/13）全 0、槽 11 SVC 在 `0x2c` 非零未错位；ELF `Tag_CPU_name=6S-M`。离线实锤 `tools/swm201_exp/`（四源 + `SWM2X1.h`/`SWM201.h` 等头全集 + ELF + 官方 startup），按惯例不进 git。**留项**：装机 QtC 冒烟（需部署 v2.175 DLL；P2 搜 `SWM201x6` 出 `cm0-swm201`、P3 默认 REG/USART0/A5/内部 HRC 60M）；真机启动无 SWM201 板，保留槽填 0 与 60M Flash 适应位的 ROM 行为需上板确认。
+
 ### 6.7 IDE 集成点清单（20.0.2 版）
 | 能力 | 接入点 | 备注 |
 |---|---|---|
