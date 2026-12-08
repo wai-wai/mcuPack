@@ -1559,6 +1559,27 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 5. **测试与实锤**：test_core_profile 加 `makeCm0Swm190` + 用例（身份/门槛/Flash 0x0/48M 目标与 64M 上限/CLKEN0+CLKEN1/ODR/BAUD+FRAC/PA0 RX-PA1 TX）；注册钉扎 18→19；test_renderer 加 SWM190 槽10 魔数（槽8/9 仍为 0）；test_layering v174 守卫；`tools/swm190_exp` 建四源 + inc 头全集产出 ELF 实锤。
 6. **首版不做**：PLL 64M 档、3M/6M DIVx 档、XTAL/PLL 输入、SWM201/211/260/320/341 五系列、SPL/LL/HAL 模板、真机断点 main（无板，如实留项）。**验收**：门禁 exit 0 + exp ELF + 装机 QtC 冒烟（P2 搜 `SWM190xB` 出 `cm0-swm190`） + 既有工程零回归。
 
+#### 6.6.34 v2.174 实现：SWM190 第二站落地（2026-12-08）
+
+**实现**（domain 四件套，按 §6.6.33 定盘 + pack 原生源码实锤出码）：
+
+| 面 | 实现要点 |
+|---|---|
+| 时钟 | 内部 HRC 48M（官方 `SYS_CLK=SYS_CLK_48MHz` 默认档）：`SYS->HRCCR ON@0/DBL@1` 双档 `switchTo24/48MHz` + `SYS->CLKSEL SYS@0`；`SYS->CLKEN0 ANAC@25` 仅 SystemInit 开；`SystemCoreClockUpdate` 按 CLKSEL/HRCCR/CLKDIVx 回读（含 PLL 公式但首版不启用）；M0 不写重定位寄存器；pdsc Dclock=64M 记上限、HSE 仅留痕 |
+| GPIO | `SYS->CLKEN0` 门控 A-D @0..3、`CLKEN1` 门控 E @0；`GPIOx->DIR` 1bit/pin 定输出；电平/翻转走 `GPIOx->ODR`（非 181 的 DATA，也不用 DATAPINx 原子寄存器）；渲染器加 `swm190Style` 分支 |
+| UART | PA0=RX / PA1=TX（与 181 极性相反），func=1；**内联展开官方 `PORT_Init`** 的 `FUNC0/1` 4bit/pin + `INEN`（不调库函数，见下方排障）；`BAUDEN@13` 写 1、`BAUD=((clk/baud)−1)/16` + `FRAC=…%16` 双段、8N1 清 DATA9b/PARITY/STOP2b、`CTRL.EN@9` 开；收发共用 `UART0->DATA`、`TXIDLE@0` 轮询 |
+| 启动 | 复用 v2.173 的 device 维度，`SWM190*` 仅覆盖槽10 = `(vector_t)0u`（`MEM_CONFIG=0`，Cache On + 20K SRAM，匹配 pdsc IRAM1=0x5000，跟 Keil ARM 默认）；槽8/9 官方本就是 0 不动 |
+| 接线 | 档案注册 18→19、CMakeLists 四源、家族分支+kProbe `SWM190xB`、`reg-swm190` 真编译门、tplId 正则、CI 35→36、版本 2.173.0→**2.174.0** |
+
+**排障一处**（真编译实锤）：串口引脚原计划直接调官方 `PORT_Init(PORTA, PINn, func, digit_in_en)`，但生成器只产 main/startup/system_clock/syscalls 四源，链不到 CSL 的 `SWM190_port.c` → 链接报 `undefined reference to PORT_Init`。改为在 `uartCode` 内联展开其寄存器操作（`FUNC0/1` 读改写 + `INEN` 置/清），与官方 `PORT_Init` 逐句等价，不引入库依赖。
+
+**验证**：
+
+- 门禁：ctest **27/27** + 真交叉编译 **36 组**（新增 `reg-swm190`，ELF 39.6 KB）+ host_sim 全绿，零回归。
+- CLI 生成 `SWM190xB` 工程：`cmake --preset debug` 通过，FLASH 6064 B / 120 KB、RAM 440 B / 20 KB；`objdump -s -j .text` 实锤向量槽偏移 `0x28`（槽10）= `0x00000000`（MEM_CONFIG=0），槽11 SVC 在 `0x2c` 未错位；`readelf` 架构 `Tag_CPU_name=6S-M`。固化到 `tools/swm190_exp/`（四源 + inc 头全集 + ELF + 官方 `startup_official.s`，按惯例不进 git）。
+
+**留项**：真机断点 main / 启动（无 SWM190 板，如实留项）；装机 QtC 冒烟待部署 DLL 后执行（P2 搜 `SWM190xB` 出 `cm0-swm190`、P3 默认 REG/USART0/A5/HRC 48M）。`MEM_CONFIG=0` 的实际 Cache/SRAM 切换效果是 ROM 行为，需上板确认。
+
 ### 6.7 IDE 集成点清单（20.0.2 版）
 | 能力 | 接入点 | 备注 |
 |---|---|---|
