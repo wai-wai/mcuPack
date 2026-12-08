@@ -146,6 +146,9 @@ QString mainSource(const Domain::ICoreProfile &profile, const QString &deviceHea
         // 电平/翻转走 GPIOx->ODR（不是 DATA，也不是 DATAPINx 原子寄存器），
         // 恰好与 ST 通用 else 分支同形态——单独显式分支只为与 181 区分并钉住。
         const bool swm190Style = profile.id().contains(QStringLiteral("swm190"));
+        // v2.175：SWM201（cm0-swm201）与 190 同代——电平/翻转也走 GPIOx->ODR，
+        // 显式分支只为与 181 的 DATA 区分、并与 190 并列钉住（共用 SWM2X1 CSL）。
+        const bool swm201Style = profile.id().contains(QStringLiteral("swm201"));
         out << QStringLiteral("#define LED_PORT  %1").arg(hc32Style ? port : portObj);
         out << QStringLiteral("#define LED_PIN   %1u").arg(pin);
         out << QStringLiteral("#define LED_ON    %1").arg(req.ledActiveLow ? QStringLiteral("0u") : QStringLiteral("1u"));
@@ -156,7 +159,7 @@ QString mainSource(const Domain::ICoreProfile &profile, const QString &deviceHea
         out << profile.gpioInitLines(port, QStringLiteral("LED_PORT"), pin, 0x2u);
         if (swmStyle) {
             out << QStringLiteral("    LED_PORT->DATA = (LED_PORT->DATA & ~(1u << LED_PIN)) | (LED_OFF << LED_PIN);");
-        } else if (swm190Style) {
+        } else if (swm190Style || swm201Style) {
             out << QStringLiteral("    LED_PORT->ODR = (LED_PORT->ODR & ~(1u << LED_PIN)) | (LED_OFF << LED_PIN);");
         } else if (gdMacroStyle) {
             out << QStringLiteral("    GPIO_OCTL(LED_PORT) = (GPIO_OCTL(LED_PORT) & ~(1u << LED_PIN)) | (LED_OFF << LED_PIN);");
@@ -173,8 +176,8 @@ QString mainSource(const Domain::ICoreProfile &profile, const QString &deviceHea
         if (swmStyle) {
             // v2.172：SWM181 无 ODR/TG——DATA 读写合一，翻转 = 读改写
             out << QStringLiteral("    LED_PORT->DATA ^= (1u << LED_PIN);");
-        } else if (swm190Style) {
-            // v2.174：SWM190 电平在 ODR（非 DATA），翻转 = ODR 读改写
+        } else if (swm190Style || swm201Style) {
+            // v2.174/175：SWM190/201 电平在 ODR（非 DATA），翻转 = ODR 读改写
             out << QStringLiteral("    LED_PORT->ODR ^= (1u << LED_PIN);");
         } else if (gdMacroStyle) {
             if (profile.id().contains(QStringLiteral("gd32f1x0"))) {

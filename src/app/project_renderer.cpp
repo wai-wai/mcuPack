@@ -91,6 +91,14 @@ CoreVectorLayout coreVectorLayoutFor(const QString &cpu, const QString &device)
             // 120K/20K，Keil ARM 默认；GCC/IAR 默认 2=Cache Off 32K/4K）。取 0
             // 匹配 pdsc IRAM1=0x5000（20K SRAM）。槽8/9 官方本就是 0，不动。
             layout.table[8] = QStringLiteral("    (vector_t)0u,                  /* SWM190 槽10：MEM_CONFIG=0 → Cache On + 20K SRAM */");
+        } else if (device.startsWith(QLatin1String("SWM201"), Qt::CaseInsensitive)) {
+            // v2.175：SWM201 官方 startup_SWM201.s 的槽 4..10 / 12..13 全填 0
+            // （既无 181 的三个魔数，也无 190 的 MEM_CONFIG）。这些是 ARMv6-M
+            // 架构保留槽，填 0 或 Default_Handler 通常都不影响启动，但按"照抄
+            // 官方"原则置 0；槽 8/9（table[6]/[7]）官方本来就是 0，一并钉住。
+            for (int slot : {2, 3, 4, 5, 6, 7, 8, 10, 11}) {
+                layout.table[slot] = QStringLiteral("    0u,                            /* SWM201 官方 startup：保留槽填 0 */");
+            }
         }
         return layout;
     }

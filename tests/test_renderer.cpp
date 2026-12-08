@@ -53,6 +53,7 @@ private slots:
     void startupCoreVectorLayouts();                // v2.74：M0+ 与 M3/M4 核心异常段不同
     void swm181StartupVectorMagic();                // v2.173：SWM181 保留槽8/9/10 启动配置魔数
     void swm190StartupVectorMagic();                // v2.174：SWM190 槽10 MEM_CONFIG=0，槽8/9 仍为 0
+    void swm201StartupVectorZeros();                // v2.175：SWM201 槽4..10/12..13 官方全 0
 };
 
 void TestRenderer::cmakeListsCarriesElfSuffix()
@@ -883,6 +884,44 @@ void TestRenderer::swm190StartupVectorMagic()
     const QString air = ProjectRenderer::startupSources(
         externals, QStringLiteral("AIR001Dev"), QStringLiteral("cortex-m0plus"));
     QVERIFY(!air.contains(QStringLiteral("MEM_CONFIG")));
+    QCOMPARE(air.count(QStringLiteral("    Default_Handler,")), 9);
+}
+
+void TestRenderer::swm201StartupVectorZeros()
+{
+    // v2.175：SWM201 官方 startup_SWM201.s 槽 4..10 / 12..13 全填 0（无 181
+    // 魔数、无 190 MEM_CONFIG）。逐行钉住槽序：table[2..8] + table[10..11] 是 0，
+    // 槽 11 SVC、14/15 PendSV/SysTick 不得错位。
+    const QVector<QString> externals{QStringLiteral("WWDG"), QStringLiteral("PVD")};
+    const QString swm = ProjectRenderer::startupSources(
+        externals, QStringLiteral("SWM201x6"), QStringLiteral("cortex-m0"));
+    QVERIFY(swm.contains(QStringLiteral(
+        "    HardFault_Handler,\r\n"
+        "    0u,                            /* SWM201 官方 startup：保留槽填 0 */\r\n"
+        "    0u,                            /* SWM201 官方 startup：保留槽填 0 */\r\n"
+        "    0u,                            /* SWM201 官方 startup：保留槽填 0 */\r\n"
+        "    0u,                            /* SWM201 官方 startup：保留槽填 0 */\r\n"
+        "    0u,                            /* SWM201 官方 startup：保留槽填 0 */\r\n"
+        "    0u,                            /* SWM201 官方 startup：保留槽填 0 */\r\n"
+        "    0u,                            /* SWM201 官方 startup：保留槽填 0 */\r\n"
+        "    SVC_Handler,\r\n"
+        "    0u,                            /* SWM201 官方 startup：保留槽填 0 */\r\n"
+        "    0u,                            /* SWM201 官方 startup：保留槽填 0 */\r\n"
+        "    PendSV_Handler,")));
+    // 槽8/9 不能再出现 181 魔数、槽10 不能出现 190 MEM_CONFIG
+    QVERIFY(!swm.contains(QStringLiteral("0x0B11FFACu")));
+    QVERIFY(!swm.contains(QStringLiteral("MEM_CONFIG")));
+
+    // 181/190 分支不被 201 污染；其它 M0 零影响
+    const QString swm181 = ProjectRenderer::startupSources(
+        externals, QStringLiteral("SWM181xC"), QStringLiteral("cortex-m0"));
+    QVERIFY(swm181.contains(QStringLiteral("0x0B11FFACu")));
+    const QString swm190 = ProjectRenderer::startupSources(
+        externals, QStringLiteral("SWM190xB"), QStringLiteral("cortex-m0"));
+    QVERIFY(swm190.contains(QStringLiteral("MEM_CONFIG")));
+    const QString air = ProjectRenderer::startupSources(
+        externals, QStringLiteral("AIR001Dev"), QStringLiteral("cortex-m0plus"));
+    QVERIFY(!air.contains(QStringLiteral("SWM201")));
     QCOMPARE(air.count(QStringLiteral("    Default_Handler,")), 9);
 }
 

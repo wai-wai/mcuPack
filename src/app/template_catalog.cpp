@@ -81,6 +81,28 @@ FamilyTraits familyTraitsFor(const QString &deviceName)
                              QStringLiteral("CSL/SWM190/SWM190_StdPeriph_Driver/")};
         return f;
     }
+    if (deviceName.startsWith(QLatin1String("SWM201"), Qt::CaseInsensitive)) {
+        // v2.175：SWM201（REG-only，CM0，60M 内部 HRC / 60M 上限）。与 181/190
+        // 不同——**SWM201 与 SWM211 共用 CSL/SWM2X1/**：compile@header 是
+        // SWM2X1.h，它按 CHIP_SWM201 宏 include SWM201.h；外设头 SWM2X1_*.h
+        // 与 SWM201_port.h 同在 SWM2X1_StdPeriph_Driver/。门槛靠头名 SWM201.h
+        // 与器件名前缀双路判定（不认 SWM2X1.h——那会把 211 也吞进来）。
+        // 寄存器与 190 同代（CLKEN0 / ODR / BAUD+FRAC / 4bit FUNC），时钟不同
+        // （30M→60M DBL、无 BAUDEN、func=2）。SPL/LL/HAL 自动拒绝。
+        f.key = QStringLiteral("swm201");
+        f.deviceHeader = QStringLiteral("SWM201.h");
+        f.systemHeader = QStringLiteral("system_SWM201.h");
+        // v2.175 实锤：pdsc compile@header=SWM2X1.h 是**宏分派壳**
+        // （#if CHIP_SWM201 → SWM201.h，#else #error），而 pdsc 无 define，
+        // 生成的工程不带 CHIP_SWM201 → 所有寄存器/位宏缺失（真编译报
+        // UART_BAUD_BAUD_Pos undeclared）。照 Air001 先例用 regDeviceHeader
+        // 重定向到自足的 SWM201.h，一行解决，不动 define 注入机制。
+        f.regDeviceHeader = QStringLiteral("SWM201.h");
+        f.supportsSpl = false;
+        f.extraHeaderDirs = {QStringLiteral("CSL/SWM2X1/CMSIS/DeviceSupport/"),
+                             QStringLiteral("CSL/SWM2X1/SWM2X1_StdPeriph_Driver/")};
+        return f;
+    }
     if (deviceName.startsWith(QLatin1String("GD32E23"), Qt::CaseInsensitive)) {
         // v2.79：GD32E23x 归自己（REG-only，M23）。pack（DFP 2.6.0，官网 AddOn）
         // 设备头是"壳 + 全家桶"：gd32e23x.h include gd32e23x_libopt.h（在 pack
@@ -379,6 +401,7 @@ FamilyTraits traitsForFamilyKey(const QString &familyKey)
         {QStringLiteral("gd32f1x0"), QStringLiteral("GD32F130C8")},
         {QStringLiteral("swm181"),  QStringLiteral("SWM181xC")},
         {QStringLiteral("swm190"),  QStringLiteral("SWM190xB")},
+        {QStringLiteral("swm201"),  QStringLiteral("SWM201x6")},
         {QStringLiteral("gd32f4"),  QStringLiteral("GD32F407ZG")},
         {QStringLiteral("hc32f460"), QStringLiteral("HC32F460JETA")},
         {QStringLiteral("l5"),      QStringLiteral("STM32L552ZETxQ")},
