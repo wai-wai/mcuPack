@@ -2,7 +2,7 @@
     "Id" : "mcupack",
     "Name" : "McuPack",
     "DisplayName" : "MCU Pack",
-    "Version": "2.175.0",
+    "Version": "2.176.0",
     "CompatVersion" : "20.0.0",
     "VendorId" : "mcuplugin",
     "Vendor" : "mcuPlugin",

@@ -103,6 +103,24 @@ FamilyTraits familyTraitsFor(const QString &deviceName)
                              QStringLiteral("CSL/SWM2X1/SWM2X1_StdPeriph_Driver/")};
         return f;
     }
+    if (deviceName.startsWith(QLatin1String("SWM211"), Qt::CaseInsensitive)) {
+        // v2.176：SWM211（REG-only，CM0，官方默认 60M PLL / 硬件上限 90M）。
+        // 与 SWM201 **共用 CSL/SWM2X1/**——compile@header 同样是 SWM2X1.h 宏
+        // 分派壳（pdsc 无 define），照 201 的 Air001 先例用 regDeviceHeader
+        // 重定向到自足的 SWM211.h。门槛靠头名 SWM211.h 与器件名前缀双路判定
+        // （不认 SWM2X1.h——那会把 201 也吞进来）。与 201 的关键差异：时钟是
+        // 本家族首个 PLL 档（HRC 12M → PLL 60M，等 PLLLOCK）、Flash 适应走
+        // ROM IAP（0x110004C1，非直写 0x4004A010）、UART0 func=3（201 是 2）。
+        // SPL/LL/HAL 自动拒绝。
+        f.key = QStringLiteral("swm211");
+        f.deviceHeader = QStringLiteral("SWM211.h");
+        f.systemHeader = QStringLiteral("system_SWM211.h");
+        f.regDeviceHeader = QStringLiteral("SWM211.h");
+        f.supportsSpl = false;
+        f.extraHeaderDirs = {QStringLiteral("CSL/SWM2X1/CMSIS/DeviceSupport/"),
+                             QStringLiteral("CSL/SWM2X1/SWM2X1_StdPeriph_Driver/")};
+        return f;
+    }
     if (deviceName.startsWith(QLatin1String("GD32E23"), Qt::CaseInsensitive)) {
         // v2.79：GD32E23x 归自己（REG-only，M23）。pack（DFP 2.6.0，官网 AddOn）
         // 设备头是"壳 + 全家桶"：gd32e23x.h include gd32e23x_libopt.h（在 pack
@@ -402,6 +420,7 @@ FamilyTraits traitsForFamilyKey(const QString &familyKey)
         {QStringLiteral("swm181"),  QStringLiteral("SWM181xC")},
         {QStringLiteral("swm190"),  QStringLiteral("SWM190xB")},
         {QStringLiteral("swm201"),  QStringLiteral("SWM201x6")},
+        {QStringLiteral("swm211"),  QStringLiteral("SWM211x8")},
         {QStringLiteral("gd32f4"),  QStringLiteral("GD32F407ZG")},
         {QStringLiteral("hc32f460"), QStringLiteral("HC32F460JETA")},
         {QStringLiteral("l5"),      QStringLiteral("STM32L552ZETxQ")},

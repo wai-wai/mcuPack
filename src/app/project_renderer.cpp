@@ -99,6 +99,13 @@ CoreVectorLayout coreVectorLayoutFor(const QString &cpu, const QString &device)
             for (int slot : {2, 3, 4, 5, 6, 7, 8, 10, 11}) {
                 layout.table[slot] = QStringLiteral("    0u,                            /* SWM201 官方 startup：保留槽填 0 */");
             }
+        } else if (device.startsWith(QLatin1String("SWM211"), Qt::CaseInsensitive)) {
+            // v2.176：SWM211 官方 startup_SWM211.s（arm/gcc 有，IAR 无）的槽
+            // 4..10 / 12..13 同样全填 0（无 181 魔数、无 190 MEM_CONFIG），
+            // 结构与 201 完全一致——照抄 201 分支，注释换 211 以便区分追溯。
+            for (int slot : {2, 3, 4, 5, 6, 7, 8, 10, 11}) {
+                layout.table[slot] = QStringLiteral("    0u,                            /* SWM211 官方 startup：保留槽填 0 */");
+            }
         }
         return layout;
     }
