@@ -1670,6 +1670,34 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 
 **留项**：真机无 SWM211 板（PLLLOCK 死等、ROM IAP、BACKUP[3]/PGACR trim 行为需上板确认）；90M FBDIV=45 档未开（首版固定官方默认 60M）。SWM32 家族余站：SWM260（共用 CSL/SWM260/，64M）视需求另开。
 
+#### 6.6.40 v2.177 定盘：SWM260 第五站（M0 家族收官，2026-12-08）
+
+**pdsc 实锤**：唯一型号 `SWM260xB`，Cortex-M0 **up to 64MHz**（Dclock=64M），Flash **128K@0x0** / RAM **8K@0x20000000**，SVD `SVD/SWM260.svd`，FLM 1 个。compile header=`SWM260.h` **独立自足**（非 SWM2X1.h 宏分派壳，无需 regDeviceHeader 重定向）。CSL 独立目录 `CSL/SWM260/`（DeviceSupport + SWM260_StdPeriph_Driver）。M0 家族至此 181/190/201/211/260 五站全。
+
+**时钟（官方 system_SWM260.c）**：默认 **SYS_CLK_48MHz**（HRC DBL=1 → 48M，CLKSEL SYS=1）——非 PLL，比 211 简单一档。HRC 基频 24M、DBL 倍频到 48M。SystemInit 极简：`CLKEN0 |= ANAC` + switchTo48MHz + update——**无** 211 的 BACKUP[3] trim / PGACR / FMC Cache / PORTB 修正全套。PLL 存在（VCO = IN/INDIV×4×FBDIV，OUTDIV 编码 0/1/2=÷8/÷4/÷2，update 里 `2<<(2-PLL_OUT_DIV)`）但默认不走。**Flash 适应直写**（同 201 风格、非 211 ROM IAP）：update 末尾 `if(SystemCoreClock > 48000000) *((volatile uint32_t*)0x4004A010) |= (2<<16)`；默认 48M 不触发但 update 里照抄。CLKSEL 位：SYS@0（1=HRC 直连）、CLK_DIVx@1（÷8，需先 CLKDIVx_ON=1——260 特有开关注册）、CLK@2 3bit 分支表（0 LRC/1 PLL/2 XTAL_32K/3 XTAL/4 HRC）。
+
+**UART0（与 201/211 差异最大）**：**引脚不在 PA0/PA1**！官方复用仅两组：`PORTD_PIN4_UART0_TX=1 / PORTD_PIN5_UART0_RX=1` 与 `PORTC_PIN13_UART0_TX=2 / PORTC_PIN14_UART0_RX=2`——选 **PORTD PIN4=TX/PIN5=RX func=1**（编号小）。PORT_Init 内联展开（PIN4<8 → FUNC0 n×4 位段 + INEN 置 1）。**BAUDEN@13 必须写 1**（同 190，异于 201/211）；**BAUD 14bit@0 无 FRAC 纯整数分频**（`BAUD = SystemCoreClock/16/baud - 1`，TXD/RXD 读位占 14/15）；CTRL EN@9、TXIDLE@0；DATA 收发合一（结构 DATA/CTRL/BAUD/FIFO/LINCR/CTSCR/RTSCR/CFG）。官方 UART_Init 顺序：CLKEN0|=UART0 → UART_Close（仅 `CTRL &= ~EN`）→ `CTRL |= BAUDEN` → 写 BAUD。UART0..3 走 CLKEN0、UART4 走 CLKEN1（双门控同 190，本站只用 CLKEN0）。
+
+**GPIO/PORT**：GPIO_TypeDef 有 **ODR**（电平，同 190/201/211）+ DIR + INEN + DATAPIN0..15 原子位带（不用）；PORT_TypeDef FUNC0/FUNC1/PULLU/PULLD/INEN/OPEND；实例 GPIOA..GPIOD + PORTA..PORTD。LED 模板 GPIOA->ODR Pin5（swm260Style 与 190/201/211 并列）。
+
+**启动向量**：arm/gcc startup 槽形一致且**同 SWM201/211**——槽 4..10 + 12..13 全 0、槽 11 SVC、槽 14/15 PendSV/SysTick、外设表从 UART0 起（48 槽 arm 版）。渲染器照 201 分支（device.startsWith("SWM260") 覆盖 table[2..8]+[10]/[11]）。
+
+**实现口径**：cm0-swm260 档案，maxClock=64M（pdsc Dclock），Flash0x0 门槛 128K；四件套照 201 结构镜像，时钟走 48M HRC 档（无 PLL 发射、无 IAP），uart 走 PORTD func=1 + BAUDEN + 整数 BAUD（无 FRAC）。catalog 分支 extraHeaderDirs=CSL/SWM260 两目录、kProbe swm260→SWM260xB；CI 38→39；版本 2.177.0。
+
+#### 6.6.41 v2.177 实现：SWM260 M0 收官站落地（2026-12-08）
+
+**实现**：domain 四件套 `cm0_swm260_profile.{h,cpp}` / `cm0_swm260_clock.cpp` / `cm0_swm260_uart.cpp`。时钟走官方默认 **48M HRC DBL 档**（switchTo24/48MHz 双档，SystemInit 只做 CLKEN0 ANAC——无 211 的 BACKUP[3]/PGACR/FMC Cache/PLL 全套）；update 分支表 CLK@2 3bit（case 1=PLL 首版不走 default 兜底）+ **直写 0x4004A010 |= 2<<16** Flash 适应（同 201 风格，非 211 ROM IAP）。UART0 引脚**不在 PA0/PA1**（官方仅 PORTD PIN4=TX/PIN5=RX func=1、PORTC PIN13/14 func=2，选 PORTD func=1）——PORT_Init 内联展开 FUNC0（PIN4/PIN5<8）+ INEN；**BAUDEN@13 必须写 1**（官方 UART_Init 实锤，同 190 异于 201/211）+ **BAUD 无 FRAC 纯整数分频**（`SystemCoreClock/16/baud - 1`，TXD/RXD 读位占 14/15）；DATA 收发合一 + TXIDLE@0 轮询 + EN@9。GPIOA..D 四口（CLKEN0 @0..3，比 201 的 A/B/M 多 C/D），LED 走 ODR（swm260Style 与 190/201/211 并列）。启动向量槽 4..10/12..13 全 0（同 201/211 槽形）。
+
+**接线**：档案注册 21→22、CMakeLists 四源、familyTraits swm260 分支（**CSL/SWM260 独立两目录补拷**，SWM260.h 自足非宏壳、regDeviceHeader 显式声明无害）+ kProbe SWM260xB、渲染器 device.startsWith("SWM260") 槽全 0 分支 + swm260Style、build.ps1 reg-swm260（SWM260xB/swm260xb.elf/system_SWM260.h/LED A5）+ tplId 正则、CI 38→39、版本 2.177.0；test_core_profile 六用例 + makeCm0Swm260（128K Flash 夹具）+ 注册钉扎 22（显式排除 181/190/201/211）、test_renderer swm260StartupVectorZeros（槽序逐行 + 181/190/201/211/AIR001 零污染锚）、test_layering v177 守卫（48M 档 + 直写 0x4004A010、禁 ROM IAP 0x110004C1、无 PLLInit/BACKUP/PGACR、PORTD func=1 注释锚 + BAUDEN 必须有、禁 UART_BAUD_FRAC、官方公式、CSL/SWM260 目录、CI 39）。
+
+**排障一处**：v177 守卫首版断言 uart 源含字面 `PORTD->FUNC0`——但生成器里 PORTD 是运行时拼接（`portReg = "PORT" + portNum`），源码只有 `%1->FUNC%2` 占位符，守卫改用注释锚 `PORTD PIN4=TX/PIN5=RX func=1` + `| (1u << %3);` 占位符形式（v2.176 func=3 守卫同款）。另自纠一处 UartPlan 字段序笔误（txPin/rxPin 写反，201 实参顺序为 txPin 在前，端口字母映射 GPIOD→PORTD 正确）。
+
+**门禁**：ctest **27/27** + **39 组真编译**（新增 reg-swm260）+ host_sim 全绿（中途 layering 一轮修复后 91/91）。CLI 生成 `SWM260xB` 工程真编译通过（**FLASH 6,079 B / 128 KB、RAM 461 B / 8 KB**，text 5959+data 120+bss 341），`objdump -s -j .text` 实锤：槽 0 SP=0x2000 2000（8K RAM 顶）、槽 1/2/3 Reset/NMI/HardFault=0x149、**槽 4..10（偏移 0x10~0x28）与 12..13（0x30~0x34）全 0**、槽 11 SVC（0x2c）非零未错位、槽 14/15 PendSV/SysTick 在位；ELF `Tag_CPU_name=6S-M`。生成代码实锤：LED 走 GPIOA->ODR Pin5、UART 配置在 syscalls.c（PORTD FUNC0 func=1 + BAUDEN + 整数 BAUD）。离线实锤固化 `tools/swm260_exp/`（四源 + inc 头全集 + ELF/bin/ld + output.map + 官方 startup_official.s，不进 git）。
+
+**装机冒烟（2026-12-08，部分受限）**：`build.ps1 -Install` 部署 v2.177 DLL（6,443,008 B，18:17），构建与安装 SHA256 一致。QtC 20.0.2 启动后向导 P2 索引 **26 包 / 27 系列 / 1888 器件**（第 22 档案注册未破坏索引）。但本轮会话 GUI 注入通道对向导**搜索框与控件焦点完全免疫**（鼠标单击/双击落点经局部截图确认在搜索框内却无法建立焦点；Shift+Tab 焦点链只在按钮间循环；type/VK 单键/沙箱豁免均无效；重启 QtC 复现 v2.176 精确序列亦然——v2.176 同版本一次命中的通道本轮失效，与 v2.175 的 GUI 限制同型）。事实卡数据源已由 CLI 侧等价验证：cm0-swm260 档案 evaluate/uartPlans/时钟生成均被真编译与单测钉住。截图 `.workbuddy/shots/v2177_01~20`。关 QtC 未写盘。
+
+**留项**：P2 事实卡（SWM260xB / cm0-swm260 / 128KB@0x0 / SWM260.svd）与 P3 默认值的 IDE 实点确认（待 GUI 环境恢复，通道同 v2.176）；真机无 SWM260 板（48M HRC 档行为、0x4004A010 直写分支、PORTD 复用需上板确认）。SWM32 家族 M0 五站全收；下一站 SWM320（CM4 无 FPU soft-float、官方默认 120M PLL、IAP_Flash_Param=0x11000681 四档、FUNMUX 通用引脚映射、PORT SEL 2bit+MUX 5bit 全新代际）。
+
 ### 6.7 IDE 集成点清单（20.0.2 版）
 | 能力 | 接入点 | 备注 |
 |---|---|---|
