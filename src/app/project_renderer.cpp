@@ -106,6 +106,13 @@ CoreVectorLayout coreVectorLayoutFor(const QString &cpu, const QString &device)
             for (int slot : {2, 3, 4, 5, 6, 7, 8, 10, 11}) {
                 layout.table[slot] = QStringLiteral("    0u,                            /* SWM211 官方 startup：保留槽填 0 */");
             }
+        } else if (device.startsWith(QLatin1String("SWM260"), Qt::CaseInsensitive)) {
+            // v2.177：SWM260 官方 startup_SWM260.s（arm/gcc 一致）的槽
+            // 4..10 / 12..13 全填 0——同 201/211 槽形（无 181 魔数、无 190
+            // MEM_CONFIG），照抄同款分支，注释换 260 以便区分追溯。
+            for (int slot : {2, 3, 4, 5, 6, 7, 8, 10, 11}) {
+                layout.table[slot] = QStringLiteral("    0u,                            /* SWM260 官方 startup：保留槽填 0 */");
+            }
         }
         return layout;
     }

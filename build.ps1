@@ -395,6 +395,7 @@ if ($Test) {
                 # 三端口 A/B/M 存在）；M0 无 FPU soft（armv6-m）；与 SWM201 共用
                 # CSL/SWM2X1；启动槽 4..10/12..13 官方全 0；elf 名 = pdsc Dname（SWM211x8）
                 @{ id = 'reg-swm211'; pack = $RealPackSwm32; cube = $null; peri = $null; dev = 'SWM211x8'; elf = 'swm211x8.elf'; syshdr = 'system_SWM211.h'; led = 'A5' },
+                @{ id = 'reg-swm260'; pack = $RealPackSwm32; cube = $null; peri = $null; dev = 'SWM260xB'; elf = 'swm260xb.elf'; syshdr = 'system_SWM260.h'; led = 'A5' },
                 # v2.169：HC32F460 REG 门——200 MHz 上限（XTAL8 ÷1 ×50 ÷2）+ 超高速模式
                 #（DVS=00 + MDSWCR=0x10）+ FLWT=5；LED 用 A5（pack 头 PORT 结构体只有
                 # A/B 全口，E5 无成员——exp 实锤），M4F hard FPU
@@ -446,7 +447,7 @@ if ($Test) {
             foreach ($tpl in $Templates) {
                 # 标签 → 模板 id：hal-peri / hal-peri-f4 都用 hal 模板；
                 # m64-* 组合显式指定基模板（m64-f1→reg、m64-f4→hal）
-                $tplId = if ($tpl.base) { $tpl.base } else { ($tpl.id -replace '-peri(-f[24])?$', '') -replace '-(f[0247]|g0|c0|l0|air001|h7|h5|gd32e23|gd32f4|gd32f1x0|swm181|swm190|swm201|swm211|hc32f460|l5|u5)$', '' }
+                $tplId = if ($tpl.base) { $tpl.base } else { ($tpl.id -replace '-peri(-f[24])?$', '') -replace '-(f[0247]|g0|c0|l0|air001|h7|h5|gd32e23|gd32f4|gd32f1x0|swm181|swm190|swm201|swm211|swm260|hc32f460|l5|u5)$', '' }
                 if (-not (Test-Path -LiteralPath $tpl.pack)) {
                     Write-Host ('[test] 跳过 ' + $tpl.id + ' 真编译：没有 pack ' + $tpl.pack) -ForegroundColor Yellow
                     continue

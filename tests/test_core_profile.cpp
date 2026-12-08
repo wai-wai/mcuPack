@@ -25,6 +25,7 @@
 #include "cm0_swm190_profile.h"
 #include "cm0_swm201_profile.h"
 #include "cm0_swm211_profile.h"
+#include "cm0_swm260_profile.h"
 #include "cm4_f4_profile.h"
 #include "cm4_gd32f4_profile.h"
 #include "cm4_hc32f460_profile.h"
@@ -270,6 +271,22 @@ Domain::DeviceDescriptor makeCm0Swm211()
     return dev;
 }
 
+// SWM260xB（Synwit.SWM32_DFP 2.0.0）：唯一型号，CSL 独立（CSL/SWM260/），
+// compile@header=SWM260.h **自足**（非 SWM2X1.h 宏壳）；门槛认 SWM260.h 头名
+// 或 SWM260 器件名前缀。pdsc IROM1 0x0/0x20000（128K）、IRAM1 0x20000000/0x2000（8K）；
+// pdsc Dclock=64M（官方默认档是 48M HRC DBL）。
+Domain::DeviceDescriptor makeCm0Swm260()
+{
+    Domain::DeviceDescriptor dev;
+    dev.name = QStringLiteral("SWM260xB");
+    dev.compileHeader = QStringLiteral("CSL/SWM260/CMSIS/DeviceSupport/SWM260.h");
+    dev.compileDefines = {};
+    dev.clockHz = 64000000u;
+    dev.memories = {{QStringLiteral("IROM1"), 0x00000000u, 0x20000u, true, true},
+                    {QStringLiteral("IRAM1"), 0x20000000u, 0x2000u, false, true}};
+    return dev;
+}
+
 // STM32L552ZETxQ（Keil.STM32L5xx_DFP 1.4.0）：pdsc compile@header 在系列层
 // （stm32l5xx.h + STM32L552xx define），Dclock 110 MHz = 档案上限（M33 FPU）。
 Domain::DeviceDescriptor makeL5()
@@ -469,6 +486,12 @@ private slots:
     void cm0swm211UartPlansAndCode();
     void cm0swm211ClockPll60M();
     void cm0swm211SystemHeaderIsDeclarationsOnly();
+    void cm0swm260IdentityAndCore();
+    void cm0swm260EvaluateGate();
+    void cm0swm260GpioInitLines();
+    void cm0swm260UartPlansAndCode();
+    void cm0swm260Clock48M();
+    void cm0swm260SystemHeaderIsDeclarationsOnly();
     void cm33l5IdentityAndCore();
     void cm33l5EvaluateGate();
     void cm33l5GpioInitLines();
@@ -2838,6 +2861,156 @@ void TestCoreProfile::cm0swm211SystemHeaderIsDeclarationsOnly()
     QVERIFY(h.contains(QStringLiteral("__SYSTEM_SWM211_H__")));
 }
 
+void TestCoreProfile::cm0swm260IdentityAndCore()
+{
+    const Domain::CM0Swm260Profile p;
+    QCOMPARE(p.id(), QStringLiteral("cm0-swm260"));
+    QCOMPARE(p.coreHeader(), QStringLiteral("core_cm0.h"));
+    QCOMPARE(p.systemHeaderName(), QStringLiteral("system_SWM260.h"));
+    // pdsc Dclock=64M 即档案上限（官方默认档 48M HRC DBL，硬件上限走 PLL/XTAL）
+    QCOMPARE(p.maxClockHz(), 64000000u);
+    QCOMPARE(p.gpioPortRange(), QStringLiteral("ABCD"));   // SWM260 有 A/B/C/D 四端口
+
+    const Domain::ProcessorProfile proc = p.processor();
+    QCOMPARE(proc.cpu, QStringLiteral("cortex-m0"));
+    QVERIFY(proc.fpu.isEmpty());
+    QCOMPARE(proc.floatAbi, QStringLiteral("soft"));
+    QCOMPARE(proc.runtimeDir, QStringLiteral("thumb/v6-m/nofp"));
+    QVERIFY(proc.thumb);
+}
+
+void TestCoreProfile::cm0swm260EvaluateGate()
+{
+    const Domain::CM0Swm260Profile p;
+    const Domain::CoreSupport swm = p.evaluate(makeCm0Swm260());
+    QVERIFY(swm.matches);
+    QVERIFY(swm.error.isEmpty());
+
+    // 头名或器件名前缀两路都能认（SWM260.h 自足，两路本来就是同一系列）
+    Domain::DeviceDescriptor viaName = makeCm0Swm260();
+    viaName.compileHeader = QStringLiteral("CSL/other.h");
+    QVERIFY(p.evaluate(viaName).matches);
+    Domain::DeviceDescriptor viaHeader = makeCm0Swm260();
+    viaHeader.name = QStringLiteral("SWM260xC");
+    QVERIFY(p.evaluate(viaHeader).matches);
+
+    // **其它 SWM 家族必须被排除**（每站只开一个系列）——这是本站关键门槛
+    Domain::DeviceDescriptor other = makeCm0Swm260();
+    other.name = QStringLiteral("SWM190xB");
+    other.compileHeader = QStringLiteral("CSL/SWM190/CMSIS/DeviceSupport/SWM190.h");
+    QVERIFY(!p.evaluate(other).matches);
+    QVERIFY(!p.evaluate(makeCm0Swm181()).matches);
+    QVERIFY(!p.evaluate(makeCm0Swm190()).matches);
+    QVERIFY(!p.evaluate(makeCm0Swm201()).matches);
+    QVERIFY(!p.evaluate(makeCm0Swm211()).matches);
+    QVERIFY(!p.evaluate(makeF1()).matches);
+
+    // 65M 超档案上限 64M 才提示；pdsc Dclock 64M 放行无错
+    Domain::DeviceDescriptor overclocked = makeCm0Swm260();
+    overclocked.clockHz = 65000000u;
+    const Domain::CoreSupport oc = p.evaluate(overclocked);
+    QVERIFY(oc.matches);
+    QVERIFY(!oc.error.isEmpty());
+
+    Domain::DeviceDescriptor noClock = makeCm0Swm260();
+    noClock.clockHz = 0;
+    QVERIFY(p.evaluate(noClock).error.isEmpty());
+}
+
+void TestCoreProfile::cm0swm260GpioInitLines()
+{
+    const Domain::CM0Swm260Profile p;
+    // A/B/C/D 全在 CLKEN0 @0..3；GPIOx->DIR 1bit/pin 定输出方向；
+    // 电平/翻转在 GPIOx->ODR（渲染器 swm260 分支负责）
+    const QStringList lines = p.gpioInitLines(QStringLiteral("A"), QStringLiteral("LED_PORT"), 5, 0x2u);
+    QCOMPARE(lines.size(), 3);
+    QVERIFY(lines.at(0).contains(QStringLiteral("SYS_CLKEN0_GPIOA_Msk")));
+    QVERIFY(!lines.at(0).contains(QStringLiteral("CLKEN1")));   // 模板只碰 CLKEN0
+    QVERIFY(lines.at(2).contains(QStringLiteral("LED_PORT->DIR |= (1u << 5);")));
+
+    const QStringList dPort = p.gpioInitLines(QStringLiteral("D"), QStringLiteral("GPIOD"), 3, 0x2u);
+    QVERIFY(dPort.at(0).contains(QStringLiteral("SYS_CLKEN0_GPIOD_Msk")));
+    QVERIFY(dPort.at(2).contains(QStringLiteral("GPIOD->DIR |= (1u << 3);")));
+}
+
+void TestCoreProfile::cm0swm260UartPlansAndCode()
+{
+    const Domain::CM0Swm260Profile p;
+    const QVector<Domain::UartPlan> plans = p.uartPlans();
+    QCOMPARE(plans.size(), 1);
+    QCOMPARE(plans.at(0).name, QStringLiteral("UART0"));
+    QCOMPARE(plans.at(0).port, QStringLiteral("GPIOD"));   // UART0 不在 PA0/PA1！
+    QCOMPARE(plans.at(0).txPin, 4);   // PORTD PIN4=TX（func=1）
+    QCOMPARE(plans.at(0).rxPin, 5);   // PORTD PIN5=RX（func=1）
+    QCOMPARE(plans.at(0).clockBit, QStringLiteral("SYS_CLKEN0_UART0_Msk"));
+
+    const Domain::UartCode u = p.uartCode(plans.at(0));
+    const QString b = u.baudBody.join(QLatin1Char('\n'));
+    QVERIFY(b.contains(QStringLiteral("SYS->CLKEN0 |= SYS_CLKEN0_GPIOD_Msk;")));
+    QVERIFY(b.contains(QStringLiteral("SYS->CLKEN0 |= SYS_CLKEN0_UART0_Msk;")));
+    // 官方 PORT_Init 内联展开写 FUNC0 的 4bit/pin：**func=1**（PIN4/PIN5 < PIN8）
+    QVERIFY(b.contains(QStringLiteral("PORTD->FUNC0 = (PORTD->FUNC0 & ~(0x0Fu << 16)) | (1u << 16);")));
+    QVERIFY(b.contains(QStringLiteral("PORTD->INEN &= ~(1u << 4);")));
+    QVERIFY(b.contains(QStringLiteral("PORTD->FUNC0 = (PORTD->FUNC0 & ~(0x0Fu << 20)) | (1u << 20);")));
+    QVERIFY(b.contains(QStringLiteral("PORTD->INEN |= (1u << 5);")));
+    QVERIFY(b.contains(QStringLiteral("GPIOD->DIR |= (1u << 4);")));
+    // **BAUDEN@13 必须写 1**（官方 UART_Init 实锤，同 190；201/211 无此位）
+    QVERIFY(b.contains(QStringLiteral("UART0->CTRL |= UART_CTRL_BAUDEN_Msk;")));
+    // BAUD 无 FRAC 纯整数分频（官方公式 SystemCoreClock/16/baud - 1）
+    QVERIFY(!b.contains(QStringLiteral("UART_BAUD_FRAC")));
+    QVERIFY(b.contains(QStringLiteral("(SystemCoreClock / 16u / baud - 1u) << UART_BAUD_BAUD_Pos")));
+    QVERIFY(b.contains(QStringLiteral("UART0->CTRL |= UART_CTRL_EN_Msk;")));
+    const QString w = u.writeBody.join(QLatin1Char('\n'));
+    QVERIFY(w.contains(QStringLiteral("UART0->CTRL & UART_CTRL_TXIDLE_Msk")));
+    QVERIFY(w.contains(QStringLiteral("UART0->DATA = (uint8_t)ptr[i];")));
+}
+
+void TestCoreProfile::cm0swm260Clock48M()
+{
+    const Domain::CM0Swm260Profile p;
+    // HSE 参数仅留痕：时钟源固定内部 HRC（DBL 档），传 8M 也不改目标频率
+    const QString c = p.systemClockSource(QStringLiteral("SWM260.h"), 8000000u,
+                                          QStringLiteral("SWM260xB"));
+    QVERIFY(c.contains(QStringLiteral("#include \"SWM260.h\"")));
+    QVERIFY(c.contains(QStringLiteral("#define MCU_HSE_HZ 8000000u")));
+    // 官方默认 SYS_CLK_48MHz：switchTo24/48MHz 双档（HRC DBL@1）
+    QVERIFY(c.contains(QStringLiteral("void switchTo24MHz(void)")));
+    QVERIFY(c.contains(QStringLiteral("void switchTo48MHz(void)")));
+    QVERIFY(c.contains(QStringLiteral("(1u << SYS_HRCCR_DBL_Pos);   /* HRC = 48 MHz */")));
+    QVERIFY(c.contains(QStringLiteral("(1u << SYS_CLKSEL_SYS_Pos);   /* SYSCLK <= HRC */")));
+    QVERIFY(c.contains(QStringLiteral("switchTo48MHz();")));
+    QVERIFY(c.contains(QStringLiteral("SYS->CLKEN0 |= (1u << SYS_CLKEN0_ANAC_Pos);")));
+    // 官方 update 分支表：CLK@2 3bit（case 1=PLL 首版不走 default 兜底）
+    QVERIFY(c.contains(QStringLiteral("(SYS->CLKSEL & SYS_CLKSEL_CLK_Msk) >> SYS_CLKSEL_CLK_Pos")));
+    // Flash 适应**直写** 0x4004A010（同 201，非 211 的 ROM IAP）
+    QVERIFY(c.contains(QStringLiteral("0x4004A010u")));
+    QVERIFY(c.contains(QStringLiteral("(2u << 16)")));
+    QVERIFY(!c.contains(QStringLiteral("0x110004C1u")));
+    // 无 211 的 SystemInit 全套（BACKUP/PGACR/FMC Cache/PLLInit）
+    QVERIFY(!c.contains(QStringLiteral("SYS->BACKUP")));
+    QVERIFY(!c.contains(QStringLiteral("SYS->PGACR")));
+    QVERIFY(!c.contains(QStringLiteral("FMC->CACHE")));
+    QVERIFY(!c.contains(QStringLiteral("void PLLInit(void)")));
+    // M0 无重定位寄存器
+    QVERIFY(!c.contains(QStringLiteral("SCB->VTOR")));
+    QVERIFY(!c.contains(QStringLiteral("RCC->")));
+    QVERIFY(!c.contains(QStringLiteral("RCU_")));
+}
+
+void TestCoreProfile::cm0swm260SystemHeaderIsDeclarationsOnly()
+{
+    const Domain::CM0Swm260Profile p;
+    const QString h = p.systemHeaderSource(QStringLiteral("SWM260.h"));
+    QVERIFY(h.contains(QStringLiteral("extern uint32_t SystemCoreClock;")));
+    QVERIFY(h.contains(QStringLiteral("extern uint32_t CyclesPerUs;")));
+    QVERIFY(h.contains(QStringLiteral("extern void SystemInit(void);")));
+    QVERIFY(h.contains(QStringLiteral("extern void SystemCoreClockUpdate(void);")));
+    QVERIFY(h.contains(QStringLiteral("extern void switchTo24MHz(void);")));
+    QVERIFY(h.contains(QStringLiteral("extern void switchTo48MHz(void);")));
+    QVERIFY(!h.contains(QStringLiteral("SystemInit(void)\n{")));
+    QVERIFY(h.contains(QStringLiteral("__SYSTEM_SWM260_H__")));
+}
+
 void TestCoreProfile::cm33l5IdentityAndCore()
 {
     const Domain::CM33L5Profile p;
@@ -3583,12 +3756,12 @@ void TestCoreProfile::cm7h7SystemHeaderIsDeclarationsOnly()
 
 void TestCoreProfile::catalogSelectsByDevice()
 {
-    // 注册顺序即声明顺序；加系列 = all() 里加一行，这里钉住二十一个都在
+    // 注册顺序即声明顺序；加系列 = all() 里加一行，这里钉住二十二个都在
     QCOMPARE(Domain::CoreProfileCatalog::ids(),
              (QStringList{QStringLiteral("cm3-f1"), QStringLiteral("cm3-f2"),
                           QStringLiteral("cm3-gd32f1x0"), QStringLiteral("cm0-swm181"),
                           QStringLiteral("cm0-swm190"), QStringLiteral("cm0-swm201"),
-                          QStringLiteral("cm0-swm211"),
+                          QStringLiteral("cm0-swm211"), QStringLiteral("cm0-swm260"),
                           QStringLiteral("cm4-f4"), QStringLiteral("cm4-gd32f4"),
                           QStringLiteral("cm4-hc32f460"),
                           QStringLiteral("cm0-air001"), QStringLiteral("cm0-f0"),
@@ -3641,6 +3814,11 @@ void TestCoreProfile::catalogSelectsByDevice()
     const Domain::ICoreProfile *swm211 = Domain::CoreProfileCatalog::forDevice(makeCm0Swm211());
     QVERIFY(swm211 != nullptr);
     QCOMPARE(swm211->id(), QStringLiteral("cm0-swm211"));
+
+    // v2.177：SWM260 = M0 收官站 + 一行注册（CSL 独立目录，生成器一行没动）
+    const Domain::ICoreProfile *swm260 = Domain::CoreProfileCatalog::forDevice(makeCm0Swm260());
+    QVERIFY(swm260 != nullptr);
+    QCOMPARE(swm260->id(), QStringLiteral("cm0-swm260"));
 
     // v2.73：F2 = 一份档案 + 一行注册，同样生成器一行没动
     const Domain::ICoreProfile *f2 = Domain::CoreProfileCatalog::forDevice(makeF2());

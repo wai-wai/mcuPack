@@ -153,6 +153,9 @@ QString mainSource(const Domain::ICoreProfile &profile, const QString &deviceHea
         // GPIOx->ODR，显式分支与 190/201 并列钉住（共用 SWM2X1 CSL，时钟是
         // PLL 档但 GPIO 代际相同）。
         const bool swm211Style = profile.id().contains(QStringLiteral("swm211"));
+        // v2.177：SWM260（cm0-swm260）M0 收官站——与 190/201/211 同代，电平/
+        // 翻转走 GPIOx->ODR（CSL 独立目录但 GPIO 代际相同），并列钉住。
+        const bool swm260Style = profile.id().contains(QStringLiteral("swm260"));
         out << QStringLiteral("#define LED_PORT  %1").arg(hc32Style ? port : portObj);
         out << QStringLiteral("#define LED_PIN   %1u").arg(pin);
         out << QStringLiteral("#define LED_ON    %1").arg(req.ledActiveLow ? QStringLiteral("0u") : QStringLiteral("1u"));
@@ -163,7 +166,7 @@ QString mainSource(const Domain::ICoreProfile &profile, const QString &deviceHea
         out << profile.gpioInitLines(port, QStringLiteral("LED_PORT"), pin, 0x2u);
         if (swmStyle) {
             out << QStringLiteral("    LED_PORT->DATA = (LED_PORT->DATA & ~(1u << LED_PIN)) | (LED_OFF << LED_PIN);");
-        } else if (swm190Style || swm201Style || swm211Style) {
+        } else if (swm190Style || swm201Style || swm211Style || swm260Style) {
             out << QStringLiteral("    LED_PORT->ODR = (LED_PORT->ODR & ~(1u << LED_PIN)) | (LED_OFF << LED_PIN);");
         } else if (gdMacroStyle) {
             out << QStringLiteral("    GPIO_OCTL(LED_PORT) = (GPIO_OCTL(LED_PORT) & ~(1u << LED_PIN)) | (LED_OFF << LED_PIN);");
@@ -180,8 +183,8 @@ QString mainSource(const Domain::ICoreProfile &profile, const QString &deviceHea
         if (swmStyle) {
             // v2.172：SWM181 无 ODR/TG——DATA 读写合一，翻转 = 读改写
             out << QStringLiteral("    LED_PORT->DATA ^= (1u << LED_PIN);");
-        } else if (swm190Style || swm201Style || swm211Style) {
-            // v2.174/175/176：SWM190/201/211 电平在 ODR（非 DATA），翻转 = ODR 读改写
+        } else if (swm190Style || swm201Style || swm211Style || swm260Style) {
+            // v2.174/175/176/177：SWM190/201/211/260 电平在 ODR（非 DATA），翻转 = ODR 读改写
             out << QStringLiteral("    LED_PORT->ODR ^= (1u << LED_PIN);");
         } else if (gdMacroStyle) {
             if (profile.id().contains(QStringLiteral("gd32f1x0"))) {

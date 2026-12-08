@@ -121,6 +121,25 @@ FamilyTraits familyTraitsFor(const QString &deviceName)
                              QStringLiteral("CSL/SWM2X1/SWM2X1_StdPeriph_Driver/")};
         return f;
     }
+    if (deviceName.startsWith(QLatin1String("SWM260"), Qt::CaseInsensitive)) {
+        // v2.177：SWM260（REG-only，CM0，官方默认 48M HRC DBL / pdsc Dclock=64M）
+        // ——M0 家族收官站。CSL 独立（CSL/SWM260/），设备头 SWM260.h **自足**
+        // （非 SWM2X1.h 宏分派壳，无需 regDeviceHeader 重定向，显式声明无害）。
+        // 与 201/211 的关键差异：时钟 48M HRC 档（无 PLL 发射）、UART0 引脚
+        // **不在 PA0/PA1**（官方仅 PORTD PIN4=TX/PIN5=RX func=1、PORTC
+        // PIN13/14 func=2，本档案选 PORTD func=1）、BAUD 无 FRAC 纯整数分频
+        // + 波特率使能位 @13 必须写 1（同 190，异于 201/211 无此位）、
+        // GPIOA..D 四口、启动向量槽 4..10/12..13 全 0（同 201/211 槽形）。
+        // SPL/LL/HAL 自动拒绝。
+        f.key = QStringLiteral("swm260");
+        f.deviceHeader = QStringLiteral("SWM260.h");
+        f.systemHeader = QStringLiteral("system_SWM260.h");
+        f.regDeviceHeader = QStringLiteral("SWM260.h");
+        f.supportsSpl = false;
+        f.extraHeaderDirs = {QStringLiteral("CSL/SWM260/CMSIS/DeviceSupport/"),
+                             QStringLiteral("CSL/SWM260/SWM260_StdPeriph_Driver/")};
+        return f;
+    }
     if (deviceName.startsWith(QLatin1String("GD32E23"), Qt::CaseInsensitive)) {
         // v2.79：GD32E23x 归自己（REG-only，M23）。pack（DFP 2.6.0，官网 AddOn）
         // 设备头是"壳 + 全家桶"：gd32e23x.h include gd32e23x_libopt.h（在 pack
@@ -421,6 +440,7 @@ FamilyTraits traitsForFamilyKey(const QString &familyKey)
         {QStringLiteral("swm190"),  QStringLiteral("SWM190xB")},
         {QStringLiteral("swm201"),  QStringLiteral("SWM201x6")},
         {QStringLiteral("swm211"),  QStringLiteral("SWM211x8")},
+        {QStringLiteral("swm260"),  QStringLiteral("SWM260xB")},
         {QStringLiteral("gd32f4"),  QStringLiteral("GD32F407ZG")},
         {QStringLiteral("hc32f460"), QStringLiteral("HC32F460JETA")},
         {QStringLiteral("l5"),      QStringLiteral("STM32L552ZETxQ")},

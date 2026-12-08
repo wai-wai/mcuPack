@@ -365,6 +365,7 @@ private slots:
     void v174Swm190GuardSourcePatterns();        // v2.174：SWM190 第二站（CLKEN0/1/ODR/PA0 RX-PA1 TX/BAUD+FRAC/槽10 MEM_CONFIG=0）
     void v175Swm201GuardSourcePatterns();        // v2.175：SWM201 第三站（共用SWM2X1/60M HRC/ODR/func=2/无BAUDEN/槽4..10+12..13全0）
     void v176Swm211GuardSourcePatterns();        // v2.176：SWM211 第四站（共用SWM2X1/60M PLL+PLLLOCK/ROM IAP Flash适应/func=3/BACKUP[3]+PGACR/槽全0）
+    void v177Swm260GuardSourcePatterns();        // v2.177：SWM260 M0收官站（CSL独立/48M HRC DBL/直写Flash适应/PORTD func=1/BAUDEN必须有/无FRAC/槽全0）
     void v286ErrorCodesGuardSourcePatterns();    // v2.86：M28 统一错误码（domain 唯一数据源/诊断包 error_codes.txt/依赖单向 ide→domain）
     void v287ErrorCodesWiredAtSites();           // v2.87：M28 第二步——5 条核心码挂进报错现场（E001 探针/E002 工具链/E003 pack/E004 资产/E005 超频 15 档案）
     void v288ErrorCodesExpandedSegments();       // v2.88：M28 二期扩段——码表 5→14 条（E010/E011 环境自检、E030-E033 调试服务器、E040-E042 串口挂码）
@@ -3093,6 +3094,95 @@ void TestLayering::v176Swm211GuardSourcePatterns()
     }
 }
 
+// v2.177：SWM260 M0 收官站守卫——CSL 独立（SWM260.h 自足）、48M HRC DBL 档、
+// 直写 Flash 适应（非 211 ROM IAP）、UART0 PORTD func=1 + BAUDEN 必须有 +
+// 无 FRAC 纯整数分频、槽 4..10/12..13 全 0、CI 39 组。
+void TestLayering::v177Swm260GuardSourcePatterns()
+{
+    const QString repo = repoRoot();
+    // 1) 时钟：48M HRC DBL 固定档 + 直写 Flash 适应 + 无 211 全套
+    {
+        QFile f(repo + QStringLiteral("/src/domain/cm0_swm260_clock.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm0_swm260_clock.cpp");
+        const QString code = QString::fromUtf8(f.readAll())
+                                     .replace(QLatin1String("\r\n"), QLatin1String("\n"));
+        QVERIFY2(code.contains(QStringLiteral("void switchTo24MHz(void)"))
+                 && code.contains(QStringLiteral("void switchTo48MHz(void)")),
+                 "v2.177：SWM260 须给官方 switchTo24/48MHz 双档（HRC DBL 固定档）");
+        QVERIFY2(code.contains(QStringLiteral("SYS_HRCCR_DBL_Pos")),
+                 "v2.177：须写 HRCCR DBL 位（0=24M/1=48M，官方默认档 48M）");
+        QVERIFY2(code.contains(QStringLiteral("0x4004A010u")) && code.contains(QStringLiteral("(2u << 16)")),
+                 "v2.177：Flash 适应须直写 0x4004A010 |= 2<<16（同 201 直写风格）");
+        QVERIFY2(!code.contains(QStringLiteral("0x110004C1u")),
+                 "v2.177：**不得照抄 211 的 ROM IAP 0x110004C1**——260 官方是直写");
+        QVERIFY2(!code.contains(QStringLiteral("void PLLInit(void)"))
+                 && !code.contains(QStringLiteral("SYS->BACKUP"))
+                 && !code.contains(QStringLiteral("SYS->PGACR")),
+                 "v2.177：官方默认档不走 PLL/BACKUP/PGACR——260 的 SystemInit 极简（只 ANAC）");
+        QVERIFY2(code.contains(QStringLiteral("SYS->CLKEN0 |= (1u << SYS_CLKEN0_ANAC_Pos);")),
+                 "v2.177：SWM260 SystemInit 只做 CLKEN0 的 ANAC");
+        QVERIFY2(!code.contains(QStringLiteral("SCB->VTOR")) && !code.contains(QStringLiteral("RCC->")),
+                 "v2.177：M0 无重定位寄存器、不得出现 ST 寄存器");
+    }
+    // 2) 串口：PORTD func=1 + BAUDEN 必须有 + 无 FRAC 纯整数分频 + DATA 单寄存器
+    {
+        QFile f(repo + QStringLiteral("/src/domain/cm0_swm260_uart.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm0_swm260_uart.cpp");
+        const QString code = QString::fromUtf8(f.readAll())
+                                     .replace(QLatin1String("\r\n"), QLatin1String("\n"));
+        QVERIFY2(code.contains(QStringLiteral("PORTD PIN4=TX/PIN5=RX func=1"))
+                 && code.contains(QStringLiteral("| (1u << %3);")),
+                 "v2.177：SWM260 UART0 引脚在 PORTD PIN4=TX/PIN5=RX 且 func=1（**不在 PA0/PA1**）");
+        QVERIFY2(code.contains(QStringLiteral("UART_CTRL_BAUDEN_Msk")),
+                 "v2.177：**SWM260 的波特率使能位 @13 必须写 1**（同 190；201/211 无此位，260 官方 UART_Init 实锤）");
+        QVERIFY2(!code.contains(QStringLiteral("UART_BAUD_FRAC")),
+                 "v2.177：**SWM260 BAUD 无 FRAC**——纯整数分频（TXD/RXD 读位占 14/15），不得照抄 201 的 FRAC 行");
+        QVERIFY2(code.contains(QStringLiteral("SystemCoreClock / 16u / baud - 1u")),
+                 "v2.177：BAUD 公式须官方 SystemCoreClock/16/baud - 1 逐句等价");
+        QVERIFY2(code.contains(QStringLiteral("%1->DATA = (uint8_t)ptr[i];"))
+                 && code.contains(QStringLiteral("UART_CTRL_TXIDLE_Msk")),
+                 "v2.177：收发同一 DATA + TXIDLE@0 轮询");
+    }
+    // 3) 家族：CSL/SWM260 两目录补拷 + SWM260.h + 代表器件 + 第 22 档案
+    {
+        QFile t(repo + QStringLiteral("/src/app/template_catalog.cpp"));
+        QVERIFY2(t.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 template_catalog.cpp");
+        const QString tc = QString::fromUtf8(t.readAll());
+        QVERIFY2(tc.contains(QStringLiteral("startsWith(QLatin1String(\"SWM260\"), Qt::CaseInsensitive)")),
+                 "v2.177：familyTraitsFor 须把 SWM260 归 swm260 分支");
+        QVERIFY2(tc.contains(QStringLiteral("SWM260xB")),
+                 "v2.177：家族 key 反推须映射 swm260 → SWM260xB 代表器件（唯一型号）");
+        QVERIFY2(tc.contains(QStringLiteral("CSL/SWM260/SWM260_StdPeriph_Driver/")),
+                 "v2.177：须补拷 CSL/SWM260 两目录（CSL 独立，非 SWM2X1 共用）");
+        QFile c(repo + QStringLiteral("/src/domain/core_profile.cpp"));
+        QVERIFY2(c.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 core_profile.cpp");
+        QVERIFY2(QString::fromUtf8(c.readAll()).contains(QStringLiteral("cm0_swm260_profile.h")),
+                 "v2.177：core_profile 须注册第 22 档案");
+    }
+    // 4) 渲染器 LED ODR + 启动向量全 0 + 真编译门
+    {
+        QFile fm(repo + QStringLiteral("/src/app/project_renderer_mains.cpp"));
+        QVERIFY2(fm.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 project_renderer_mains.cpp");
+        QVERIFY2(QString::fromUtf8(fm.readAll()).contains(QStringLiteral("swm260Style")),
+                 "v2.177：mainSource 须按档案 id 出 swm260 分支（与 190/201/211 并列钉住）");
+        QFile r(repo + QStringLiteral("/src/app/project_renderer.cpp"));
+        QVERIFY2(r.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 project_renderer.cpp");
+        const QString rv = QString::fromUtf8(r.readAll());
+        QVERIFY2(rv.contains(QStringLiteral("startsWith(QLatin1String(\"SWM260\"), Qt::CaseInsensitive)")),
+                 "v2.177：启动向量须按 device 分派 SWM260");
+        QVERIFY2(rv.contains(QStringLiteral("SWM260 官方 startup：保留槽填 0")),
+                 "v2.177：保留槽 4..10/12..13 须置 0，照抄官方 startup（arm/gcc 一致）");
+        QFile ps(repo + QStringLiteral("/build.ps1"));
+        QVERIFY2(ps.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 build.ps1");
+        QVERIFY2(QString::fromUtf8(ps.readAll()).contains(QStringLiteral("reg-swm260")),
+                 "v2.177：build.ps1 真编译门须含 reg-swm260 组合");
+        QFile tr(repo + QStringLiteral("/tests/test_renderer.cpp"));
+        QVERIFY2(tr.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 test_renderer.cpp");
+        QVERIFY2(QString::fromUtf8(tr.readAll()).contains(QStringLiteral("swm260StartupVectorZeros")),
+                 "v2.177：渲染器单测须钉住槽序与既有家族零污染回归锚");
+    }
+}
+
 // v2.86：M28 统一错误码与诊断 ID。钉住三处口径同一数据源——domain/error_codes.h
 // 是唯一码表；诊断包恒导出 diagnostics/error_codes.txt；依赖单向（ide → domain，
 // domain 头不得反向 include ide/infra/app）。
@@ -4102,7 +4192,7 @@ void TestLayering::f72CiGateDocGuard()
              "D81：ci_gate.ps1 职责注释须保留（防止回填 cmd 语法时丢上下文）");
 
     QVERIFY2(yml.contains(QStringLiteral("27 组")), "F7-2：CI 注释须写 ctest 27 组");
-    QVERIFY2(yml.contains(QStringLiteral("38 组")), "F7-2：CI 注释须写 38 组真编译");
+    QVERIFY2(yml.contains(QStringLiteral("39 组")), "F7-2：CI 注释须写 39 组真编译");
     QVERIFY2(!yml.contains(QStringLiteral("23 组")) && !yml.contains(QStringLiteral("19 组")),
              "F7-2：CI 注释出现陈旧的 23/19 组口径");
     QVERIFY2(yml.contains(QStringLiteral("build.ps1 -Test")),
@@ -4112,7 +4202,7 @@ void TestLayering::f72CiGateDocGuard()
     const int tplEnd = ps.indexOf(QStringLiteral("            )"), tplStart);
     QVERIFY2(tplStart >= 0 && tplEnd > tplStart, "F7-2：build.ps1 找不到 $Templates 数组");
     const int count = ps.mid(tplStart, tplEnd - tplStart).count(QStringLiteral("@{ id = "));
-    QVERIFY2(count == 38, qPrintable(QStringLiteral("F7-2：真编译模板数变成 %1（CI 注释需同步）").arg(count)));
+    QVERIFY2(count == 39, qPrintable(QStringLiteral("F7-2：真编译模板数变成 %1（CI 注释需同步）").arg(count)));
 }
 
 // 箱 4（2026-12-04，v2.151）：插件版本双源漂移——v2.109 D2-M2 只把 McuPack.json
