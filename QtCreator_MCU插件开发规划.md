@@ -1738,6 +1738,23 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 
 **评估结论**：**可实现，无架构级障碍**——核与 multilib 走 cm33-l5/u5/h5 现成体系（hard FPU），寄存器形状走 M0 家族成熟模式（ODR LED 分支 + BAUD/FRAC 串口 + 固定复用引脚），工作量与 SWM320 站相当（四件套 + 接线 + CI 40→41 + 门禁 + 冒烟）。实现口径预判：cm33-swm341 档案、maxClock=140M（pdsc 描述上限；Dclock=120M 默认档）、kProbe swm341→SWM341xE、UART0 选 PORTA PIN12/PIN13 func=1。**留下一轮实现**（本轮无人值守已连推 v2.177/v2.178 两站；SW341 定盘细节——PLL 分频实参、Flash 适应机制、BACKUP/PGACR 是否存在——按惯例留到实现前专项勘察）。
 
+#### 6.6.45 v2.179 实现：SWM341 首个 CM33 站落地（2026-12-09）
+
+**实现前专项勘察（CSL/SWM341 官方源文件实锤，tools/swm32_probe）**：
+- **PLL 源分歧**：官方 `system_SWM341.c` 的 `SYS_CLK = SYS_CLK_PLL`，但 `SYS_PLL_SRC = SYS_CLK_XTAL`（`__HSE=12MHz`），`IN_DIV=3 / FB_DIV=60 / OUT_DIV8` → 12/3×60×4/8 = 120MHz。生成器 hseHz 来自向导（默认 8M）且无板验证——照抄 XTAL 档会晶振不匹配导致 PLL 死等 → **本档改用内部 HRC 20M → IN5/FB60/OUT÷8 = 120M**（PLL 公式与 320 完全相同，VCO=960MHz 落 [600,1400] 合法区），hseHz 仅留痕。PLLDIV 位布局（FBDIV@0 9bit / INDIV@16 5bit / OUTDIV@24 2bit）与 320 同；PLLCR INSEL@1（0 XTAL/1 HRC）/ OFF@2 / OUTEN@0 / RST@3，PLLLOCK 是 SYS 结构成员。
+- **Flash 适应全新代际**：`SWM341_flash.c` 实锤 ROM IAP **函数指针 `0x11000431`，三参数 `(cfg0, cfg1, flag=0x0B11FFAC)`**，五档：30→(0x8949,0x0FA1)、40→(0x8A49,0x14A9)、80→(0xD349,0x294A)、120→(0x11C89,0x3D6B)、150→(0x16589,0x4C74)。与 320（0x11000681 两参数四档）、211（0x110004C1 两参数）互斥。官方 SystemInit 先 150 保守 → switchToPLL → update → 按实际频率五档。
+- **寄存器混合代际**：GPIO 有 ODR（同 190/201/211/260，非 320 的 DATA）；PORT 有 FUNC0/FUNC1 4bit/pin + INEN（固定复用，非 320 的 FUNMUX）；UART 有 BAUD@0(14bit)+FRAC@28(4bit)（官方 UART_Init：`((clk/baud)-1)/16` 与 `%16`）、**无 BAUDEN 位**（同 201/211，异于 190/260/320）；UART0 官方默认 PA12=RX func=1 / PA13=TX func=1（SWM341_port.h，异于 190/201/211 的 PA0/PA1、260 的 PD4/5）。端口时钟 CLKEN0 A@0/B@1/C@2/D@3/M@4/N@5，GPIOE 在 CLKEN1@0；UART0@6。
+- **启动向量独家坑**：官方 startup_SWM341.s（arm/gcc 一致）核心段 UsageFault 后**槽 7/8/9/10/13 全 0（无 SecureFault）**——pdsc Dmpu=0 无 TrustZone。通用 CM33 分支（L5/U5/H5 用）槽7 是 SecureFault_Handler、槽8/9/10/13 是 Default_Handler，硬套会错位 → `coreVectorLayoutFor` 加 SWM341 device 专档覆盖五槽为 0，其它 CM33 站零影响。
+- **内核/FPU**：pdsc Ddsp=DSP / Dfpu=SP_FPU / Dclock=120M；GCC 10.3 实测 `-mcpu=cortex-m33 -mfloat-abi=hard` → thumb/v8-m.main+fp/hard（±nodsp 同目录）——与 cm33-l5/u5/h5 完全同 runtimeDir（fpv5-sp-d16 / hard）。SWM341.h 自定 `__FPU_PRESENT=1/__DSP_PRESENT=1` 并 include core_cm33.h + system_SWM341.h。
+
+**实现落地**：domain 四件套 `cm33_swm341_profile.{h,cpp}` / `cm33_swm341_clock.cpp` / `cm33_swm341_uart.cpp`（120M PLL 同 320 分频比 + ROM IAP 三参数五档 + VTOR/CPACR + 官方 SystemInit 尾部 PORTM/USBPHYCR；Uart0 PA12/13 func=1 + BAUD/FRAC + FUNC0/1 内联）。接线：档案注册 23→24、CMakeLists 四源、catalog 分支 + kProbe swm341→SWM341xE、渲染器 swm341Style 归 ODR 分支（与 190/201/211/260 并列、禁入 320 DATA 分支）、coreVectorLayoutFor 的 SWM341 五槽专档、build.ps1 reg-swm341 + tplId 正则、CI 40→41、版本 2.179.0。测试三件套：core_profile 六用例 + 注册钉扎 24、renderer 启动槽7 无 SecureFault + L5/U5 零污染、layering v179 守卫 + CI 计数 41。
+
+**门禁/ELF 实锤**：`build.ps1 -Test` 全量门全绿——ctest **27/27**（layering 92/92、core_profile 148/148）、**41 组真交叉编译**（含 reg-swm341）、host_sim 全场景、release-size -Os 门禁。两轮排障：①首轮 layering 失败——`coreVectorLayoutFor` 因 SWM341 专档涨到 129 行超 120 行护栏 → 拆出 `cm33VectorLayout(device)` 助手（专档随助手走，本体重回护栏内）；②次轮 host_sim 段被宿主沙箱 safe-delete 对不存在 `run.err` fail-closed 拦截 → `Invoke-SimExe` 删除前加 `Test-Path` 判在（健壮性修复，非产品代码）。CLI 生成 SWM341xE 工程真编译通过（text 6307B / data 120B / bss 341B，Flash 512K@0x0 / RAM 64K@0x20000000），ELF 实锤 `tools/swm341_exp/swm341xe.elf`：**Tag_CPU_name=8-M.MAIN / Tag_CPU_arch=v8-M.mainline / Tag_FP_arch=FPv5/FP-D16 / Tag_ABI_VFP_args=VFP registers（hard）/ Tag_DSP_extension=Allowed**——CM33+DSP+SP_FPU 三特性全中，家族首个带 FPU 站坐实。`.isr_vector` 逐字节实锤：SP=0x120、Reset=0x155，槽7/8/9/10（0x1c/0x20/0x24/0x28）与槽13（0x34）全 0，SVC/DebugMon/PendSV/SysTick 未错位；SecureFault_Handler 仅为未引用弱符号（0x130）。离线 exp 固化 `tools/swm341_exp/`（不进 git）。
+
+**装机冒烟（部分 PASS）**：v2.179 DLL（6,560,256B，SHA256=E7B1D6A4…C1C1C，构建/部署两侧一致）已落 QtC 20.0.2。无参数启动（`-noload` 会弹"选项需要参数"并退出，同前几轮记录），主窗正常加载插件（底部可见 MCU Serial / 编译输出插件面板），`Ctrl+Shift+N` 新建项目向导左侧**"MCU"类别可见**——证明第 24 档案注册未破坏向导链。但本会话 GUI 注入对向导控件**仍免疫**：鼠标点击（创建项目按钮/MCU 类别）、方向键、Shift+Tab、type-to-select 全部 ok 但 UI 无响应——与前两轮 v2.175/v2.177 同型环境限制，非代码缺陷（事实卡数据源已由 CLI 生成 + 六用例单测 + 41 组真编译 + ELF 四重验证）。截图 `.workbuddy/shots/v2179_01~11`。Esc 关向导未写盘，随后关 QtC。**IDE 内 P2 事实卡/P3 默认值实点留项**（待 GUI 稳定或用户实点）；真机无 SWM341 板（PLLLOCK 死等/ROM IAP 三参数五档/无 SecureFault 槽形的 ROM 行为需上板确认）。
+
+**提交**：（收口后补）
+
 ### 6.7 IDE 集成点清单（20.0.2 版）
 | 能力 | 接入点 | 备注 |
 |---|---|---|
