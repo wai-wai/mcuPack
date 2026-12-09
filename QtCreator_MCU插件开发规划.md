@@ -1213,6 +1213,8 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 
 #### 6.6.17 进度基准校正：历史真机验收台账（2026-11-15）
 
+> **2026-12-09 二次校正补记（F5 陈旧段落清理）**：本节 2026-11-15 的校正只清理了 §6.6.13/14/16 三处「三后端 resume 未验」，**遗漏了 P0-3 章节里同一事实的另外三处陈述**——§6.13.6.6 末「F5 仍待 P3」、§6.13.6.7「没达成·按 F5 还不会走」及「本片没做·F5 留 P3」、§6.13.6 口径提醒「F5 验收未达」，外加 P0-3 待办清单的两个 `[ ]` 复选框。这导致 2026-12-09 规划推进时误把 F5 当成"唯一可离线推进项"重复立项。本次已在这五处加醒目勘误注、把两个复选框勾为 `[x]`。**权威结论以本节台账 + P0-3 下方的「进度校正（2026-11-18）」为准；正文中任何"F5 待 P3 / 未接线 / 验收未达"字样均为未清理的历史快照，不代表当前状态。**
+
 **为什么加这一节**：v2.67~v2.70 四版按《源码评审与重构规划 v1》附录 E.3 的「建议顺序」推进，并在 §6.6.13 / §6.6.14 / §6.6.16 反复写「三后端 gdbserver 断连是否真 resume 没实测、是唯一堵点、需要板子」。**回查 git 提交信息发现这个前提是错的**——同一批硬件的 `--run`、串口、12 MHz 晶振在 v2.40~v2.66 就陆续真机验收过了。附录 E 与 E.3 是 v2.67 起由助手维护的**内部台账，不是用户下达的计划**；推进顺序应以 git 历史与用户确认为准。本节把已提交的真机事实集中列清，后续不再重复造验收手册。
 
 | 版本 / 提交 | 硬件 | 已真机验收的内容 | 证据 |
@@ -2595,7 +2597,8 @@ QEMU 官方文档 `docs/system/arm/stm32.html` 写得很清楚，逐条和本机
 
 **这一片没接上的**
 
-- **没人调用它**：Run 配置还没有 `runnable()`，所以它目前只被测试用到。v2.26 已由 `mcupack_debug` 接上（见 §6.13.6.7），但只接到「运行」模式，F5 仍待 P3。
+- ~~**没人调用它**：Run 配置还没有 `runnable()`，所以它目前只被测试用到。v2.26 已由 `mcupack_debug` 接上（见 §6.13.6.7），但只接到「运行」模式，F5 仍待 P3。~~
+  > ⚠️ **2026-12-09 二次进度校正（见 §6.6.17）**：本句「F5 仍待 P3」是 v2.26 当时的历史快照，**现已作废**。F5（`DEBUG_RUN_MODE`）走官方 `debuggerRecipe()` 的 `McuDebugWorker` 于 **v2.40（`bc63a5c`）真机通过**，v2.149（B1-3 拆减 `mcurundebugrecipe`）、v2.163（复位运行）多轮返修成熟。原文保留仅作痕迹，勿再据此判断 F5 未做。
 - 看门狗冻结没接线（pyOCD 侧要靠 target 描述），只写进 `plan.notes`。
 - ~~临时文件回收（M40b 的另一半）没做。~~ **v2.165 勘察订正：早已闭环**——OTA 对话框 `QTemporaryDir`、debug_probe 作用域 `QTemporaryFile`、file_writer RAII staging（rollback 失败保留是有意防误删唯一备份）。
 
@@ -2627,10 +2630,12 @@ QEMU 官方文档 `docs/system/arm/stm32.html` 写得很清楚，逐条和本机
 
 server 用的是 QEMU（`-M netduinoplus2 -kernel <elf> -S -gdb tcp::3333`）而不是 pyOCD：本机没有探针，pyOCD 起来就报"没找到调试器"，验不了"停住"。QEMU 只证明"命令拼对了 + attach 成了 + 断点真停了 + 进程真回收了"，**不证明 pyOCD/J-Link 的参数在实际板子上成立**。
 
-**这一片没达成的**
+**这一片没达成的**（v2.26 历史快照）
 
-- **按 F5（调试模式）还不会走这条命令**。`runnable()` 只服务 `RunMode`；F5 是 `DEBUG_RUN_MODE`，要 `RunWorkerFactory` + `addSupportedRunMode(DEBUG_RUN_MODE)`（连带 `Debugger` 依赖与 recipe）。所以现在的口径是"**Ctrl+R 能起、能停在 main**"，不是"F5 能停"。这条必须写在这里，否则下一轮又会把它当成已完成。
-- 真板 pyOCD 路径未验（需要板子 + 探针）。
+> ⚠️ **2026-12-09 二次进度校正（见 §6.6.17）**：下面第一条「F5 还不会走」当时属实，**现已作废**——v2.40 起 F5 已走官方 `debuggerRecipe()` 并真机通过，`McuDebugWorker` + `RunWorkerFactory` + `addSupportedRunMode(DEBUG_RUN_MODE)` 全部落地。第二条「真板 pyOCD 未验」也已由 §6.6.17 台账的多批次真机验收覆盖（v2.43/45 DAP@F103+J-Link@F407、v2.47/48 J-Link@F407、v2.64 F103ZET6、v2.159 pyOCD T3、v2.163 F5 复位运行）。原文保留仅作痕迹。
+
+- ~~**按 F5（调试模式）还不会走这条命令**。`runnable()` 只服务 `RunMode`；F5 是 `DEBUG_RUN_MODE`，要 `RunWorkerFactory` + `addSupportedRunMode(DEBUG_RUN_MODE)`（连带 `Debugger` 依赖与 recipe）。所以现在的口径是"**Ctrl+R 能起、能停在 main**"，不是"F5 能停"。这条必须写在这里，否则下一轮又会把它当成已完成。~~
+- ~~真板 pyOCD 路径未验（需要板子 + 探针）。~~
 - 看门狗冻结（`freezeWatchdog`）仍只写进 `plan.notes`。
 - `probeSerial` 没传给 pyOCD（`--probe`/`--uid` 的写法要按 pyOCD 0.46 的 CLI 核对，没查）。
 
@@ -2638,7 +2643,8 @@ server 用的是 QEMU（`-M netduinoplus2 -kernel <elf> -S -gdb tcp::3333`）而
 
 **本片没做、也不能假装做了的**
 
-- ~~`runnable()` 没实现~~ → **v2.26 已实现**（见 §6.13.6.7：`setCommandLineGetter` + `setRunnableModifier` + `mcupack_debug`，QEMU 实跑停在 `main.c:42`）。**仍然成立的只剩一半**：它服务 `RunMode`（Ctrl+R），**F5 的 `DEBUG_RUN_MODE` 还需 `RunWorkerFactory` + `Debugger::debuggerRecipe()`**，那条留 P3。
+- ~~`runnable()` 没实现~~ → **v2.26 已实现**（见 §6.13.6.7：`setCommandLineGetter` + `setRunnableModifier` + `mcupack_debug`，QEMU 实跑停在 `main.c:42`）。~~**仍然成立的只剩一半**：它服务 `RunMode`（Ctrl+R），**F5 的 `DEBUG_RUN_MODE` 还需 `RunWorkerFactory` + `Debugger::debuggerRecipe()`**，那条留 P3。~~
+  > ⚠️ **2026-12-09 二次进度校正**：划掉的后半句「F5 留 P3」同属陈旧快照，F5 已于 v2.40 完成（见上注）。注意：这句与 §6.13.6.7「没达成」段是**同一件事的两处陈述**，2026-11-18 只校正了 P0-3 待办清单（§6.6.17），这两处漏网，本次一并订正。
 - 没有任何 aspect（没有「程序路径 / 参数 / 工作目录」可编辑控件）。参数全部只读自 `mcu_project.json`，改参数 = 重新生成或改 JSON，不是改 Run 配置。
 - **IDE 内实机未验**：`RunConfigurationFactory::canHandle()` 怎么对待 `m_supportedProjectTypes`（空 = 不限制，还是空 = 不匹配）是 ProjectExplorer 内部实现，IDE 安装目录只有 `include/` 头与 `lib/`，没有源码可核。本轮取保守写法（显式设 CMake project type，两种语义下都能命中）。能离线确认的只有一条：`"CMakeProjectManager.CMakeProject"` 在 `CMakeProjectManager.dll` 里 ASCII 出现 6 次，且紧邻 `…CMakeBuildConfiguration`（同一个 id 池），拼写不是猜的。
 
@@ -3407,7 +3413,9 @@ E:\work\mcuPlugin\
 
 ### P0 — 原型打通（1~2 周）— 拆成 P0-1~P0-4 四个子阶段；**P0-1 ✅、P0-2 四步落地 ✅（第 4 步的验收已移交 P0-3）**
 
-> ⚠️ 口径提醒（连续两轮踩同一条）：§6.13.6 表里第 4 步的验收原写「F5 停在 `main`（与 P0-3 合并验收）」，实际 P0-2 只做到「向导写 `mcu_project.json` + 预填调试参数」，Run 配置与调试链路归 P0-3。把验收项挪走再打勾，等于用移动口径替代完成 —— 所以这里写**四步落地 ✅、F5 验收未达**（`Ctrl+R` 到 `main` 是 P0-3 的成果，F5 仍待 P3）。
+> ⚠️ 口径提醒（历史快照）：§6.13.6 表里第 4 步的验收原写「F5 停在 `main`（与 P0-3 合并验收）」，实际 P0-2 只做到「向导写 `mcu_project.json` + 预填调试参数」，Run 配置与调试链路归 P0-3。把验收项挪走再打勾，等于用移动口径替代完成 —— 所以当时写**四步落地 ✅、F5 验收未达**。
+>
+> ⚠️ **2026-12-09 二次进度校正**：本条「F5 验收未达」在写下的当时成立，**现已作废**——F5 于 v2.40 真机通过、v2.149/163 返修成熟（见下方进度校正与 §6.6.17 台账）。本条保留是为了记录"移动口径"这个教训，不是当前状态。
 
 **总目标**：能生成一个真能编译、烧录、并在断点上停住的工程。四个子阶段的验收互不牵连，谁完成谁打勾。
 
@@ -3426,10 +3434,10 @@ E:\work\mcuPlugin\
 
 #### P0-3 调试接入（自研，D20 / M29）
 - [x] `McuRunConfiguration` 工厂与配置本体（v2.24）：出现在 Run 列表、参数从 `mcupack/mcu_project.json` 读、`disabledReason` 只拦「没有工程文件 / 没有 elf」（§6.13.6.5）
-- [x] `DebugServerSupervisor`（v2.25）：三后端命令行、端口顺延、进程树回收（M40b）；OpenOCD 缺 cfg 映射先报 error；**还没接到 F5**（§6.13.6.6）
-- [x] `runnable()` + `mcupack_debug`（v2.26）：起 server → attach → `break main`，QEMU 实跑命中并回收；**只接 `RunMode`（Ctrl+R），F5 待 P3**（§6.13.6.7）
-- [ ] `McuDebugWorker` + `runnable()`：组装 `DebuggerRunParameters`（`AttachToRemoteServer` + channel + symbolFile + reset 命令）→ `Debugger::debuggerRecipe()`
-- [ ] 由器件推导 interface / target / flash bank / SVD（§6.6.1 全字段）
+- [x] `DebugServerSupervisor`（v2.25）：三后端命令行、端口顺延、进程树回收（M40b）；OpenOCD 缺 cfg 映射先报 error；~~**还没接到 F5**~~ → v2.40 已接（§6.13.6.6）
+- [x] `runnable()` + `mcupack_debug`（v2.26）：起 server → attach → `break main`，QEMU 实跑命中并回收；~~**只接 `RunMode`（Ctrl+R），F5 待 P3**~~ → v2.40 后 F5 亦通（§6.13.6.7）
+- [x] `McuDebugWorker` + `runnable()`：组装 `DebuggerRunParameters`（`AttachToRemoteServer` + channel + symbolFile + reset 命令）→ `Debugger::debuggerRecipe()`（**v2.40 落地，真机 pyOCD / J-Link 双后端通过**）
+- [x] 由器件推导 interface / target / flash bank / SVD（§6.6.1 全字段）（**v2.42 落地，OpenOCD cfg 选型 + SVD derivedFrom 继承 + 缓存，F407VG 真机复验**）
 - **验收（真机口径）**：**STM32F103ZET6（德飞莱 LY-M3S）上板**，F5 → `break main` + `continue` 停住；server 进程随会话退出（`tasklist` 无残留）
 - **进度校正（2026-11-18）**：5 项**全部落地**。`McuDebugWorker` 走官方 `debuggerRecipe()`（v2.40，真机 pyOCD / J-Link 双后端通过）；器件→interface/target/flash bank/SVD 推导见 v2.42（OpenOCD cfg 选型 + SVD derivedFrom 继承 + 缓存，F407VG 真机复验）。**残留**：`runAfterFlash` 在 F5 仍为显式冲突指引、`freezeWatchdog` 置灰（§6.6.14）；A8 `_TICK_MS` 轮询 + 主动 `interrupt` 未改。
 
