@@ -1753,7 +1753,7 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 
 **装机冒烟（部分 PASS）**：v2.179 DLL（6,560,256B，SHA256=E7B1D6A4…C1C1C，构建/部署两侧一致）已落 QtC 20.0.2。无参数启动（`-noload` 会弹"选项需要参数"并退出，同前几轮记录），主窗正常加载插件（底部可见 MCU Serial / 编译输出插件面板），`Ctrl+Shift+N` 新建项目向导左侧**"MCU"类别可见**——证明第 24 档案注册未破坏向导链。但本会话 GUI 注入对向导控件**仍免疫**：鼠标点击（创建项目按钮/MCU 类别）、方向键、Shift+Tab、type-to-select 全部 ok 但 UI 无响应——与前两轮 v2.175/v2.177 同型环境限制，非代码缺陷（事实卡数据源已由 CLI 生成 + 六用例单测 + 41 组真编译 + ELF 四重验证）。截图 `.workbuddy/shots/v2179_01~11`。Esc 关向导未写盘，随后关 QtC。**IDE 内 P2 事实卡/P3 默认值实点留项**（待 GUI 稳定或用户实点）；真机无 SWM341 板（PLLLOCK 死等/ROM IAP 三参数五档/无 SecureFault 槽形的 ROM 行为需上板确认）。
 
-**提交**：（收口后补）
+**提交**：69f9542 feat + 6e4be2a docs，已推 origin/master。
 
 ### 6.7 IDE 集成点清单（20.0.2 版）
 | 能力 | 接入点 | 备注 |
