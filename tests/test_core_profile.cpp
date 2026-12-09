@@ -27,6 +27,7 @@
 #include "cm0_swm211_profile.h"
 #include "cm0_swm260_profile.h"
 #include "cm4_swm320_profile.h"
+#include "cm33_swm341_profile.h"
 #include "cm4_f4_profile.h"
 #include "cm4_gd32f4_profile.h"
 #include "cm4_hc32f460_profile.h"
@@ -303,6 +304,20 @@ Domain::DeviceDescriptor makeCm4Swm320()
     return dev;
 }
 
+// SWM341xE（Synwit.SWM32_DFP 2.0.0）：pdsc compile@header 在系列层（SWM341.h
+// 独立自足），无 define；Dclock 120M，Flash 512K@0x0 / RAM 64K@0x20000000。
+Domain::DeviceDescriptor makeCm33Swm341()
+{
+    Domain::DeviceDescriptor dev;
+    dev.name = QStringLiteral("SWM341xE");
+    dev.compileHeader = QStringLiteral("CSL/SWM341/CMSIS/DeviceSupport/SWM341.h");
+    dev.compileDefines = {};
+    dev.clockHz = 120000000u;
+    dev.memories = {{QStringLiteral("IROM1"), 0x00000000u, 0x80000u, true, true},
+                    {QStringLiteral("IRAM1"), 0x20000000u, 0x10000u, false, true}};
+    return dev;
+}
+
 // STM32L552ZETxQ（Keil.STM32L5xx_DFP 1.4.0）：pdsc compile@header 在系列层
 // （stm32l5xx.h + STM32L552xx define），Dclock 110 MHz = 档案上限（M33 FPU）。
 Domain::DeviceDescriptor makeL5()
@@ -514,6 +529,12 @@ private slots:
     void cm4swm320UartPlansAndCode();
     void cm4swm320ClockPll120M();
     void cm4swm320SystemHeaderIsDeclarationsOnly();
+    void cm33swm341IdentityAndCore();
+    void cm33swm341EvaluateGate();
+    void cm33swm341GpioInitLines();
+    void cm33swm341UartPlansAndCode();
+    void cm33swm341ClockPll120M();
+    void cm33swm341SystemHeaderIsDeclarationsOnly();
     void cm33l5IdentityAndCore();
     void cm33l5EvaluateGate();
     void cm33l5GpioInitLines();
@@ -3190,6 +3211,153 @@ void TestCoreProfile::cm4swm320SystemHeaderIsDeclarationsOnly()
     QVERIFY(h.contains(QStringLiteral("__SYSTEM_SWM320_H__")));
 }
 
+void TestCoreProfile::cm33swm341IdentityAndCore()
+{
+    const Domain::CM33Swm341Profile p;
+    QCOMPARE(p.id(), QStringLiteral("cm33-swm341"));
+    QCOMPARE(p.coreHeader(), QStringLiteral("core_cm33.h"));
+    QCOMPARE(p.systemHeaderName(), QStringLiteral("system_SWM341.h"));
+    // 官方 "up to 140MHz" 硬件上限；pdsc Dclock=120M 即官方默认档
+    QCOMPARE(p.maxClockHz(), 140000000u);
+    QCOMPARE(p.gpioPortRange(), QStringLiteral("ABCDEMN"));   // 七口（E 在 CLKEN1）
+
+    const Domain::ProcessorProfile proc = p.processor();
+    QCOMPARE(proc.cpu, QStringLiteral("cortex-m33"));
+    // **CM33+DSP+SP_FPU**（首个带 FPU 的 SWM 站）——走 cm33-l5/u5/h5 同体系
+    QCOMPARE(proc.fpu, QStringLiteral("fpv5-sp-d16"));
+    QCOMPARE(proc.floatAbi, QStringLiteral("hard"));
+    QCOMPARE(proc.runtimeDir, QStringLiteral("thumb/v8-m.main+fp/hard"));
+    QVERIFY(proc.thumb);
+}
+
+void TestCoreProfile::cm33swm341EvaluateGate()
+{
+    const Domain::CM33Swm341Profile p;
+    const Domain::CoreSupport swm = p.evaluate(makeCm33Swm341());
+    QVERIFY(swm.matches);
+    QVERIFY(swm.error.isEmpty());
+
+    // 头名或器件名前缀两路都能认
+    Domain::DeviceDescriptor viaName = makeCm33Swm341();
+    viaName.compileHeader = QStringLiteral("CSL/other.h");
+    QVERIFY(p.evaluate(viaName).matches);
+    Domain::DeviceDescriptor viaHeader = makeCm33Swm341();
+    viaHeader.name = QStringLiteral("SWM341xX");
+    QVERIFY(p.evaluate(viaHeader).matches);
+
+    // **其它 SWM 家族必须被排除**（每站只开一个系列）
+    Domain::DeviceDescriptor other = makeCm33Swm341();
+    other.name = QStringLiteral("SWM320xC");
+    other.compileHeader = QStringLiteral("CSL/SWM320/CMSIS/DeviceSupport/SWM320.h");
+    QVERIFY(!p.evaluate(other).matches);
+    QVERIFY(!p.evaluate(makeCm0Swm181()).matches);
+    QVERIFY(!p.evaluate(makeCm0Swm190()).matches);
+    QVERIFY(!p.evaluate(makeCm0Swm201()).matches);
+    QVERIFY(!p.evaluate(makeCm0Swm211()).matches);
+    QVERIFY(!p.evaluate(makeCm0Swm260()).matches);
+    QVERIFY(!p.evaluate(makeCm4Swm320()).matches);
+    QVERIFY(!p.evaluate(makeF1()).matches);
+    QVERIFY(!p.evaluate(makeF4()).matches);
+
+    // 超 140M 才提示；pdsc Dclock 120M 放行无错
+    Domain::DeviceDescriptor overclocked = makeCm33Swm341();
+    overclocked.clockHz = 141000000u;
+    const Domain::CoreSupport oc = p.evaluate(overclocked);
+    QVERIFY(oc.matches);
+    QVERIFY(!oc.error.isEmpty());
+
+    Domain::DeviceDescriptor noClock = makeCm33Swm341();
+    noClock.clockHz = 0;
+    QVERIFY(p.evaluate(noClock).error.isEmpty());
+}
+
+void TestCoreProfile::cm33swm341GpioInitLines()
+{
+    const Domain::CM33Swm341Profile p;
+    // A/B/C/D/M/N 在 CLKEN0，E 在 CLKEN1（双门控）；DIR 定输出方向，
+    // 电平/翻转在 GPIOx->ODR（渲染器 swm341 分支归 ODR，同 190/201/211/260）
+    const QStringList lines = p.gpioInitLines(QStringLiteral("A"), QStringLiteral("LED_PORT"), 0, 0x2u);
+    QCOMPARE(lines.size(), 3);
+    QVERIFY(lines.at(0).contains(QStringLiteral("SYS_CLKEN0_GPIOA_Msk")));
+    QVERIFY(!lines.at(0).contains(QStringLiteral("CLKEN1")));
+    QVERIFY(lines.at(2).contains(QStringLiteral("LED_PORT->DIR |= (1u << 0);")));
+
+    const QStringList ePort = p.gpioInitLines(QStringLiteral("E"), QStringLiteral("GPIOE"), 5, 0x2u);
+    QVERIFY(ePort.at(0).contains(QStringLiteral("SYS_CLKEN1_GPIOE_Msk")));
+    QVERIFY(ePort.at(2).contains(QStringLiteral("GPIOE->DIR |= (1u << 5);")));
+}
+
+void TestCoreProfile::cm33swm341UartPlansAndCode()
+{
+    const Domain::CM33Swm341Profile p;
+    const QVector<Domain::UartPlan> plans = p.uartPlans();
+    QCOMPARE(plans.size(), 1);
+    QCOMPARE(plans.at(0).name, QStringLiteral("UART0"));
+    QCOMPARE(plans.at(0).port, QStringLiteral("GPIOA"));
+    // 官方 PA12=RX / PA13=TX func=1（不同于 190/201/211 的 PA0/PA1）
+    QCOMPARE(plans.at(0).txPin, 13);
+    QCOMPARE(plans.at(0).rxPin, 12);
+    QCOMPARE(plans.at(0).clockBit, QStringLiteral("SYS_CLKEN0_UART0_Msk"));
+
+    const Domain::UartCode u = p.uartCode(plans.at(0));
+    const QString b = u.baudBody.join(QLatin1Char('\n'));
+    QVERIFY(b.contains(QStringLiteral("SYS->CLKEN0 |= SYS_CLKEN0_GPIOA_Msk;")));
+    QVERIFY(b.contains(QStringLiteral("SYS->CLKEN0 |= SYS_CLKEN0_UART0_Msk;")));
+    // FUNC0/1 4bit/pin（PA12/PA13 ≥ PIN8 → FUNC1 段），固定 func=1
+    QVERIFY(b.contains(QStringLiteral("PORTA->FUNC1 = (PORTA->FUNC1 & ~(0x0Fu << 20)) | (1u << 20);")));
+    QVERIFY(b.contains(QStringLiteral("PORTA->FUNC1 = (PORTA->FUNC1 & ~(0x0Fu << 16)) | (1u << 16);")));
+    QVERIFY(b.contains(QStringLiteral("PORTA->INEN |= (1u << 12);")));
+    QVERIFY(b.contains(QStringLiteral("GPIOA->DIR |= (1u << 13);")));
+    // BAUD/FRAC 双段（同 201/211）+ **无波特率使能位**（异于 190/260/320）
+    QVERIFY(b.contains(QStringLiteral("UART_BAUD_FRAC_Msk")));
+    QVERIFY(!b.contains(QStringLiteral("UART_CTRL_BAUDEN_Msk")));
+    QVERIFY(b.contains(QStringLiteral("((SystemCoreClock / baud) - 1u) / 16u")));
+    QVERIFY(b.contains(QStringLiteral("UART0->CTRL |= UART_CTRL_EN_Msk;")));
+    const QString w = u.writeBody.join(QLatin1Char('\n'));
+    QVERIFY(w.contains(QStringLiteral("UART0->CTRL & UART_CTRL_TXIDLE_Msk")));
+    QVERIFY(w.contains(QStringLiteral("UART0->DATA = (uint8_t)ptr[i];")));
+}
+
+void TestCoreProfile::cm33swm341ClockPll120M()
+{
+    const Domain::CM33Swm341Profile p;
+    // HSE 参数仅留痕：PLL 源固定内部 HRC 20M，传 8M 也不改目标频率
+    const QString c = p.systemClockSource(QStringLiteral("SWM341.h"), 8000000u,
+                                          QStringLiteral("SWM341xE"));
+    QVERIFY(c.contains(QStringLiteral("#include \"SWM341.h\"")));
+    QVERIFY(c.contains(QStringLiteral("#define MCU_HSE_HZ 8000000u")));
+    // 120M PLL：官方 switchToPLL/PLLInit 同款（HRC 20M IN5/FB60/OUT÷8）
+    QVERIFY(c.contains(QStringLiteral("void switchToPLL(uint32_t div8)")));
+    QVERIFY(c.contains(QStringLiteral("void PLLInit(void)")));
+    QVERIFY(c.contains(QStringLiteral("SYS->PLLLOCK")));
+    QVERIFY(c.contains(QStringLiteral("(1u << SYS_PLLCR_INSEL_Pos)")));
+    QVERIFY(c.contains(QStringLiteral("SYS_CLKSEL_CLK_Msk")));
+    QVERIFY(c.contains(QStringLiteral("(5u << SYS_PLLDIV_INDIV_Pos)")));
+    QVERIFY(c.contains(QStringLiteral("(60u << SYS_PLLDIV_FBDIV_Pos)")));
+    // ROM IAP 三参数五档（341 专属 0x11000431，flag 0x0B11FFAC）
+    QVERIFY(c.contains(QStringLiteral("0x11000431u")));
+    QVERIFY(c.contains(QStringLiteral("0x0B11FFACu")));
+    QVERIFY(c.contains(QStringLiteral("flash_param_at_xMHz(150u)")));
+    // CM33 有 VTOR + FPU CPACR（与 M0/M4 档案的关键差异）
+    QVERIFY(c.contains(QStringLiteral("SCB->VTOR = (uint32_t)&__MCUPACK_ACTIVE_BASE;")));
+    QVERIFY(c.contains(QStringLiteral("SCB->CPACR |= ((3UL << 20U) | (3UL << 22U));")));
+    QVERIFY(c.contains(QStringLiteral("SYS_CLKEN0_ANAC_Pos")));
+}
+
+void TestCoreProfile::cm33swm341SystemHeaderIsDeclarationsOnly()
+{
+    const Domain::CM33Swm341Profile p;
+    const QString h = p.systemHeaderSource(QStringLiteral("SWM341.h"));
+    QVERIFY(h.contains(QStringLiteral("extern uint32_t SystemCoreClock;")));
+    QVERIFY(h.contains(QStringLiteral("extern uint32_t CyclesPerUs;")));
+    QVERIFY(h.contains(QStringLiteral("extern void SystemInit(void);")));
+    QVERIFY(h.contains(QStringLiteral("extern void SystemCoreClockUpdate(void);")));
+    QVERIFY(h.contains(QStringLiteral("extern void switchTo20MHz(void);")));
+    QVERIFY(h.contains(QStringLiteral("extern void PLLInit(void);")));
+    QVERIFY(!h.contains(QStringLiteral("SystemInit(void)\n{")));
+    QVERIFY(h.contains(QStringLiteral("__SYSTEM_SWM341_H__")));
+}
+
 void TestCoreProfile::cm33l5IdentityAndCore()
 {
     const Domain::CM33L5Profile p;
@@ -3935,13 +4103,13 @@ void TestCoreProfile::cm7h7SystemHeaderIsDeclarationsOnly()
 
 void TestCoreProfile::catalogSelectsByDevice()
 {
-    // 注册顺序即声明顺序；加系列 = all() 里加一行，这里钉住二十三个都在
+    // 注册顺序即声明顺序；加系列 = all() 里加一行，这里钉住二十四个都在
     QCOMPARE(Domain::CoreProfileCatalog::ids(),
              (QStringList{QStringLiteral("cm3-f1"), QStringLiteral("cm3-f2"),
                           QStringLiteral("cm3-gd32f1x0"), QStringLiteral("cm0-swm181"),
                           QStringLiteral("cm0-swm190"), QStringLiteral("cm0-swm201"),
                           QStringLiteral("cm0-swm211"), QStringLiteral("cm0-swm260"),
-                          QStringLiteral("cm4-swm320"),
+                          QStringLiteral("cm4-swm320"), QStringLiteral("cm33-swm341"),
                           QStringLiteral("cm4-f4"), QStringLiteral("cm4-gd32f4"),
                           QStringLiteral("cm4-hc32f460"),
                           QStringLiteral("cm0-air001"), QStringLiteral("cm0-f0"),
@@ -4004,6 +4172,11 @@ void TestCoreProfile::catalogSelectsByDevice()
     const Domain::ICoreProfile *swm320 = Domain::CoreProfileCatalog::forDevice(makeCm4Swm320());
     QVERIFY(swm320 != nullptr);
     QCOMPARE(swm320->id(), QStringLiteral("cm4-swm320"));
+
+    // v2.179：SWM341 = 首个 CM33 SWM 站 + 一行注册（CSL 独立目录，生成器一行没动）
+    const Domain::ICoreProfile *swm341 = Domain::CoreProfileCatalog::forDevice(makeCm33Swm341());
+    QVERIFY(swm341 != nullptr);
+    QCOMPARE(swm341->id(), QStringLiteral("cm33-swm341"));
 
     // v2.73：F2 = 一份档案 + 一行注册，同样生成器一行没动
     const Domain::ICoreProfile *f2 = Domain::CoreProfileCatalog::forDevice(makeF2());

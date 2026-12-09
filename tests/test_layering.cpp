@@ -367,6 +367,7 @@ private slots:
     void v176Swm211GuardSourcePatterns();        // v2.176：SWM211 第四站（共用SWM2X1/60M PLL+PLLLOCK/ROM IAP Flash适应/func=3/BACKUP[3]+PGACR/槽全0）
     void v177Swm260GuardSourcePatterns();        // v2.177：SWM260 M0收官站（CSL独立/48M HRC DBL/直写Flash适应/PORTD func=1/BAUDEN必须有/无FRAC/槽全0）
     void v178Swm320GuardSourcePatterns();        // v2.178：SWM320 首个soft M4（CSL独立/120M PLL+ROM IAP四档/FUNMUX映射/DATA读写合一/BAUDEN必须有）
+    void v179Swm341GuardSourcePatterns();        // v2.179：SWM341 首个CM33站（HRC 20M同320分频/ROM IAP三参数五档/BAUD+FRAC无BAUDEN/ODR/启动槽7无SecureFault/CI 41组）
     void v286ErrorCodesGuardSourcePatterns();    // v2.86：M28 统一错误码（domain 唯一数据源/诊断包 error_codes.txt/依赖单向 ide→domain）
     void v287ErrorCodesWiredAtSites();           // v2.87：M28 第二步——5 条核心码挂进报错现场（E001 探针/E002 工具链/E003 pack/E004 资产/E005 超频 15 档案）
     void v288ErrorCodesExpandedSegments();       // v2.88：M28 二期扩段——码表 5→14 条（E010/E011 环境自检、E030-E033 调试服务器、E040-E042 串口挂码）
@@ -3185,6 +3186,99 @@ void TestLayering::v178Swm320GuardSourcePatterns()
                  "v2.178：core_profile 单测须钉住 120M PLL/ROM IAP 四档/FUNMUX 串口");
     }
 }
+
+// v2.179：SWM341 首个 CM33 SWM 站——CM33+DSP+SP_FPU（hard，thumb/v8-m.main+fp/hard
+// 同 cm33 站）、120M PLL（官方 XTAL 档改 HRC 20M 同分频比）、ROM IAP 三参数五档
+// （0x11000431）、UART BAUD/FRAC 无 BAUDEN、GPIO ODR（混合代际）、启动槽7无
+// SecureFault、CI 41 组。
+void TestLayering::v179Swm341GuardSourcePatterns()
+{
+    const QString repo = repoRoot();
+    // 1) 时钟：120M PLL（HRC 源同 320 分频比）+ ROM IAP 三参数五档 + VTOR/CPACR
+    {
+        QFile f(repo + QStringLiteral("/src/domain/cm33_swm341_clock.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm33_swm341_clock.cpp");
+        const QString code = QString::fromUtf8(f.readAll())
+                                     .replace(QLatin1String("\r\n"), QLatin1String("\n"));
+        QVERIFY2(code.contains(QStringLiteral("void switchToPLL(uint32_t div8)"))
+                 && code.contains(QStringLiteral("void PLLInit(void)")),
+                 "v2.179：SWM341 须给官方 switchToPLL/PLLInit API（120M PLL 固定档）");
+        QVERIFY2(code.contains(QStringLiteral("(5u << SYS_PLLDIV_INDIV_Pos)"))
+                 && code.contains(QStringLiteral("(60u << SYS_PLLDIV_FBDIV_Pos)"))
+                 && code.contains(QStringLiteral("SYS->PLLLOCK")),
+                 "v2.179：须写 PLL 实参（HRC 20M IN5/FB60/OUT÷8 → 120M）并等 PLLLOCK");
+        QVERIFY2(code.contains(QStringLiteral("0x11000431u"))
+                 && code.contains(QStringLiteral("0x0B11FFACu"))
+                 && code.contains(QStringLiteral("0x11C89u")),
+                 "v2.179：Flash 适应必须走 ROM IAP 三参数五档（341 专属 0x11000431，120 档 0x11C89）");
+        QVERIFY2(!code.contains(QStringLiteral("0x11000681u")) && !code.contains(QStringLiteral("0x4004A010u")),
+                 "v2.179：**不得回灌 320 的四档 IAP 地址或 201/260 的直写**——341 是独立三参数五档");
+        QVERIFY2(code.contains(QStringLiteral("SCB->VTOR = (uint32_t)&__MCUPACK_ACTIVE_BASE;"))
+                 && code.contains(QStringLiteral("SCB->CPACR")),
+                 "v2.179：CM33 有 VTOR + FPU——SystemInit 须写 VTOR 锚点与 CPACR 开 CP10/CP11");
+        QVERIFY2(code.contains(QStringLiteral("SYS_CLKEN0_ANAC_Pos")),
+                 "v2.179：SWM341 SystemInit 做 CLKEN0 的 ANAC 模拟供电 + 官方保守 150 档");
+        QVERIFY2(!code.contains(QStringLiteral("RCC->")) && !code.contains(QStringLiteral("RCU_")),
+                 "v2.179：不得出现 ST/GD 寄存器");
+    }
+    // 2) 串口：FUNC0/1 4bit 固定复用（PA12/13 func=1）+ BAUD/FRAC 双段 + 无 BAUDEN
+    {
+        QFile f(repo + QStringLiteral("/src/domain/cm33_swm341_uart.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 cm33_swm341_uart.cpp");
+        const QString code = QString::fromUtf8(f.readAll())
+                                     .replace(QLatin1String("\r\n"), QLatin1String("\n"));
+        QVERIFY2(code.contains(QStringLiteral("%1->FUNC%2 = (%1->FUNC%2 & ~(0x0Fu << %3)) | (1u << %3);")),
+                 "v2.179：SWM341 的 PORT 复用是 FUNC0/1 4bit/pin 固定复用（PA12=RX/PA13=TX func=1），非 320 FUNMUX");
+        QVERIFY2(!code.contains(QStringLiteral("PORT->PORTA_SEL")),
+                 "v2.179：**不得出现 320 的 FUNMUX 通用映射**——341 是固定复用代际");
+        QVERIFY2(!code.contains(QStringLiteral("UART_CTRL_BAUDEN_Msk")),
+                 "v2.179：**SWM341 无波特率使能位**（同 201/211，异于 190/260/320）");
+        QVERIFY2(code.contains(QStringLiteral("UART_BAUD_FRAC_Msk")),
+                 "v2.179：**SWM341 BAUD 有 FRAC**——((clk/baud)-1)/16 与 %16 双段（官方 UART_Init）");
+        QVERIFY2(code.contains(QStringLiteral("%1->DATA = (uint8_t)ptr[i];"))
+                 && code.contains(QStringLiteral("UART_CTRL_TXIDLE_Msk")),
+                 "v2.179：收发同一 DATA + TXIDLE@0 轮询");
+    }
+    // 3) 家族：CSL/SWM341 两目录补拷 + SWM341.h + 代表器件 + 第 24 档案
+    {
+        QFile t(repo + QStringLiteral("/src/app/template_catalog.cpp"));
+        QVERIFY2(t.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 template_catalog.cpp");
+        const QString tc = QString::fromUtf8(t.readAll());
+        QVERIFY2(tc.contains(QStringLiteral("startsWith(QLatin1String(\"SWM341\"), Qt::CaseInsensitive)")),
+                 "v2.179：familyTraitsFor 须把 SWM341 归 swm341 分支");
+        QVERIFY2(tc.contains(QStringLiteral("SWM341xE")),
+                 "v2.179：家族 key 反推须映射 swm341 → SWM341xE 代表器件");
+        QVERIFY2(tc.contains(QStringLiteral("CSL/SWM341/SWM341_StdPeriph_Driver/")),
+                 "v2.179：须补拷 CSL/SWM341 两目录（CSL 独立）");
+        QFile c(repo + QStringLiteral("/src/domain/core_profile.cpp"));
+        QVERIFY2(c.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 core_profile.cpp");
+        QVERIFY2(QString::fromUtf8(c.readAll()).contains(QStringLiteral("cm33_swm341_profile.h")),
+                 "v2.179：core_profile 须注册第 24 档案");
+    }
+    // 4) 渲染器：LED ODR 分支（同 190/201/211/260）+ 启动槽7无 SecureFault + 真编译门
+    {
+        QFile fm(repo + QStringLiteral("/src/app/project_renderer_mains.cpp"));
+        QVERIFY2(fm.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 project_renderer_mains.cpp");
+        const QString mv = QString::fromUtf8(fm.readAll());
+        QVERIFY2(mv.contains(QStringLiteral("swm341Style")),
+                 "v2.179：mainSource 须按档案 id 出 swm341 分支（GPIO ODR，同 190/201/211/260）");
+        QVERIFY2(!mv.contains(QStringLiteral("swm341Style || swm320Style")),
+                 "v2.179：swm341 **不得并入 DATA 分支**——341 有 ODR，与 320 两代 GPIO");
+        QFile pr(repo + QStringLiteral("/src/app/project_renderer.cpp"));
+        QVERIFY2(pr.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 project_renderer.cpp");
+        const QString pv = QString::fromUtf8(pr.readAll());
+        QVERIFY2(pv.contains(QStringLiteral("SWM341")) && pv.contains(QStringLiteral("无 SecureFault")),
+                 "v2.179：启动向量须按 device 给 SWM341 专档——槽7/8/9/10/13 官方填 0（无 TrustZone）");
+        QFile ps(repo + QStringLiteral("/build.ps1"));
+        QVERIFY2(ps.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 build.ps1");
+        QVERIFY2(QString::fromUtf8(ps.readAll()).contains(QStringLiteral("reg-swm341")),
+                 "v2.179：build.ps1 真编译门须含 reg-swm341 组合");
+        QFile c2(repo + QStringLiteral("/tests/test_core_profile.cpp"));
+        QVERIFY2(c2.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 test_core_profile.cpp");
+        QVERIFY2(QString::fromUtf8(c2.readAll()).contains(QStringLiteral("cm33swm341ClockPll120M")),
+                 "v2.179：core_profile 单测须钉住 120M PLL/ROM IAP 五档/BAUD+FRAC 串口");
+    }
+}
 void TestLayering::v177Swm260GuardSourcePatterns()
 {
     const QString repo = repoRoot();
@@ -4280,7 +4374,7 @@ void TestLayering::f72CiGateDocGuard()
              "D81：ci_gate.ps1 职责注释须保留（防止回填 cmd 语法时丢上下文）");
 
     QVERIFY2(yml.contains(QStringLiteral("27 组")), "F7-2：CI 注释须写 ctest 27 组");
-    QVERIFY2(yml.contains(QStringLiteral("40 组")), "F7-2：CI 注释须写 40 组真编译");
+    QVERIFY2(yml.contains(QStringLiteral("41 组")), "F7-2：CI 注释须写 41 组真编译");
     QVERIFY2(!yml.contains(QStringLiteral("23 组")) && !yml.contains(QStringLiteral("19 组")),
              "F7-2：CI 注释出现陈旧的 23/19 组口径");
     QVERIFY2(yml.contains(QStringLiteral("build.ps1 -Test")),
@@ -4290,7 +4384,7 @@ void TestLayering::f72CiGateDocGuard()
     const int tplEnd = ps.indexOf(QStringLiteral("            )"), tplStart);
     QVERIFY2(tplStart >= 0 && tplEnd > tplStart, "F7-2：build.ps1 找不到 $Templates 数组");
     const int count = ps.mid(tplStart, tplEnd - tplStart).count(QStringLiteral("@{ id = "));
-    QVERIFY2(count == 40, qPrintable(QStringLiteral("F7-2：真编译模板数变成 %1（CI 注释需同步）").arg(count)));
+    QVERIFY2(count == 41, qPrintable(QStringLiteral("F7-2：真编译模板数变成 %1（CI 注释需同步）").arg(count)));
 }
 
 // 箱 4（2026-12-04，v2.151）：插件版本双源漂移——v2.109 D2-M2 只把 McuPack.json

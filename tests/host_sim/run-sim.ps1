@@ -49,7 +49,12 @@ $CmdExe = 'C:\Windows\System32\cmd.exe'
 # （下方 cl.exe 步骤仍用 2>&1 | Out-File：成功编译时 stderr 恒为空，实测可行。）
 function Invoke-SimExe {
     param([string]$Exe, [string]$ErrFile, [string[]]$ExeArgs = @())
-    Remove-Item -LiteralPath $ErrFile -ErrorAction SilentlyContinue
+    # 受限沙箱里 Remove-Item 对一个不存在的路径会 fail-closed 抛异常（实测
+    # safe-delete path-not-found），而首轮跑本来就没有 stderr 文件——先判存在
+    # 再删，避免把"文件本就不存在"误报成致命错误。
+    if (Test-Path -LiteralPath $ErrFile) {
+        Remove-Item -LiteralPath $ErrFile -ErrorAction SilentlyContinue
+    }
     $sp = @{ FilePath = $Exe; NoNewWindow = $true; Wait = $true; PassThru = $true;
              RedirectStandardError = $ErrFile }
     if ($ExeArgs.Count -gt 0) { $sp.ArgumentList = $ExeArgs }

@@ -56,6 +56,7 @@ private slots:
     void swm201StartupVectorZeros();                // v2.175：SWM201 槽4..10/12..13 官方全 0
     void swm211StartupVectorZeros();                // v2.176：SWM211 槽4..10/12..13 官方全 0（结构与 201 一致）
     void swm260StartupVectorZeros();                // v2.177：SWM260 槽4..10/12..13 官方全 0（M0 收官站）
+    void swm341StartupVectorV7mZeros();             // v2.179：SWM341 CM33 无 TrustZone——槽7/8/9/10/13 官方全 0（无 SecureFault）
 };
 
 void TestRenderer::cmakeListsCarriesElfSuffix()
@@ -1012,6 +1013,37 @@ void TestRenderer::swm260StartupVectorZeros()
         externals, QStringLiteral("AIR001Dev"), QStringLiteral("cortex-m0plus"));
     QVERIFY(!air.contains(QStringLiteral("SWM260")));
     QCOMPARE(air.count(QStringLiteral("    Default_Handler,")), 9);
+}
+
+void TestRenderer::swm341StartupVectorV7mZeros()
+{
+    // v2.179：SWM341 官方 startup_SWM341.s（arm/gcc 一致）核心段走 v7-M 槽形：
+    // UsageFault 后槽7/8/9/10 全 0（**无 SecureFault**，Dmpu=0 无 TrustZone），
+    // SVC@11 / DebugMon@12 / 槽13=0 / PendSV@14 / SysTick@15。硬套 CM33 通用
+    // 分支会在槽7 插 SecureFault_Handler，与官方错位。
+    const QVector<QString> externals{QStringLiteral("UART0"), QStringLiteral("UART1")};
+    const QString swm = ProjectRenderer::startupSources(
+        externals, QStringLiteral("SWM341xE"), QStringLiteral("cortex-m33"));
+    QVERIFY(swm.contains(QStringLiteral(
+        "    UsageFault_Handler,\r\n"
+        "    0u,                            /* SWM341 官方 startup：保留槽填 0（无 SecureFault） */\r\n"
+        "    0u,                            /* SWM341 官方 startup：保留槽填 0（无 SecureFault） */\r\n"
+        "    0u,                            /* SWM341 官方 startup：保留槽填 0（无 SecureFault） */\r\n"
+        "    0u,                            /* SWM341 官方 startup：保留槽填 0（无 SecureFault） */\r\n"
+        "    SVC_Handler,\r\n"
+        "    DebugMon_Handler,\r\n"
+        "    0u,                            /* SWM341 官方 startup：保留槽填 0（无 SecureFault） */\r\n"
+        "    PendSV_Handler,\r\n"
+        "    SysTick_Handler,")));
+    QVERIFY(!swm.contains(QStringLiteral("SecureFault_Handler,")));
+
+    // 其它 CM33 站（L5/U5/H5）零污染：仍走通用 CM33 分支（槽7 SecureFault）
+    const QString l5 = ProjectRenderer::startupSources(
+        externals, QStringLiteral("STM32L552ZETxQ"), QStringLiteral("cortex-m33"));
+    QVERIFY(l5.contains(QStringLiteral("SecureFault_Handler,")));
+    const QString u5 = ProjectRenderer::startupSources(
+        externals, QStringLiteral("STM32U575ZITxQ"), QStringLiteral("cortex-m33"));
+    QVERIFY(u5.contains(QStringLiteral("SecureFault_Handler,")));
 }
 
 QTEST_GUILESS_MAIN(TestRenderer)

@@ -158,6 +158,25 @@ FamilyTraits familyTraitsFor(const QString &deviceName)
                              QStringLiteral("CSL/SWM320/SWM320_StdPeriph_Driver/")};
         return f;
     }
+    if (deviceName.startsWith(QLatin1String("SWM341"), Qt::CaseInsensitive)) {
+        // v2.179：SWM341（REG-only，**CM33+DSP+SP_FPU**——SWM32 家族首个带
+        // FPU 站，pdsc Ddsp=DSP/Dfpu=SP_FPU；官方 up to 140M / Dclock=120M）。
+        // CSL 独立（CSL/SWM341/），设备头 SWM341.h 自足（自身 include
+        // core_cm33.h + system_SWM341.h + 尾部一堆 StdPeriph 头，均在两目录内）。
+        // 寄存器混合代际：GPIO 有 ODR（同 190/201/211/260）、PORT FUNC0/1
+        // 4bit 固定复用（UART0 PA12=RX/PA13=TX func=1）、UART BAUD+FRAC 双段
+        // 无波特率使能位（同 201/211）、Flash ROM IAP 三参数五档（0x11000431）；
+        // 时钟官方默认 XTAL 12M PLL，本档走 HRC 20M 同分频比得 120M（hseHz 留痕）。
+        // 启动向量标准 CM33（无魔数专档）。SPL/LL/HAL 自动拒绝。
+        f.key = QStringLiteral("swm341");
+        f.deviceHeader = QStringLiteral("SWM341.h");
+        f.systemHeader = QStringLiteral("system_SWM341.h");
+        f.regDeviceHeader = QStringLiteral("SWM341.h");
+        f.supportsSpl = false;
+        f.extraHeaderDirs = {QStringLiteral("CSL/SWM341/CMSIS/DeviceSupport/"),
+                             QStringLiteral("CSL/SWM341/SWM341_StdPeriph_Driver/")};
+        return f;
+    }
     if (deviceName.startsWith(QLatin1String("GD32E23"), Qt::CaseInsensitive)) {
         // v2.79：GD32E23x 归自己（REG-only，M23）。pack（DFP 2.6.0，官网 AddOn）
         // 设备头是"壳 + 全家桶"：gd32e23x.h include gd32e23x_libopt.h（在 pack
@@ -460,6 +479,7 @@ FamilyTraits traitsForFamilyKey(const QString &familyKey)
         {QStringLiteral("swm211"),  QStringLiteral("SWM211x8")},
         {QStringLiteral("swm260"),  QStringLiteral("SWM260xB")},
         {QStringLiteral("swm320"),  QStringLiteral("SWM320xC")},
+        {QStringLiteral("swm341"),  QStringLiteral("SWM341xE")},
         {QStringLiteral("gd32f4"),  QStringLiteral("GD32F407ZG")},
         {QStringLiteral("hc32f460"), QStringLiteral("HC32F460JETA")},
         {QStringLiteral("l5"),      QStringLiteral("STM32L552ZETxQ")},

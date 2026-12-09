@@ -397,6 +397,12 @@ if ($Test) {
                 @{ id = 'reg-swm211'; pack = $RealPackSwm32; cube = $null; peri = $null; dev = 'SWM211x8'; elf = 'swm211x8.elf'; syshdr = 'system_SWM211.h'; led = 'A5' },
                 @{ id = 'reg-swm260'; pack = $RealPackSwm32; cube = $null; peri = $null; dev = 'SWM260xB'; elf = 'swm260xb.elf'; syshdr = 'system_SWM260.h'; led = 'A5' },
                 @{ id = 'reg-swm320'; pack = $RealPackSwm32; cube = $null; peri = $null; dev = 'SWM320xC'; elf = 'swm320xc.elf'; syshdr = 'system_SWM320.h'; led = 'A0' },
+                # v2.179：SWM341 REG 门——CM33+DSP+SP_FPU（fpv5-sp-d16/hard，
+                # thumb/v8-m.main+fp/hard 同 cm33 站）；官方 XTAL 12M PLL 改走
+                # HRC 20M IN5/FB60/OUT÷8=120M（hseHz 留痕）；ROM IAP 三参数五档
+                # （0x11000431）；UART0 PA12=RX/PA13=TX func=1 + BAUD/FRAC 无
+                # 波特率使能位；GPIO ODR（混合代际）；LED 用 A0（PA0 存在）。
+                @{ id = 'reg-swm341'; pack = $RealPackSwm32; cube = $null; peri = $null; dev = 'SWM341xE'; elf = 'swm341xe.elf'; syshdr = 'system_SWM341.h'; led = 'A0' },
                 # v2.169：HC32F460 REG 门——200 MHz 上限（XTAL8 ÷1 ×50 ÷2）+ 超高速模式
                 #（DVS=00 + MDSWCR=0x10）+ FLWT=5；LED 用 A5（pack 头 PORT 结构体只有
                 # A/B 全口，E5 无成员——exp 实锤），M4F hard FPU
@@ -448,7 +454,7 @@ if ($Test) {
             foreach ($tpl in $Templates) {
                 # 标签 → 模板 id：hal-peri / hal-peri-f4 都用 hal 模板；
                 # m64-* 组合显式指定基模板（m64-f1→reg、m64-f4→hal）
-                $tplId = if ($tpl.base) { $tpl.base } else { ($tpl.id -replace '-peri(-f[24])?$', '') -replace '-(f[0247]|g0|c0|l0|air001|h7|h5|gd32e23|gd32f4|gd32f1x0|swm181|swm190|swm201|swm211|swm260|swm320|hc32f460|l5|u5)$', '' }
+                $tplId = if ($tpl.base) { $tpl.base } else { ($tpl.id -replace '-peri(-f[24])?$', '') -replace '-(f[0247]|g0|c0|l0|air001|h7|h5|gd32e23|gd32f4|gd32f1x0|swm181|swm190|swm201|swm211|swm260|swm320|swm341|hc32f460|l5|u5)$', '' }
                 if (-not (Test-Path -LiteralPath $tpl.pack)) {
                     Write-Host ('[test] 跳过 ' + $tpl.id + ' 真编译：没有 pack ' + $tpl.pack) -ForegroundColor Yellow
                     continue
