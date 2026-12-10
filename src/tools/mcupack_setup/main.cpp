@@ -10,6 +10,8 @@
 // 部署口径：exe 与 payload/ 同级（分发 zip 根）；IDE bin 自带全套 Qt DLL，
 // windeployqt 出的最小依赖随包携带（离线首启也不落空）。
 
+#include "../../mcupack_version.h"
+
 #include <QApplication>
 #include <QComboBox>
 #include <QCryptographicHash>
@@ -20,6 +22,7 @@
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QIcon>
 #include <QLabel>
 #include <QMessageBox>
 #include <QProcess>
@@ -47,26 +50,39 @@ struct Component
     QString relDst;   // 相对 IDE 根
 };
 
-const QVector<Component> &components()
-{
-    static const QVector<Component> kComponents = {
-        { "plugin",     QStringLiteral("McuPack.dll"),
-                        QStringLiteral("lib/qtcreator/plugins/McuPack.dll") },
-        { "serialport", QStringLiteral("Qt6SerialPort.dll"),
-                        QStringLiteral("bin/Qt6SerialPort.dll") },
-        { "debugcli",   QStringLiteral("mcupack_debug.exe"),
-                        QStringLiteral("bin/mcupack_debug.exe") },
-        { "toolchain",  QStringLiteral("arm-none-eabi.cmake"),
-                        QStringLiteral("lib/qtcreator/plugins/McuPack/cmake/arm-none-eabi.cmake") },
-        { "ninja",      QStringLiteral("ninja.exe"),
-                        QStringLiteral("lib/qtcreator/plugins/McuPack/bin/ninja.exe") },
-    };
-    return kComponents;
-}
-
 QString payloadDir()
 {
     return QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("payload"));
+}
+
+const QVector<Component> &components()
+{
+    // v2.182：基础 5 件 + payload\cmsis\*.h 动态展开（CMSIS Core 头，装进插件资源
+    // 目录 cmsis/Include——目标机没有开发机的 sdk 布局，向导生成靠它兜 MCU-E004）。
+    // 旧 zip 无 cmsis 目录时自然为空组，不报缺件。
+    static QVector<Component> list;
+    if (list.isEmpty()) {
+        list = {
+            { "plugin",     QStringLiteral("McuPack.dll"),
+                            QStringLiteral("lib/qtcreator/plugins/McuPack.dll") },
+            { "serialport", QStringLiteral("Qt6SerialPort.dll"),
+                            QStringLiteral("bin/Qt6SerialPort.dll") },
+            { "debugcli",   QStringLiteral("mcupack_debug.exe"),
+                            QStringLiteral("bin/mcupack_debug.exe") },
+            { "toolchain",  QStringLiteral("arm-none-eabi.cmake"),
+                            QStringLiteral("lib/qtcreator/plugins/McuPack/cmake/arm-none-eabi.cmake") },
+            { "ninja",      QStringLiteral("ninja.exe"),
+                            QStringLiteral("lib/qtcreator/plugins/McuPack/bin/ninja.exe") },
+        };
+        const QDir cmsisDir(QDir(payloadDir()).filePath(QStringLiteral("cmsis")));
+        const auto headers = cmsisDir.entryInfoList({ QStringLiteral("*.h") }, QDir::Files);
+        list.reserve(list.size() + int(headers.size()));
+        for (const QFileInfo &fi : headers) {
+            list.append({ "cmsis", QStringLiteral("cmsis/") + fi.fileName(),
+                          QStringLiteral("lib/qtcreator/plugins/McuPack/cmsis/") + fi.fileName() });
+        }
+    }
+    return list;
 }
 
 QString sha256(const QString &path, QString *error = nullptr)
@@ -237,7 +253,7 @@ class SetupWindow : public QWidget
 public:
     SetupWindow()
     {
-        setWindowTitle(QStringLiteral("McuPack 安装器"));
+        setWindowTitle(QStringLiteral("McuPack 安装器 v" MCUPACK_PLUGIN_VERSION));
         resize(760, 560);
 
         auto *ideLabel = new QLabel(QStringLiteral("Qt Creator（IDE）："));
@@ -611,7 +627,10 @@ private:
 int main(int argc, char *argv[])
 {
     QApplication app(argc, argv);
-    QApplication::setApplicationDisplayName(QStringLiteral("McuPack 安装器"));
+    app.setApplicationVersion(MCUPACK_PLUGIN_VERSION);
+    QApplication::setApplicationDisplayName(QStringLiteral("McuPack 安装器 v" MCUPACK_PLUGIN_VERSION));
+    QApplication::setWindowIcon(QIcon(QStringLiteral(":/mcupack/setup.ico")));
+    QApplication::setWindowIcon(QIcon(QStringLiteral(":/mcupack/setup.ico")));
     SetupWindow w;
     w.show();
     return app.exec();

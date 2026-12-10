@@ -37,6 +37,13 @@ foreach ($p in $payloadMap) {
     if (-not (Test-Path -LiteralPath $p.Src)) { throw "载荷缺件: $($p.Src)（先跑一次完整 build.ps1）" }
 }
 
+# CMSIS Core 头（v2.182）：向导 P6 生成必需 core_cm3.h 等 4 头，目标机没有开发机的
+# <toolsRoot>\sdk\cmsis 布局——随包分发，安装器落到插件资源 <plugins>/McuPack/cmsis/。
+$cmsisSrcDir = Join-Path $SrcDir 'tools\sdk\cmsis\Include'
+if (-not (Test-Path -LiteralPath (Join-Path $cmsisSrcDir 'core_cm3.h'))) {
+    throw "CMSIS Core 头缺件: $cmsisSrcDir（应有 core_cm3.h 等）"
+}
+
 # GUI 安装器（v2.181）：目标机双击即装/卸，与批处理安装器并存
 $setupExe = Join-Path $BuildDir 'src\mcupack_setup.exe'
 if (-not (Test-Path -LiteralPath $setupExe)) { throw "GUI 安装器缺件: $setupExe（先跑一次完整 build.ps1）" }
@@ -73,6 +80,11 @@ try {
     foreach ($p in $payloadMap) {
         Copy-Item -LiteralPath $p.Src -Destination (Join-Path $payloadDir $p.Name) -Force
     }
+    New-Item -ItemType Directory -Path (Join-Path $payloadDir 'cmsis') | Out-Null
+    Copy-Item -Path (Join-Path $cmsisSrcDir '*.h') -Destination (Join-Path $payloadDir 'cmsis') -Force
+    if (@(Get-ChildItem -LiteralPath (Join-Path $payloadDir 'cmsis') -Filter '*.h').Count -lt 25) {
+        throw "CMSIS 头拷贝异常：payload\cmsis 下不足 25 个 .h"
+    }
     foreach ($f in $installerFiles) {
         Copy-Item -LiteralPath $f -Destination (Join-Path $stage (Split-Path -Leaf $f)) -Force
     }
@@ -104,7 +116,7 @@ try {
     $zip.Dispose()
 }
 $need = @('payload\McuPack.dll', 'payload\Qt6SerialPort.dll', 'payload\mcupack_debug.exe',
-          'payload\arm-none-eabi.cmake', 'payload\ninja.exe',
+          'payload\arm-none-eabi.cmake', 'payload\ninja.exe', 'payload\cmsis\core_cm3.h',
           'McuPackSetup.exe', 'Qt6Core.dll', 'Qt6Widgets.dll', 'platforms\qwindows.dll',
           'dist-install.ps1', 'dist-install.cmd', 'README-分发安装.md', 'LICENSE', 'THIRD-PARTY.md')
 foreach ($n in $need) {

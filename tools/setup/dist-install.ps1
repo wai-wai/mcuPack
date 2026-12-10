@@ -161,6 +161,20 @@ if (-not (Test-Path -LiteralPath $PayloadDir)) {
 }
 $PayloadDir = (Resolve-Path -LiteralPath $PayloadDir).Path
 
+# v2.182：CMSIS Core 头组——payload\cmsis\*.h 逐文件展开为组件，装进插件资源
+# 目录（<IDE>\lib\qtcreator\plugins\McuPack\cmsis\）。目标机没有开发机的
+# <toolsRoot>\sdk\cmsis 布局，向导 P6 生成会报 MCU-E004「CMSIS Core 必需头缺失」；
+# 插件 v2.182 起回落到本目录取头。Required=$false：旧 zip 无此组不致安装失败。
+$cmsisSrc = Join-Path $PayloadDir 'cmsis'
+if (Test-Path -LiteralPath $cmsisSrc) {
+    foreach ($h in (Get-ChildItem -LiteralPath $cmsisSrc -Filter '*.h' -File)) {
+        $Items += [pscustomobject]@{
+            Key = 'cmsis'; Src = "cmsis\$($h.Name)"
+            Dst = "lib\qtcreator\plugins\McuPack\cmsis\$($h.Name)"; Required = $false
+        }
+    }
+}
+
 # stamp 一次安装共用：回滚/卸载靠它精确定位这批 .bak
 if (-not $Stamp) { $Stamp = Get-Date -Format 'yyyyMMdd-HHmmss' }
 

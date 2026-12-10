@@ -5,6 +5,7 @@
 
 #include "settings_groups.h"
 
+#include "generation_defaults.h"
 #include "settings_store.h"
 #include "tool_catalog.h"
 
@@ -216,7 +217,18 @@ QString EnvironmentSettings::gccDir() const
 QString EnvironmentSettings::cmsisIncludeDir() const
 {
     const QString v = cleanOrEmpty(str(kCmsisInclude));
-    return v.isEmpty() ? deriveUnderToolsRoot(QStringLiteral("sdk/cmsis/Include")) : v;
+    if (!v.isEmpty())
+        return v;
+    // v2.182：目标机没有 <toolsRoot>/sdk/cmsis（那是开发机布局），向导 P6 写盘
+    // 当场报 MCU-E004「CMSIS Core 必需头缺失」。分发安装器现把 CMSIS Core 头装进
+    // 插件资源目录，回落链补第三级（GenerationDefaults 与 app 同层，无越层依赖）。
+    const QString installed = GenerationDefaults::installedResourceRoot();
+    if (!installed.isEmpty()) {
+        const QString bundled = QDir(installed).filePath(QStringLiteral("cmsis/Include"));
+        if (QFileInfo(QDir(bundled).filePath(QStringLiteral("core_cm3.h"))).isFile())
+            return bundled;
+    }
+    return deriveUnderToolsRoot(QStringLiteral("sdk/cmsis/Include"));
 }
 
 QString EnvironmentSettings::cubeDir() const

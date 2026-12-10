@@ -481,8 +481,15 @@ target_link_libraries(mcupack_debug PRIVATE mcupack_infra mcupack_app)
 # 分发 GUI 安装器（v2.181）：目标机双击即装/卸，替代 dist-install.cmd 批处理。
 # 刻意不链 mcupack_infra/app——安装器不碰插件业务库，只依赖 Qt Widgets，
 # 部署在分发 zip 根，最小 Qt 依赖（windeployqt）随包携带。
-add_executable(mcupack_setup tools/mcupack_setup/main.cpp)
+# v2.182：WIN32 = GUI 子系统入口（双击不再弹控制台黑窗）；.rc 带图标与版本信息，
+# .qrc 嵌同一份 ico 供 setWindowIcon（任务栏/Alt-Tab 用 exe 图标）
+add_executable(mcupack_setup WIN32
+    tools/mcupack_setup/main.cpp
+    tools/mcupack_setup/mcupack_setup.rc
+    tools/mcupack_setup/setup.qrc)
 target_link_libraries(mcupack_setup PRIVATE Qt6::Widgets)
+# v2.182：GUI 安装器标题/关于也要真版本（同源 manifest，不手写第四份）
+target_compile_definitions(mcupack_setup PRIVATE ${MCUPACK_VERSION_DEF})
 if (WIN32)
   target_link_libraries(mcupack_setup PRIVATE version)   # GetFileVersionInfo（IDE/Qt 版本探测）
 endif ()
