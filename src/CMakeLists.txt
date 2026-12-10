@@ -330,6 +330,9 @@ add_library(mcupack_ui STATIC
   # v2.51 M69-①：Pack 商店（在线下载与落库的最小闭环）
   ui/pack_store_dialog.h
   ui/pack_store_dialog.cpp
+  # v2.183（§9 P4 收尾）：简易 Pack 管理器——列表/禁用启用/删除/登记簿对账
+  ui/pack_manager_dialog.h
+  ui/pack_manager_dialog.cpp
   # v2.52 M69-②：工具链下载中心
   ui/tool_center_dialog.h
   ui/tool_center_dialog.cpp

@@ -869,6 +869,15 @@ void TestPackStore::locatorSeesExtractedInstalls()
     QString extractError;
     QVERIFY(!archive.extractEntry(pdscName, root.path(), &extractError));   // 目录形态拒绝再解压
     QVERIFY2(extractError.contains(QStringLiteral("无需再解压")), qPrintable(extractError));
+
+    // v2.183：禁用标记——版本目录里放 .mcupack-disabled 后扫描跳过，deviceIndex
+    // 不受影响（Pack 管理器依赖这个语义：列表自枚举磁盘，向导不可见）
+    { QFile f(QDir(versionDir).filePath(QStringLiteral(".mcupack-disabled")));
+      QVERIFY(f.open(QIODevice::WriteOnly)); }
+    QVERIFY(locator.packs(/*refresh=*/true).isEmpty());
+    QVERIFY(locator.deviceIndex(versionDir) != nullptr);   // 直查路径不走扫描过滤
+    QFile::remove(QDir(versionDir).filePath(QStringLiteral(".mcupack-disabled")));
+    QCOMPARE(locator.packs(/*refresh=*/true).size(), 1);   // 移除标记即恢复
 }
 
 void TestPackStore::chooseEngineBySizeAndAria2()

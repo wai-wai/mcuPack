@@ -27,6 +27,7 @@
 #include "setup_log.h"
 #include "tool_center_dialog.h"
 #include "pack_updates_dialog.h"
+#include "pack_manager_dialog.h"
 #include "use_cases/check_pack_updates.h"
 
 #include "wizard_factory/wizard_factory_adapter.h"
@@ -195,6 +196,16 @@ void MenuActions::registerActions()
     packUpdates.setContext(Core::Context(Core::Constants::C_GLOBAL));
     packUpdates.addToContainer(menuId);
     packUpdates.addOnTriggered(this, [this] { checkPackUpdates(); });
+
+    // v2.183（§9 P4 收尾）：简易 Pack 管理器——列表/禁用启用/删除/登记簿对账
+    Core::ActionBuilder packManager(this, "McuPack.PackManager");
+    packManager.setText(Tr::tr("Pack 管理器…"));
+    packManager.setContext(Core::Context(Core::Constants::C_GLOBAL));
+    packManager.addToContainer(menuId);
+    packManager.addOnTriggered(this, [this] {
+        Ui::PackManagerDialog dialog(*m_settings, Core::ICore::dialogParent());
+        dialog.exec();
+    });
 
     // §6.4.5 尾定盘（v2.56 M70-③）：OTA 第一期——经调试探针的 A/B 槽更新
     Core::ActionBuilder otaUpdate(this, "McuPack.OtaUpdate");

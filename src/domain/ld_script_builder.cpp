@@ -114,6 +114,21 @@ QString assembleScript(const LdConfig &cfg, const QString &sourceNote,
     s << memoryRegionLines;
     add(QStringLiteral("}"));
     add(QString());
+    // v2.183：显式段映射——binutils ≥2.39 对「.text(RX) 与 .data 的初始化值
+    // 载体(W) 被自动凑进同一个 LOAD 段」报 LOAD segment with RWX permissions
+    // 警告（生成工程每次链接必带）。这里显式声明三个 PT_LOAD：
+    //   text = Flash 里的代码/常量（R+X）；data = .data 的初始化值载体，
+    //   VMA 在 RAM、LMA（AT(__etext)）紧跟 Flash 内容（R+W）；
+    //   ram  = .bss/.noinit 的 RAM 占位段，p_filesz 恒 0（R+W）。
+    // .heap/.stack 是 (COPY) 型非装载节，不进任何段。
+    add(QStringLiteral("/* v2.183：显式 PHDRS 消 binutils ≥2.39 的 RWX 段警告；FLAGS 5=R+X，6=R+W */"));
+    add(QStringLiteral("PHDRS"));
+    add(QStringLiteral("{"));
+    add(QStringLiteral("  text PT_LOAD FLAGS(5);"));
+    add(QStringLiteral("  data PT_LOAD FLAGS(6);"));
+    add(QStringLiteral("  ram  PT_LOAD FLAGS(6);"));
+    add(QStringLiteral("}"));
+    add(QString());
     add(QStringLiteral("ENTRY(Reset_Handler)"));
     add(QString());
     add(QStringLiteral("SECTIONS"));
@@ -126,11 +141,11 @@ QString assembleScript(const LdConfig &cfg, const QString &sourceNote,
     add(QStringLiteral("    KEEP(*(.fini))"));
     add(QStringLiteral("    *(.rodata*)"));
     add(QStringLiteral("    KEEP(*(.eh_frame*))"));
-    add(QStringLiteral("  } > %1").arg(flashRegion));
+    add(QStringLiteral("  } > %1 :text").arg(flashRegion));
     add(QString());
-    add(QStringLiteral("  .ARM.extab : { *(.ARM.extab* .gnu.linkonce.armextab.*) } > %1").arg(flashRegion));
+    add(QStringLiteral("  .ARM.extab : { *(.ARM.extab* .gnu.linkonce.armextab.*) } > %1 :text").arg(flashRegion));
     add(QStringLiteral("  __exidx_start = .;"));
-    add(QStringLiteral("  .ARM.exidx : { *(.ARM.exidx* .gnu.linkonce.armexidx.*) } > %1").arg(flashRegion));
+    add(QStringLiteral("  .ARM.exidx : { *(.ARM.exidx* .gnu.linkonce.armexidx.*) } > %1 :text").arg(flashRegion));
     add(QStringLiteral("  __exidx_end = .;"));
     add(QString());
     // M68-②：分区表常量（src/partitions.c 落进本段，boot/app 共享同一份）。
@@ -139,7 +154,7 @@ QString assembleScript(const LdConfig &cfg, const QString &sourceNote,
     add(QStringLiteral("  {"));
     add(QStringLiteral("    . = ALIGN(4);"));
     add(QStringLiteral("    KEEP(*(.partition_table))"));
-    add(QStringLiteral("  } > %1").arg(flashRegion));
+    add(QStringLiteral("  } > %1 :text").arg(flashRegion));
     add(QString());
     add(QStringLiteral("  .copy.table :"));
     add(QStringLiteral("  {"));
@@ -154,7 +169,7 @@ QString assembleScript(const LdConfig &cfg, const QString &sourceNote,
         add(QStringLiteral("    LONG ((__data2_end__ - __data2_start__) / 4)"));
     }
     add(QStringLiteral("    __mcupack_copy_table_end__ = .;"));
-    add(QStringLiteral("  } > %1").arg(flashRegion));
+    add(QStringLiteral("  } > %1 :text").arg(flashRegion));
     add(QString());
     add(QStringLiteral("  .zero.table :"));
     add(QStringLiteral("  {"));
@@ -167,7 +182,7 @@ QString assembleScript(const LdConfig &cfg, const QString &sourceNote,
         add(QStringLiteral("    LONG ((__bss2_end__ - __bss2_start__) / 4)"));
     }
     add(QStringLiteral("    __mcupack_zero_table_end__ = .;"));
-    add(QStringLiteral("  } > %1").arg(flashRegion));
+    add(QStringLiteral("  } > %1 :text").arg(flashRegion));
     add(QString());
     add(QStringLiteral("  __etext = ALIGN (4);"));
     add(QString());
@@ -192,7 +207,7 @@ QString assembleScript(const LdConfig &cfg, const QString &sourceNote,
     add(QStringLiteral("    PROVIDE_HIDDEN (__fini_array_end = .);"));
     add(QStringLiteral("    . = ALIGN(4);"));
     add(QStringLiteral("    __data_end__ = .;"));
-    add(QStringLiteral("  } > RAM"));
+    add(QStringLiteral("  } > RAM :data"));
     add(QString());
     if (cfg.useRam2) {
         add(QStringLiteral("  __etext2 = ALIGN(4);"));
@@ -206,8 +221,8 @@ QString assembleScript(const LdConfig &cfg, const QString &sourceNote,
         add(QStringLiteral("    *(.data2)"));
         add(QStringLiteral("    *(.data2.*)"));
         add(QStringLiteral("    . = ALIGN(4);"));
-        add(QStringLiteral("    __data2_end__ = .;"));
-        add(QStringLiteral("  } > RAM2"));
+    add(QStringLiteral("    __data2_end__ = .;"));
+    add(QStringLiteral("  } > RAM2 :data"));
         add(QString());
     }
     add(QStringLiteral("  .bss :"));
@@ -219,7 +234,7 @@ QString assembleScript(const LdConfig &cfg, const QString &sourceNote,
     add(QStringLiteral("    *(COMMON)"));
     add(QStringLiteral("    . = ALIGN(4);"));
     add(QStringLiteral("    __bss_end__ = .;"));
-    add(QStringLiteral("  } > RAM AT > RAM"));
+    add(QStringLiteral("  } > RAM AT > RAM :ram"));
     add(QString());
     if (cfg.useRam2) {
         add(QStringLiteral("  .bss2 :"));
@@ -229,8 +244,8 @@ QString assembleScript(const LdConfig &cfg, const QString &sourceNote,
         add(QStringLiteral("    *(.bss2)"));
         add(QStringLiteral("    *(.bss2.*)"));
         add(QStringLiteral("    . = ALIGN(4);"));
-        add(QStringLiteral("    __bss2_end__ = .;"));
-        add(QStringLiteral("  } > RAM2 AT > RAM2"));
+    add(QStringLiteral("    __bss2_end__ = .;"));
+    add(QStringLiteral("  } > RAM2 AT > RAM2 :ram"));
         add(QString());
     }
     // M64-⑥：无初始化段（NOLOAD：不进拷贝表、复位后不清零，内容保持原样）。
@@ -243,7 +258,7 @@ QString assembleScript(const LdConfig &cfg, const QString &sourceNote,
     add(QStringLiteral("    *(.noinit.*)"));
     add(QStringLiteral("    . = ALIGN(4);"));
     add(QStringLiteral("    __noinit_end__ = .;"));
-    add(QStringLiteral("  } > RAM"));
+    add(QStringLiteral("  } > RAM :ram"));
     add(QString());
     add(QStringLiteral("  .heap (COPY) :"));
     add(QStringLiteral("  {"));

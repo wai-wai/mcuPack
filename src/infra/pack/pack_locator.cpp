@@ -180,6 +180,10 @@ void PackLocator::scanExtractedLayout(const QString &root, QStringList &seen)
             const QDir packDir(vendorDir.filePath(pack));
             for (const QString &version : packDir.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
                 const QString vdir = QFileInfo(packDir.filePath(version)).absoluteFilePath();
+                // v2.183：禁用标记——Pack 管理器给版本目录放 .mcupack-disabled，
+                // 向导/器件解析扫描直接跳过（管理器自己枚举磁盘不受此限）
+                if (QDir(vdir).exists(QStringLiteral(".mcupack-disabled")))
+                    continue;
                 // 预筛：直下有 *.pdsc 才值得开档案（CMSIS-Pack 规定包根唯一 pdsc，
                 // 商店/手动导入的解压结果必然满足；store/cache 等杂质目录被挡在外面）
                 if (QDir(vdir).entryList({QStringLiteral("*.pdsc")}, QDir::Files).isEmpty())

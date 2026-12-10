@@ -708,6 +708,17 @@ void DomainTests::ldScriptUsesDeviceMemory()
     QVERIFY(ld.contains(QStringLiteral("__mcupack_copy_table_start__")));
     QVERIFY(ld.contains(QStringLiteral("__mcupack_zero_table_start__")));
     QVERIFY(ld.contains(QStringLiteral("ASSERT(")));
+    // v2.183：显式 PHDRS 消 binutils ≥2.39 的 RWX 段警告——三个段声明 +
+    // Flash 节 :text / .data :data / RAM 占位节 :ram 的分配都在
+    QVERIFY(ld.contains(QStringLiteral("PHDRS")));
+    QVERIFY(ld.contains(QStringLiteral("text PT_LOAD FLAGS(5);")));
+    QVERIFY(ld.contains(QStringLiteral("data PT_LOAD FLAGS(6);")));
+    QVERIFY(ld.contains(QStringLiteral("ram  PT_LOAD FLAGS(6);")));
+    QVERIFY(ld.contains(QStringLiteral("} > FLASH :text")));
+    QVERIFY(ld.contains(QStringLiteral("} > RAM :data")));
+    QVERIFY(ld.contains(QStringLiteral("} > RAM AT > RAM :ram")));
+    // (COPY) 非装载节（heap/stack）不进任何段
+    QVERIFY(ld.contains(QStringLiteral("  .heap (COPY) :")));
 }
 
 void DomainTests::ldScriptWithoutMemoryFails()
