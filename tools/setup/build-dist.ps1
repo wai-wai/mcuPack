@@ -37,6 +37,19 @@ foreach ($p in $payloadMap) {
     if (-not (Test-Path -LiteralPath $p.Src)) { throw "载荷缺件: $($p.Src)（先跑一次完整 build.ps1）" }
 }
 
+# GUI 安装器（v2.181）：目标机双击即装/卸，与批处理安装器并存
+$setupExe = Join-Path $BuildDir 'src\mcupack_setup.exe'
+if (-not (Test-Path -LiteralPath $setupExe)) { throw "GUI 安装器缺件: $setupExe（先跑一次完整 build.ps1）" }
+
+# windeployqt：给安装器配最小 Qt 运行时（分发 zip 根自包含，不依赖 IDE bin 的 PATH）
+$windeployqt = $null
+foreach ($cand in @(Get-ChildItem -Path 'D:\Qt','C:\Qt' -Filter 'windeployqt.exe' -Recurse -ErrorAction SilentlyContinue |
+                    Where-Object { $_.FullName -match 'msvc\d{4}_64' } | Sort-Object FullName -Descending)) {
+    $windeployqt = $cand.FullName
+    break
+}
+if (-not $windeployqt) { throw "找不到 windeployqt.exe（D:\Qt / C:\Qt 下 msvc x64 目录）" }
+
 $installerFiles = @(
     (Join-Path $PSScriptRoot 'dist-install.ps1'),
     (Join-Path $PSScriptRoot 'dist-install.cmd'),
@@ -63,6 +76,17 @@ try {
     foreach ($f in $installerFiles) {
         Copy-Item -LiteralPath $f -Destination (Join-Path $stage (Split-Path -Leaf $f)) -Force
     }
+    Copy-Item -LiteralPath $setupExe -Destination (Join-Path $stage 'McuPackSetup.exe') -Force
+    # 最小 Qt 运行时（Core/Gui/Widgets + platform 插件等），离线首启不落空。
+    # windeployqt 会往 stderr 打无害警告（dxcompiler/dxil），PS5.1 在 EAP=Stop 下
+    # 会把它当 NativeCommandError 终止脚本——这里临时降级错误偏好。
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    & $windeployqt --release --no-translations --no-opengl-sw --no-system-d3d-compiler `
+        --no-quick (Join-Path $stage 'McuPackSetup.exe') > $null 2>&1
+    $wqExit = $LASTEXITCODE
+    $ErrorActionPreference = $prevEap
+    if ($wqExit -ne 0) { throw "windeployqt 失败（退出码 $wqExit）" }
     if (Test-Path -LiteralPath $OutZip) { Remove-Item -LiteralPath $OutZip -Force }
     Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $OutZip
 } finally {
@@ -81,6 +105,7 @@ try {
 }
 $need = @('payload\McuPack.dll', 'payload\Qt6SerialPort.dll', 'payload\mcupack_debug.exe',
           'payload\arm-none-eabi.cmake', 'payload\ninja.exe',
+          'McuPackSetup.exe', 'Qt6Core.dll', 'Qt6Widgets.dll', 'platforms\qwindows.dll',
           'dist-install.ps1', 'dist-install.cmd', 'README-分发安装.md', 'LICENSE', 'THIRD-PARTY.md')
 foreach ($n in $need) {
     if ($names -notcontains $n) { throw "zip 缺件: $n（实际 $($names -join ', ')）" }

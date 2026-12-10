@@ -83,6 +83,11 @@ private:
     };
 
     void ensureScanned();
+    // 单个 pack 形态（zip 文件或解压目录）的"打开→找 pdsc→解析→入列"，zip 与
+    // 目录两条发现路径共用。返回是否已被打断（打断时半截结果不入缓存）。
+    bool examinePackPath(const QString &root, const QString &path, QStringList &seen);
+    // 解压落库布局发现：<root>/<vendor>/<pack>/<version>/ 直下含 *.pdsc 的版本目录
+    void scanExtractedLayout(const QString &root, QStringList &seen);
 
     QStringList m_roots;
     QVector<PackEntry> m_packs;

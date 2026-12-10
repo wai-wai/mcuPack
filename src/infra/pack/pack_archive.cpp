@@ -6,6 +6,7 @@
 #include "mcupacktr.h"
 
 #include <QDir>
+#include <QDirIterator>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
@@ -20,8 +21,15 @@ namespace McuPack::Infra {
 PackArchive::PackArchive(const QString &packPath, const Limits &limits)
     : m_packPath(packPath)
     , m_limits(limits)
-    , m_zip(std::make_unique<QZipReader>(packPath))
 {
+    // v2.181：目录形态——商店/手动导入的落库结果就是解压目录
+    // <packsRoot>/<vendor>/<pack>/<version>/，pdsc 是磁盘散文件。
+    if (QFileInfo(packPath).isDir()) {
+        m_dirMode = true;
+        return;
+    }
+
+    m_zip = std::make_unique<QZipReader>(packPath);
     if (!m_zip->isReadable()) {
         m_error = Tr::tr("pack 打不开或不是合法 zip：%1（status=%2）")
                       .arg(packPath)
@@ -50,6 +58,8 @@ bool PackArchive::checkCatalog(const QStringList &paths, QString *why) const
         }
         return false;
     }
+    if (m_dirMode)
+        return true;   // 目录形态没有中央目录可查；单条/累计限额照常在 read 路径把关
     qint64 total = 0;
     for (const QZipReader::FileInfo &info : m_zip->fileInfoList()) {
         if (info.isDir || !info.isValid())
@@ -81,6 +91,16 @@ qint64 PackArchive::declaredSize(const QString &entry) const
 QStringList PackArchive::filePaths() const
 {
     QStringList out;
+    if (m_dirMode) {
+        // 目录形态：递归列出包根下全部文件，相对路径与 zip 条目同口径（'/' 分隔）
+        QDirIterator it(m_packPath, QDir::Files | QDir::Readable, QDirIterator::Subdirectories);
+        while (it.hasNext()) {
+            if (out.size() >= m_limits.maxEntries)
+                break;   // 与 zip 条目数上限同闸；不置 error，读路径会如实报缺条目
+            out.append(QDir(m_packPath).relativeFilePath(it.next()));
+        }
+        return out;
+    }
     if (!m_zip)
         return out;
     const auto entries = m_zip->fileInfoList();
@@ -94,6 +114,8 @@ QStringList PackArchive::filePaths() const
 
 bool PackArchive::contains(const QString &entry) const
 {
+    if (m_dirMode)
+        return QFileInfo(resolveEntryFile(entry)).isFile();
     if (!m_zip)
         return false;
     for (const QZipReader::FileInfo &info : m_zip->fileInfoList()) {
@@ -105,6 +127,28 @@ bool PackArchive::contains(const QString &entry) const
 
 QByteArray PackArchive::read(const QString &entry)
 {
+    if (m_dirMode) {
+        // 目录形态：直接读磁盘文件；M40 限额走与 zip 相同的预检/后检
+        const QString file = resolveEntryFile(entry);
+        if (file.isEmpty()) {
+            m_error = Tr::tr("pack 内不存在：%1").arg(entry);
+            return {};
+        }
+        const qint64 size = QFileInfo(file).size();
+        if (size > m_limits.maxEntryBytes) {
+            m_error = Tr::tr("单条解压大小超限：%1 声明 %2 MB（上限 %3 MB）")
+                          .arg(entry)
+                          .arg(size / (1024 * 1024))
+                          .arg(m_limits.maxEntryBytes / (1024 * 1024));
+            return {};
+        }
+        QFile io(file);
+        if (!io.open(QIODevice::ReadOnly)) {
+            m_error = Tr::tr("读取失败：%1（%2）").arg(file, io.errorString());
+            return {};
+        }
+        return acceptSize(entry, io.readAll());
+    }
     if (!m_zip) {
         if (m_error.isEmpty())
             m_error = Tr::tr("pack 未打开");
@@ -242,8 +286,37 @@ QByteArray PackArchive::readExternal(const QString &entry)
     return out;
 }
 
+QString PackArchive::resolveEntryFile(const QString &entry) const
+{
+    // 条目路径统一 '/' 分隔（zip 口径）；反斜杠也兜底归一
+    QString rel = entry;
+    rel.replace(QLatin1Char('\\'), QLatin1Char('/'));
+    while (rel.startsWith(QLatin1Char('/')))
+        rel.remove(0, 1);
+    if (rel.isEmpty())
+        return {};
+    const QDir root(m_packPath);
+    const QString cleaned = QDir::cleanPath(root.absolutePath() + QLatin1Char('/') + rel);
+    // M5 同源防护：解析结果必须仍在包根内（拒绝 .. 越界与盘符）
+    if (!cleaned.startsWith(root.absolutePath() + QLatin1Char('/')))
+        return {};
+    return cleaned;
+}
+
 QString PackArchive::findPdsc() const
 {
+    if (m_dirMode) {
+        // 直下 *.pdsc 优先（CMSIS-Pack 规定包根唯一；商店落库必然在这里），
+        // 兜底递归——与 zip 分支的"根目录优先"口径一致
+        const QDir root(m_packPath);
+        const QStringList direct =
+            root.entryList({QStringLiteral("*.pdsc")}, QDir::Files, QDir::Name);
+        if (!direct.isEmpty())
+            return direct.first();
+        QDirIterator it(m_packPath, {QStringLiteral("*.pdsc")}, QDir::Files,
+                        QDirIterator::Subdirectories);
+        return it.hasNext() ? QDir(m_packPath).relativeFilePath(it.next()) : QString();
+    }
     if (!m_zip)
         return {};
     QString fallback;
@@ -266,6 +339,8 @@ bool PackArchive::extractEntry(const QString &entry, const QString &destDir, QSt
         return false;
     };
 
+    if (m_dirMode)
+        return fail(Tr::tr("已是解压目录形态，无需再解压"));
     if (!m_zip)
         return fail(Tr::tr("pack 未打开"));
     if (!contains(entry))

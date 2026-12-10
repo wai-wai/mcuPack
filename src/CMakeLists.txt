@@ -478,6 +478,15 @@ target_link_libraries(mcupack_debug PRIVATE mcupack_infra mcupack_app)
 # App::DeviceResolver（M38 三级匹配唯一事实源，不复制第二份规则）；
 # 依赖方向 tools→app→infra 不变。
 
+# 分发 GUI 安装器（v2.181）：目标机双击即装/卸，替代 dist-install.cmd 批处理。
+# 刻意不链 mcupack_infra/app——安装器不碰插件业务库，只依赖 Qt Widgets，
+# 部署在分发 zip 根，最小 Qt 依赖（windeployqt）随包携带。
+add_executable(mcupack_setup tools/mcupack_setup/main.cpp)
+target_link_libraries(mcupack_setup PRIVATE Qt6::Widgets)
+if (WIN32)
+  target_link_libraries(mcupack_setup PRIVATE version)   # GetFileVersionInfo（IDE/Qt 版本探测）
+endif ()
+
 # 注意：外部构建必须写 QtCreator:: 前缀。
 # IDE 内部构建时目标名是裸 `Core`，而 QtCreatorAPI.cmake 是先 get_property(TARGET)
 # 再剥前缀，所以外部构建写 `Core` 会报 “could not find TARGET Core”。
@@ -527,7 +536,7 @@ target_compile_definitions(McuPack PRIVATE ${MCUPACK_VERSION_DEF})
 if (MSVC)
   foreach (tgt McuPack mcupack_domain mcupack_infra mcupack_app mcupack_ide mcupack_ui
                mcupack_pdsc_probe mcupack_toolchain_probe mcupack_gen mcupack_packs
-               mcupack_debug)
+               mcupack_debug mcupack_setup)
     if (TARGET ${tgt})
       target_compile_options(${tgt} PRIVATE /utf-8 /W3 /permissive-)
     endif ()

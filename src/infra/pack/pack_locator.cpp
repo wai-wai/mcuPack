@@ -82,67 +82,19 @@ void PackLocator::ensureScanned()
             m_lastError += Tr::tr("%1 不是目录；").arg(root);
             continue;
         }
-        QDirIterator it(rootInfo.absoluteFilePath(), {QStringLiteral("*.pack")},
+        const QString rootAbs = rootInfo.absoluteFilePath();
+        QDirIterator it(rootAbs, {QStringLiteral("*.pack")},
                         QDir::Files | QDir::Readable, QDirIterator::Subdirectories);
         while (it.hasNext()) {
-            if (interrupted()) {
-                abandonScan();
-                return;
-            }
             const QString path = QFileInfo(it.next()).absoluteFilePath();
-            if (seen.contains(path))
-                continue;
-            seen << path;
-
-            PackEntry entry;
-            entry.path = path;
-            entry.fileName = QFileInfo(path).fileName();
-
-            Infra::PackArchive archive(path);
-            if (!archive.isOpen()) {
-                entry.error = archive.errorString().isEmpty() ? Tr::tr("无法打开")
-                                                              : archive.errorString();
-                m_packs << entry;
-                continue;
-            }
-            const QString pdsc = archive.findPdsc();
-            if (pdsc.isEmpty()) {
-                entry.error = Tr::tr("包内无 .pdsc");
-                m_packs << entry;
-                continue;
-            }
-            QString parseError;
-            const QByteArray pdscData = archive.read(pdsc);
-            if (pdscData.isEmpty()) {
-                entry.error = archive.lastError().isEmpty()
-                    ? Tr::tr("pdsc 读取为空")
-                    : archive.lastError();
-                m_packs << entry;
-                continue;
-            }
-            entry.reader = archive.lastReadMethod();
-            const Domain::DeviceIndex index = Domain::PdscReader::parse(pdscData, &parseError);
-            if (!parseError.isEmpty()) {
-                entry.error = parseError;
-                m_packs << entry;
-                continue;
-            }
-            entry.packName = index.packName;
-            entry.version = index.packVersion;
-            entry.vendor = index.vendor.isEmpty() ? QString() : index.vendor;
-            entry.deviceCount = index.count();
-            if (entry.deviceCount == 0)
-                entry.error = Tr::tr("该包不含器件描述（驱动/中间件包）");   // v2.53 人话
-
-            CachedIndex ci;
-            ci.size = QFileInfo(path).size();
-            ci.mtimeMs = QFileInfo(path).lastModified().toMSecsSinceEpoch();
-            ci.index = index;
-            ci.valid = true;
-            m_cache.insert(path, ci);
-
-            m_packs << entry;
+            if (examinePackPath(rootAbs, path, seen))
+                return;   // 已 abandonScan，收场
         }
+
+        // v2.181：商店/手动导入的落库形态是解压目录（见 scanExtractedLayout）
+        scanExtractedLayout(rootAbs, seen);
+        if (interrupted())
+            return;
     }
 
     std::sort(m_packs.begin(), m_packs.end(), [](const PackEntry &a, const PackEntry &b) {
@@ -151,6 +103,92 @@ void PackLocator::ensureScanned()
         return a.path < b.path;
     });
     m_scanned = true;
+}
+
+bool PackLocator::examinePackPath(const QString &root, const QString &path, QStringList &seen)
+{
+    // worker 打断快速短路：半截结果不入列（ensureScanned 收场时不缓存）
+    if (QThread::currentThread()->isInterruptionRequested())
+        return true;
+    if (seen.contains(path))
+        return false;
+    seen << path;
+
+    PackEntry entry;
+    entry.path = path;
+    // 目录形态用相对路径展示（Keil/Keil.STM32F1xx_DFP/2.4.1），zip 维持文件名
+    entry.fileName = QFileInfo(path).isDir()
+        ? QDir(root).relativeFilePath(path)
+        : QFileInfo(path).fileName();
+
+    Infra::PackArchive archive(path);   // v2.181：zip 与解压目录两形态同口径支持
+    if (!archive.isOpen()) {
+        entry.error = archive.errorString().isEmpty() ? Tr::tr("无法打开")
+                                                      : archive.errorString();
+        m_packs << entry;
+        return false;
+    }
+    const QString pdsc = archive.findPdsc();
+    if (pdsc.isEmpty()) {
+        entry.error = Tr::tr("包内无 .pdsc");
+        m_packs << entry;
+        return false;
+    }
+    QString parseError;
+    const QByteArray pdscData = archive.read(pdsc);
+    if (pdscData.isEmpty()) {
+        entry.error = archive.lastError().isEmpty()
+            ? Tr::tr("pdsc 读取为空")
+            : archive.lastError();
+        m_packs << entry;
+        return false;
+    }
+    entry.reader = archive.lastReadMethod();
+    const Domain::DeviceIndex index = Domain::PdscReader::parse(pdscData, &parseError);
+    if (!parseError.isEmpty()) {
+        entry.error = parseError;
+        m_packs << entry;
+        return false;
+    }
+    entry.packName = index.packName;
+    entry.version = index.packVersion;
+    entry.vendor = index.vendor.isEmpty() ? QString() : index.vendor;
+    entry.deviceCount = index.count();
+    if (entry.deviceCount == 0)
+        entry.error = Tr::tr("该包不含器件描述（驱动/中间件包）");   // v2.53 人话
+
+    CachedIndex ci;
+    ci.size = QFileInfo(path).size();
+    ci.mtimeMs = QFileInfo(path).lastModified().toMSecsSinceEpoch();
+    ci.index = index;
+    ci.valid = true;
+    m_cache.insert(path, ci);
+
+    m_packs << entry;
+    return false;
+}
+
+void PackLocator::scanExtractedLayout(const QString &root, QStringList &seen)
+{
+    // v2.181：商店/手动导入的落库形态是解压目录 <root>/<vendor>/<pack>/<version>/，
+    // 装完缓存 zip 即删——PackLocator 之前只认 *.pack，商店装多少都"扫到 0 个"（E003）。
+    // 按落库三级布局发现版本目录；installed.json/store/cache 等非包目录自然落空。
+    const QDir rootDir(root);
+    for (const QString &vendor : rootDir.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+        const QDir vendorDir(rootDir.filePath(vendor));
+        for (const QString &pack : vendorDir.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+            const QDir packDir(vendorDir.filePath(pack));
+            for (const QString &version : packDir.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+                const QString vdir = QFileInfo(packDir.filePath(version)).absoluteFilePath();
+                // 预筛：直下有 *.pdsc 才值得开档案（CMSIS-Pack 规定包根唯一 pdsc，
+                // 商店/手动导入的解压结果必然满足；store/cache 等杂质目录被挡在外面）
+                if (QDir(vdir).entryList({QStringLiteral("*.pdsc")}, QDir::Files).isEmpty())
+                    continue;
+                if (examinePackPath(root, vdir, seen))
+                    return;   // 打断：半截不入缓存
+            }
+        }
+    }
 }
 
 QVector<PackEntry> PackLocator::packs(bool refresh)

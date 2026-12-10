@@ -12,9 +12,11 @@
 #include "net/pack_downloader.h"
 #include "pack/pack_archive.h"
 #include "pack/pack_index.h"
+#include "pack/pack_locator.h"
 #include "pack_store_task.h"
 #include "use_cases/check_pack_updates.h"
 #include "use_cases/install_pack.h"
+#include "use_cases/scan_devices.h"
 
 #include <QtCore/private/qzipwriter_p.h>
 #include <QCryptographicHash>
@@ -280,6 +282,7 @@ private slots:
     void installFromLocalFile();
     void installRejectsBadPacks();
     void installDevicelessPackWarns();
+    void locatorSeesExtractedInstalls();   // v2.181：解压落库形态必须被向导扫描看见（E003 实锤根因）
     void chooseEngineBySizeAndAria2();
     void isNewerVersionComparesNumerically();
     void checkUpdatesFlagsOutdatedPacks();
@@ -783,6 +786,89 @@ void TestPackStore::installDevicelessPackWarns()
     const auto records = InstalledPacks::load(packs.path());
     QCOMPARE(records.size(), 1);
     QCOMPARE(records.at(0).pack, QStringLiteral("Arm.CMSIS-Driver"));
+}
+
+void TestPackStore::locatorSeesExtractedInstalls()
+{
+    // v2.181：商店/手动导入把 pack 解压成 <root>/<vendor>/<pack>/<version>/ 目录、
+    // 缓存 zip 即删。PackLocator 之前只认 *.pack，向导永远"扫到 0 个 .pack"（E003 实锤）。
+    // 钉：目录形态必须被扫描发现，且 deviceIndex/loadDeviceIndex 对目录直接可用。
+    QTemporaryDir root;
+    QVERIFY(root.isValid());
+
+    const QByteArray pdsc =
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+        "<package schemaVersion=\"1.0\">\n"
+        "  <vendor>Keil</vendor>\n"
+        "  <name>STM32F1xx_DFP</name>\n"
+        "  <release version=\"2.4.1\"/>\n"
+        "  <devices>\n"
+        "    <family Dfamily=\"STM32F1\">\n"
+        "      <device Dname=\"STM32F103ZE\" Dvendor=\"STMicroelectronics:13\"/>\n"
+        "    </family>\n"
+        "  </devices>\n"
+        "</package>\n";
+
+    // 商店落库形态：Keil/Keil.STM32F1xx_DFP/2.4.1/<pdsc + 资产>
+    const QString versionDir = QDir(root.path()).filePath(
+        QStringLiteral("Keil/Keil.STM32F1xx_DFP/2.4.1"));
+    QVERIFY(QDir().mkpath(versionDir));
+    const QString pdscName = QStringLiteral("Keil.STM32F1xx_DFP.pdsc");
+    {
+        QFile f(QDir(versionDir).filePath(pdscName));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(pdsc);
+    }
+    {
+        QFile f(QDir(versionDir).filePath(QStringLiteral("svd/stm32f103.svd")));
+        QVERIFY(QDir().mkpath(QFileInfo(f).absolutePath()));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("<svd/>\n");
+    }
+    // 杂质：installed.json 与 store/cache 不应被当成 pack（无 pdsc 的目录落空）
+    {
+        QFile f(QDir(root.path()).filePath(QStringLiteral("installed.json")));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("[]\n");
+    }
+    QVERIFY(QDir().mkpath(QDir(root.path()).filePath(QStringLiteral("store/cache"))));
+
+    McuPack::Infra::PackLocator locator({root.path()});
+    const QVector<McuPack::Infra::PackEntry> packs = locator.packs(/*refresh=*/true);
+    QCOMPARE(packs.size(), 1);
+    QCOMPARE(packs.first().packName, QStringLiteral("Keil.STM32F1xx_DFP"));   // PdscReader 拼 vendor 前缀
+    QCOMPARE(packs.first().version, QStringLiteral("2.4.1"));
+    QCOMPARE(packs.first().vendor, QStringLiteral("Keil"));
+    QCOMPARE(packs.first().deviceCount, 1);
+    QVERIFY(packs.first().error.isEmpty());
+    QCOMPARE(packs.first().fileName,
+             QStringLiteral("Keil/Keil.STM32F1xx_DFP/2.4.1"));   // 目录形态相对路径展示
+
+    // deviceIndex 对目录形态直接可用（缓存 stamp 一致性：二次命中）
+    const auto *index = locator.deviceIndex(versionDir);
+    QVERIFY(index != nullptr);
+    QCOMPARE(index->devices.size(), 1);
+    QCOMPARE(index->devices.first().name, QStringLiteral("STM32F103ZE"));
+    QVERIFY(locator.hasCachedIndex(versionDir));
+
+    // App 层 loadDeviceIndex 同样吃目录形态（向导选中后解析链）
+    const McuPack::App::DeviceIndexOutcome outcome = McuPack::App::loadDeviceIndex(versionDir);
+    QVERIFY2(outcome.error.isEmpty(), qPrintable(outcome.error));
+    QVERIFY(outcome.ok);
+    QCOMPARE(outcome.deviceCount, 1);
+    QCOMPARE(outcome.pdsc, pdscName);
+
+    // PackArchive 目录模式基础语义
+    McuPack::Infra::PackArchive archive(versionDir);
+    QVERIFY(archive.isOpen());
+    QCOMPARE(archive.findPdsc(), pdscName);
+    QVERIFY(archive.filePaths().contains(pdscName));
+    QCOMPARE(archive.read(pdscName), pdsc);
+    QVERIFY(!archive.read(QStringLiteral("no-such-entry")).isEmpty()
+            || !archive.lastError().isEmpty());   // 缺条目如实报错
+    QString extractError;
+    QVERIFY(!archive.extractEntry(pdscName, root.path(), &extractError));   // 目录形态拒绝再解压
+    QVERIFY2(extractError.contains(QStringLiteral("无需再解压")), qPrintable(extractError));
 }
 
 void TestPackStore::chooseEngineBySizeAndAria2()

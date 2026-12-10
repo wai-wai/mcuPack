@@ -43,7 +43,11 @@ public:
     explicit PackArchive(const QString &packPath, const Limits &limits = Limits());
     ~PackArchive();
 
-    bool isOpen() const { return m_zip != nullptr; }
+    // v2.181：两种形态都算"打开"——
+    //  zip 文件（手动导入/在线下载缓存）与已解压的安装目录（商店落库形态
+    //  <packsRoot>/<vendor>/<pack>/<version>/）。目录形态的 read/findPdsc/filePaths
+    //  语义与 zip 完全对齐，调用方无需分支。
+    bool isOpen() const { return m_zip != nullptr || m_dirMode; }
     QString errorString() const { return m_error; }
     QString packPath() const { return m_packPath; }
     const Limits &limits() const { return m_limits; }
@@ -63,6 +67,7 @@ public:
     QString findPdsc() const;
 
     // 安全解压单个文件：拒绝绝对路径、盘符、.. 穿越、反斜杠混写（M5 zip-slip 防护）
+    // 仅 zip 形态可用；目录形态本身就是解压结果，没有"再解压"的概念
     bool extractEntry(const QString &entry, const QString &destDir, QString *error = nullptr);
 
 private:
@@ -74,12 +79,15 @@ private:
     bool checkCatalog(const QStringList &paths, QString *why) const;
     // 读出后的实际长度与累计量复核（M40 后检）
     QByteArray acceptSize(const QString &entry, const QByteArray &data);
+    // 目录形态：把 entry 解析为包根下的真实文件（拒绝越界），不存在返回空
+    QString resolveEntryFile(const QString &entry) const;
 
     QString m_packPath;
     QString m_error;
     QString m_readMethod;
     Limits m_limits;
     qint64 m_totalRead = 0;           // 本对象累计读出的字节数（M40）
+    bool m_dirMode = false;           // v2.181：packPath 是已解压的安装目录（商店落库形态）
     std::unique_ptr<QZipReader> m_zip;
 };
 
