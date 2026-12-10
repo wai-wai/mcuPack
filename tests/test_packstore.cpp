@@ -28,6 +28,7 @@
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <QtTest>
 
 using McuPack::App::InstalledPackRecord;
@@ -85,6 +86,8 @@ public:
     int requests = 0;
     bool honorRange = false;      // true = Range 请求回 206 分片
     bool lieAboutRange = false;   // true = 声明 Accept-Ranges 但回 200 全量
+    int trickleBytes = 0;         // >0 = 全量响应先发前 N 字节、50ms 后发剩余
+                                  // （v2.180：控制单连接探测期样本量，进度单调断言用）
 
 private:
     void accept()
@@ -165,6 +168,23 @@ private:
             resp += "Content-Type: application/octet-stream\r\n";
             resp += "Content-Length: " + QByteArray::number(body.size()) + "\r\n";
             resp += "Connection: close\r\n\r\n";
+
+            // v2.180：trickle 模式——先发前 N 字节，剩余 50ms 后补发。让被测方
+            // 的单连接「首块探测」阶段只见到这一小块（升级双连接的判定点），
+            // 进度样本量由此可控，单调性断言才站得住。
+            if (trickleBytes > 0 && body.size() > trickleBytes) {
+                s->write(resp + body.left(trickleBytes));
+                s->flush();
+                const QByteArray rest = body.mid(trickleBytes);
+                QTimer::singleShot(50, s, [s, rest] {
+                    if (s->state() == QAbstractSocket::ConnectedState) {
+                        s->write(rest);
+                        s->flush();
+                        s->disconnectFromHost();
+                    }
+                });
+                return;
+            }
             resp += body;
         }
         s->write(resp);
@@ -251,6 +271,7 @@ private slots:
     void downloaderRejectsNonHttps();
     void downloaderRejectsOffline();
     void downloadsOverLocalHttp();
+    void downloadsCreateMissingParentDirs();   // v2.180：目标父目录不存在必须自动 mkpath（E051 实锤根因）
     void enforcesSizeCap();
     void candidateUrlsRewritesGithubOnly();
     void fallbackChainTriesNextSource();
@@ -411,6 +432,29 @@ void TestPackStore::downloadsOverLocalHttp()
     QFile::remove(dest);
 }
 
+void TestPackStore::downloadsCreateMissingParentDirs()
+{
+    // v2.180 回归钉（MCU-E051 实锤）：全新目标机 <packsRoot>/store/ 从未生成，
+    // 旧 PackDownloader 直接 QSaveFile 落盘 → 「系统找不到指定的路径」，
+    // 商店索引永远刷新不出来。现在必须自动 mkpath 目标父目录。
+    LocalHttpServer server;
+    server.pidxBody = makePidx(server.url(QStringLiteral("/pack/")).toString());
+
+    const QString root = QDir::temp().filePath(
+        QStringLiteral("mcupack-mkpath-%1").arg(QDateTime::currentMSecsSinceEpoch()));
+    const QString dest = QDir(root).filePath(QStringLiteral("store/deep/index.pidx"));
+    QVERIFY(!QFileInfo(dest).dir().exists());   // 前置：目标父目录确实不存在
+
+    PackDownloader d({});
+    DownloadWait wait;
+    wait.run(d, server.url(QStringLiteral("/pack/index.pidx")), dest);
+    QVERIFY2(wait.done, qPrintable(QStringLiteral("下载超时：") + wait.error));
+    QVERIFY2(wait.error.isEmpty(), qPrintable(wait.error));
+    QCOMPARE(QFileInfo(dest).size(), qint64(server.pidxBody.size()));
+
+    QDir(root).removeRecursively();   // 清理临时树
+}
+
 void TestPackStore::enforcesSizeCap()
 {
     LocalHttpServer server;
@@ -485,6 +529,7 @@ void TestPackStore::dualRangeMergesParts()
 {
     LocalHttpServer server;
     server.honorRange = true;
+    server.trickleBytes = 8192;   // 探测期只让单连接见到 8KB（升级判定点），进度样本量可控
     QByteArray payload(64 * 1024, 0);
     for (int i = 0; i < payload.size(); ++i)
         payload[i] = char(i % 251);
@@ -493,6 +538,13 @@ void TestPackStore::dualRangeMergesParts()
     PackDownloader::Options opts;
     opts.dualMinBytes = 10000;   // 夹具小文件也能触发双连接
     PackDownloader d(opts);
+    // v2.180 回归钉：进度必须是两分片之和。旧实现按 offset+分片值各报各的，
+    // 两个 reply 交替触发 → 序列在「分片0 小值」与「中点+分片1」之间反复大幅
+    // 回落（目标机实测进度条乱闪）。trickle 保证探测期只产生 ≤8KB 样本，切换
+    // 后的合并流不得再出现 >12KB 的回落。
+    QVector<qint64> recs;
+    QObject::connect(&d, &PackDownloader::progress,
+                     [&](qint64 rec, qint64) { recs.append(rec); });
     const QString dest = QDir::temp().filePath(QStringLiteral("mcupack-test-dual.bin"));
     QFile::remove(dest);
     DownloadWait wait;
@@ -507,6 +559,17 @@ void TestPackStore::dualRangeMergesParts()
     QVERIFY(server.requests >= 3);   // 1 次首块探测 + 2 个分片
     QVERIFY(!QFileInfo::exists(dest + QStringLiteral(".part0")));   // 分片不残留
     QVERIFY(!QFileInfo::exists(dest + QStringLiteral(".part1")));
+
+    // 进度流：最终值 == 总长；合并流无大幅回落
+    QVERIFY2(!recs.isEmpty() && recs.last() == qint64(payload.size()),
+             qPrintable(QStringLiteral("进度终值必须等于总长，实际末样本=")
+                        + (recs.isEmpty() ? QStringLiteral("(无)") : QString::number(recs.last()))));
+    int bigDrops = 0;
+    for (int i = 1; i < recs.size(); ++i) {
+        if (recs.at(i) < recs.at(i - 1) && recs.at(i - 1) - recs.at(i) > 12288)
+            ++bigDrops;
+    }
+    QVERIFY2(bigDrops == 0, "双连接进度流出现大幅回落（旧 offset 各报各的病征）");
 }
 
 void TestPackStore::dualRangeFallsBackWhenServerLies()

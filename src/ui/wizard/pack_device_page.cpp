@@ -10,6 +10,7 @@
 #include "pack_scan_task.h"
 #include "pack_store_dialog.h"
 #include "settings_store.h"
+#include "use_cases/check_pack_updates.h"
 
 #include <QComboBox>
 #include <QHBoxLayout>
@@ -95,7 +96,14 @@ PackDevicePage::PackDevicePage(App::SettingsStore &settings, QWidget *parent)
         dialog.exec();
     });
 
+    // v2.180：扫描目录与 Pack 商店安装目录必须同一口径。商店用
+    // App::resolvePacksRoot（packRoots → <toolsRoot>/packs → ~/.mcupack/packs，
+    // 并 mkpath 保证存在）；这里原来只看原始 packRoots()——全新目标机推导为空
+    // 时直接挂 MCU-E011 死路，商店装完（或手动导入成功）本页也永远扫不到，
+    // 表现为「下载/导入后还是看不到芯片」。空时回落 resolvePacksRoot 同源目录。
     m_roots = settings.env().packRoots();
+    if (m_roots.isEmpty())
+        m_roots << App::resolvePacksRoot(settings);
 
     if (m_roots.isEmpty()) {
         // v2.89 M28：UI 一行式挂 MCU-E011（tr 字面量不动，i18n .ts 不受影响）

@@ -101,7 +101,7 @@ private:
     };
     bool maybeUpgradeToDual(QNetworkReply *reply, qint64 total);
     void startDual(qint64 total);
-    void connectPart(Part &part, qint64 offset);
+    void connectPart(Part &part);
     void onPartFinished(int index);
     void abortDual(const QString &reason);   // 拆掉双连接（退回单连接）
     void cleanupDualParts();

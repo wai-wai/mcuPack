@@ -5,7 +5,9 @@
 
 #include "mcupacktr.h"
 
+#include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QHostAddress>
 #include <QNetworkAccessManager>
 #include <QNetworkProxy>
@@ -130,6 +132,14 @@ void PackDownloader::downloadUrls(const QVector<QUrl> &urls, const QString &dest
     }
     if (destPath.isEmpty()) {
         emit finished(destPath, Tr::tr("下载目标路径为空"));
+        return;
+    }
+    // v2.180：目标父目录不存在时自动创建（QSaveFile/QFile 不会建父目录）。
+    // 全新目标机 <packsRoot>/store/ 从未生成 → 索引下载必报「系统找不到指定的路径」
+    //（MCU-E051 的实锤根因）；pack 缓存目录调用方已建，这里兜底统一把关。
+    const QString destDir = QFileInfo(destPath).absolutePath();
+    if (!QDir().mkpath(destDir)) {
+        emit finished(destPath, Tr::tr("无法创建下载目标目录：%1").arg(destDir));
         return;
     }
 
@@ -373,16 +383,16 @@ void PackDownloader::startDual(qint64 total)
         req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("mcuPlugin"));
         req.setRawHeader("Range", ranges[i]);
         m_parts[i].reply = m_nam->get(req);
-        connectPart(m_parts[i], i == 0 ? 0 : mid);
+        connectPart(m_parts[i]);
     }
 }
 
-void PackDownloader::connectPart(Part &part, qint64 offset)
+void PackDownloader::connectPart(Part &part)
 {
     QNetworkReply *reply = part.reply;
     // 计数只用 readyRead（实际从 reply 读出、写进分片文件的字节）：
     // downloadProgress 与 readyRead 会对同一批字节各记一次，混用必然超账。
-    connect(reply, &QNetworkReply::readyRead, this, [this, &part, offset]() {
+    connect(reply, &QNetworkReply::readyRead, this, [this, &part]() {
         if (!part.reply)
             return;
         const qint64 incoming = part.reply->bytesAvailable();
@@ -394,7 +404,10 @@ void PackDownloader::connectPart(Part &part, qint64 offset)
             return;
         }
         part.received += incoming;
-        emit progress(offset + part.received, m_dualTotal);
+        // v2.180：进度必须上报两分片之和。旧实现按 offset+part.received 各报各的，
+        // 两个 reply 的 readyRead 交替触发 → UI 数值在「分片0 的小值」与「中点+分片1」
+        // 之间来回跳（实测进度条乱闪闪烁），且永远到不了真实已收总量。
+        emit progress(m_parts[0].received + m_parts[1].received, m_dualTotal);
         // D36：write() 返回实际写入字节数——部分写（磁盘临界）会返回 0<n<len，
         // 旧代码只判 <0 会漏，产出半截分片。必须判齐全长。
         const QByteArray chunk = part.reply->readAll();
