@@ -12,7 +12,9 @@
 #
 # 其他参数：-PayloadDir <目录> -Log <文件> -Json -Force -Strict
 # 退出码：0 成功 / 2 未找到 IDE / 3 Qt 版本不符 / 4 IDE 正在运行 /
-#         5 复制或校验失败 / 6 payload 缺件
+#         5 复制或校验失败 / 6 payload 缺件 / 7 IDE 主版本或位数不符
+# 门禁：Check/Install 只接受 Qt Creator 20.x x64 + Qt 6.11.x；
+#       Rollback/Uninstall 不校验版本，便于清理装错版本的 IDE。
 [CmdletBinding()]
 param(
     [ValidateSet('Check', 'Install', 'Rollback', 'Uninstall')]
@@ -31,9 +33,11 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $ExpectedQtMinor = '6.11'       # 插件用 Qt 6.11 头编译；IDE 内置 Qt 6.11.x 才能加载
-$ExpectedIdeMajor = '20.'       # 插件 CompatVersion 20.0.0
+$ExpectedIdeMajor = '20'        # 插件 CompatVersion 20.0.0；只认 20.x
+$ExpectedArch = 'x64'           # DLL 是 PE32+（machine=8664），32 位 IDE 加载不了
 $PluginName = 'McuPack.dll'
 $script:Lines = @()
+$script:exitCode = 0
 
 function Write-Line([string]$Text, [string]$Color = 'Gray') {
     $script:Lines += [pscustomobject]@{ Text = $Text; Color = $Color }
@@ -54,10 +58,45 @@ function Get-ProductVersion([string]$Path) {
     return $vi.FileVersion
 }
 
+function Get-VersionMajor([string]$Version) {
+    if ($Version -match '^(\d+)\.') { return $Matches[1] }
+    return ''
+}
+
+function Test-IsX64Pe([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path)) { return $false }
+    $br = $null
+    try {
+        $fs = [IO.File]::OpenRead($Path)
+        try {
+            $br = New-Object System.IO.BinaryReader -ArgumentList $fs
+            if ($br.ReadUInt16() -ne 0x5A4D) { return $false }   # MZ
+            $fs.Position = 0x3C
+            $peOffset = $br.ReadUInt32()
+            if ($peOffset -le 0 -or $peOffset -ge $fs.Length) { return $false }
+            $fs.Position = $peOffset
+            if ($br.ReadUInt32() -ne 0x00004550) { return $false } # PE\0\0
+            $machine = $br.ReadUInt16()
+            return ($machine -eq 0x8664)                          # AMD64
+        } finally {
+            if ($br) { $br.Dispose() } else { $fs.Dispose() }
+        }
+    } catch {
+        return $false
+    }
+}
+
 function Test-Ide([string]$Path) {
     if (-not $Path) { return $false }
     return ((Test-Path -LiteralPath (Join-Path $Path 'bin\qtcreator.exe')) -and
             (Test-Path -LiteralPath (Join-Path $Path 'lib\qtcreator\plugins')))
+}
+
+function Test-IdeCompatible([string]$Path) {
+    if (-not (Test-Ide $Path)) { return $false }
+    $exe = Join-Path $Path 'bin\qtcreator.exe'
+    if (-not (Test-IsX64Pe $exe)) { return $false }
+    return ((Get-VersionMajor (Get-ProductVersion $exe)) -eq $ExpectedIdeMajor)
 }
 
 function Find-Ide {
@@ -69,16 +108,26 @@ function Find-Ide {
     if (${env:ProgramFiles(x86)}) { $roots += (Join-Path ${env:ProgramFiles(x86)} 'Qt') }
     if ($env:LOCALAPPDATA) { $roots += (Join-Path $env:LOCALAPPDATA 'Programs\Qt') }
     $found = @()
+    $skipped = @()
     foreach ($r in $roots) {
         if (-not (Test-Path -LiteralPath $r)) { continue }
         foreach ($d in (Get-ChildItem -LiteralPath $r -Directory -Filter 'qtcreator-*' -ErrorAction SilentlyContinue)) {
-            if (Test-Ide $d.FullName) { $found += $d.FullName }
+            if (-not (Test-Ide $d.FullName)) { continue }
+            if (Test-IdeCompatible $d.FullName) {
+                $found += $d.FullName
+            } else {
+                $v = Get-ProductVersion (Join-Path $d.FullName 'bin\qtcreator.exe')
+                $skipped += ($d.FullName + ' (版本 ' + $(if ($v) { $v } else { '未知' }) + ')')
+            }
         }
+    }
+    if ($skipped.Count -gt 0) {
+        Write-Line ('[提示] 跳过不兼容 IDE：' + ($skipped -join '; ') + '；本插件只支持 ' + $ExpectedIdeMajor + '.x ' + $ExpectedArch) 'DarkGray'
     }
     if ($found.Count -eq 0) { return $null }
     if ($found.Count -gt 1) {
         $best = ($found | Sort-Object -Descending | Select-Object -First 1)
-        Write-Line ('[提示] 发现多个 IDE，已选 ' + $best + '（用 -IdePath 指定其它）') 'Yellow'
+        Write-Line ('[提示] 发现多个兼容 IDE，已选 ' + $best + '（用 -IdePath 指定其它）') 'Yellow'
         return $best
     }
     return $found[0]
@@ -117,18 +166,22 @@ if (-not $Stamp) { $Stamp = Get-Date -Format 'yyyyMMdd-HHmmss' }
 
 $ide = Find-Ide
 if (-not $ide) {
-    Write-Line '[失败] 未找到 Qt Creator 20.x 安装目录（用 -IdePath 指定）' 'Red'
+    Write-Line ('[失败] 未找到兼容的 Qt Creator ' + $ExpectedIdeMajor + '.x ' + $ExpectedArch + ' 安装目录（用 -IdePath 指定）') 'Red'
     Flush-Lines
-    if ($Json) { @{ ok = $false; error = 'ide_not_found' } | ConvertTo-Json -Depth 4 }
+    if ($Json) { @{ ok = $false; error = 'ide_not_found'; expectedIdeMajor = $ExpectedIdeMajor; expectedArch = $ExpectedArch } | ConvertTo-Json -Depth 4 }
     exit 2
 }
 
 $ideExe = Join-Path $ide 'bin\qtcreator.exe'
 $ideVer = Get-ProductVersion $ideExe
+$ideMajor = Get-VersionMajor $ideVer
+$ideIsX64 = Test-IsX64Pe $ideExe
+$ideCompatible = [bool]($ideMajor -eq $ExpectedIdeMajor -and $ideIsX64)
 $qtCore = Join-Path $ide 'bin\Qt6Core.dll'
 $qtVer = Get-ProductVersion $qtCore
 $qtMinor = ''
 if ($qtVer -match '^\d+\.\d+') { $qtMinor = $Matches[0] }
+$qtCompatible = [bool]($qtMinor -eq $ExpectedQtMinor)
 $ideRunning = [bool](Get-Process -Name 'qtcreator' -ErrorAction SilentlyContinue)
 $pluginDir = Join-Path $ide 'lib\qtcreator\plugins'
 
@@ -153,8 +206,9 @@ $allUpToDate = @($rows | Where-Object { -not $_.UpToDate }).Count -eq 0
 Write-Line ''
 Write-Line '== McuPack 分发安装器 ==' 'Cyan'
 Write-Line ('IDE         : ' + $ide) 'Gray'
-Write-Line ('IDE 版本    : ' + $(if ($ideVer) { $ideVer } else { '(未读到版本信息)' })) 'Gray'
-Write-Line ('IDE 内置 Qt : ' + $qtVer + '   (期望 ' + $ExpectedQtMinor + '.x)') $(if ($qtMinor -and $qtMinor -ne $ExpectedQtMinor) { 'Yellow' } else { 'Gray' })
+Write-Line ('IDE 版本    : ' + $(if ($ideVer) { $ideVer } else { '(未读到版本信息)' }) + '   (期望 ' + $ExpectedIdeMajor + '.x ' + $ExpectedArch + ')') $(if ($ideCompatible) { 'Gray' } else { 'Red' })
+Write-Line ('IDE 架构    : ' + $(if ($ideIsX64) { 'x64' } else { '非 x64 / 无法解析' })) $(if ($ideIsX64) { 'Gray' } else { 'Red' })
+Write-Line ('IDE 内置 Qt : ' + $(if ($qtVer) { $qtVer } else { '(未读到 Qt6Core.dll 版本)' }) + '   (期望 ' + $ExpectedQtMinor + '.x)') $(if ($qtCompatible) { 'Gray' } else { 'Red' })
 Write-Line ('payload     : ' + $PayloadDir) 'Gray'
 Write-Line ('安装批次    : ' + $Stamp) 'DarkGray'
 Write-Line ('IDE 运行中  : ' + $(if ($ideRunning) { '是（安装/卸载前需先关闭）' } else { '否' })) $(if ($ideRunning) { 'Yellow' } else { 'Gray' })
@@ -168,8 +222,11 @@ foreach ($r in $rows) {
 Write-Line ''
 
 $result = [ordered]@{
-    action = $Action; ide = $ide; ideVersion = $ideVer; qtVersion = $qtVer
-    expectedQtMinor = $ExpectedQtMinor; payloadDir = $PayloadDir; stamp = $Stamp
+    action = $Action; ide = $ide; ideVersion = $ideVer; ideMajor = $ideMajor
+    ideArch = $(if ($ideIsX64) { 'x64' } else { 'unknown' }); ideCompatible = $ideCompatible
+    qtVersion = $qtVer; qtCompatible = $qtCompatible
+    expectedIdeMajor = $ExpectedIdeMajor; expectedArch = $ExpectedArch; expectedQtMinor = $ExpectedQtMinor
+    payloadDir = $PayloadDir; stamp = $Stamp
     ideRunning = $ideRunning; upToDate = $allUpToDate
     components = @($rows | ForEach-Object {
         [ordered]@{ key = $_.Key; src = $_.Src; dst = $_.Dst; srcOk = $_.SrcOk; dstOk = $_.DstOk; upToDate = $_.UpToDate; srcSha256 = $_.SrcHash; dstSha256 = $_.DstHash }
@@ -177,25 +234,52 @@ $result = [ordered]@{
     ok = $true; message = ''
 }
 
+function Set-Failure([string]$Message, [int]$Code, [string]$Text, [string]$Color = 'Red') {
+    Write-Line $Text $Color
+    $result.ok = $false
+    $result.message = $Message
+    $script:exitCode = $Code
+}
+
+function Assert-CompatibleEnvironment {
+    if (-not $ideCompatible) {
+        $detail = '版本 ' + $(if ($ideVer) { $ideVer } else { '未知' }) + '，主版本 ' + $(if ($ideMajor) { $ideMajor } else { '未知' }) +
+                  '，架构 ' + $(if ($ideIsX64) { 'x64' } else { '非 x64/未知' })
+        Set-Failure 'ide_version_mismatch' 7 ('[失败] IDE 不兼容：' + $detail + '；本插件只支持 ' + $ExpectedIdeMajor + '.x ' + $ExpectedArch)
+        $pluginInstalled = @($rows | Where-Object { $_.Key -eq 'plugin' -and $_.DstOk }).Count -gt 0
+        if ($pluginInstalled) {
+            Write-Line '[提示] 该 IDE 已存在 McuPack.dll —— 向导看不到 MCU 类别多半就是装错版本' 'Yellow'
+            Write-Line '[提示] 先执行 dist-install.cmd Uninstall -Purge -IdePath <该IDE>，再装到 20.0.2 x64' 'Yellow'
+        } else {
+            Write-Line ('[提示] 用 -IdePath 指向 ' + $ExpectedIdeMajor + '.0.2 x64 安装目录后重试') 'Yellow'
+        }
+        return $false
+    }
+    if (-not $qtCompatible) {
+        Set-Failure 'qt_mismatch' 3 ('[失败] IDE 内置 Qt 为 ' + $(if ($qtVer) { $qtVer } else { '(未读到)' }) + '，插件按 ' + $ExpectedQtMinor + '.x 编译，ABI 不兼容')
+        return $false
+    }
+    return $true
+}
+
 switch ($Action) {
     'Check' {
+        if (-not (Assert-CompatibleEnvironment)) { break }
         if ($missingPayload.Count -gt 0) {
-            Write-Line ('[警告] payload 缺 ' + $missingPayload.Count + ' 件：' + (($missingPayload | ForEach-Object { $_.Src }) -join ', ')) 'Yellow'
+            Set-Failure 'payload_missing' 6 ('[失败] payload 缺 ' + $missingPayload.Count + ' 件：' + (($missingPayload | ForEach-Object { $_.Src }) -join ', '))
+            break
         }
         $result.message = 'probe_only'
     }
     'Install' {
+        if (-not (Assert-CompatibleEnvironment)) { break }
         if ($missingPayload.Count -gt 0) {
-            Write-Line ('[失败] payload 缺件，无法安装：' + (($missingPayload | ForEach-Object { $_.Src }) -join ', ')) 'Red'
-            $result.ok = $false; $result.message = 'payload_missing'; break
+            Set-Failure 'payload_missing' 6 ('[失败] payload 缺件，无法安装：' + (($missingPayload | ForEach-Object { $_.Src }) -join ', '))
+            break
         }
         if ($ideRunning -and -not $Force) {
-            Write-Line '[失败] Qt Creator 正在运行，请先关闭（或加 -Force）' 'Red'
-            $result.ok = $false; $result.message = 'ide_running'; break
-        }
-        if ($qtMinor -and $qtMinor -ne $ExpectedQtMinor) {
-            Write-Line ('[失败] IDE 内置 Qt 为 ' + $qtVer + '，插件按 ' + $ExpectedQtMinor + '.x 编译，ABI 不兼容') 'Red'
-            $result.ok = $false; $result.message = 'qt_mismatch'; break
+            Set-Failure 'ide_running' 4 '[失败] Qt Creator 正在运行，请先关闭（或加 -Force）'
+            break
         }
         if ($allUpToDate -and -not $Force) {
             Write-Line '[跳过] 所有组件已是这一版（hash 一致）；强制覆盖加 -Force' 'Yellow'
@@ -214,8 +298,8 @@ switch ($Action) {
             Copy-Item -LiteralPath $r.Src -Destination $r.Dst -Force
             $newHash = Get-Sha $r.Dst
             if ($newHash -ne $r.SrcHash) {
-                Write-Line ('  [失败] 校验不一致：' + $r.Key + ' 期望 ' + $r.SrcHash + ' 实际 ' + $newHash) 'Red'
-                $result.ok = $false; $result.message = 'hash_mismatch'; break
+                Set-Failure 'hash_mismatch' 5 ('  [失败] 校验不一致：' + $r.Key + ' 期望 ' + $r.SrcHash + ' 实际 ' + $newHash)
+                break
             }
             $done++
             Write-Line ('  [安装] ' + $r.Key.PadRight(12) + $newHash.Substring(0, 12)) 'Green'
@@ -230,10 +314,10 @@ switch ($Action) {
     }
     'Rollback' {
         if ($ideRunning -and -not $Force) {
-            Write-Line '[失败] Qt Creator 正在运行，请先关闭' 'Red'
-            $result.ok = $false; $result.message = 'ide_running'; break
+            Set-Failure 'ide_running' 4 '[失败] Qt Creator 正在运行，请先关闭'
+            break
         }
-        if (-not $Stamp) { Write-Line '[失败] 未指定批次 stamp' 'Red'; $result.ok = $false; break }
+        if (-not $Stamp) { Set-Failure 'stamp_missing' 5 '[失败] 未指定批次 stamp'; break }
         $done = 0
         foreach ($r in $rows) {
             $bak = $r.Dst + '.bak-' + $Stamp
@@ -248,8 +332,8 @@ switch ($Action) {
     }
     'Uninstall' {
         if ($ideRunning -and -not $Force) {
-            Write-Line '[失败] Qt Creator 正在运行，请先关闭' 'Red'
-            $result.ok = $false; $result.message = 'ide_running'; break
+            Set-Failure 'ide_running' 4 '[失败] Qt Creator 正在运行，请先关闭'
+            break
         }
         $done = 0
         foreach ($r in $rows) {
@@ -271,4 +355,6 @@ switch ($Action) {
 
 Flush-Lines
 if ($Json) { $result | ConvertTo-Json -Depth 7 }
-if ($result.ok) { exit 0 } else { exit 5 }
+if ($result.ok) { exit 0 }
+if (-not $script:exitCode) { $script:exitCode = 5 }
+exit $script:exitCode

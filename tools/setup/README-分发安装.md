@@ -11,11 +11,13 @@
 | 依赖 | 要求 | 说明 |
 |---|---|---|
 | **操作系统** | Windows 10/11 **64 位** | DLL 是 x64（PE32+），32 位系统装不了 |
-| **Qt Creator** | **20.0.2（64 位）**，建议与开发机一致 | 插件 import 了 `Core.dll`/`ProjectExplorer.dll`/`Debugger.dll`/`CMakeProjectManager.dll` 等 IDE 内部 DLL，版本必须匹配（CompatVersion 20.0.0） |
-| **IDE 内置 Qt** | **Qt 6.11.x** | 插件用 Qt 6.11 头文件编译，ABI 必须一致。装完可用安装器 `Check` 探测 |
+| **Qt Creator** | **20.0.2（64 位）**，主版本必须是 **20.x** | 插件 import 了 `Core.dll`/`ProjectExplorer.dll`/`Debugger.dll`/`CMakeProjectManager.dll` 等 IDE 内部 DLL，版本必须匹配（CompatVersion 20.0.0）。安装器会强校验主版本 20.x 与 x64，非 20.x / 32 位直接拒绝（退出码 7） |
+| **IDE 内置 Qt** | **Qt 6.11.x** | 插件用 Qt 6.11 头文件编译，ABI 必须一致。装完可用安装器 `Check` 探测；不符退出码 3 |
 | **VC++ 运行库** | Microsoft Visual C++ 2015-2022 Redistributable (x64) | 提供 `MSVCP140.dll`/`VCRUNTIME140.dll`。多数开发机已有；没有会从 Windows Update 或 VS 安装包获取 |
 
 > Qt Creator 20.0.2 官方安装包已包含上述 IDE、Qt 6.11 与 VC++ 运行库依赖，因此**装好官方 Qt Creator 20.0.2 (x64) 即满足前置条件**。
+>
+> **不要把 Qt Creator 升级到 20 以外的大版本（如 19/21）后再装本包**。插件是 C++ 二进制插件，不是跨版本通用的配置文件；版本不对时安装器会拒绝，强塞进去的结果就是“装了但向导里没有 MCU 类别”。
 
 **本包自带**（无需目标机准备）：
 - `McuPack.dll` — 插件主体
@@ -51,7 +53,9 @@ dist-install.cmd Install -IdePath D:\Qt\qtcreator-20.0.2
 dist-install.cmd Check
 ```
 
-`Check` 会打印 IDE 版本、Qt 版本、每个组件当前是「未安装 / 需更新 / 已是最新」，以及 `payload` 是否齐全——**不写任何文件**。
+`Check` 会打印 IDE 版本/架构、Qt 版本、每个组件当前是「未安装 / 需更新 / 已是最新」，以及 `payload` 是否齐全——**不写任何文件**。它同时是硬预检：IDE 不是 20.x x64、Qt 不是 6.11.x 或载荷缺件时，会明确失败并返回非零退出码；兼容时返回 0。
+
+**推荐流程**：解压后先 `dist-install.cmd Check`。看到 `IDE 版本 : 20.0.2 (期望 20.x x64)` 且退出码 0，再双击安装。
 
 ---
 
@@ -67,6 +71,20 @@ dist-install.cmd Uninstall -Purge     :: 彻底删除（含备份）
 
 每个被覆盖的文件都按批次号留备份，出问题可精确回滚，不会一装就丢旧版本。
 
+### 退出码
+
+| 码 | 含义 | 处理 |
+|---|---|---|
+| 0 | 成功（或 Check 预检通过） | 继续 |
+| 2 | 未找到兼容 IDE | 装 Qt Creator 20.0.2 x64，或用 `-IdePath` 指定 |
+| 3 | Qt 版本不符（非 6.11.x） | 换匹配的 Qt Creator；不要硬装 |
+| 4 | IDE 仍在运行 | 完全退出 qtcreator.exe 后重试 |
+| 5 | 复制/hash 校验失败或批次参数错误 | 看日志，必要时 `Rollback` |
+| 6 | payload 缺件 / 目录不对 | 重新完整解压 zip |
+| 7 | IDE 主版本不是 20.x 或不是 x64 | 先清理错误安装，再装到 20.0.2 x64 |
+
+> `Rollback` / `Uninstall` 不校验 IDE 版本，专门用来清理装错版本的残留。
+
 ---
 
 ## 4. 常见问题
@@ -74,8 +92,11 @@ dist-install.cmd Uninstall -Purge     :: 彻底删除（含备份）
 - **双击无反应 / 一闪而过**：右键 `dist-install.cmd` → 以管理员身份运行；或用 CMD 进目录手动执行看输出。
 - **SmartScreen 拦截**：本包未做代码签名（自用/内网可接受）。Windows 提示时点「更多信息 → 仍要运行」。
 - **`[失败] IDE 正在运行`**：先完全退出 Qt Creator（含托盘进程）再装。
-- **`[失败] IDE 内置 Qt 不符`**：目标机 Qt Creator 版本不对。本包只匹配 Qt 6.11.x（Qt Creator 20.0.2），换其它版本需重新构建插件。
-- **装完向导里没有 MCU 类别**：确认插件已加载（帮助→关于插件），并检查 `lib\qtcreator\plugins\McuPack.dll` 是否就位；重启 Qt Creator。
+- **`[失败] IDE 不兼容（退出码 7）`**：目标机 Qt Creator 主版本不是 20.x，或装的是 32 位。本包只匹配 20.0.2 x64（CompatVersion 20.0.0）。先执行 `dist-install.cmd Uninstall -Purge -IdePath <错误IDE目录>` 清理，再装官方 20.0.2 x64。
+- **`[失败] IDE 内置 Qt 不符（退出码 3）`**：IDE 内不是 Qt 6.11.x。通常是 Qt Creator 版本不对；换回 20.0.2，换其它版本需重新构建插件。
+- **装完向导里没有 MCU 类别**：**先跑 `dist-install.cmd Check`**。
+  - 若报退出码 7：DLL 装到了错误版本的 IDE，按上一条清理重装——这是最常见原因。
+  - 若 Check 通过：确认 `帮助 → 关于插件` 里 **MCU Pack** 已勾选加载，并检查 `lib\qtcreator\plugins\McuPack.dll` 是否就位；重启 Qt Creator（插件不支持热加载）。
 - **生成工程后编译失败**：缺 arm-none-eabi-gcc。装好编译器并在 Qt Creator 设置或工程 CMake 里指向其 `bin` 目录。
 
 ---
