@@ -3979,6 +3979,19 @@ mcupack-setup.cmd Extract -Only gcc12    :: 只解压某个包；加 -Force 才�
 
 **与既有模块的关系**：这就是 **M10（安装升级与 IDE 版本校验）** 的第一块实物，同时替 **M22（打包形态校验）** 做了"插件目录里是否只有一个 McuPack dll"的检查，替 **M47** 做了探针枚举的探路。
 
+### 15.8.1 自包含分发安装器（2026-12-10，M34 落地）
+
+**诉求**：把插件 DLL 分发到另一台电脑测试。先回答"一个 DLL 够不够"——**不够**。PE 导入表实锤 DLL 是 x64（machine=8664），依赖 21 个导入 DLL：IDE 内部 7 个（`Core`/`ProjectExplorer`/`Debugger`/`CMakeProjectManager`/`ExtensionSystem`/`QtSupport`/`Utils`，CompatVersion 20.0.0）+ Qt6 五个（`Core`/`Gui`/`Network`/`TaskTree`/`Widgets`，IDE 自带）+ **`Qt6SerialPort`（IDE 20.0.2 默认不带，必须随包补）** + MSVC 运行时。且"生成工程→编译→F5 调试"还缺三样运行时资产：`arm-none-eabi.cmake`（工具链，`GenerationDefaults::toolchainFile()` 在安装态读 `<plugins>/McuPack/cmake/`）、`ninja.exe`（`resolveNinja()` 读 `<plugins>/McuPack/bin/`，Qt/IDE 不自带）、`mcupack_debug.exe`（`McuRunConfiguration` 的 runnable，放 `<IDE>/bin/`）。旧 `McuPack-2.167.0.zip` 只有 DLL+setup 脚本+LICENSE，装完这些全缺——表面能加载，实则全断。
+
+**落地**（复用 §15.8 的探测/备份/回滚思路，重写为自包含分发形态）：
+- `tools/setup/build-dist.ps1`：从 build 产物抽 5 载荷（DLL / Qt6SerialPort.dll / mcupack_debug.exe / arm-none-eabi.cmake / ninja.exe）+ 安装器 + 文档，打 `dist/McuPack-<ver>-dist.zip`（v2.179 = 2.26MB / 10 entries），逐件 SHA256 打印 + 打包后自校验缺件即红灯。`dist/` 在 .gitignore 里（构建产物不入库）。
+- `tools/setup/dist-install.ps1` + `.cmd`：双击即装，5 组件全量落位（含 IDE bin 的串口 DLL 与 debug CLI、plugins/McuPack 资源目录），每件复制前后 SHA256 校验；`-Action Check/Install/Rollback/Uninstall`、`-IdePath`、`-PayloadDir`、`-Stamp`（批次备份）、`-Force`、`-Purge`；退出码 0/2/3/4/5/6。UTF-8 BOM（PS 5.1 中文兼容）。
+- `tools/setup/README-分发安装.md`：目标机前置（Win10/11 x64 + **Qt Creator 20.0.2 x64** + Qt 6.11.x + VC++ 运行库）、本包自带/另装清单（gcc 与 DFP pack 按规定不随包分发）、安装/更新/回滚/卸载、SmartScreen 与常见失败处置。
+
+**离线演练全通过**（隔离临时目录 + 模拟 IDE 骨架）：Check 识别 IDE 20.0.2/Qt 6.11.2 且 5 件全"未安装" → Install 5 件落位 hash 全一致 → 重装幂等跳过 → 篡改落点后 `-Force` 覆盖生成 `.bak-<stamp>` → Rollback 逐件恢复备份内容 → Uninstall 留 `.bak-uninstalled-*` → Uninstall `-Purge` 彻底删除。全量门禁零回归：ctest 27/27 + 42 组真编译 + host_sim 全场景，GATE_EXIT=0。
+
+**已知限制**：无代码签名（SmartScreen 需手动放行，自用/内网可接受，同 §15.8）；目标机 Qt Creator 版本必须匹配 20.0.2（Qt 6.11.x ABI），其它版本需重新构建插件；gcc/pack/探针驱动按 §1 清单另装；插件目录卸载后可能留空 `McuPack/` 资源目录（无害）。
+
 ## 附录 I：编译 / 链接全链路（工具、参数、产物）
 
 > 目的：从 `.c/.s` 到 `.elf/.hex/.bin` 再到板子上，每一环用哪个 exe、带哪些参数、缺了会怎样。全部按实物核对过（xPack GCC 12.3.1 包内 41 个 exe、specs 齐全；CMake 3.30.5；Ninja 1.12.1）。
