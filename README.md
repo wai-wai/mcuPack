@@ -6,6 +6,8 @@ Qt Creator 20.0.2 的 CMSIS-Pack 单片机插件（工程名 `McuPack`）。
 
 ## 当前状态（2026-12-10）
 
+> **v2.182（2026-12-10）E004 修复 + GUI 安装器打磨**：目标机向导 P6 报「CMSIS Core 必需头缺失：core_cm3.h」——`cmsisIncludeDir()` 回落的 `<toolsRoot>/sdk/cmsis/Include` 是开发机布局，目标机没有。修复：CMSIS Core 头（30 个）随分发包走，安装器落进 `<plugins>/McuPack/cmsis/`，插件回落链补第三级（installedResourceRoot 同 toolchain/ninja 模式）。GUI 安装器同步打磨：WIN32 子系统去控制台黑窗、芯片图标 + VERSIONINFO、标题带真版本（同源 manifest）。门禁 GATE_EXIT=0；dist zip 15.88MB / 62 entries，装机冒烟 installed=32 通过。
+>
 > **v2.181（2026-12-10）入库/扫描形态错配修复 + GUI 安装器**：目标机复测"商店装好了向导仍扫到 0 个 pack"（MCU-E003）——根因是商店把 pack 解压成 `<packsRoot>/<vendor>/<pack>/<version>/` 目录而 `PackLocator` 只认 `*.pack` zip。修复：`PackArchive` 支持目录模式（findPdsc/read/filePaths 对解压目录语义对齐）、`PackLocator` 按落库三级布局发现已安装 pack（`examinePackPath` 两形态共用，`ensureScanned` 保持在分层守卫 120 行内）；test_packstore +1 回归钉。另新增 **GUI 简易安装器**：分发 zip 根双击 `McuPackSetup.exe` 即装/卸（IDE 探测 + 20.x/x64/Qt6.11 硬门禁 + 组件状态表 + Install/Rollback/Uninstall-Purge + SHA256 备份回滚），最小 Qt 运行时随包（zip 15.5MB），批处理安装器保留为兜底。版本 2.181.0，分发 zip `dist/McuPack-2.181.0-dist.zip`。
 
 > **v2.180（2026-12-10）目标机分发首测热修**：①Pack 商店索引下载失败（MCU-E051「找不到路径」）——下载器自动创建目标父目录；②双连接下载进度条乱闪——进度改报两分片之和（单调）；③全新机向导 P2「MCU-E011 没有 pack 根目录」死路导致商店装完/手动导入后仍看不到芯片——扫描目录回落 `resolvePacksRoot` 与商店同口径。test_packstore +2 回归钉（mkpath 下载 / 双连接进度单调），全量门禁零回归。分发 zip（安装器已带 QtC 20.x x64 硬门禁，退出码 7=IDE 版本/位数不符）。
