@@ -1887,6 +1887,8 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 
 **M70-② 过期缓存提示（v2.55）定盘**（原「远期」行兑现）：不阻塞、不改变「在线过期自动重下」的既有行为，只是把「你在看过期数据」说清楚。① `PackIndexCache::ageMs()`（缓存 mtime 距今毫秒数，不存在 = -1）+ 纯函数 `formatCacheAge(ms)`（<1h→「X 分钟前」、<24h→「X 小时前」、≥24h→「X 天前」）进 `infra/pack/pack_index`；② PackStoreDialog 状态栏两处带出——离线+过期：「当前处于离线模式，显示的是 X 前的缓存索引…」；在线重下失败：「索引下载失败：…。当前显示的是 X 前的缓存索引，仍可『手动 URL…』…」（在线重下成功路径无需提示，索引已新）；③ 测试：test_packstore +2 例（`formatCacheAge` 纯函数边界；缓存文件 mtime 拨老后 `isFresh`=false 且 `ageMs`>24h——QFile::setFileTime 要写句柄，v2.51 实测坑复用）。
 
+**v2.180 目标机分发首测热修（2026-12-10，三缺陷同源复盘）**：分发包在全新目标机（无配置、无 gcc）首测暴露三缺陷。① **索引写失败（MCU-E051「系统找不到指定的路径」）**：`PackIndexCache::save` 自带 mkpath，但商店刷新走 `PackDownloader` 直写 `cache.filePath()`，`QSaveFile` 不建父目录——`<packsRoot>/store/` 从未生成即必炸。修复：`downloadUrls` 启动前统一 `mkpath(QFileInfo(destPath).absolutePath())`（索引/pack 缓存/双连接分片一并兜底）。② **下载进度条乱闪**：双连接 `connectPart` 按 `offset+part.received` 各报各的，两个 reply 交替触发 → UI 数值在「分片0 小值」与「中点+分片1」之间反复跳（实测 15% 附近乱闪），且永远到不了真实总量。修复：改报 `m_parts[0].received + m_parts[1].received`（单调合并流）。③ **装完看不到芯片（MCU-E011 死路）**：商店/更新检查用 `resolvePacksRoot`（packRoots → toolsRoot()/packs → ~/.mcupack/packs，mkpath 保证存在），向导 P2 却只看原始 `packRoots()`——全新机推导为空直接挂 E011，商店装好（或手动导入成功）也永远扫不到，用户感知「下载/手动导入都不能用」。修复：P2 空时回落 `resolvePacksRoot(settings)` 同源目录。测试：test_packstore +2 回归钉——`downloadsCreateMissingParentDirs`（嵌套不存在目录下载成功）与 `dualRangeMergesParts` 加进度单调断言（LocalHttpServer 加 `trickleBytes` 分段响应，控制单连接探测期样本量，断言合并流无 >12KB 回落）。ctest 27/27 + 42 组真编译 + host_sim 全绿；版本 2.180.0，分发 zip 重建并装机冒烟通过。
+
 ---
 
 ### 6.9 构建接入：Kit 与 arm-none-eabi-gcc（比调试更早的卡点）
@@ -3985,10 +3987,12 @@ mcupack-setup.cmd Extract -Only gcc12    :: 只解压某个包；加 -Force 才�
 
 **落地**（复用 §15.8 的探测/备份/回滚思路，重写为自包含分发形态）：
 - `tools/setup/build-dist.ps1`：从 build 产物抽 5 载荷（DLL / Qt6SerialPort.dll / mcupack_debug.exe / arm-none-eabi.cmake / ninja.exe）+ 安装器 + 文档，打 `dist/McuPack-<ver>-dist.zip`（v2.179 = 2.26MB / 10 entries），逐件 SHA256 打印 + 打包后自校验缺件即红灯。`dist/` 在 .gitignore 里（构建产物不入库）。
-- `tools/setup/dist-install.ps1` + `.cmd`：双击即装，5 组件全量落位（含 IDE bin 的串口 DLL 与 debug CLI、plugins/McuPack 资源目录），每件复制前后 SHA256 校验；`-Action Check/Install/Rollback/Uninstall`、`-IdePath`、`-PayloadDir`、`-Stamp`（批次备份）、`-Force`、`-Purge`；退出码 0/2/3/4/5/6。UTF-8 BOM（PS 5.1 中文兼容）。
+- `tools/setup/dist-install.ps1` + `.cmd`：双击即装，5 组件全量落位（含 IDE bin 的串口 DLL 与 debug CLI、plugins/McuPack 资源目录），每件复制前后 SHA256 校验；`-Action Check/Install/Rollback/Uninstall`、`-IdePath`、`-PayloadDir`、`-Stamp`（批次备份）、`-Force`、`-Purge`；退出码 0/2/3/4/5/6/7（7=IDE 主版本或位数不符）。UTF-8 BOM（PS 5.1 中文兼容）。
 - `tools/setup/README-分发安装.md`：目标机前置（Win10/11 x64 + **Qt Creator 20.0.2 x64** + Qt 6.11.x + VC++ 运行库）、本包自带/另装清单（gcc 与 DFP pack 按规定不随包分发）、安装/更新/回滚/卸载、SmartScreen 与常见失败处置。
 
 **离线演练全通过**（隔离临时目录 + 模拟 IDE 骨架）：Check 识别 IDE 20.0.2/Qt 6.11.2 且 5 件全"未安装" → Install 5 件落位 hash 全一致 → 重装幂等跳过 → 篡改落点后 `-Force` 覆盖生成 `.bak-<stamp>` → Rollback 逐件恢复备份内容 → Uninstall 留 `.bak-uninstalled-*` → Uninstall `-Purge` 彻底删除。全量门禁零回归：ctest 27/27 + 42 组真编译 + host_sim 全场景，GATE_EXIT=0。
+
+**2026-12-10 热修：IDE 主版本硬门禁**。目标机反馈"装完没有 MCU 选项"，复盘发现安装器里 `$ExpectedIdeMajor = '20.'` 只定义未参与校验——Qt Creator 版本不符时也会照常复制 DLL，而插件 CompatVersion 20.0.0 在非 20.x IDE 里根本不加载，表现为向导无 MCU 类别。修复：① `Find-Ide` 自动跳过不兼容 IDE；② `Check`/`Install` 强制校验 IDE 主版本 20.x **且 PE machine=0x8664（x64）**、Qt 6.11.x，任一不符即失败并给 `-IdePath`/清理指引；③ 退出码补齐 7（IDE 版本/位数不符），并让所有失败路径返回各自码而不再统一 5；④ `Rollback`/`Uninstall` 刻意不校验版本，保证能清理装错版本的残留。演练：本机 20.0.2 兼容路径 Check 退出 0；伪装成 6.x 的 x64 IDE 与 32 位 PE 均退出 7 且提示已存在 McuPack.dll；对错误 IDE 执行 `Uninstall -Purge` 仍退出 0 并删除插件。
 
 **已知限制**：无代码签名（SmartScreen 需手动放行，自用/内网可接受，同 §15.8）；目标机 Qt Creator 版本必须匹配 20.0.2（Qt 6.11.x ABI），其它版本需重新构建插件；gcc/pack/探针驱动按 §1 清单另装；插件目录卸载后可能留空 `McuPack/` 资源目录（无害）。
 
