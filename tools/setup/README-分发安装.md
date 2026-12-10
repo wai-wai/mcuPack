@@ -69,6 +69,8 @@ dist-install.cmd Uninstall            :: 卸载（保留 .bak-uninstalled-* 可�
 dist-install.cmd Uninstall -Purge     :: 彻底删除（含备份）
 ```
 
+> **PowerShell 窗口里运行必须加 `.\` 前缀**：`.\dist-install.cmd Uninstall -Purge`。PowerShell 默认不从当前目录解析命令，直接敲 `dist-install.cmd` 会报 `CommandNotFoundException`（CMD 窗口无此限制）。
+
 每个被覆盖的文件都按批次号留备份，出问题可精确回滚，不会一装就丢旧版本。
 
 ### 退出码
@@ -90,6 +92,7 @@ dist-install.cmd Uninstall -Purge     :: 彻底删除（含备份）
 ## 4. 常见问题
 
 - **双击无反应 / 一闪而过**：右键 `dist-install.cmd` → 以管理员身份运行；或用 CMD 进目录手动执行看输出。
+- **PowerShell 里报"无法将 dist-install.cmd 识别为 cmdlet"**：加 `.\` 前缀，即 `.\dist-install.cmd <参数>`；或改用 CMD 窗口。
 - **SmartScreen 拦截**：本包未做代码签名（自用/内网可接受）。Windows 提示时点「更多信息 → 仍要运行」。
 - **`[失败] IDE 正在运行`**：先完全退出 Qt Creator（含托盘进程）再装。
 - **`[失败] IDE 不兼容（退出码 7）`**：目标机 Qt Creator 主版本不是 20.x，或装的是 32 位。本包只匹配 20.0.2 x64（CompatVersion 20.0.0）。先执行 `dist-install.cmd Uninstall -Purge -IdePath <错误IDE目录>` 清理，再装官方 20.0.2 x64。
