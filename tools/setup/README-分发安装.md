@@ -25,11 +25,13 @@
 - `mcupack_debug.exe` — F5/Run 的调试 CLI
 - `arm-none-eabi.cmake` — 交叉工具链文件
 - `ninja.exe` — 构建程序（Qt Creator 不自带）
+- CMSIS Core 头（`core_cm3.h` 等 30 个）— 工程生成必需，随包装进插件资源目录
+- **pyOCD（`pyocd.exe`，PyInstaller 单文件）** — 默认调试后端，随包装进插件资源 `bin\` 并把该目录注册进**用户 PATH**（卸载时自动移除）。安装后 Qt Creator 重启一次，P5 的 MCU-E030 即消失；ST-Link / CMSIS-DAP / DAPLink 无需再装 pyOCD
 
 **本包不自带、按需要另装**（体积大 / 许可原因）：
 - **arm-none-eabi-gcc 交叉编译器**：生成工程后编译要用。可用任意 xpack-arm-none-eabi-gcc（10.3/12.3 已验证），在数据盘解压后把 `bin` 目录填进 Qt Creator 设置，或用插件的设备探测。
 - **器件 pack（DFP）**：插件只生成工程结构，不重新分发任何厂商 pack。按向导提示从器件厂商官网下载对应 DFP。
-- **调试探针驱动**：J-Link / ST-Link / CMSIS-DAP（pyOCD/OpenOCD 支持）按实际硬件安装。
+- **OpenOCD / J-Link**：若不用 pyOCD 后端再按需安装；J-Link 装官方包后自动按版本目录探测。
 
 ---
 

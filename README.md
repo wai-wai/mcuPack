@@ -6,6 +6,8 @@ Qt Creator 20.0.2 的 CMSIS-Pack 单片机插件（工程名 `McuPack`）。
 
 ## 当前状态（2026-12-10）
 
+> **v2.184（2026-12-10）E004 复发根因修复 + pyOCD 随包分发**：①真机 P6 仍报 E004——根因是安装器把 CMSIS 头落成**平铺** `McuPack\cmsis\core_cm3.h` 而回落链只认 `cmsis/Include` 子层，差一层判缺；回落链两种布局都认。②**pyOCD 随包**（消 MCU-E030）：`build-pyocd.ps1`（PyInstaller onefile，26.1MB）打出自包含 `pyocd.exe`，payload 随包，两个安装器装进插件资源 `bin\` 并把该目录**注册进用户 PATH**（卸载同步摘除）——所有后端解析点靠 PATH 兜底命中，零插件代码改动。PyInstaller 坑：`--collect-data pyocd`（sequences.lark）+ `--collect-data cmsis_pack_manager`（Rust 扩展 DLL error 0x7e）。ctest 27/27（pyocd.exe 落位后 probedetector 两条 live 用例真跑通过）；版本 2.184.0，dist zip 重建（约 42MB，pyOCD 占 26MB）。
+>
 > **v2.183（2026-12-10）软件侧收尾**：①A2 `--run` 判据勘误——v2.122/153/159 已三次修复闭环，非待办；②生成 `.ld` 加显式 PHDRS（text/data/ram 三段），binutils ≥2.39 的 "LOAD segment with RWX permissions" 警告清除（42 组真编译零命中）；③P4 收尾：**Pack 管理器**（工具菜单）——已装 pack 列表/禁用启用（marker 文件，向导不可见可逆）/删除版本（同步去登记）/登记簿对账点名孤儿。门禁 GATE_EXIT=0；dist zip 重建。
 >
 > **v2.182（2026-12-10）E004 修复 + GUI 安装器打磨**：目标机向导 P6 报「CMSIS Core 必需头缺失：core_cm3.h」——`cmsisIncludeDir()` 回落的 `<toolsRoot>/sdk/cmsis/Include` 是开发机布局，目标机没有。修复：CMSIS Core 头（30 个）随分发包走，安装器落进 `<plugins>/McuPack/cmsis/`，插件回落链补第三级（installedResourceRoot 同 toolchain/ninja 模式）。GUI 安装器同步打磨：WIN32 子系统去控制台黑窗、芯片图标 + VERSIONINFO、标题带真版本（同源 manifest）。门禁 GATE_EXIT=0；dist zip 15.88MB / 62 entries，装机冒烟 installed=32 通过。

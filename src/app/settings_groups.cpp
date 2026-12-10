@@ -222,11 +222,16 @@ QString EnvironmentSettings::cmsisIncludeDir() const
     // v2.182：目标机没有 <toolsRoot>/sdk/cmsis（那是开发机布局），向导 P6 写盘
     // 当场报 MCU-E004「CMSIS Core 必需头缺失」。分发安装器现把 CMSIS Core 头装进
     // 插件资源目录，回落链补第三级（GenerationDefaults 与 app 同层，无越层依赖）。
+    // v2.184：安装器落的是平铺 McuPack\cmsis\core_cm3.h（payload 展开口径），
+    // 此处原只认 cmsis/Include 子层导致真机 E004 复发——两种布局都认。
     const QString installed = GenerationDefaults::installedResourceRoot();
     if (!installed.isEmpty()) {
-        const QString bundled = QDir(installed).filePath(QStringLiteral("cmsis/Include"));
-        if (QFileInfo(QDir(bundled).filePath(QStringLiteral("core_cm3.h"))).isFile())
-            return bundled;
+        const QDir resDir(installed);
+        for (const QString &rel : { QStringLiteral("cmsis/Include"), QStringLiteral("cmsis") }) {
+            const QString bundled = resDir.filePath(rel);
+            if (QFileInfo(QDir(bundled).filePath(QStringLiteral("core_cm3.h"))).isFile())
+                return bundled;
+        }
     }
     return deriveUnderToolsRoot(QStringLiteral("sdk/cmsis/Include"));
 }

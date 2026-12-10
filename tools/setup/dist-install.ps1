@@ -175,8 +175,44 @@ if (Test-Path -LiteralPath $cmsisSrc) {
     }
 }
 
+# v2.184：pyOCD（PyInstaller 单文件 pyocd.exe）——装进插件资源 bin\，与 ninja 同目录；
+# 该目录注册进用户 PATH（见 Update-UserPath），所有后端解析点靠 PATH 裸名兜底命中。
+# 旧 zip 无此文件时自然跳过（与 cmsis 组同样的可选语义）。
+$pyocdSrc = Join-Path $PayloadDir 'pyocd.exe'
+if (Test-Path -LiteralPath $pyocdSrc) {
+    $Items += [pscustomobject]@{
+        Key = 'pyocd'; Src = 'pyocd.exe'
+        Dst = 'lib\qtcreator\plugins\McuPack\bin\pyocd.exe'; Required = $false
+    }
+}
+
 # stamp 一次安装共用：回滚/卸载靠它精确定位这批 .bak
 if (-not $Stamp) { $Stamp = Get-Date -Format 'yyyyMMdd-HHmmss' }
+
+# v2.184：插件资源 bin\（ninja.exe / pyocd.exe）注册进用户 PATH。
+# SetEnvironmentVariable('...','...','User') 写 HKCU\Environment 并广播
+# WM_SETTINGCHANGE，新启动的进程即可见（Qt Creator 重启后探测到 pyocd）。
+$BundledBinDir = 'lib\qtcreator\plugins\McuPack\bin'
+function Update-UserPath([string]$IdeRoot, [bool]$Add) {
+    $binDir = Join-Path $IdeRoot $BundledBinDir
+    $cur = [Environment]::GetEnvironmentVariable('Path', 'User')
+    $entries = @(($cur -split ';' | Where-Object { $_ }))
+    $has = $entries -contains $binDir   # PS -eq 语义大小写不敏感
+    if ($Add -and -not $has) {
+        $new = if ($entries.Count -gt 0) { ($entries + @($binDir)) -join ';' } else { $binDir }
+        [Environment]::SetEnvironmentVariable('Path', $new, 'User')
+        Write-Line ('  [PATH] 已加入用户 PATH：' + $binDir) 'Green'
+        Write-Line '[提示] PATH 变更对新启动的进程生效；Qt Creator 重启后即可探测到 pyocd/ninja' 'Yellow'
+        return $true
+    }
+    if (-not $Add -and $has) {
+        $new = ($entries | Where-Object { $_ -ne $binDir }) -join ';'
+        [Environment]::SetEnvironmentVariable('Path', $new, 'User')
+        Write-Line ('  [PATH] 已从用户 PATH 移除：' + $binDir) 'Green'
+        return $true
+    }
+    return $false
+}
 
 $ide = Find-Ide
 if (-not $ide) {
@@ -297,6 +333,7 @@ switch ($Action) {
         }
         if ($allUpToDate -and -not $Force) {
             Write-Line '[跳过] 所有组件已是这一版（hash 一致）；强制覆盖加 -Force' 'Yellow'
+            Update-UserPath $ide $true   # PATH 兜底：文件没动也要保证注册在
             $result.message = 'already_up_to_date'; break
         }
         $done = 0
@@ -319,6 +356,7 @@ switch ($Action) {
             Write-Line ('  [安装] ' + $r.Key.PadRight(12) + $newHash.Substring(0, 12)) 'Green'
         }
         if ($result.ok) {
+            Update-UserPath $ide $true
             Write-Line ''
             Write-Line ('[完成] 安装 ' + $done + ' 件，批次 ' + $Stamp) 'Green'
             Write-Line '[提示] 启动 Qt Creator → 帮助/About 确认 MCU Pack 插件已加载；插件不支持热加载' 'Yellow'
@@ -363,6 +401,7 @@ switch ($Action) {
             $done++
         }
         $result.message = 'uninstalled=' + $done
+        Update-UserPath $ide $false   # 组件拆了，PATH 里的资源 bin 也一并摘除
         if ($done -eq 0) { Write-Line '[信息] 没有已安装的组件' 'Yellow' }
     }
 }

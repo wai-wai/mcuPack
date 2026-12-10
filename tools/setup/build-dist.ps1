@@ -33,6 +33,15 @@ $payloadMap = @(
     [pscustomobject]@{ Src = (Join-Path $SrcDir    'cmake\arm-none-eabi.cmake'); Name = 'arm-none-eabi.cmake' },
     [pscustomobject]@{ Src = (Join-Path $SrcDir    'tools\ninja-win\ninja.exe'); Name = 'ninja.exe' }
 )
+
+# v2.184：pyOCD（PyInstaller 单文件 pyocd.exe）随包分发——安装器装进插件资源
+# bin\ 并把该目录注册进用户 PATH，所有后端解析点靠 PATH 裸名兜底命中（E030 消失）。
+$pyocdSrc = Join-Path $SrcDir 'tools\sdk\pyocd\pyocd.exe'
+if (-not (Test-Path -LiteralPath $pyocdSrc)) {
+    throw "pyocd.exe 缺件: $pyocdSrc（先跑 tools\setup\build-pyocd.ps1）"
+}
+$payloadMap += [pscustomobject]@{ Src = $pyocdSrc; Name = 'pyocd.exe' }
+
 foreach ($p in $payloadMap) {
     if (-not (Test-Path -LiteralPath $p.Src)) { throw "载荷缺件: $($p.Src)（先跑一次完整 build.ps1）" }
 }
@@ -116,7 +125,8 @@ try {
     $zip.Dispose()
 }
 $need = @('payload\McuPack.dll', 'payload\Qt6SerialPort.dll', 'payload\mcupack_debug.exe',
-          'payload\arm-none-eabi.cmake', 'payload\ninja.exe', 'payload\cmsis\core_cm3.h',
+          'payload\arm-none-eabi.cmake', 'payload\ninja.exe', 'payload\pyocd.exe',
+          'payload\cmsis\core_cm3.h',
           'McuPackSetup.exe', 'Qt6Core.dll', 'Qt6Widgets.dll', 'platforms\qwindows.dll',
           'dist-install.ps1', 'dist-install.cmd', 'README-分发安装.md', 'LICENSE', 'THIRD-PARTY.md')
 foreach ($n in $need) {

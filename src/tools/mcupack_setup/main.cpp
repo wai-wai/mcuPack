@@ -27,6 +27,7 @@
 #include <QMessageBox>
 #include <QProcess>
 #include <QPushButton>
+#include <QSettings>
 #include <QStringList>
 #include <QTableWidget>
 #include <QTextBrowser>
@@ -58,8 +59,11 @@ QString payloadDir()
 const QVector<Component> &components()
 {
     // v2.182：基础 5 件 + payload\cmsis\*.h 动态展开（CMSIS Core 头，装进插件资源
-    // 目录 cmsis/Include——目标机没有开发机的 sdk 布局，向导生成靠它兜 MCU-E004）。
-    // 旧 zip 无 cmsis 目录时自然为空组，不报缺件。
+    // 平铺目录 cmsis/——目标机没有开发机的 sdk 布局，向导生成靠它兜 MCU-E004；
+    // 插件 v2.184 起回落链同时认平铺 cmsis/ 与 cmsis/Include 两种布局）。
+    // v2.184：payload\pyocd.exe（PyInstaller 单文件）存在则一并装进插件资源 bin\，
+    // 与 ninja 同目录；目录注册进用户 PATH（见 setUserPathEntry）。
+    // 旧 zip 无 cmsis/pyocd 时自然缺组，不报缺件。
     static QVector<Component> list;
     if (list.isEmpty()) {
         list = {
@@ -76,14 +80,75 @@ const QVector<Component> &components()
         };
         const QDir cmsisDir(QDir(payloadDir()).filePath(QStringLiteral("cmsis")));
         const auto headers = cmsisDir.entryInfoList({ QStringLiteral("*.h") }, QDir::Files);
-        list.reserve(list.size() + int(headers.size()));
+        list.reserve(list.size() + int(headers.size()) + 1);
         for (const QFileInfo &fi : headers) {
             list.append({ "cmsis", QStringLiteral("cmsis/") + fi.fileName(),
                           QStringLiteral("lib/qtcreator/plugins/McuPack/cmsis/") + fi.fileName() });
         }
+        if (QFileInfo::exists(QDir(payloadDir()).filePath(QStringLiteral("pyocd.exe")))) {
+            list.append({ "pyocd", QStringLiteral("pyocd.exe"),
+                          QStringLiteral("lib/qtcreator/plugins/McuPack/bin/pyocd.exe") });
+        }
     }
     return list;
 }
+
+// 插件资源 bin\ 目录（ninja.exe / pyocd.exe 落点）相对 IDE 根
+QString bundledBinRel()
+{
+    return QStringLiteral("lib/qtcreator/plugins/McuPack/bin");
+}
+
+#ifdef Q_OS_WIN
+
+// v2.184：把插件资源 bin\ 注册/摘除出用户 PATH（HKCU\Environment）。
+// QSettings(NativeFormat) 写注册表，再广播 WM_SETTINGCHANGE——新启动的进程
+// 即可见，Qt Creator 重启后 pyocd/ninja 靠 PATH 裸名兜底被所有解析点命中。
+bool setUserPathEntry(const QString &binDir, bool add, QString *note)
+{
+    QSettings env(QStringLiteral("HKEY_CURRENT_USER\\Environment"), QSettings::NativeFormat);
+    const QString cur = env.value(QStringLiteral("Path")).toString();
+    const QStringList entries = cur.split(QLatin1Char(';'), Qt::SkipEmptyParts);
+    const QString native = QDir::toNativeSeparators(binDir);
+    const bool has = entries.contains(native, Qt::CaseInsensitive);
+    if (add && !has) {
+        const QString merged = (entries.isEmpty()
+                                    ? QStringList{ native }
+                                    : QStringList(entries + QStringList{ native })).join(QLatin1Char(';'));
+        env.setValue(QStringLiteral("Path"), merged);
+        if (note)
+            *note = QStringLiteral("已加入用户 PATH：%1").arg(native);
+    } else if (!add && has) {
+        QStringList kept;
+        for (const QString &e : entries) {
+            if (e.compare(native, Qt::CaseInsensitive) != 0)
+                kept << e;
+        }
+        env.setValue(QStringLiteral("Path"), kept.join(QLatin1Char(';')));
+        if (note)
+            *note = QStringLiteral("已从用户 PATH 移除：%1").arg(native);
+    } else {
+        return false;   // 状态已是目标态，不动
+    }
+    env.sync();
+    // 广播环境变量变更（.NET SetEnvironmentVariable 的等价行为）
+    LRESULT res = 0;
+    SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0,
+                        reinterpret_cast<LPARAM>(L"Environment"),
+                        SMTO_ABORTIFHUNG, 2000, reinterpret_cast<PDWORD_PTR>(&res));
+    return true;
+}
+
+#else
+
+bool setUserPathEntry(const QString &, bool, QString *note = nullptr)
+{
+    if (note)
+        *note = QStringLiteral("非 Windows 平台不注册 PATH");
+    return false;
+}
+
+#endif
 
 QString sha256(const QString &path, QString *error = nullptr)
 {
@@ -482,7 +547,10 @@ private:
             rows << r;
         }
         if (allUpToDate) {
-            log(QStringLiteral("[跳过] 5 个组件全部已是最新（hash 一致）"));
+            log(QStringLiteral("[跳过] 组件全部已是最新（hash 一致）"));
+            QString pathNote;
+            if (setUserPathEntry(QDir(root).filePath(bundledBinRel()), true, &pathNote))
+                log(QStringLiteral("  [PATH] %1").arg(pathNote));
             QMessageBox::information(this, windowTitle(),
                                      QStringLiteral("所有组件已是最新，无需重装。"));
             return;
@@ -522,6 +590,13 @@ private:
             log(QStringLiteral("  [安装] %1").arg(r.dst));
         }
         log(QStringLiteral("[完成] 安装 %1 件，批次 %2").arg(done).arg(stamp));
+        {
+            QString pathNote;
+            if (setUserPathEntry(QDir(root).filePath(bundledBinRel()), true, &pathNote)) {
+                log(QStringLiteral("  [PATH] %1").arg(pathNote));
+                log(QStringLiteral("[提示] PATH 变更对新启动的进程生效；Qt Creator 重启后即可探测到 pyocd/ninja"));
+            }
+        }
         log(QStringLiteral("[提示] 启动 Qt Creator → 帮助 → 关于插件 确认 MCU Pack 已加载；插件不支持热加载"));
         QMessageBox::information(this, windowTitle(),
                                  QStringLiteral("安装完成（%1 件，批次 %2）。\n"
@@ -605,6 +680,11 @@ private:
         }
         log(purge ? QStringLiteral("[完成] 彻底卸载（含备份）")
                   : QStringLiteral("[完成] 卸载（旧文件留 .bak-uninstalled-%1，可手工恢复）").arg(stamp));
+        {
+            QString pathNote;
+            if (setUserPathEntry(QDir(root).filePath(bundledBinRel()), false, &pathNote))
+                log(QStringLiteral("  [PATH] %1").arg(pathNote));
+        }
         refreshTable();
     }
 
