@@ -1239,6 +1239,7 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 
 1. **pyOCD 0.46.1 的 `--target` 要用 pack 里的器件名** `STM32F103ZE`；传订购型号 `STM32F103ZET6` 直接 `Target type … not recognized`（exit 2），`pyocd list --targets --pack <Keil.STM32F1xx_DFP.2.4.0.pack>` 才会列出 `stm32f103ze`。与项目 M38「订购型号 vs 器件名」的既有结论一致，但 CLI 的 `--target` 是透传、没做转换 —— 记为**使用约束**，待决定是否接线。
 2. **`--run` 判据仍有残留缺陷**：pyOCD attach 到运行中的目标时 gdb 不打 `Remote debugging using`，只打 `Resetting target with halt` / `Loading section` / `Transfer rate`。`evaluateFlashRun()` 只认前者 → 烧录成功且目标全速在跑，CLI 仍报 `NoEvidence` 返回 3。**这是真机复现的真实缺陷**；修复方案（连接证据放宽为 server 交互回显集合）已验证可离线断言，按用户选择回滚，留在待办。
+   > ⚠️ **2026-12-10 勘误**：本条"留在待办"已过时——判据在 **v2.122**（连接证据加 detach 行 `Remote target` 等价串）、**v2.153**（load 落段证据优先收口，覆盖 gdb 10.3 extended-remote 不打 banner 的 `--run` 场景）、**v2.159**（连接证据补第三条 server 交互回显 `Resetting target`，覆盖 attach `--no-load` 场景）三次修复，正是本条描述的两类症状。test_debugserver 有 10+ 离线断言（pyOCD attach 回显样例 `pyocdAttachEcho`/`pyocdAttachLoad` 均判成功），A2 **已闭环，非待办**。
 3. **pyOCD 断连后目标确实 resume**：DWT CYCCNT 连续递增（`0x181bf004 → 0x181c7555 → 0x181cfa31 → 0x181d6e98`；detach 实验 `0x02f2cffc → 0x02f361fc → 0x02f3dfca → 0x02f4664e`）。
 4. **`detach` 可替代阻塞式 `continue`**：gdb `-batch` 3.3 s 正常退出（`[Inferior 1 (Remote target) detached]`），杀掉 server 后 CYCCNT 仍递增。这是 **pyOCD 单后端**结论；J-Link 侧 `--run` 另由 v2.48 覆盖，OpenOCD 本轮未复验。
 5. **COM5 说明**：本会话用 .NET `System.IO.Ports.SerialPort` 打开 COM5 报「连到系统上的设备没有发挥作用」，COM3/COM4 正常；用户确认 **QtC 未打开**（不存在端口占用），项目 `QSerialPort` 侧串口调试正常。这是**工具/API 差异，原因未定位**，不作为硬件问题或功能缺陷记录。本轮判据一律用 DWT CYCCNT，不依赖串口。
@@ -1886,6 +1887,8 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 3. **测试**：test_packstore +3 例（`isNewerVersionComparesNumerically` 数值/缺段/非数字段；`checkUpdatesFlagsOutdatedPacks` 过期→恰好一条全字段、已最新不提示、索引没有的 pack 不提示；`checkUpdatesNeedsLocalFacts` 无缓存报错/无安装记录零更新）。
 
 **M70-② 过期缓存提示（v2.55）定盘**（原「远期」行兑现）：不阻塞、不改变「在线过期自动重下」的既有行为，只是把「你在看过期数据」说清楚。① `PackIndexCache::ageMs()`（缓存 mtime 距今毫秒数，不存在 = -1）+ 纯函数 `formatCacheAge(ms)`（<1h→「X 分钟前」、<24h→「X 小时前」、≥24h→「X 天前」）进 `infra/pack/pack_index`；② PackStoreDialog 状态栏两处带出——离线+过期：「当前处于离线模式，显示的是 X 前的缓存索引…」；在线重下失败：「索引下载失败：…。当前显示的是 X 前的缓存索引，仍可『手动 URL…』…」（在线重下成功路径无需提示，索引已新）；③ 测试：test_packstore +2 例（`formatCacheAge` 纯函数边界；缓存文件 mtime 拨老后 `isFresh`=false 且 `ageMs`>24h——QFile::setFileTime 要写句柄，v2.51 实测坑复用）。
+
+**v2.183 软件侧收尾（2026-12-10，目标机实测前的三个待办清算）**：① **A2 `--run` 判据勘误**——§6.6.12 "留在待办"为陈旧快照，实核 `evaluateFlashRun` 已在 v2.122/2.153/2.159 三次修复（三条等价连接证据 + load 优先收口），test_debugserver 10+ 离线断言覆盖 pyOCD attach 回显场景，**已闭环**，本版只补勘误注。② **`.ld` PHDRS（RWX 警告清除）**——`assembleScript` 加显式段映射：`text PT_LOAD FLAGS(5)`（Flash 代码/常量）/ `data PT_LOAD FLAGS(6)`（.data 初始化值载体，VMA RAM、LMA AT(__etext)）/ `ram PT_LOAD FLAGS(6)`（bss/noinit 占位），Flash 节分配 `:text`、`.data :data`、RAM 占位节 `:ram`，`.heap/.stack` (COPY) 非装载不进段；单镜像与分区布局共用。42 组真编译日志 **RWX 零命中**（此前每次链接必带）。③ **简易 Pack 管理器**——`PackManagerDialog`（工具 → Pack 管理器…）：三级布局磁盘枚举（store/cache 杂质排除）、器件数直查 deviceIndex、禁用/启用（marker `.mcupack-disabled`，`scanExtractedLayout` 同步过滤）、删除版本（确认框 + removeRecursively + 登记簿精确去记录 `<vendor>/<pack>/<version>`）、登记簿孤儿记录状态列点名；test_packstore 追加 marker 跳过/恢复断言。门禁 GATE_EXIT=0（ctest 27/27 + 42 组真编译 + host_sim）；版本 2.183.0，dist zip 15.9MB/62 entries 重建，本机 IDE 已部署。
 
 **v2.182 目标机二次反馈修复（2026-12-10，E004 + GUI 安装器打磨）**：目标机向导 P6 完成写盘报 **[MCU-E004] CMSIS Core 必需头缺失：core_cm3.h（目录空）**。根因：`EnvironmentSettings::cmsisIncludeDir()` 回落 `<toolsRoot>/sdk/cmsis/Include`，那是开发机布局——分发装机只有插件资源目录，目标机必炸。修复：**CMSIS Core 头随包分发**——① build-dist.ps1 把 `tools/sdk/cmsis/Include/*.h`（30 个）打进 `payload/cmsis/`；② dist-install.ps1 在 payload 解析后逐文件动态展开为 `cmsis` 组件（Required=$false，旧 zip 无此组不致失败），落到 `<plugins>/McuPack/cmsis/`；③ GUI 安装器 `components()` 同口径展开；④ `cmsisIncludeDir()` 回落链补第三级：显式设置 → `installedResourceRoot()/cmsis/Include`（ GenerationDefaults 反查插件 DLL 自身路径，与 toolchain/ninja 同模式）→ `<toolsRoot>/sdk/cmsis/Include`。同批完成 GUI 安装器打磨：`add_executable(... WIN32 ...)` GUI 子系统去控制台黑窗；PIL 生成芯片图标 `mcupack.ico` + `mcupack_setup.rc`（exe 图标 + VERSIONINFO）+ `setup.qrc`（`setWindowIcon` 窗口/任务栏图标）；标题带真版本 `McuPack 安装器 v2.182.0`（MCUPACK_PLUGIN_VERSION 宏同源 manifest）。踩坑记录：rc.exe 对 UTF-8 无 BOM 中文串解析错位（RC2133）→ .rc 纯 ASCII；`Copy-Item -LiteralPath` 不展开通配符 → cmsis 组拷贝改 `-Path` + 数量断言；`target_compile_definitions` 须在 `add_executable` 之后。门禁 GATE_EXIT=0；dist 15.88MB / 62 entries；GUI 启动冒烟 + 装机冒烟（installed=32 = 新 DLL + debug CLI + 30 CMSIS 头）通过；PE subsystem=2 确认无黑窗。
 
@@ -3509,7 +3512,7 @@ E:\work\mcuPlugin\
 - [ ] SVD 寄存器面板
 - [ ] 在线 Pack 索引与下载（可选）
 
-> **进度校正（2026-11-18）**：`pyOCD` 后端（v2.40）、SVD 寄存器面板（v2.42）、在线索引与下载（v2.51/2.52）**均已落地**；**未启动**：`cbuild` 后端、简易 Pack 管理器（列表 / 启用禁用 / 版本锁定 UI）——仓库无实现文件。
+> **进度校正（2026-11-18，2026-12-10 更新）**：`pyOCD` 后端（v2.40）、SVD 寄存器面板（v2.42）、在线索引与下载（v2.51/2.52）**均已落地**；**简易 Pack 管理器**（列表/禁用启用/删除/登记簿对账）于 **v2.183 落地**——`PackManagerDialog`（工具 → Pack 管理器），禁用语义 = 版本目录 marker 文件 `.mcupack-disabled`（`scanExtractedLayout` 过滤，向导不可见、磁盘保留、可逆），删除版本同步去 installed.json 登记，孤儿记录在状态列点名；test_packstore 回归钉（marker 跳过/恢复）。**仍未启动**：`cbuild` 后端。
 
 ### P5 — 打磨与生态
 
