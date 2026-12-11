@@ -56,7 +56,8 @@ QString mainSource(const Domain::ICoreProfile &profile, const QString &deviceHea
 // fam：家族特征（M66）——LL 的 GPIO 总线组 / 波特率签名、HAL 的 AF 矩阵按它分派；
 // 缺省 F1（SPL 只存在于 F1，SPL 模板无需家族参数）。
 QString splMainSource(const Domain::ICoreProfile &profile, const QString &deviceHeader,
-                      const QString &device, const GenerationRequest &req);
+                      const QString &device, const GenerationRequest &req,
+                      const FamilyTraits &fam);   // v2.186：按家族 API 风格分支
 QString llMainSource(const Domain::ICoreProfile &profile, const QString &deviceHeader,
                      const QString &device, const GenerationRequest &req,
                      const FamilyTraits &fam = familyTraitsFor(QString()));
@@ -67,7 +68,7 @@ QString halMainSource(const Domain::ICoreProfile &profile, const QString &device
 // SPL 的 stm32f10x_conf.h：Keil pack 里的模板 include 全部外设头还带
 // RTE_Components.h（pack 专用），这里按裁剪集（RCC/GPIO/USART + 勾选的外设头）
 // 重新生成。extraHeaders 是勾选模块的头文件名（stm32f10x_adc.h …）。
-QString splConfSource(const QStringList &extraHeaders = QStringList());
+QString splConfSource(const QStringList &extraHeaders, const FamilyTraits &fam);   // v2.186：按家族风格出 conf
 
 // HAL 的 stm32f1xx_hal_conf.h：拿 Cube 的 conf 模板只裁模块开关（基础集
 // HAL/RCC/GPIO/UART/DMA/CORTEX/FLASH + 勾选外设的模块宏），其余保持模板原文。

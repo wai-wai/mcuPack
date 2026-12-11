@@ -24,8 +24,11 @@
 
 #include <QDir>
 #include <QFileInfo>
+#include <QMessageBox>
+#include <QPushButton>
 #include <QScreen>
 #include <QTimer>
+#include <functional>
 
 namespace McuPack::Internal {
 
@@ -37,6 +40,61 @@ using Ui::ProjectPage;
 using Ui::SummaryPage;
 using Ui::TemplatePage;
 using Ui::ToolchainPage;
+
+namespace {
+
+// 用户实测反馈（2026-12-11）：P6 点完成遇到渲染失败（如 APM32E1 选 SPL）时
+// QtC 基类的错误框一关，整个向导直接收场，填了六页的配置全没了。拦截 accept：
+// 先跑一遍内存渲染，失败就亮错误 + 提供「返回修改」（回到 P3 模板页）/「关闭
+// 向导」，向导保持打开。成功才放行基类完整流程（写盘询问 kit 接管不变）。
+class McuPackWizard : public Core::BaseFileWizard
+{
+public:
+    // 预检回调：返回空串 = 可以生成；非空 = 错误文案（不关向导）
+    std::function<QString()> precheck;
+
+    using Core::BaseFileWizard::BaseFileWizard;
+
+    void accept() override
+    {
+        const QString error = precheck ? precheck() : QString();
+        if (error.isEmpty()) {
+            Core::BaseFileWizard::accept();
+            return;
+        }
+        QMessageBox box(QMessageBox::Critical, tr("生成文件失败"), error, QMessageBox::NoButton, this);
+        // 注意：不能叫 back/close，会遮蔽 QWizard::back()/close() 槽
+        QPushButton *backBtn = box.addButton(tr("返回修改"), QMessageBox::AcceptRole);
+        QPushButton *closeBtn = box.addButton(tr("关闭向导"), QMessageBox::DestructiveRole);
+        backBtn->setToolTip(tr("回到 P3 模板页改选（模板/器件不匹配是失败首因）；其余页面已填内容不会丢。"));
+        box.setDefaultButton(backBtn);
+        box.exec();
+        if (box.clickedButton() == backBtn) {
+            // 生成失败的常见修复点在 P3（模板）与 P2（器件），直接带回那页。
+            // QWizard 没有 setCurrentWidget（那是 QStackedWidget 的 API），
+            // 只能经 pageIds() 反查模板页 id 后 setCurrentId() 跳页。
+            if (auto *tpl = findChild<Ui::TemplatePage *>()) {
+                int tplId = -1;
+                for (int id : pageIds()) {
+                    if (page(id) == static_cast<QWizardPage *>(tpl)) {
+                        tplId = id;
+                        break;
+                    }
+                }
+                if (tplId >= 0)
+                    setCurrentId(tplId);
+                else if (currentId() > startId())
+                    back();   // QWizard::back()：兜底回上一页
+            } else {
+                back();
+            }
+        } else {
+            reject();
+        }
+    }
+};
+
+} // namespace
 
 WizardFactoryAdapter::WizardFactoryAdapter(App::SettingsStore *settings, QObject *parent)
     : m_settings(settings)
@@ -54,7 +112,7 @@ WizardFactoryAdapter::WizardFactoryAdapter(App::SettingsStore *settings, QObject
 
 Core::BaseFileWizard *WizardFactoryAdapter::create(const Core::WizardDialogParameters &parameters) const
 {
-    auto *wizard = new Core::BaseFileWizard(this, parameters.extraValues());
+    auto *wizard = new McuPackWizard(this, parameters.extraValues());
     wizard->setWindowTitle(tr("新建 MCU Pack 工程"));
 
     auto *projectPage = new ProjectPage(*m_settings, wizard);
@@ -86,6 +144,17 @@ Core::BaseFileWizard *WizardFactoryAdapter::create(const Core::WizardDialogParam
     const QRect avail = wizard->screen()->availableGeometry();
     wizard->resize(qMin(980, avail.width() * 9 / 10), qMin(700, avail.height() * 9 / 10));
     wizard->setMinimumSize(qMin(780, avail.width() * 3 / 4), qMin(560, avail.height() * 3 / 4));
+
+    // 预检 = 同一份 generateFiles 逻辑在内存里跑一遍（纯渲染，不写盘）：
+    // 失败时 accept 拦截在错误框，向导不关。成功路径基类 accept 会再跑一次
+    // generateFiles——渲染是纯内存操作，双跑可接受（SetupLog 多两行日志无害）。
+    wizard->precheck = [this, wizard]() -> QString {
+        // Result<T> = Utils::expected<T, QString>：error() 直接给文案
+        const auto result = generateFiles(wizard);
+        if (result)
+            return QString();
+        return result.error();
+    };
     return wizard;
 }
 

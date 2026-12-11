@@ -486,7 +486,8 @@ void TestRenderer::splMainUsesSplApis()
     req.ledActiveLow = true;
     const Domain::CM3F1Profile profile;
     const QString mainC = ProjectRenderer::splMainSource(
-        profile, QStringLiteral("stm32f10x.h"), QStringLiteral("STM32F103ZE"), req);
+        profile, QStringLiteral("stm32f10x.h"), QStringLiteral("STM32F103ZE"), req,
+        familyTraitsFor(QStringLiteral("f1")));
     QVERIFY(mainC.contains(QStringLiteral("RCC_APB2PeriphClockCmd(RCC_APB2Periph_USART1, ENABLE);")));
     QVERIFY(mainC.contains(QStringLiteral("USART_Init(USART1, &uart);")));
     QVERIFY(mainC.contains(QStringLiteral("GPIO_Mode_Out_PP")));

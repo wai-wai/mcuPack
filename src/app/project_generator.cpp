@@ -77,9 +77,11 @@ QString peripheralExamplesComment(const QStringList &keys, const FamilyTraits &f
         QString line;
         switch (kind) {
         case TemplateKind::Spl:
+            // v2.186：头名用外设目录的真实路径基名（Geehy 的 tim 叫 tmr.h、GD 的
+            // 叫 timer.h，按逻辑 key 拼会给出错误文件名）
             if (!m->splSource.isEmpty())
-                line = QStringLiteral(" * %1 —— SPL: #include \"%2%3.h\"；库源 src/spl/，conf 已含此头")
-                           .arg(m->displayName, fam.splPrefix, key);
+                line = QStringLiteral(" * %1 —— SPL: #include \"%2\"；库源 src/spl/，conf 已含此头")
+                           .arg(m->displayName, QFileInfo(m->splHeader).fileName());
             break;
         case TemplateKind::Ll:
             if (!m->llSource.isEmpty())
@@ -311,7 +313,7 @@ static QString buildMainSource(RenderCtx &c)
         mainSrc = ProjectRenderer::mainSource(*coreProfile, regDeviceHeader, dev->name, req);
         break;
     case TemplateKind::Spl:
-        mainSrc = ProjectRenderer::splMainSource(*coreProfile, regDeviceHeader, dev->name, req);
+        mainSrc = ProjectRenderer::splMainSource(*coreProfile, regDeviceHeader, dev->name, req, family);
         break;
     case TemplateKind::Ll:
         mainSrc = ProjectRenderer::llMainSource(*coreProfile, runtimeHeader, dev->name, req, family);

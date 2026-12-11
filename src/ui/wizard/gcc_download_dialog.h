@@ -23,6 +23,7 @@ class QLabel;
 class QLineEdit;
 class QProgressBar;
 class QPushButton;
+class QTimer;
 
 namespace McuPack::Infra {
 class PackDownloader;
@@ -56,6 +57,7 @@ private:
 
     // ---- 流程 ----
     void startDownload();
+    void cancelDownload();                  // v2.186：下载/解压中可取消，不再只能干等
     void onDownloadProgress(qint64 received, qint64 total);
     void onDownloadFinished(const QString &destPath, const QString &error);
     void startExtract();
@@ -71,9 +73,11 @@ private:
     QLineEdit *m_url = nullptr;
     QLineEdit *m_destDir = nullptr;
     QPushButton *m_download = nullptr;
+    QPushButton *m_cancel = nullptr;        // v2.186
     QPushButton *m_copyLink = nullptr;
     QProgressBar *m_bar = nullptr;
     QLabel *m_status = nullptr;
+    QTimer *m_stallTimer = nullptr;         // v2.186：20s 无进度 → 提示换源
     Infra::PackDownloader *m_downloader = nullptr;   // Qt 原生引擎（aria2 失败也落这里）
     Infra::Aria2Downloader *m_aria2 = nullptr;       // v2.185：≥50MB 且 aria2c 在位时优先
     QProcess *m_tar = nullptr;

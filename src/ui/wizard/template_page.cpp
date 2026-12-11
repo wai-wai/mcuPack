@@ -16,6 +16,7 @@
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QPushButton>
 #include <QRadioButton>
 #include <QSet>
 #include <QSignalBlocker>
@@ -163,10 +164,33 @@ TemplatePage::TemplatePage(App::SettingsStore &settings, QWidget *parent)
     // 勾选框按外设目录生成；某模板没有的模块（如 LL 的 CAN）在 refreshState 里隐藏。
     // REG 直写没有库可导，整组隐藏。
     // v2.47：目录按器件家族给（F4 无 SPL/BKP 行），器件换家族时在 setDevice 重建。
+    // v2.186：加 全选/反选（用户实测 15 个框逐个点太苦）——只作用于当前模板
+    // 可见的勾选框（isVisibleTo 判定，REG 隐藏态与家族缺模块不误伤）。
     m_periphBox = new QGroupBox(tr("外设导入（随库一起拷进工程并开好配置）"), this);
-    m_periphGrid = new QGridLayout(m_periphBox);
+    auto *periphRoot = new QVBoxLayout(m_periphBox);
+    auto *periphBtnRow = new QHBoxLayout;
+    m_selectAllPeriph = new QPushButton(tr("全选"), m_periphBox);
+    m_invertPeriph = new QPushButton(tr("反选"), m_periphBox);
+    m_selectAllPeriph->setToolTip(tr("勾选当前模板可用的全部外设（一次全拷进工程）。"));
+    m_invertPeriph->setToolTip(tr("把当前模板可见的外设勾选状态全部取反。"));
+    periphBtnRow->addWidget(m_selectAllPeriph);
+    periphBtnRow->addWidget(m_invertPeriph);
+    periphBtnRow->addStretch(1);
+    periphRoot->addLayout(periphBtnRow);
+    m_periphGrid = new QGridLayout;
     m_periphGrid->setColumnStretch(4, 1);
+    periphRoot->addLayout(m_periphGrid);
     rebuildPeripheralChecks(QStringLiteral("f1"));
+    connect(m_selectAllPeriph, &QPushButton::clicked, this, [this] {
+        for (QCheckBox *cb : std::as_const(m_periphChecks))
+            if (cb->isVisibleTo(m_periphBox))
+                cb->setChecked(true);
+    });
+    connect(m_invertPeriph, &QPushButton::clicked, this, [this] {
+        for (QCheckBox *cb : std::as_const(m_periphChecks))
+            if (cb->isVisibleTo(m_periphBox))
+                cb->setChecked(!cb->isChecked());
+    });
 
     QFormLayout *form = new QFormLayout;
     form->addRow(tr("板级预设："), m_boardPreset);

@@ -58,8 +58,17 @@ bool collectSplAssets(RenderCtx &c)
     // （自动定义那步靠 RTE_Components.h，Keil 环境才有），显式补上
     if (!defines.contains(QLatin1String("USE_STDPERIPH_DRIVER")))
         defines << QStringLiteral("USE_STDPERIPH_DRIVER");
-    // v2.46-B：基础集 + 勾选外设（来源：外设目录；不认识的 key 跳过并记 warning）
-    QStringList splSources = {family.splPrefix + QStringLiteral("rcc.c"),
+    // v2.46-B：基础集 + 勾选外设（来源：外设目录；不认识的 key 跳过并记 warning）。
+    // v2.186：时钟源文件名按风格——ST/AIR 叫 rcc.c、Geehy 叫 rcm.c、GD 叫 rcu.c；
+    // 库根也按家族（GD 固件库在 Device/Firmware/Peripherals）。
+    const QString clkStem = family.splFlavor == FamilyTraits::SplFlavor::Gd
+                                ? QStringLiteral("rcu")
+                                : (family.splFlavor == FamilyTraits::SplFlavor::Geehy
+                                       ? QStringLiteral("rcm")
+                                       : QStringLiteral("rcc"));
+    const QString splSrcRoot = family.splRoot + QStringLiteral("/src/");
+    // 注意：这里存文件名（下方循环按 fileName 匹配），不是 pack 相对路径
+    QStringList splSources = {family.splPrefix + clkStem + QStringLiteral(".c"),
                               family.splPrefix + QStringLiteral("gpio.c"),
                               family.splPrefix + QStringLiteral("usart.c")};
     QStringList confHeaders;
@@ -89,7 +98,8 @@ bool collectSplAssets(RenderCtx &c)
                                 .arg(entry.left(120));
             continue;
         }
-        if (entry.startsWith(QLatin1String("Device/StdPeriph_Driver/src/"), Qt::CaseInsensitive)
+        if (entry.startsWith(splSrcRoot, Qt::CaseInsensitive)
+            && entry.endsWith(QLatin1String(".c"), Qt::CaseInsensitive)
             && splSources.contains(name, Qt::CaseInsensitive)) {
             const QByteArray data = pack.read(entry);
             if (data.isEmpty()) {
@@ -98,7 +108,7 @@ bool collectSplAssets(RenderCtx &c)
             }
             vendorFiles.append({QStringLiteral("src/spl/") + name, Domain::decodeVendorText(data)});
             extraSources << (QStringLiteral("src/spl/") + name);
-        } else if (entry.startsWith(QLatin1String("Device/StdPeriph_Driver/inc/"), Qt::CaseInsensitive)
+        } else if (entry.startsWith(family.splRoot + QStringLiteral("/inc/"), Qt::CaseInsensitive)
                    && entry.endsWith(QLatin1String(".h"), Qt::CaseInsensitive)) {
             // inc 全 24 头都拷（每个几 KB）：用户往 conf 里加外设头不用再翻 pack
             vendorFiles.append({QStringLiteral("include/") + name,
@@ -108,7 +118,7 @@ bool collectSplAssets(RenderCtx &c)
     // Keil pack 的 conf 模板 include 全外设头还带 RTE_Components.h（pack 专用），
     // 按裁剪集重新生成（基础集 + 勾选外设的头）
     vendorFiles.append({QStringLiteral("include/") + family.splConfHeader,
-                        ProjectRenderer::splConfSource(confHeaders)});
+                        ProjectRenderer::splConfSource(confHeaders, family)});
     return true;
 }
 

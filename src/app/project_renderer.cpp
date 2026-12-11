@@ -420,20 +420,28 @@ QString syscallsSource(const Domain::ICoreProfile &profile, const QString &devic
     return out.join(kCrLf) + kCrLf;
 }
 
-QString splConfSource(const QStringList &extraHeaders)
+// v2.186：conf 头按家族风格参数化——头名（splConfHeader）、基础三头的文件名
+// 词干（ST/AIR=rcc、Geehy=rcm、GD=rcu，都带各自前缀）、统一守卫宏。分发头
+// 不一定 include conf（apm32e10x.h 就不 include），SPL main 会显式 include 本头。
+QString splConfSource(const QStringList &extraHeaders, const FamilyTraits &fam)
 {
+    const QString clkStem = fam.splFlavor == FamilyTraits::SplFlavor::Gd
+                                ? QStringLiteral("rcu")
+                                : (fam.splFlavor == FamilyTraits::SplFlavor::Geehy
+                                       ? QStringLiteral("rcm")
+                                       : QStringLiteral("rcc"));
     QStringList out;
     out << QStringLiteral("/*");
-    out << QStringLiteral(" * stm32f10x_conf.h —— 由 McuPack 生成");
-    out << QStringLiteral(" * 基础集 RCC/GPIO/USART + 向导里勾选的外设（v2.46-B 外设导入）：");
-    out << QStringLiteral(" * 还要别的外设，把对应的 stm32f10x_xxx.h 加进来并把 .c 放进 src/spl/。");
+    out << QStringLiteral(" * %1 —— 由 McuPack 生成").arg(fam.splConfHeader);
+    out << QStringLiteral(" * 基础集 时钟/GPIO/USART + 向导里勾选的外设（v2.46-B 外设导入）：");
+    out << QStringLiteral(" * 还要别的外设，把对应的外设头加进来并把 .c 放进 src/spl/。");
     out << QStringLiteral(" */");
-    out << QStringLiteral("#ifndef __STM32F10X_CONF_H");
-    out << QStringLiteral("#define __STM32F10X_CONF_H");
+    out << QStringLiteral("#ifndef __MCUPACK_SPL_CONF_H");
+    out << QStringLiteral("#define __MCUPACK_SPL_CONF_H");
     out << QString();
-    out << QStringLiteral("#include \"stm32f10x_rcc.h\"");
-    out << QStringLiteral("#include \"stm32f10x_gpio.h\"");
-    out << QStringLiteral("#include \"stm32f10x_usart.h\"");
+    out << QStringLiteral("#include \"%1%2.h\"").arg(fam.splPrefix, clkStem);
+    out << QStringLiteral("#include \"%1gpio.h\"").arg(fam.splPrefix);
+    out << QStringLiteral("#include \"%1usart.h\"").arg(fam.splPrefix);
     for (const QString &h : extraHeaders)
         out << QStringLiteral("#include \"%1\"").arg(h);
     out << QString();
@@ -444,7 +452,7 @@ QString splConfSource(const QStringList &extraHeaders)
     out << QStringLiteral("#define assert_param(expr) ((void)0)");
     out << QStringLiteral("#endif");
     out << QString();
-    out << QStringLiteral("#endif /* __STM32F10X_CONF_H */");
+    out << QStringLiteral("#endif /* __MCUPACK_SPL_CONF_H */");
     return out.join(kCrLf) + kCrLf;
 }
 

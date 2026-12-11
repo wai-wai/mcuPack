@@ -22,28 +22,37 @@ FamilyTraits familyTraitsFor(const QString &deviceName)
     FamilyTraits f;
     // Air001（合宙，M0+）：pdsc 头 air001xx.h include 了 pack 里不存在的
     // air001xx_hal.h——REG 设备头重定向到真正的 CMSIS 器件头 air001_dev.h。
-    // pack 无 SPL 源（air32f10x_* 是 AIR32F103 的库），LL/HAL 由
-    // cubeDeviceDefine 推不出自动拒绝；hal 系字段保持 F1 默认（列出时给
-    // ST 名，选中即被 deviceSupportError 挡下，与 F2 同口径）。
+    // v2.186 e2e 定盘：pack 虽带 StdPeriph_Driver（air32f10x_*），但那是
+    // AIR32F103（Cortex-M3）的库——air32f10x.h 自带 IRQn_Type 定义 + 硬 include
+    // core_cm3.h + M3 system 头，与 air001_dev.h（M0+，也定义 IRQn_Type）同 TU
+    // 必然重定义冲突，寄存器模型也不同。厂商头不补丁 → SPL 只能拒绝（与
+    // HC32F460 同文案：pack 不随兼容的库源码）。
+    // LL/HAL 由 cubeDeviceDefine 推不出自动拒绝；hal 系字段保持默认（列出
+    // 时给 ST 名，选中即被 deviceSupportError 挡下，与 F2 同口径）。
     if (deviceName.startsWith(QLatin1String("AIR001"), Qt::CaseInsensitive)) {
         f.key = QStringLiteral("air001");
         f.regDeviceHeader = QStringLiteral("air001_dev.h");
         f.supportsSpl = false;
+        f.splPrefix = QStringLiteral("air32f10x_");
+        f.splConfHeader = QStringLiteral("air32f10x_conf.h");
         return f;
     }
     if (deviceName.startsWith(QLatin1String("APM32E1"), Qt::CaseInsensitive)) {
-        // v2.185：APM32E103 全系归自己（REG-only，M3，72M）。pack（Geehy DFP
-        // 1.0.x，8 器件 APM32E103xx）设备头 apm32e10x.h + define APM32E10X_HD；
-        // 寄存器层是 F103 克隆改名（RCC→RCM、CRL/CRH→CFGLOW/CFGHIG、ODR→ODATA、
-        // CR1/SR/DR/BRR→CTRL1/STS/DATA/BR 位段式），硬碰硬代码全在
-        // cm3-apm32e1 档案四件套里。pack 虽带 StdPeriph_Driver，但 API 是
-        // Geehy 自有命名（RCM_EnableAPB2PeriphClock 等），与 ST SPL 调用式
-        // 不兼容——supportsSpl=false；LL/HAL 由 cubeDeviceDefine 推不出
-        // （APM32E103 不匹配 ^STM32F1 正则）自动拒绝。
+        // v2.185：APM32E103 全系归自己（M3，120M）。pack（Geehy DFP 1.0.x，8 器件
+        // APM32E103xx）设备头 apm32e10x.h + define APM32E10X_HD；寄存器层是 F103
+        // 克隆改名（RCC→RCM、CRL/CRH→CFGLOW/CFGHIG、ODR→ODATA、CR1/SR/DR/BRR→
+        // CTRL1/STS/DATA/BR 位段式），硬碰硬代码全在 cm3-apm32e1 档案四件套里。
+        // v2.186：pack 自带 StdPeriph_Driver（Geehy 自有 API：RCM_EnableAPB2Periph
+        // Clock/GPIO_Config/USART_Config），SPL 模板按 Geehy 风格渲染——用户要官方
+        // 库而不是"只能寄存器"。LL/HAL 由 cubeDeviceDefine 推不出（APM32E103 不
+        // 匹配 ^STM32F1 正则）自动拒绝。
         f.key = QStringLiteral("apm32e1");
         f.deviceHeader = QStringLiteral("apm32e10x.h");
         f.systemHeader = QStringLiteral("system_apm32e10x.h");
-        f.supportsSpl = false;
+        f.supportsSpl = true;
+        f.splFlavor = FamilyTraits::SplFlavor::Geehy;
+        f.splPrefix = QStringLiteral("apm32e10x_");
+        f.splConfHeader = QStringLiteral("apm32e10x_conf.h");
         return f;
     }
     if (deviceName.startsWith(QLatin1String("GD32F1"), Qt::CaseInsensitive)) {
@@ -59,7 +68,14 @@ FamilyTraits familyTraitsFor(const QString &deviceName)
         f.key = QStringLiteral("gd32f1x0");
         f.deviceHeader = QStringLiteral("gd32f1x0.h");
         f.systemHeader = QStringLiteral("system_gd32f1x0.h");
-        f.supportsSpl = false;
+        // v2.186：pack 自带 GD 固件库（Device/Firmware/Peripherals/src 的
+        // gd32f1x0_*.c），SPL 按 GD 风格渲染（与 gd32e23 同分支）。LL/HAL 由
+        // deviceSupportError 自动拒绝（GD 固件库自有 API 体系）。
+        f.supportsSpl = true;
+        f.splFlavor = FamilyTraits::SplFlavor::Gd;
+        f.splPrefix = QStringLiteral("gd32f1x0_");
+        f.splConfHeader = QStringLiteral("gd32f1x0_conf.h");
+        f.splRoot = QStringLiteral("Device/Firmware/Peripherals");
         f.extraHeaderDirs = {QStringLiteral("Device/Include/"),
                              QStringLiteral("Device/Firmware/Peripherals/inc/")};
         return f;
@@ -202,7 +218,14 @@ FamilyTraits familyTraitsFor(const QString &deviceName)
         f.key = QStringLiteral("gd32e23");
         f.deviceHeader = QStringLiteral("gd32e23x.h");
         f.systemHeader = QStringLiteral("system_gd32e23x.h");
-        f.supportsSpl = false;
+        // v2.186：pack 自带 GD 固件库（Device/Firmware/Peripherals/src 的
+        // gd32e23x_*.c，rcu_periph_clock_enable/gpio_mode_set 宏式 API），SPL
+        // 模板按 GD 风格渲染。LL/HAL 由 deviceSupportError 自动拒绝。
+        f.supportsSpl = true;
+        f.splFlavor = FamilyTraits::SplFlavor::Gd;
+        f.splPrefix = QStringLiteral("gd32e23x_");
+        f.splConfHeader = QStringLiteral("gd32e23x_conf.h");
+        f.splRoot = QStringLiteral("Device/Firmware/Peripherals");
         f.extraHeaderDirs = {QStringLiteral("Device/Template/"),
                              QStringLiteral("Device/Firmware/Peripherals/inc/")};
         return f;
@@ -415,26 +438,31 @@ TemplateSpec makeSpl(const FamilyTraits &f)
     s.kind = TemplateKind::Spl;
     s.id = QStringLiteral("spl");
     s.displayName = Tr::tr("标准外设库（SPL）");
-    s.extraHeaders = {f.splConfHeader,
-                      QStringLiteral("StdPeriph_Driver/inc/*.h")};
-    // 裁剪规则（§6.4.2 最小可编译集）：模板示例只用 RCC/GPIO/USART，
-    // 生成器只拷这三对外设的 .c/.h + 生成的 conf 头。
-    const QString src = QStringLiteral("Device/StdPeriph_Driver/src/") + f.splPrefix;
-    const QString inc = QStringLiteral("Device/StdPeriph_Driver/inc/") + f.splPrefix;
-    s.requiredAssets = {src + QStringLiteral("rcc.c"),
+    s.extraHeaders = {f.splConfHeader, QStringLiteral("StdPeriph_Driver/inc/*.h")};
+    // 裁剪规则（§6.4.2 最小可编译集）：模板示例只用时钟/GPIO/USART 三对源 +
+    // 生成的 conf 头。v2.186：路径与文件名按家族风格——GD 固件库根在
+    // Firmware/Peripherals 且时钟源叫 rcu.c，Geehy 叫 rcm.c，ST 叫 rcc.c。
+    const QString src = f.splRoot + QStringLiteral("/src/") + f.splPrefix;
+    const QString inc = f.splRoot + QStringLiteral("/inc/") + f.splPrefix;
+    const QString clkStem = f.splFlavor == FamilyTraits::SplFlavor::Gd
+                                ? QStringLiteral("rcu")
+                                : (f.splFlavor == FamilyTraits::SplFlavor::Geehy
+                                       ? QStringLiteral("rcm")
+                                       : QStringLiteral("rcc"));
+    s.requiredAssets = {src + clkStem + QStringLiteral(".c"),
                         src + QStringLiteral("gpio.c"),
                         src + QStringLiteral("usart.c"),
-                        inc + QStringLiteral("rcc.h"),
+                        inc + clkStem + QStringLiteral(".h"),
                         inc + QStringLiteral("gpio.h"),
                         inc + QStringLiteral("usart.h")};
     s.implemented = f.supportsSpl;
     if (!f.supportsSpl)
-        // v2.185：文案改为不预设原因——有的 pack 根本不带 SPL（F4/F7/SWM…），
-        // 有的带但是厂商自有 API 体系（APM32E1 的 RCM_EnableAPB2PeriphClock 式），
-        // 两种情况都不能直接套 ST SPL 调用式。
-        s.implementedNote = Tr::tr("%1 系列不支持 ST 调用式的标准外设库"
-            "模板（本插件只对 ST F1 实现了 SPL 渲染；该 pack 不带 StdPeriph_Driver，"
-            "或带的是厂商自有 API 的库），请用寄存器（REG）模板；ST 线可选 LL 或 HAL 模板")
+        // v2.186：拒绝文案收口为"pack 不带固件库源码"——带库的家族（ST F1、
+        // AIR001、APM32E1、GD32E23x/F1x0）都已按各自 API 风格实现渲染；剩下
+        // 的（HC32F460/SWM 系等）是 pack 里根本没有驱动库 .c 可拷。
+        s.implementedNote = Tr::tr("%1 系列暂不支持标准外设库（SPL）模板："
+            "该 pack 不随库源码（.c），插件无法凭空渲染厂商库调用。"
+            "请用寄存器（REG）模板；ST 线可选 LL 或 HAL 模板")
                 .arg(f.key.toUpper());
     return s;
 }

@@ -992,42 +992,55 @@ void PartitionPage::relayoutFrom(int changedRow)
     if (cursorEnd > limit) {
         const quint32 overflowKb = (cursorEnd - limit + 1023u) / 1024u;
 
-        // ① 优先让尾部分区让位（跳过被编辑行自身），保住编辑值
-        int tailRow = -1;
-        quint32 tailSizeKb = 0;
-        QString tailName;
-        for (int r = m_table->rowCount() - 1; r >= 0; --r) {
-            if (r == changedRow)
-                continue;
-            const auto *box = qobject_cast<const QSpinBox *>(m_table->cellWidget(r, 3));
+        // ① 优先让被编辑行下方的行让位（行序 = 地址序，"前面改、后面跟着动"）：
+        // 从最后一行往前逐个缩，每行保底 1 KB，直到吃掉全部溢出。
+        // v2.186 修复"改前面锁死"——旧逻辑只试最后一行且要求严格大于溢出
+        // （BOOT 48→+16 时尾行恰好 16K 放不下 → 直接钳制弹回），满布局扩 BOOT
+        // 必败；现在尾行不够继续吃上一行。v2.186 补丁：让位失败（键入超大值，
+        // 全员让位也吃不掉）必须回滚所有已让位行，再走钳制——用户敲 1000 的
+        // 语义是"设个上限看看"，不是"把其他分区清空"。
+        quint32 remainingKb = overflowKb;
+        QStringList shrunk;
+        struct Yielded {
+            QSpinBox *box = nullptr;
+            int prevKb = 0;
+        };
+        QVector<Yielded> yielded;
+        for (int r = m_table->rowCount() - 1; r > changedRow && remainingKb > 0; --r) {
+            auto *box = qobject_cast<QSpinBox *>(m_table->cellWidget(r, 3));
             if (!box)
                 continue;
-            tailSizeKb = quint32(box->value());
-            if (tailSizeKb > overflowKb) {   // 让位后仍 >= 1 KB 才算让得动
-                tailRow = r;
-                if (auto *item = m_table->item(r, 0))
-                    tailName = item->text().trimmed();
-            }
-            break;   // 只看最后一行：不让位就走钳制，不做多级缩水
+            const quint32 sz = quint32(box->value());
+            const quint32 give = std::min<quint32>(remainingKb, sz > 1u ? sz - 1u : 0u);
+            if (give == 0)
+                continue;
+            const QSignalBlocker blocker(box);   // 让位不再触发递归重排
+            box->setValue(int(sz - give));
+            remainingKb -= give;
+            yielded << Yielded{box, int(sz)};
+            if (auto *item = m_table->item(r, 0))
+                shrunk << QStringLiteral("%1 已自动缩至 %2 KB")
+                              .arg(item->text().trimmed())
+                              .arg(sz - give);
         }
-        if (tailRow >= 0) {
-            if (auto *box = qobject_cast<QSpinBox *>(m_table->cellWidget(tailRow, 3))) {
-                const QSignalBlocker blocker(box);   // 让位不再触发递归重排
-                box->setValue(int(tailSizeKb - overflowKb));
-            }
+        if (remainingKb == 0) {
             doRelayout();
             updateBar();
             refreshState();
-            m_state->setText(tr("🟡 为容纳 %1 的新容量，%2 已自动缩至 %3 KB"
-                                "（代码区 %4 KB，分区仍合法）。")
+            m_state->setText(tr("🟡 为容纳 %1 的新容量：%2（代码区 %3 KB，布局仍合法）。")
                                  .arg(changedRow >= 0 && m_table->item(changedRow, 0)
                                           ? m_table->item(changedRow, 0)->text().trimmed()
                                           : Tr::tr("该分区"))
-                                 .arg(tailName.isEmpty() ? Tr::tr("尾部分区") : tailName)
-                                 .arg(tailSizeKb - overflowKb)
+                                 .arg(shrunk.join(QStringLiteral("、")))
                                  .arg(code->size / 1024u));
             m_state->setStyleSheet(statusStyle(statusWarning()));
             return;
+        }
+
+        // ①' 让位失败：回滚本次让位的所有行，保持其余分区原样再钳制
+        for (const Yielded &y : yielded) {
+            const QSignalBlocker blocker(y.box);
+            y.box->setValue(y.prevKb);
         }
 
         // ② 没人能让位：钳制被编辑行到最大可用容量

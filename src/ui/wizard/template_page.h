@@ -15,6 +15,7 @@ class QComboBox;
 class QGridLayout;
 class QGroupBox;
 class QLabel;
+class QPushButton;
 class QRadioButton;
 class QSpinBox;
 
@@ -74,6 +75,9 @@ private:
 
     QGroupBox *m_periphBox = nullptr;    // 仅 SPL/LL/HAL 显示（REG 直写无库可导）
     QGridLayout *m_periphGrid = nullptr;
+    // v2.186：全选/反选（只作用当前模板可见的勾选框）
+    QPushButton *m_selectAllPeriph = nullptr;
+    QPushButton *m_invertPeriph = nullptr;
     QVector<QCheckBox *> m_periphChecks; // property("key") = 外设目录 key
     QString m_periphFamily = QStringLiteral("f1"); // v2.47：勾选区当前家族
 

@@ -44,10 +44,22 @@ struct FamilyTraits
     QString systemHeader;      // system_stm32f1xx.h / system_stm32f4xx.h
     QString halDriverRepo;     // stm32f1xx-hal-driver / stm32f4xx-hal-driver
     QString deviceRepo;        // cmsis-device-f1 / cmsis-device-f4
-    bool supportsSpl = false;  // pack 里带 StdPeriph_Driver 的家族（实盘只有 F1）
+    bool supportsSpl = false;  // pack 里带固件库源码的家族（F1/APM32E1/GD32E23/GD32F1x0/AIR001）
     // SPL 专用（supportsSpl=false 时为空）：pack 内前缀与 conf 头名
     QString splPrefix;         // stm32f10x_ / 空
     QString splConfHeader;     // stm32f10x_conf.h / 空
+    // v2.186：SPL 库根目录（pack 内路径，其下有 src/ 与 inc/）与 API 风格。
+    // ST 式（F1/AIR：RCC_APB2PeriphClockCmd/GPIO_Init）、Geehy 式（APM32E1：
+    // RCM_EnableAPB2PeriphClock/GPIO_Config）、GD 式（GD32E23x/F1x0 固件库：
+    // rcu_periph_clock_enable/gpio_mode_set）——渲染器与资产收集按风格分支。
+    enum class SplFlavor
+    {
+        St,
+        Geehy,
+        Gd
+    };
+    SplFlavor splFlavor = SplFlavor::St;
+    QString splRoot = QStringLiteral("Device/StdPeriph_Driver");
     // HAL GPIO_InitTypeDef 是否带 Alternate 字段（F4 起 AF 矩阵，串口引脚要给 AF 号）
     bool gpioHasAlternate = false;
     // REG 设备头重定向（v2.74）：pdsc compile@header 是分发头却 include 了 pack 里

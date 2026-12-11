@@ -31,20 +31,51 @@ QVector<PeripheralModule> TemplateCatalog::peripheralCatalog(const QString &fami
     // 家族 key → traits（映射表在 traitsForFamilyKey，v2.109 起三处共用）
     const FamilyTraits f = traitsForFamilyKey(familyKey);
 
-    // SPL 行（supportsSpl 才有路径；F4 整族置空，UI 自然隐藏勾选框）
-    const QString spl = QStringLiteral("Device/StdPeriph_Driver/src/") + f.splPrefix;
-    const QString splInc = QStringLiteral("Device/StdPeriph_Driver/inc/") + f.splPrefix;
-    auto splPair = [&f, &spl, &splInc](const char *name) {
+    // SPL 行（supportsSpl 才有路径；F4 整族置空，UI 自然隐藏勾选框）。
+    // v2.186：库根按家族（GD 固件库在 Device/Firmware/Peripherals），文件名
+    // 词干按 API 风格翻译（GD 的 tim/pwr/iwdg/wwdg 叫 timer/pmu/fwdgt/wwdgt；
+    // Geehy 的 exti/tim/pwr/iwdg/wwdg/fsmc 叫 eint/tmr/pmu/iwdt/wwdt/smc）。
+    // 家族没有的模块（GD 无 can/fsmc、APM32 无 cec）返回空路径，UI 隐藏。
+    const QString spl = f.splRoot + QStringLiteral("/src/") + f.splPrefix;
+    const QString splInc = f.splRoot + QStringLiteral("/inc/") + f.splPrefix;
+    auto splStem = [&f](const char *st) -> QString {
         if (!f.supportsSpl)
-            return QPair<QString, QString>{};
-        return QPair<QString, QString>{spl + name + QStringLiteral(".c"),
-                                       splInc + name + QStringLiteral(".h")};
+            return QString();
+        const QString s = QString::fromLatin1(st);
+        if (f.splFlavor == FamilyTraits::SplFlavor::Gd) {
+            if (s == QLatin1String("tim")) return QStringLiteral("timer");
+            if (s == QLatin1String("pwr")) return QStringLiteral("pmu");
+            if (s == QLatin1String("iwdg")) return QStringLiteral("fwdgt");
+            if (s == QLatin1String("wwdg")) return QStringLiteral("wwdgt");
+            if (s == QLatin1String("fsmc") || s == QLatin1String("can"))
+                return QString();   // GD32E23x/F1x0 固件库没有
+        } else if (f.splFlavor == FamilyTraits::SplFlavor::Geehy) {
+            if (s == QLatin1String("tim")) return QStringLiteral("tmr");
+            if (s == QLatin1String("pwr")) return QStringLiteral("pmu");
+            if (s == QLatin1String("iwdg")) return QStringLiteral("iwdt");
+            if (s == QLatin1String("wwdg")) return QStringLiteral("wwdt");
+            if (s == QLatin1String("exti")) return QStringLiteral("eint");
+            if (s == QLatin1String("fsmc")) return QStringLiteral("smc");
+            if (s == QLatin1String("cec")) return QString();   // APM32E1 没有
+        }
+        return s;
     };
-    // misc 不是 stm32f10x_ 前缀（pack 里就叫 misc.c/misc.h）；
-    // F4 无 SPL：misc 随行字段保持空表（不是空串表——断言与 UI 都看 isEmpty）
+    auto splPair = [&spl, &splInc, &splStem](const char *name) {
+        const QString stem = splStem(name);
+        if (stem.isEmpty())
+            return QPair<QString, QString>{};
+        return QPair<QString, QString>{spl + stem + QStringLiteral(".c"),
+                                       splInc + stem + QStringLiteral(".h")};
+    };
+    // misc：pack 里无前缀裸名的只有 ST F1 与 AIR 系（misc.c/misc.h）；Geehy/GD
+    // 都带前缀（apm32e10x_misc.c / gd32e23x_misc.c）
+    const bool bareMisc = f.splFlavor == FamilyTraits::SplFlavor::St
+                          && (f.key == QLatin1String("f1") || f.key == QLatin1String("air001"));
+    const QString miscStem = bareMisc ? QStringLiteral("misc")
+                                      : f.splPrefix + QStringLiteral("misc");
     const QStringList miscPair = f.supportsSpl
-        ? QStringList{QStringLiteral("Device/StdPeriph_Driver/src/misc.c"),
-                      QStringLiteral("Device/StdPeriph_Driver/inc/misc.h")}
+        ? QStringList{f.splRoot + QStringLiteral("/src/") + miscStem + QStringLiteral(".c"),
+                      f.splRoot + QStringLiteral("/inc/") + miscStem + QStringLiteral(".h")}
         : QStringList{};
 
     // Cube 行：hal-driver 仓库内相对路径（Inc 全头随基础集拷，这里只管 .c）

@@ -207,6 +207,9 @@ add_library(mcupack_app STATIC
   app/project_renderer.h
   app/project_renderer.cpp
   app/project_renderer_mains.cpp
+  app/project_renderer_mains_util.h
+  # v2.186：SPL main 按家族 API 风格三分支
+  app/project_renderer_spl.cpp
   app/project_renderer_partitions.cpp
   app/project_renderer_cmake.cpp
   app/settings_scratch.h

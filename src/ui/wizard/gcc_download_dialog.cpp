@@ -24,6 +24,7 @@
 #include <QProgressBar>
 #include <QPushButton>
 #include <QProcess>
+#include <QTimer>
 #include <QVBoxLayout>
 #include <QUrl>
 
@@ -53,11 +54,14 @@ struct Mirror
     const char *label;
     const char *prefix;   // 空 = 官方直连；"custom" = 用户手输 URL 档
 };
+// 加速前缀是"前缀 + 原串"改写式。这些公共服务时好时坏（ghproxy.net 在用户
+// 目标机实测不可达，2026-12-11），多备几个 + 停滞提示 + 取消按钮兜底。
 const Mirror kMirrors[] = {
-    { "GitHub 官方（直连）", "" },
+    { "ghfast.top 加速", "https://ghfast.top/" },
     { "ghproxy.net 加速", "https://ghproxy.net/" },
     { "gh-proxy.com 加速", "https://gh-proxy.com/" },
     { "github.moeyy.xyz 加速", "https://github.moeyy.xyz/" },
+    { "GitHub 官方（直连）", "" },
     { "自定义 URL（手输）", "custom" },
 };
 
@@ -91,6 +95,8 @@ GccDownloadDialog::GccDownloadDialog(App::SettingsStore &settings, QWidget *pare
     QPushButton *browse = new QPushButton(tr("浏览…"), this);
     m_download = new QPushButton(tr("开始下载"), this);
     m_download->setObjectName(QStringLiteral("gccDownloadStart"));
+    m_cancel = new QPushButton(tr("取消"), this);
+    m_cancel->setEnabled(false);   // 忙时才可用
     m_copyLink = new QPushButton(tr("复制链接"), this);
 
     m_bar = new QProgressBar(this);
@@ -102,6 +108,17 @@ GccDownloadDialog::GccDownloadDialog(App::SettingsStore &settings, QWidget *pare
     m_status->setText(tr("推荐 12.3.1（或 10.3.1，均已真机验证）。下载约 200~300 MB，"
                          "解压后约 1 GB。装完 gcc 目录会自动回填到 P4。"));
 
+    // v2.186：20 秒无进度就明说"该源可能不通"——加速镜像时好时坏，别让用户
+    // 对着 0% 猜（目标机实测 ghproxy.net 不可达时的反馈）。
+    m_stallTimer = new QTimer(this);
+    m_stallTimer->setSingleShot(true);
+    m_stallTimer->setInterval(20000);
+    connect(m_stallTimer, &QTimer::timeout, this, [this] {
+        m_status->setText(tr("⏳ 已 20 秒无进度：当前下载源可能不通（加速镜像时好时坏）。"
+                             "点「取消」换一个下载源重试，或「复制链接」用浏览器下载。"));
+        m_status->setStyleSheet(statusStyle(statusWarning()));
+    });
+
     QFormLayout *form = new QFormLayout;
     form->addRow(tr("版本："), m_version);
     form->addRow(tr("下载源："), m_mirror);
@@ -112,6 +129,7 @@ GccDownloadDialog::GccDownloadDialog(App::SettingsStore &settings, QWidget *pare
 
     QHBoxLayout *btnRow = new QHBoxLayout;
     btnRow->addWidget(m_download);
+    btnRow->addWidget(m_cancel);
     btnRow->addWidget(m_copyLink);
     btnRow->addStretch(1);
     btnRow->addWidget(browse);
@@ -134,6 +152,7 @@ GccDownloadDialog::GccDownloadDialog(App::SettingsStore &settings, QWidget *pare
             m_destDir->setText(QDir::toNativeSeparators(dir));
     });
     connect(m_download, &QPushButton::clicked, this, &GccDownloadDialog::startDownload);
+    connect(m_cancel, &QPushButton::clicked, this, &GccDownloadDialog::cancelDownload);
 
     rebuildUrl();
 }
@@ -206,7 +225,11 @@ void GccDownloadDialog::startDownload()
 
     setBusy(true);
     m_status->setText(tr("下载中…（源失败会自动换下一源/官方兜底）"));
+    m_status->setStyleSheet(QString());
+    m_bar->setRange(0, 100);
     m_bar->setValue(0);
+    if (m_stallTimer)
+        m_stallTimer->start();
 
     m_tmp = new QTemporaryDir;
     if (!m_tmp->isValid()) {
@@ -238,18 +261,50 @@ void GccDownloadDialog::startDownload()
     m_downloader->downloadUrls(engine.urls, m_archive);
 }
 
+// v2.186：取消当前动作。下载引擎走 cancel() → finished("已取消") 由
+// onDownloadFinished 收尾复位；解压 tar 直接 kill，onExtractFinished 失败分支收尾。
+void GccDownloadDialog::cancelDownload()
+{
+    if (m_stallTimer)
+        m_stallTimer->stop();
+    if (m_aria2) {
+        m_aria2->cancel();
+        return;
+    }
+    if (m_downloader) {
+        m_downloader->cancel();
+        return;
+    }
+    if (m_tar) {
+        m_tar->kill();
+        return;
+    }
+    setBusy(false);
+    m_status->setText(tr("已取消。"));
+    m_status->setStyleSheet(statusStyle(statusWarning()));
+}
+
 void GccDownloadDialog::onDownloadProgress(qint64 received, qint64 total)
 {
+    if (m_stallTimer)
+        m_stallTimer->start();   // 有字节进账就重计停滞表
     if (total > 0) {
         m_bar->setRange(0, 100);
         m_bar->setValue(int(received * 100 / total));
+        m_status->setText(tr("下载中… %1 / %2 MB（%3%）")
+                              .arg(received / 1048576)
+                              .arg(total / 1048576)
+                              .arg(int(received * 100 / total)));
     } else {
         m_bar->setRange(0, 0);   // 服务器没报大小：转圈
+        m_status->setText(tr("下载中… 已收 %1 MB（服务器未报总大小）").arg(received / 1048576));
     }
 }
 
 void GccDownloadDialog::onDownloadFinished(const QString &destPath, const QString &error)
 {
+    if (m_stallTimer)
+        m_stallTimer->stop();
     if (m_aria2) {
         m_aria2->deleteLater();
         m_aria2 = nullptr;
@@ -260,6 +315,13 @@ void GccDownloadDialog::onDownloadFinished(const QString &destPath, const QStrin
     }
     if (!error.isEmpty()) {
         setBusy(false);
+        m_bar->setRange(0, 100);
+        if (error.contains(QLatin1String("已取消"))) {
+            m_status->setText(tr("已取消。可换一个下载源重试，或「复制链接」用浏览器下，"
+                                 "解压到目标目录后回 P4 浏览选择。"));
+            m_status->setStyleSheet(statusStyle(statusWarning()));
+            return;
+        }
         setStatusFail(tr("下载失败：%1（可换下载源或「复制链接」用浏览器下，"
                          "解压到目标目录后回 P4 浏览选择）。").arg(error));
         return;
@@ -282,6 +344,8 @@ void GccDownloadDialog::startExtract()
     dest.mkpath(QStringLiteral("."));
     m_status->setText(tr("解压中…（约 1 GB，几秒到几十秒）"));
     m_bar->setRange(0, 0);
+    if (m_stallTimer)
+        m_stallTimer->stop();   // 解压是本地操作，停滞提示不适用
     if (m_tar)
         m_tar->deleteLater();
     m_tar = new QProcess(this);
@@ -347,6 +411,7 @@ void GccDownloadDialog::setBusy(bool busy)
 {
     m_download->setText(busy ? tr("下载中…") : tr("开始下载"));
     m_download->setEnabled(!busy);
+    m_cancel->setEnabled(busy);   // v2.186：忙时可取消
     m_version->setEnabled(!busy);
     m_mirror->setEnabled(!busy);
     m_url->setEnabled(!busy);
