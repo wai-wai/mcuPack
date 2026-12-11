@@ -164,6 +164,9 @@ QString mainSource(const Domain::ICoreProfile &profile, const QString &deviceHea
         // **ODR**（同 190/201/211/260，非 320 的 DATA）——混合代际，显式
         // 分支与 M0 四个 ODR 站并列钉住（内核不同但 LED 电平式相同）。
         const bool swm341Style = profile.id().contains(QStringLiteral("swm341"));
+        // v2.185：APM32E103（cm3-apm32e1）是 F103 克隆改名——电平寄存器叫
+        // ODATA（非 ODR），无 BSRR；电平/翻转都走 ODATA 读改写，显式分支钉住。
+        const bool apm32e1Style = profile.id().contains(QStringLiteral("apm32e1"));
         out << QStringLiteral("#define LED_PORT  %1").arg(hc32Style ? port : portObj);
         out << QStringLiteral("#define LED_PIN   %1u").arg(pin);
         out << QStringLiteral("#define LED_ON    %1").arg(req.ledActiveLow ? QStringLiteral("0u") : QStringLiteral("1u"));
@@ -174,6 +177,8 @@ QString mainSource(const Domain::ICoreProfile &profile, const QString &deviceHea
         out << profile.gpioInitLines(port, QStringLiteral("LED_PORT"), pin, 0x2u);
         if (swmStyle || swm320Style) {
             out << QStringLiteral("    LED_PORT->DATA = (LED_PORT->DATA & ~(1u << LED_PIN)) | (LED_OFF << LED_PIN);");
+        } else if (apm32e1Style) {
+            out << QStringLiteral("    LED_PORT->ODATA = (LED_PORT->ODATA & ~(1u << LED_PIN)) | (LED_OFF << LED_PIN);");
         } else if (swm190Style || swm201Style || swm211Style || swm260Style || swm341Style) {
             out << QStringLiteral("    LED_PORT->ODR = (LED_PORT->ODR & ~(1u << LED_PIN)) | (LED_OFF << LED_PIN);");
         } else if (gdMacroStyle) {
@@ -191,6 +196,9 @@ QString mainSource(const Domain::ICoreProfile &profile, const QString &deviceHea
         if (swmStyle || swm320Style) {
             // v2.172/178：SWM181/320 无 ODR——DATA 读写合一，翻转 = 读改写
             out << QStringLiteral("    LED_PORT->DATA ^= (1u << LED_PIN);");
+        } else if (apm32e1Style) {
+            // v2.185：APM32E103 电平在 ODATA（非 ODR），翻转 = ODATA 读改写
+            out << QStringLiteral("    LED_PORT->ODATA ^= (1u << LED_PIN);");
         } else if (swm190Style || swm201Style || swm211Style || swm260Style || swm341Style) {
             // v2.174/175/176/177/179：SWM190/201/211/260/341 电平在 ODR（非 DATA），翻转 = ODR 读改写
             out << QStringLiteral("    LED_PORT->ODR ^= (1u << LED_PIN);");

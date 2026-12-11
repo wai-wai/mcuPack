@@ -21,6 +21,7 @@
 #include "cm3_f1_profile.h"
 #include "cm3_f2_profile.h"
 #include "cm3_gd32f1x0_profile.h"
+#include "cm3_apm32e1_profile.h"
 #include "cm0_swm181_profile.h"
 #include "cm0_swm190_profile.h"
 #include "cm0_swm201_profile.h"
@@ -209,7 +210,18 @@ Domain::DeviceDescriptor makeCm3Gd32f1x0()
     return dev;
 }
 
-// SWM181xC（Synwit.SWM32_DFP 2.0.0）：pdsc compile@header 指向
+// APM32E103VE（Geehy.APM32E1xx_DFP 1.0.4）：pdsc compile@header 在系列层
+// （Device/Include/apm32e10x.h + APM32E10X_HD define，全系同一头同一宏）。
+// Dclock 120 MHz —— 增强型 F103（官方 system 默认 SYSTEM_CLOCK_120MHz）。
+Domain::DeviceDescriptor makeCm3Apm32e1()
+{
+    Domain::DeviceDescriptor dev;
+    dev.name = QStringLiteral("APM32E103VE");
+    dev.compileHeader = QStringLiteral("Device/Include/apm32e10x.h");
+    dev.compileDefines = {QStringLiteral("APM32E10X_HD"), QStringLiteral("USE_STDPERIPH_DRIVER")};
+    dev.clockHz = 120000000u;
+    return dev;
+}
 // CSL/SWM181/CMSIS/DeviceSupport/SWM181.h，**无 define 属性**（全库少见）。
 // Dclock 48 MHz = 内部 HRC 上限；Flash 0x00000000 起 / IRAM 0x20000000。
 Domain::DeviceDescriptor makeCm0Swm181()
@@ -493,6 +505,12 @@ private slots:
     void cm3gd32f1x0UartPlansAndCode();
     void cm3gd32f1x0ClockDualTarget();
     void cm3gd32f1x0SystemHeaderIsDeclarationsOnly();
+    void cm3apm32e1IdentityAndCore();
+    void cm3apm32e1EvaluateGate();
+    void cm3apm32e1GpioInitLines();
+    void cm3apm32e1UartPlansAndCode();
+    void cm3apm32e1ClockPll120M();
+    void cm3apm32e1SystemHeaderIsDeclarationsOnly();
     void cm0swm181IdentityAndCore();
     void cm0swm181EvaluateGate();
     void cm0swm181GpioInitLines();
@@ -2333,6 +2351,162 @@ void TestCoreProfile::cm3gd32f1x0SystemHeaderIsDeclarationsOnly()
     QVERIFY(h.contains(QStringLiteral("SYSTEM_GD32F1X0_H")));
 }
 
+// ---- v2.185：cm3-apm32e1（Geehy APM32E103，F103 克隆改名）----
+
+void TestCoreProfile::cm3apm32e1IdentityAndCore()
+{
+    const Domain::CM3Apm32e1Profile p;
+    QCOMPARE(p.id(), QStringLiteral("cm3-apm32e1"));
+    QCOMPARE(p.coreHeader(), QStringLiteral("core_cm3.h"));
+    QCOMPARE(p.systemHeaderName(), QStringLiteral("system_apm32e10x.h"));
+    QCOMPARE(p.maxClockHz(), 120000000u);   // 增强型 F103：官方默认 120 MHz（HSE ×15）
+    QCOMPARE(p.gpioPortRange(), QStringLiteral("ABCDEFG"));   // E103 引脚表 A..G
+
+    const Domain::ProcessorProfile proc = p.processor();
+    QCOMPARE(proc.cpu, QStringLiteral("cortex-m3"));
+    QCOMPARE(proc.floatAbi, QStringLiteral("soft"));
+    QCOMPARE(proc.runtimeDir, QStringLiteral("thumb/v7-m/nofp"));
+    QVERIFY(proc.thumb);
+}
+
+void TestCoreProfile::cm3apm32e1EvaluateGate()
+{
+    const Domain::CM3Apm32e1Profile p;
+    const Domain::CoreSupport apm = p.evaluate(makeCm3Apm32e1());
+    QVERIFY(apm.matches);
+    QVERIFY(apm.error.isEmpty());
+
+    // 头不认识时 define 兜底（APM32E10X_ 前缀：pdsc 写 APM32E10X_HD）
+    Domain::DeviceDescriptor viaDefine = makeCm3Apm32e1();
+    viaDefine.compileHeader = QStringLiteral("Device/Include/other.h");
+    QVERIFY(p.evaluate(viaDefine).matches);
+
+    // ST/F1 头与 define 都不属于本档案
+    Domain::DeviceDescriptor st = makeCm3Apm32e1();
+    st.compileHeader = QStringLiteral("Device/Include/stm32f10x.h");
+    st.compileDefines = {QStringLiteral("STM32F10X_HD")};
+    QVERIFY(!p.evaluate(st).matches);
+
+    // pdsc Dclock 标 120M、官方默认 120M —— 120M 不拒；超上限才 E005
+    Domain::DeviceDescriptor at120 = makeCm3Apm32e1();
+    QVERIFY(p.evaluate(at120).matches);
+    QVERIFY(p.evaluate(at120).error.isEmpty());
+
+    Domain::DeviceDescriptor overclocked = makeCm3Apm32e1();
+    overclocked.clockHz = 144000000u;
+    const Domain::CoreSupport oc = p.evaluate(overclocked);
+    QVERIFY(oc.matches);
+    QVERIFY(!oc.error.isEmpty());
+}
+
+void TestCoreProfile::cm3apm32e1GpioInitLines()
+{
+    const Domain::CM3Apm32e1Profile p;
+    // F1 克隆位布局：端口时钟在 RCM->APB2CLKEN_B（位段 PAEN..PGEN），模式 4bit/pin
+    // 在 CFGLOW（pin<8）/ CFGHIG（pin>=8）；寄存器名是 APM32 改名（非 CRL/CRH/ODR）
+    const QStringList lines = p.gpioInitLines(QStringLiteral("A"), QStringLiteral("LED_PORT"), 5, 0x2u);
+    QVERIFY(lines.at(0).contains(QStringLiteral("RCM->APB2CLKEN_B.PAEN = 1u;")));
+    QVERIFY(lines.at(2).contains(
+        QStringLiteral("LED_PORT->CFGLOW = (LED_PORT->CFGLOW & ~(0xFu << 20)) | (0x2 << 20);")));
+
+    // pin>=8 走 CFGHIG；端口 D 的时钟位段是 PDEN
+    const QStringList high = p.gpioInitLines(QStringLiteral("B"), QStringLiteral("GPIOB"), 10, 0x2u);
+    QVERIFY(high.at(0).contains(QStringLiteral("RCM->APB2CLKEN_B.PBEN = 1u;")));
+    QVERIFY(high.at(2).contains(QStringLiteral("GPIOB->CFGHIG = (GPIOB->CFGHIG & ~(0xFu << 8)) | (0x2 << 8);")));
+}
+
+void TestCoreProfile::cm3apm32e1UartPlansAndCode()
+{
+    const Domain::CM3Apm32e1Profile p;
+    const QVector<Domain::UartPlan> plans = p.uartPlans();
+    QCOMPARE(plans.size(), 3);
+    // 方案表 USART1 在前（向导 P3 默认串口 = 首方案）；E103 高密度 1/2/3
+    QCOMPARE(plans.at(0).name, QStringLiteral("USART1"));
+    QCOMPARE(plans.at(0).txPin, 9);
+    QCOMPARE(plans.at(0).rxPin, 10);
+    QVERIFY(!plans.at(0).onApb1);              // USART1 在 APB2CLKEN
+    QCOMPARE(plans.at(1).name, QStringLiteral("USART2"));
+    QCOMPARE(plans.at(1).txPin, 2);
+    QVERIFY(plans.at(1).onApb1);               // USART2/3 在 APB1CLKEN
+    QCOMPARE(plans.at(2).name, QStringLiteral("USART3"));
+    QCOMPARE(plans.at(2).port, QStringLiteral("GPIOB"));
+
+    // USART1（APB2）：位段式时钟使能（pack 头无 RCM_APB2EN_USART1EN 位宏）
+    const Domain::UartCode u1 = p.uartCode(plans.at(0));
+    const QString b1 = u1.baudBody.join(QLatin1Char('\n'));
+    QVERIFY(b1.contains(QStringLiteral("RCM->APB2CLKEN_B.PAEN = 1u;")));
+    QVERIFY(b1.contains(QStringLiteral("RCM->APB2CLKEN_B.USART1EN = 1u;")));
+    QVERIFY(b1.contains(QStringLiteral("USART1->BR = (SystemCoreClock + baud / 2u) / baud;")));
+    QVERIFY(b1.contains(QStringLiteral("USART1->CTRL1_B.UEN = 1u;")));
+    QVERIFY(b1.contains(QStringLiteral("USART1->CTRL1_B.TXEN = 1u;")));
+    QVERIFY(b1.contains(QStringLiteral("USART1->CTRL1_B.RXEN = 1u;")));
+    // TX=PA9（pin>=8）走 CFGHIG：复用推挽 0xB @ shift 4
+    QVERIFY(b1.contains(QStringLiteral("GPIOA->CFGHIG = (GPIOA->CFGHIG & ~(0xFu << 4)) | (0xB << 4);")));
+    // ……RX 上拉输入后还要 ODATA 拉高（APM32 的 ODR 叫 ODATA）
+    QVERIFY(b1.contains(QStringLiteral("GPIOA->ODATA |= (1u << 10);")));
+    // 经典 SR 风格：轮询 STS_B.TXBEFLG，写 DATA
+    const QString w1 = u1.writeBody.join(QLatin1Char('\n'));
+    QVERIFY(w1.contains(QStringLiteral("USART1->STS_B.TXBEFLG == 0u")));
+    QVERIFY(w1.contains(QStringLiteral("USART1->DATA = (uint8_t)ptr[i];")));
+
+    // USART2（APB1）：时钟使能位段在 APB1CLKEN_B，分频读 CFG bits 8..10
+    const Domain::UartCode u2 = p.uartCode(plans.at(1));
+    const QString b2 = u2.baudBody.join(QLatin1Char('\n'));
+    QVERIFY(b2.contains(QStringLiteral("RCM->APB1CLKEN_B.USART2EN = 1u;")));
+    QVERIFY(b2.contains(QStringLiteral("const uint32_t ppsc = (RCM->CFG >> 8) & 0x7u;")));
+    QVERIFY(b2.contains(QStringLiteral("USART2->BR = (pclk + baud / 2u) / baud;")));
+}
+
+void TestCoreProfile::cm3apm32e1ClockPll120M()
+{
+    const Domain::CM3Apm32e1Profile p;
+    // 8M 晶振 ×15 → 120M（官方 SYSTEM_CLOCK_120MHz 档实锤）：FMC 等待 3WS（位段
+    // WS）、APB1PSC=4（÷2）、PLLMULCFG = 13（编码 = 倍数-2，官方 ×15=13 同式）；
+    // 切换与回退按 SCLKSEL/SCLKSELSTS 位段
+    const QString c = p.systemClockSource(QStringLiteral("apm32e10x.h"), 8000000u,
+                                          QStringLiteral("APM32E103VE"));
+    QVERIFY(c.contains(QStringLiteral("#include \"apm32e10x.h\"")));
+    QVERIFY(c.contains(QStringLiteral("uint32_t SystemCoreClock = 8000000u;")));
+    QVERIFY(c.contains(QStringLiteral("RCM->CTRL_B.HSEEN = 1u;")));
+    QVERIFY(c.contains(QStringLiteral("RCM->CTRL_B.HSERDYFLG")));
+    QVERIFY(c.contains(QStringLiteral("FMC->CTRL1_B.PBEN = 1u;")));
+    QVERIFY(c.contains(QStringLiteral("FMC->CTRL1_B.WS = 3u;")));
+    QVERIFY(c.contains(QStringLiteral("RCM->CFG_B.PLLMULCFG = 13u;")));
+    QVERIFY(c.contains(QStringLiteral("RCM->CFG_B.APB1PSC = 4u;")));
+    QVERIFY(c.contains(QStringLiteral("RCM->CFG_B.SCLKSEL = 2u;")));
+    QVERIFY(c.contains(QStringLiteral("RCM->CFG_B.SCLKSELSTS != 2u")));
+    QVERIFY(c.contains(QStringLiteral("SystemCoreClock = 120000000u;")));
+    QCOMPARE(c.count(QStringLiteral("0x20000u")), 2);   // PLL 锁定 + SCLKSELSTS 切换两处限时（M56 结构）
+    // 降级：HSE 没稳 / PLL 没锁 → 保持 HSI 8 MHz + 降级标志
+    QVERIFY(c.contains(QStringLiteral("g_mcupack_clock_failed = 1u;")));
+    QVERIFY(c.contains(QStringLiteral("SystemCoreClock = 8000000u;")));
+    // M3 有 VTOR —— 写 SCB->VTOR；M48 调试期冻结走 DBGMCU->CFG_B 位段
+    QVERIFY(c.contains(QStringLiteral("SCB->VTOR = (uint32_t)&__MCUPACK_ACTIVE_BASE;")));
+    QVERIFY(c.contains(QStringLiteral("DBGMCU->CFG_B.IWDT_STS = 1u;")));
+    QVERIFY(c.contains(QStringLiteral("DBGMCU->CFG_B.STANDBY_CLK_STS = 1u;")));
+
+    // 12M 晶振：120/12=10 可达（×10 → 编码 8）
+    const QString c12 = p.systemClockSource(QStringLiteral("apm32e10x.h"), 12000000u,
+                                            QStringLiteral("APM32E103VE"));
+    QVERIFY(c12.contains(QStringLiteral("RCM->CFG_B.PLLMULCFG = 8u;")));
+    // 16M 晶振拉不到 120M（120/16=7.5）：整文件停在 HSI 解
+    const QString c16 = p.systemClockSource(QStringLiteral("apm32e10x.h"), 16000000u,
+                                            QStringLiteral("APM32E103VE"));
+    QVERIFY(c16.contains(QStringLiteral("停在 HSI 8 MHz")));
+    QVERIFY(!c16.contains(QStringLiteral("RCM->CTRL_B.PLLEN = 1u;")));
+}
+
+void TestCoreProfile::cm3apm32e1SystemHeaderIsDeclarationsOnly()
+{
+    const Domain::CM3Apm32e1Profile p;
+    const QString h = p.systemHeaderSource(QStringLiteral("apm32e10x.h"));
+    QVERIFY(h.contains(QStringLiteral("extern uint32_t SystemCoreClock;")));
+    QVERIFY(h.contains(QStringLiteral("extern void SystemInit(void);")));
+    QVERIFY(h.contains(QStringLiteral("extern void SystemCoreClockUpdate(void);")));
+    QVERIFY(!h.contains(QStringLiteral("SystemInit(void)\n{")));
+    QVERIFY(h.contains(QStringLiteral("SYSTEM_APM32E10X_H")));
+}
+
 void TestCoreProfile::cm0swm181IdentityAndCore()
 {
     const Domain::CM0Swm181Profile p;
@@ -4103,10 +4277,11 @@ void TestCoreProfile::cm7h7SystemHeaderIsDeclarationsOnly()
 
 void TestCoreProfile::catalogSelectsByDevice()
 {
-    // 注册顺序即声明顺序；加系列 = all() 里加一行，这里钉住二十四个都在
+    // 注册顺序即声明顺序；加系列 = all() 里加一行，这里钉住二十五个都在
     QCOMPARE(Domain::CoreProfileCatalog::ids(),
              (QStringList{QStringLiteral("cm3-f1"), QStringLiteral("cm3-f2"),
-                          QStringLiteral("cm3-gd32f1x0"), QStringLiteral("cm0-swm181"),
+                          QStringLiteral("cm3-gd32f1x0"), QStringLiteral("cm3-apm32e1"),
+                          QStringLiteral("cm0-swm181"),
                           QStringLiteral("cm0-swm190"), QStringLiteral("cm0-swm201"),
                           QStringLiteral("cm0-swm211"), QStringLiteral("cm0-swm260"),
                           QStringLiteral("cm4-swm320"), QStringLiteral("cm33-swm341"),

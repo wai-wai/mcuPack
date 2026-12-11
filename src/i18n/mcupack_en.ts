@@ -3986,8 +3986,8 @@ Review before sending (sensitive settings are redacted).</translation>
         <name>QtC::McuPack</name>
         <message>
             <location filename="../app/template_catalog.cpp" line="256" />
-            <source>%1 系列没有标准外设库（ST 只给 F1 发布了 StdPeriph_Driver，%2 的 pack 不带），请用 LL 或 HAL 模板</source>
-            <translation>The %1 series has no Standard Peripheral Library (ST shipped StdPeriph_Driver only for F1; the pack for %2 does not include it); use the LL or HAL template</translation>
+            <source>%1 系列不支持 ST 调用式的标准外设库模板（本插件只对 ST F1 实现了 SPL 渲染；该 pack 不带 StdPeriph_Driver，或带的是厂商自有 API 的库），请用寄存器（REG）模板；ST 线可选 LL 或 HAL 模板</source>
+            <translation>The %1 series does not support the ST-style Standard Peripheral Library template (SPL rendering is implemented for ST F1 only; the pack ships no StdPeriph_Driver, or only a vendor-specific API library); use the register (REG) template, or LL/HAL for ST lines</translation>
         </message>
     </context>
     <context>

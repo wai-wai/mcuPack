@@ -250,10 +250,14 @@ void DebugPage::startProbeScan()
         if (!found) {
             m_probeCombo->clear();
             m_probeCombo->addItem(tr("没有可选的探针"), QString());
-            // v2.89 M28：扫描失败一行式挂 MCU-E001（前缀 + 原选择器 reason 全保留）
-            m_scanStatus->setText(tr("🔴 %1")
-                                      .arg(Domain::errorTag(QStringLiteral("MCU-E001")) + reason));
-            m_scanStatus->setStyleSheet(statusStyle(statusError()));
+            // v2.89 M28：扫描失败一行式挂 MCU-E001（前缀 + 原选择器 reason 全保留）。
+            // v2.185：橙色警告而非红色错误——探针是可选项，别让用户以为向导走不下去。
+            m_scanStatus->setText(tr("🟡 %1\n%2\n\n"
+                                     "不阻塞：探针可以不配，直接点「下一步」——编码阶段用不上调试器。\n"
+                                     "现在插上烧录器（J-Link / ST-Link / DAP-Link）后点「探测探针」重试也行；\n"
+                                     "或者继续生成，编译完按 F5 下载时会自动扫描在线探针，到时再插再扫都可以。")
+                                      .arg(Domain::errorTag(QStringLiteral("MCU-E001")), reason));
+            m_scanStatus->setStyleSheet(statusStyle(statusWarning()));
             refreshState();
             return;
         }

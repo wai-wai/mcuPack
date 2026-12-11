@@ -54,6 +54,10 @@ add_library(mcupack_domain STATIC
   domain/cm3_gd32f1x0_profile.cpp
   domain/cm3_gd32f1x0_clock.cpp
   domain/cm3_gd32f1x0_uart.cpp
+  # v2.185：APM32E103（M3 / 72M / F103 克隆改名：RCM/CFGLOW/CFGHIG/ODATA，
+  # USART CTRL1/STS/DATA/BR 位段式）——Geehy DFP 实盘映射
+  domain/cm3_apm32e1_profile.h
+  domain/cm3_apm32e1_profile.cpp
   # v2.172：SWM181（M0 / 48M 内部 HRC / GPIO DATA / UART0 单 DATA 寄存器）
   domain/cm0_swm181_profile.h
   domain/cm0_swm181_profile.cpp
@@ -221,6 +225,9 @@ add_library(mcupack_app STATIC
   # v2.51 M69-①：商店安装任务（下载→校验→落库）
   app/pack_store_task.h
   app/pack_store_task.cpp
+  # v2.185：PackDownloader::Options 组装收口（此前三处 UI 各自手拼 offline/proxy）
+  app/net_download_options.h
+  app/net_download_options.cpp
   app/installed_packs.h
   app/installed_packs.cpp
   # v2.52 M69-②：工具链下载中心清单与判定（§6.8.4）
@@ -366,6 +373,9 @@ add_library(mcupack_ui STATIC
   ui/wizard/partition_page.cpp
   ui/wizard/toolchain_page.h
   ui/wizard/toolchain_page.cpp
+  # v2.185：P4 在线下载 GCC（内置加速镜像 + 系统 tar 解压 + 自动探测回填）
+  ui/wizard/gcc_download_dialog.h
+  ui/wizard/gcc_download_dialog.cpp
   ui/wizard/debug_page.h
   ui/wizard/debug_page.cpp
   ui/wizard/summary_page.h

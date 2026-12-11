@@ -6,6 +6,7 @@
 #include "use_cases/check_pack_updates.h"
 #include "installed_packs.h"
 #include "net/pack_downloader.h"
+#include "net_download_options.h"
 #include "pack_store_task.h"
 #include "settings_store.h"
 #include "error_codes.h"
@@ -132,13 +133,8 @@ bool PackStoreDialog::refreshIndex(bool force)
     setBusy(true);
     m_status->setText(tr("正在下载索引 %1…").arg(kKeilIndexUrl.toString()));
 
-    Infra::PackDownloader::Options opts;
-    const App::NetworkOptions net = m_settings.network().read();
-    opts.offline = net.offline;
-    opts.proxyMode = net.proxyMode;
-    opts.proxyHost = net.proxyHost;
-    opts.proxyPort = net.proxyPort;
-    Infra::PackDownloader downloader(opts);
+    Infra::PackDownloader downloader(
+        App::packDownloaderOptions(m_settings.network().read()));
     QEventLoop loop;
     QString downloadError;
     // QueuedConnection：防 download() 同步 emit 时 quit() 先于 exec()（同 pack_store_task）

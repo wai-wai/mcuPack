@@ -6,6 +6,7 @@
 #include "net/aria2_downloader.h"
 #include "net/download_engine.h"
 #include "net/pack_downloader.h"
+#include "net_download_options.h"
 #include "pack/pack_archive.h"
 #include "settings_store.h"
 #include "error_codes.h"
@@ -287,12 +288,7 @@ QString ToolCenterDialog::downloadFile(const QUrl &url, const QString &destPath,
         QFile::remove(destPath);   // 半截文件不留
     }
 
-    Infra::PackDownloader::Options opts;
-    opts.offline = net.offline;
-    opts.proxyMode = net.proxyMode;
-    opts.proxyHost = net.proxyHost;
-    opts.proxyPort = net.proxyPort;
-    Infra::PackDownloader downloader(opts);
+    Infra::PackDownloader downloader(App::packDownloaderOptions(net));
     QObject::connect(&downloader, &Infra::PackDownloader::progress, this,
                      [this](qint64 rec, qint64 total) {
                          if (total > 0)

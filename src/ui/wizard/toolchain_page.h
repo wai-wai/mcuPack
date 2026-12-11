@@ -12,6 +12,7 @@
 class QComboBox;
 class QLabel;
 class QLineEdit;
+class QPushButton;
 
 namespace McuPack::App {
 class SettingsStore;
@@ -47,11 +48,13 @@ public:
 
 private:
     void browse();
+    void connectDownload(QPushButton *download);   // v2.185：在线下载接线
     void startProbe();
     void showReport();
     void refreshState();
 
     QLineEdit *m_gccDir = nullptr;
+    App::SettingsStore &m_settings;   // v2.185：在线下载对话框要读网络/工具根设置
     QComboBox *m_optDebug = nullptr;
     QComboBox *m_optRelease = nullptr;
     QComboBox *m_cStd = nullptr;

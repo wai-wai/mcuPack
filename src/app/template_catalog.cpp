@@ -31,6 +31,21 @@ FamilyTraits familyTraitsFor(const QString &deviceName)
         f.supportsSpl = false;
         return f;
     }
+    if (deviceName.startsWith(QLatin1String("APM32E1"), Qt::CaseInsensitive)) {
+        // v2.185：APM32E103 全系归自己（REG-only，M3，72M）。pack（Geehy DFP
+        // 1.0.x，8 器件 APM32E103xx）设备头 apm32e10x.h + define APM32E10X_HD；
+        // 寄存器层是 F103 克隆改名（RCC→RCM、CRL/CRH→CFGLOW/CFGHIG、ODR→ODATA、
+        // CR1/SR/DR/BRR→CTRL1/STS/DATA/BR 位段式），硬碰硬代码全在
+        // cm3-apm32e1 档案四件套里。pack 虽带 StdPeriph_Driver，但 API 是
+        // Geehy 自有命名（RCM_EnableAPB2PeriphClock 等），与 ST SPL 调用式
+        // 不兼容——supportsSpl=false；LL/HAL 由 cubeDeviceDefine 推不出
+        // （APM32E103 不匹配 ^STM32F1 正则）自动拒绝。
+        f.key = QStringLiteral("apm32e1");
+        f.deviceHeader = QStringLiteral("apm32e10x.h");
+        f.systemHeader = QStringLiteral("system_apm32e10x.h");
+        f.supportsSpl = false;
+        return f;
+    }
     if (deviceName.startsWith(QLatin1String("GD32F1"), Qt::CaseInsensitive)) {
         // v2.170：GD32F1x0 归自己（REG-only，M3，首个 CM3+GD 宏式组合）。pack
         //（DFP 3.7.0，25 器件全 GD32F130x/F150x）设备头是"壳 + 全家桶"：
@@ -414,9 +429,13 @@ TemplateSpec makeSpl(const FamilyTraits &f)
                         inc + QStringLiteral("usart.h")};
     s.implemented = f.supportsSpl;
     if (!f.supportsSpl)
-        s.implementedNote = Tr::tr("%1 系列没有标准外设库"
-            "（ST 只给 F1 发布了 StdPeriph_Driver，%2 的 pack 不带），请用 LL 或 HAL 模板")
-                .arg(f.key.toUpper(), f.key.toUpper());
+        // v2.185：文案改为不预设原因——有的 pack 根本不带 SPL（F4/F7/SWM…），
+        // 有的带但是厂商自有 API 体系（APM32E1 的 RCM_EnableAPB2PeriphClock 式），
+        // 两种情况都不能直接套 ST SPL 调用式。
+        s.implementedNote = Tr::tr("%1 系列不支持 ST 调用式的标准外设库"
+            "模板（本插件只对 ST F1 实现了 SPL 渲染；该 pack 不带 StdPeriph_Driver，"
+            "或带的是厂商自有 API 的库），请用寄存器（REG）模板；ST 线可选 LL 或 HAL 模板")
+                .arg(f.key.toUpper());
     return s;
 }
 
@@ -473,6 +492,7 @@ FamilyTraits traitsForFamilyKey(const QString &familyKey)
         {QStringLiteral("l0"),      QStringLiteral("STM32L072CZTx")},
         {QStringLiteral("gd32e23"), QStringLiteral("GD32E230C8T6")},
         {QStringLiteral("gd32f1x0"), QStringLiteral("GD32F130C8")},
+        {QStringLiteral("apm32e1"),  QStringLiteral("APM32E103VE")},
         {QStringLiteral("swm181"),  QStringLiteral("SWM181xC")},
         {QStringLiteral("swm190"),  QStringLiteral("SWM190xB")},
         {QStringLiteral("swm201"),  QStringLiteral("SWM201x6")},

@@ -453,6 +453,11 @@ bool copyPackDeviceHeaders(RenderCtx &c)
     bool hasSystemHeader = false;
     for (const QString &entry : headerEntries) {
         const QString name = QFileInfo(entry).fileName();
+        // v2.185：CMSIS Core 头由 copyCmsisCore 统一从 CMSIS 目录出（必需 4 头
+        // 校验），pack 自带的同名 core 头跳过不重复拷——APM32E1 pack 的
+        // core_cm3.h 就在 Device/Include 里，不跳会"重复的输出路径"当场失败。
+        if (name.compare(coreProfile->coreHeader(), Qt::CaseInsensitive) == 0)
+            continue;
         const QByteArray data = pack.read(entry);
         if (data.isEmpty()) {
             res.message = Tr::tr("设备头为空或读取失败：%1（%2）").arg(entry, pack.lastError());

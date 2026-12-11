@@ -7,6 +7,7 @@
 #include "project_renderer.h"
 #include "settings_store.h"
 #include "toolchain_probe_task.h"
+#include "wizard/gcc_download_dialog.h"
 
 #include <QComboBox>
 #include <QDir>
@@ -24,6 +25,7 @@ namespace McuPack::Ui {
 
 ToolchainPage::ToolchainPage(App::SettingsStore &settings, QWidget *parent)
     : QWizardPage(parent)
+    , m_settings(settings)
 {
     setTitle(tr("P4 · 工具链与构建"));
     setSubTitle(tr("gcc 目录决定 preset 里的 MCU_GCC_DIR；探测只读（跑 --version，不改任何文件）。"));
@@ -33,12 +35,17 @@ ToolchainPage::ToolchainPage(App::SettingsStore &settings, QWidget *parent)
     m_gccDir->setPlaceholderText(tr("例如 D:\\tools\\sdk\\gcc-12.3（或留空用扫描）"));
 
     QPushButton *browse = new QPushButton(tr("浏览…"), this);
+    // v2.185：不知道去哪下/不会选版本的用户走在线下载（内置加速镜像 + 已验证版本）
+    QPushButton *download = new QPushButton(tr("在线下载…"), this);
+    download->setObjectName(QStringLiteral("gccOnlineDownload"));
+    download->setToolTip(tr("内置 GitHub 加速镜像，下载已验证的 xpack arm-none-eabi-gcc 并自动解压回填"));
     QPushButton *probe = new QPushButton(tr("探测"), this);
     probe->setToolTip(tr("在后台跑 arm-none-eabi-gcc --version 等检查，不阻塞界面"));
 
     QHBoxLayout *gccRow = new QHBoxLayout;
     gccRow->addWidget(m_gccDir, 1);
     gccRow->addWidget(browse);
+    gccRow->addWidget(download);
     gccRow->addWidget(probe);
 
     m_optDebug = new QComboBox(this);
@@ -92,6 +99,14 @@ ToolchainPage::ToolchainPage(App::SettingsStore &settings, QWidget *parent)
     m_probeState->setWordWrap(true);
     m_probeState->setText(tr("还没探测。生成器会自己再探一次（同一份 ToolchainProbe），"
                              "这里只是让你早点看到红黄绿。"));
+    // v2.185：版本指引——不知道配哪个 gcc 的人最常问的就是这句
+    QLabel *versionHint = new QLabel(
+        tr("💡 用哪个版本？推荐 xpack arm-none-eabi-gcc 12.3.1 或 10.3.1（均已真机验证）。"
+           "gcc 目录须包含 bin/arm-none-eabi-gcc.exe；没有 gcc 时点「在线下载…」"
+           "（内置 GitHub 加速镜像，装完自动回填）。"),
+        this);
+    versionHint->setWordWrap(true);
+    versionHint->setStyleSheet(statusStyle(statusNote()));
 
     QFormLayout *form = new QFormLayout;
     form->addRow(tr("gcc 目录："), gccRow);
@@ -105,6 +120,7 @@ ToolchainPage::ToolchainPage(App::SettingsStore &settings, QWidget *parent)
 
     QVBoxLayout *root = new QVBoxLayout(this);
     root->addLayout(form);
+    root->addWidget(versionHint);
     root->addWidget(m_probeState);
     root->addStretch(1);
 
@@ -117,6 +133,7 @@ ToolchainPage::ToolchainPage(App::SettingsStore &settings, QWidget *parent)
 
     connect(browse, &QPushButton::clicked, this, &ToolchainPage::browse);
     connect(probe, &QPushButton::clicked, this, &ToolchainPage::startProbe);
+    connectDownload(download);
     connect(m_gccDir, &QLineEdit::textChanged, this, [this] {
         m_probed = false;
         m_probeOk = false;
@@ -202,6 +219,19 @@ void ToolchainPage::browse()
         this, tr("选择 ARM GNU 工具链根目录（其下有 bin/）"), gccDir());
     if (!dir.isEmpty())
         m_gccDir->setText(QDir::toNativeSeparators(dir));
+}
+
+// v2.185：在线下载对话框（版本/镜像内置，装完自动回填 gcc 目录）。
+// 独立成方法：构造函数踩 120 行函数护栏，这坨接线搬出来。
+void ToolchainPage::connectDownload(QPushButton *download)
+{
+    connect(download, &QPushButton::clicked, this, [this] {
+        GccDownloadDialog dlg(m_settings, this);
+        connect(&dlg, &GccDownloadDialog::gccDirChosen, this, [this](const QString &dir) {
+            m_gccDir->setText(dir);   // 触发 textChanged → 自动重探
+        });
+        dlg.exec();
+    });
 }
 
 void ToolchainPage::startProbe()
