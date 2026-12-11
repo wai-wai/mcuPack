@@ -89,6 +89,38 @@ bool collectSplAssets(RenderCtx &c)
     }
     splSources.removeDuplicates();
     confHeaders.removeDuplicates();
+    // v2.187 自愈防线：confHeaders/splSources 只收 pack 里真实存在的条目——
+    // 目录映射的笔误（如 Geehy 的 bkp 实叫 bakpr）此前会变成"conf include 了
+    // 不存在的头"直接编译失败；现在剔除 + warning，源头可查。
+    QSet<QString> packIncNames;
+    QSet<QString> packSrcNames;
+    for (const QString &entry : pack.filePaths()) {
+        if (entry.startsWith(family.splRoot + QStringLiteral("/inc/"), Qt::CaseInsensitive)
+            && entry.endsWith(QLatin1String(".h"), Qt::CaseInsensitive))
+            packIncNames.insert(QFileInfo(entry).fileName());
+        if (entry.startsWith(splSrcRoot, Qt::CaseInsensitive)
+            && entry.endsWith(QLatin1String(".c"), Qt::CaseInsensitive))
+            packSrcNames.insert(QFileInfo(entry).fileName());
+    }
+    QStringList validConf;
+    for (const QString &h : confHeaders) {
+        if (packIncNames.contains(h))
+            validConf << h;
+        else
+            res.warnings << Tr::tr("外设头 %1 在 pack 里不存在，已从 conf 剔除（外设目录映射有误？）").arg(h);
+    }
+    confHeaders = validConf;
+    QStringList validSrc;
+    for (const QString &s : splSources) {
+        // miscPair 会把 misc.h 也塞进 splSources（历史上无害：下方拷贝循环只
+        // 认 .c），校验只对 .c 生效，别对随行头误报
+        if (!s.endsWith(QLatin1String(".c"), Qt::CaseInsensitive)
+            || packSrcNames.contains(QFileInfo(s).fileName()))
+            validSrc << s;
+        else
+            res.warnings << Tr::tr("SPL 源 %1 在 pack 里不存在，已跳过（外设目录映射有误？）").arg(s);
+    }
+    splSources = validSrc;
     for (const QString &entry : pack.filePaths()) {
         const QString name = QFileInfo(entry).fileName();
         // D3：pack 条目名不可信——文件名会拼进 add_executable/落盘路径，

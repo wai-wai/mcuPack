@@ -35,7 +35,11 @@ QVector<PeripheralModule> TemplateCatalog::peripheralCatalog(const QString &fami
     // v2.186：库根按家族（GD 固件库在 Device/Firmware/Peripherals），文件名
     // 词干按 API 风格翻译（GD 的 tim/pwr/iwdg/wwdg 叫 timer/pmu/fwdgt/wwdgt；
     // Geehy 的 exti/tim/pwr/iwdg/wwdg/fsmc 叫 eint/tmr/pmu/iwdt/wwdt/smc）。
-    // 家族没有的模块（GD 无 can/fsmc、APM32 无 cec）返回空路径，UI 隐藏。
+    // v2.187 补齐第二梯队映射（用户 demo103vct6 勾 BKP 实测 apm32e10x_bkp.h
+    // 不存在实锤——Geehy 备份寄存器叫 bakpr；逐 pack inc 清单核对）：
+    //   Geehy：bkp→bakpr、flash→fmc（闪存编程在 Geehy 叫 FMC）；
+    //   GD：flash→fmc、dbgmcu→dbg、sdio/bkp→无、cec 仅 gd32f1x0 有。
+    // 家族没有的模块（GD 无 can/fsmc/sdio/bkp、APM32 无 cec）返回空路径，UI 隐藏。
     const QString spl = f.splRoot + QStringLiteral("/src/") + f.splPrefix;
     const QString splInc = f.splRoot + QStringLiteral("/inc/") + f.splPrefix;
     auto splStem = [&f](const char *st) -> QString {
@@ -47,8 +51,13 @@ QVector<PeripheralModule> TemplateCatalog::peripheralCatalog(const QString &fami
             if (s == QLatin1String("pwr")) return QStringLiteral("pmu");
             if (s == QLatin1String("iwdg")) return QStringLiteral("fwdgt");
             if (s == QLatin1String("wwdg")) return QStringLiteral("wwdgt");
-            if (s == QLatin1String("fsmc") || s == QLatin1String("can"))
+            if (s == QLatin1String("flash")) return QStringLiteral("fmc");
+            if (s == QLatin1String("dbgmcu")) return QStringLiteral("dbg");
+            if (s == QLatin1String("fsmc") || s == QLatin1String("can")
+                || s == QLatin1String("sdio") || s == QLatin1String("bkp"))
                 return QString();   // GD32E23x/F1x0 固件库没有
+            if (s == QLatin1String("cec"))
+                return f.key == QLatin1String("gd32f1x0") ? s : QString();
         } else if (f.splFlavor == FamilyTraits::SplFlavor::Geehy) {
             if (s == QLatin1String("tim")) return QStringLiteral("tmr");
             if (s == QLatin1String("pwr")) return QStringLiteral("pmu");
@@ -56,6 +65,8 @@ QVector<PeripheralModule> TemplateCatalog::peripheralCatalog(const QString &fami
             if (s == QLatin1String("wwdg")) return QStringLiteral("wwdt");
             if (s == QLatin1String("exti")) return QStringLiteral("eint");
             if (s == QLatin1String("fsmc")) return QStringLiteral("smc");
+            if (s == QLatin1String("bkp")) return QStringLiteral("bakpr");
+            if (s == QLatin1String("flash")) return QStringLiteral("fmc");
             if (s == QLatin1String("cec")) return QString();   // APM32E1 没有
         }
         return s;
