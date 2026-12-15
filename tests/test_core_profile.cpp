@@ -23,6 +23,7 @@
 #include "cm3_gd32f1x0_profile.h"
 #include "cm3_gd32f10x_profile.h"
 #include "cm4_gd32f30x_profile.h"
+#include "cm4_at32f403_profile.h"
 #include "cm3_apm32e1_profile.h"
 #include "cm3_apm32f1_profile.h"
 #include "cm3_air32f103_profile.h"
@@ -520,6 +521,7 @@ private slots:
     void cm3air32f103EvaluateIgnores216MClaim();
     void cm3gd32f10xIdentityClock108M();
     void cm4gd32f30xIdentityClock120M();
+    void cm4at32f403IdentityClock200M();
     void cm0swm181IdentityAndCore();
     void cm0swm181EvaluateGate();
     void cm0swm181GpioInitLines();
@@ -4427,13 +4429,64 @@ void TestCoreProfile::cm4gd32f30xIdentityClock120M()
     QVERIFY(uc.writeBody.join(QLatin1Char('\n')).contains(QStringLiteral("USART_STAT0(USART1)")));
 }
 
+void TestCoreProfile::cm4at32f403IdentityClock200M()
+{
+    const Domain::CM4At32f403Profile p;
+    QCOMPARE(p.id(), QStringLiteral("cm4-at32f403"));
+    QCOMPARE(p.coreHeader(), QStringLiteral("core_cm4.h"));
+    QCOMPARE(p.systemHeaderName(), QStringLiteral("system_at32f403.h"));
+    QCOMPARE(p.maxClockHz(), 200000000u);
+    // M4F：hard ABI + 显式 FPU
+    QCOMPARE(p.processor().floatAbi, QStringLiteral("hard"));
+    QCOMPARE(p.processor().fpu, QStringLiteral("fpv4-sp-d16"));
+
+    Domain::DeviceDescriptor dev;
+    dev.name = QStringLiteral("AT32F403RCT6");
+    dev.compileHeader = QStringLiteral("Device/Include/at32f403.h");
+    dev.compileDefines = {QStringLiteral("AT32F403RCT6")};
+    dev.clockHz = 200000000u;
+    const auto support = p.evaluate(dev);
+    QVERIFY(support.matches);
+    QVERIFY(support.error.isEmpty());
+    // AT32F403A（另一代 DFP，at32f403a_407.h）不归本家族
+    dev.compileHeader = QStringLiteral("Device/Include/at32f403a_407.h");
+    dev.compileDefines = {QStringLiteral("AT32F403AVCT7")};
+    QVERIFY(!p.evaluate(dev).matches);
+    dev.compileHeader = QStringLiteral("Device/Include/at32f403.h");
+    dev.compileDefines = {QStringLiteral("AT32F403RCT6")};
+    dev.clockHz = 240000000u;
+    QVERIFY(p.evaluate(dev).error.contains(QStringLiteral("[MCU-E005] 器件时钟")));
+
+    const QString c = p.systemClockSource(QStringLiteral("at32f403.h"), 8000000u,
+                                          QStringLiteral("AT32F403RCT6"));
+    QVERIFY(c.contains(QStringLiteral("pllmult_l = 0x1u")));
+    QVERIFY(c.contains(QStringLiteral("pllmult_h = 0x3u")));
+    QVERIFY(c.contains(QStringLiteral("pllrange = 1u")));
+    QVERIFY(c.contains(QStringLiteral("SystemCoreClock = 200000000u;")));
+    QVERIFY(c.contains(QStringLiteral("system_core_clock =")));
+    QVERIFY(c.contains(QStringLiteral("system_core_clock_update")));
+    QVERIFY(c.contains(QStringLiteral("SCB->CPACR")));
+    // REG LED：cfglr/cfghr 每脚 4 位（库源公式值 0x1），时钟走 CRM 位域
+    const QStringList gpio = p.gpioInitLines(QStringLiteral("C"), QStringLiteral("LED_PORT"), 13, 0x2u);
+    QVERIFY(gpio.join(QLatin1Char('\n')).contains(QStringLiteral("CRM->apb2en_bit.gpiocen")));
+    QVERIFY(gpio.join(QLatin1Char('\n')).contains(QStringLiteral("cfghr")));
+    // 串口：USART1 PA9/PA10@APB2、USART2 PA2/PA3@APB1；REG 位域发送体
+    QCOMPARE(p.uartPlans().size(), 2);
+    QCOMPARE(p.uartPlans().first().name, QStringLiteral("USART1"));
+    const Domain::UartCode uc2 = p.uartCode(p.uartPlans().first());
+    QVERIFY(uc2.baudBody.join(QLatin1Char('\n')).contains(QStringLiteral("apb2en_bit.usart1en")));
+    QVERIFY(uc2.baudBody.join(QLatin1Char('\n')).contains(QStringLiteral("->baudr")));
+    QVERIFY(uc2.writeBody.join(QLatin1Char('\n')).contains(QStringLiteral("sts_bit.tdbe")));
+    QVERIFY(uc2.writeBody.join(QLatin1Char('\n')).contains(QStringLiteral("->dt")));
+}
+
 void TestCoreProfile::catalogSelectsByDevice()
 {
-    // 注册顺序即声明顺序；加系列 = all() 里加一行，这里钉住二十九个都在
+    // 注册顺序即声明顺序；加系列 = all() 里加一行，这里钉住三十个都在
     QCOMPARE(Domain::CoreProfileCatalog::ids(),
              (QStringList{QStringLiteral("cm3-f1"), QStringLiteral("cm3-f2"),
                           QStringLiteral("cm3-gd32f1x0"), QStringLiteral("cm3-gd32f10x"),
-                          QStringLiteral("cm4-gd32f30x"), QStringLiteral("cm3-apm32e1"), QStringLiteral("cm3-apm32f1"),
+                          QStringLiteral("cm4-gd32f30x"), QStringLiteral("cm4-at32f403"), QStringLiteral("cm3-apm32e1"), QStringLiteral("cm3-apm32f1"),
                           QStringLiteral("cm3-air32f103"), QStringLiteral("cm0-swm181"),
                           QStringLiteral("cm0-swm190"), QStringLiteral("cm0-swm201"),
                           QStringLiteral("cm0-swm211"), QStringLiteral("cm0-swm260"),
@@ -4489,6 +4542,16 @@ void TestCoreProfile::catalogSelectsByDevice()
     const Domain::ICoreProfile *gdf30 = Domain::CoreProfileCatalog::forDevice(gd30);
     QVERIFY(gdf30 != nullptr);
     QCOMPARE(gdf30->id(), QStringLiteral("cm4-gd32f30x"));
+
+    // v2.189：AT32F403 一份档案 + 一行注册；403A 不被误吞
+    Domain::DeviceDescriptor at32 = gd30;
+    at32.name = QStringLiteral("AT32F403RCT6");
+    at32.compileHeader = QStringLiteral("Device/Include/at32f403.h");
+    at32.compileDefines = {QStringLiteral("AT32F403RCT6")};
+    at32.clockHz = 200000000u;
+    const Domain::ICoreProfile *at403 = Domain::CoreProfileCatalog::forDevice(at32);
+    QVERIFY(at403 != nullptr);
+    QCOMPARE(at403->id(), QStringLiteral("cm4-at32f403"));
 
     // v2.172：SWM181 = SWM32 家族首站 + 一行注册，生成器一行没动
     const Domain::ICoreProfile *swm181 = Domain::CoreProfileCatalog::forDevice(makeCm0Swm181());

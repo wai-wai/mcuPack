@@ -5,9 +5,11 @@
 
 #include "template_catalog_f103_clones.h"
 #include "template_catalog_gd_legacy.h"
+#include "template_catalog_at32.h"
 
 #include "core_profile.h"
 #include "mcupacktr.h"
+#include "project_renderer.h"   // v2.189：splClockStem（makeSpl/collectSplAssets 同源）
 
 #include <QDir>
 #include <QFileInfo>
@@ -57,6 +59,9 @@ FamilyTraits familyTraitsFor(const QString &deviceName)
         return f;
     // v2.188：GD32F10x/F30x（DFP 自带旧 GD API 固件库）见独立 TU（同 F103 克隆拆法）。
     if (tryGdLegacyTraits(deviceName, f))
+        return f;
+    // v2.189：AT32F403（自有 API 库）独立 TU；403A 不归本家族（TU 内排除）。
+    if (tryAt32Traits(deviceName, f))
         return f;
     if (deviceName.startsWith(QLatin1String("GD32F1"), Qt::CaseInsensitive)) {
         // v2.170：GD32F1x0 归自己（REG-only，M3，首个 CM3+GD 宏式组合）。pack
@@ -443,16 +448,11 @@ TemplateSpec makeSpl(const FamilyTraits &f)
     s.displayName = Tr::tr("标准外设库（SPL）");
     s.extraHeaders = {f.splConfHeader, QStringLiteral("StdPeriph_Driver/inc/*.h")};
     // 裁剪规则（§6.4.2 最小可编译集）：模板示例只用时钟/GPIO/USART 三对源 +
-    // 生成的 conf 头。v2.186：路径与文件名按家族风格——GD 固件库根在
-    // Firmware/Peripherals 且时钟源叫 rcu.c，Geehy 叫 rcm.c，ST 叫 rcc.c。
+    // 生成的 conf 头。v2.186：路径与文件名按家族风格；v2.189 抽 splClockStem
+    // 同源（collectSplAssets / renderer conf 共用）。
     const QString src = f.splRoot + QStringLiteral("/src/") + f.splPrefix;
     const QString inc = f.splRoot + QStringLiteral("/inc/") + f.splPrefix;
-    const QString clkStem = (f.splFlavor == FamilyTraits::SplFlavor::Gd
-                             || f.splFlavor == FamilyTraits::SplFlavor::GdLegacy)
-                                ? QStringLiteral("rcu")
-                                : (f.splFlavor == FamilyTraits::SplFlavor::Geehy
-                                       ? QStringLiteral("rcm")
-                                       : QStringLiteral("rcc"));
+    const QString clkStem = ProjectRenderer::splClockStem(f);
     s.requiredAssets = {src + clkStem + QStringLiteral(".c"),
                         src + QStringLiteral("gpio.c"),
                         src + QStringLiteral("usart.c"),
@@ -461,9 +461,7 @@ TemplateSpec makeSpl(const FamilyTraits &f)
                         inc + QStringLiteral("usart.h")};
     s.implemented = f.supportsSpl;
     if (!f.supportsSpl)
-        // v2.186：拒绝文案收口为"pack 不带固件库源码"——带库的家族（ST F1、
-        // AIR001、APM32E1、GD32E23x/F1x0）都已按各自 API 风格实现渲染；剩下
-        // 的（HC32F460/SWM 系等）是 pack 里根本没有驱动库 .c 可拷。
+        // v2.186：拒绝文案收口为"pack 不带固件库源码"（HC32F460/SWM 系等）。
         s.implementedNote = Tr::tr("%1 系列暂不支持标准外设库（SPL）模板："
             "该 pack 不随库源码（.c），插件无法凭空渲染厂商库调用。"
             "请用寄存器（REG）模板；ST 线可选 LL 或 HAL 模板")
@@ -526,6 +524,7 @@ FamilyTraits traitsForFamilyKey(const QString &familyKey)
         {QStringLiteral("gd32f1x0"), QStringLiteral("GD32F130C8")},
         {QStringLiteral("gd32f10x"), QStringLiteral("GD32F103C8")},
         {QStringLiteral("gd32f30x"), QStringLiteral("GD32F303CC")},
+        {QStringLiteral("at32f403"), QStringLiteral("AT32F403RCT6")},
         {QStringLiteral("apm32e1"),  QStringLiteral("APM32E103VE")},
         {QStringLiteral("apm32f1"),  QStringLiteral("APM32F103C8")},
         {QStringLiteral("air32f103"), QStringLiteral("AIR32F103CB")},

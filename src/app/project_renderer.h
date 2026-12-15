@@ -68,7 +68,9 @@ QString halMainSource(const Domain::ICoreProfile &profile, const QString &device
 // SPL 的 stm32f10x_conf.h：Keil pack 里的模板 include 全部外设头还带
 // RTE_Components.h（pack 专用），这里按裁剪集（RCC/GPIO/USART + 勾选的外设头）
 // 重新生成。extraHeaders 是勾选模块的头文件名（stm32f10x_adc.h …）。
-QString splConfSource(const QStringList &extraHeaders, const FamilyTraits &fam);   // v2.186：按家族风格出 conf
+QString splConfSource(const QStringList &extraHeaders, const FamilyTraits &fam,
+                      quint32 hseHz = 8000000u);   // v2.186：按家族风格出 conf；v2.189 hseHz 供 AT32 的 HEXT_VALUE 宏
+QString splClockStem(const FamilyTraits &fam);   // v2.189：rcc/rcm/rcu/crm 按 SPL 风格出时钟词干
 
 // HAL 的 stm32f1xx_hal_conf.h：拿 Cube 的 conf 模板只裁模块开关（基础集
 // HAL/RCC/GPIO/UART/DMA/CORTEX/FLASH + 勾选外设的模块宏），其余保持模板原文。

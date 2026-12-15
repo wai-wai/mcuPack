@@ -1888,6 +1888,14 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 
 **M70-② 过期缓存提示（v2.55）定盘**（原「远期」行兑现）：不阻塞、不改变「在线过期自动重下」的既有行为，只是把「你在看过期数据」说清楚。① `PackIndexCache::ageMs()`（缓存 mtime 距今毫秒数，不存在 = -1）+ 纯函数 `formatCacheAge(ms)`（<1h→「X 分钟前」、<24h→「X 小时前」、≥24h→「X 天前」）进 `infra/pack/pack_index`；② PackStoreDialog 状态栏两处带出——离线+过期：「当前处于离线模式，显示的是 X 前的缓存索引…」；在线重下失败：「索引下载失败：…。当前显示的是 X 前的缓存索引，仍可『手动 URL…』…」（在线重下成功路径无需提示，索引已新）；③ 测试：test_packstore +2 例（`formatCacheAge` 纯函数边界；缓存文件 mtime 拨老后 `isFresh`=false 且 `ageMs`>24h——QFile::setFileTime 要写句柄，v2.51 实测坑复用）。
 
+**v2.189 实现：AT32F403 接入（2026-12-15，用户 AIR32F103.7z 实为 AT32F403 资料包，已交付）**
+- 资料实锤：7z 内 Keil5 AddOn 的 ArteryTek.AT32F403_DFP 2.1.6 自带 Device/Firmware/Peripherals 全套 at32f403_* 固件库；另有官方固件库 V2.1.4（时钟模板/clock.c 参考）。
+- 档案 cm4-at32f403：Cortex-M4F（hard-float + fpv4-sp-d16 显式 FPU）、200 MHz = HEXT 8M/2×50（pllmult 枚举值 49，寄存器 pllmult_l/h 按 crm_pll_config 拆位）、GT72MHZ、APB1/2=÷2（100M 官方上限）、AHB 官方三步切（div8→div2→div1）。29→30 档案。
+- 新 SplFlavor::At（AT32 自有 API：crm_*(confirm_state)/gpio_init 结构体/usart_init 四参）；SPL main 渲染 splMainSourceAt；外设词干映射 rcc→crm、tim→tmr、exti→exint、iwdg→wdt、wwdg→wwdt、bkp→bpr、pwr→pwc、fsmc→xmc、dbgmcu→debug。
+- 四个生成器坑（e2e 实锤）：① Artery pdsc Dname 带前导 '-'（-AT32F403RCT6）→ pdsc_reader 规范化掉前导杠，否则 traits 判定落空 + 工程名被判非法；② at32f403.h 无条件 include conf 且 conf 在 Device/Include → extraHeaderDirs 补拷两目录，SPL 场景 conf 由渲染版接管（拷贝链跳过同名防"重复的输出路径"）；③ 官方 system 头 #define SystemCoreClock system_core_clock 与生成代码类型冲突（uint32_t=unsigned long vs unsigned int）→ FamilyTraits.overridesPackSystemHeader 接管（pack 原版跳过，合成兼容头：官方命名与 CMSIS 命名并存）；④ SPL 源整段 #ifdef <STEM>_MODULE_ENABLED 门控 + crm.c 引用 HEXT_VALUE → 渲染 conf 对每头先 define 宏 + 补时钟值宏（splConfSource 加 hseHz 参数）。splClockStem 抽公共 helper（三处三目链同源，collectSplAssets 压回 114 行）。
+- e2e（gcc 12.3 真编译）：AT32F403RCT6 SPL 6276B / REG 5620B（RAM 436B），全绿；ctest 27/27。
+- 版本 2.189.0；dist zip 重建；本机 20.0.2 已部署。
+
 **v2.188 实现：GD32F10x / GD32F30x 两家主流 GD 家族（2026-12-15，用户给出两份官方 DFP 链接，已交付）**
 
 > 用户给出 Keil 器件页与 gd32mcu.com 直链：`GigaDevice.GD32F10x_DFP.2.0.3.pack`（985 KB）与 `GigaDevice.GD32F30x_DFP.2.2.1.pack`（880 KB），两份已下载入 `tools/` 并逐文件核对 Pdsc/固件库。这正是 v2.187 规划 P1 的「GD32F103 / F303（待 pack）」，现落地。

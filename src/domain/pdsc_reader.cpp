@@ -228,11 +228,19 @@ DeviceIndex PdscReader::parse(const QByteArray &xml, QString *error, const Limit
         if (scope.element == QLatin1String("subFamily") && a.hasAttribute(QLatin1String("DsubFamily")))
             d.subFamily = a.value(QLatin1String("DsubFamily")).toString();
         if (scope.element == QLatin1String("device")) {
-            if (a.hasAttribute(QLatin1String("Dname")))
+            if (a.hasAttribute(QLatin1String("Dname"))) {
                 d.name = a.value(QLatin1String("Dname")).toString();
+                // v2.189：Artery 的 pdsc 把 Dname 写成 "-AT32F403CCT6"（前导
+                // '-'），直接透传会让家族 traits 判定落空、工程名 toLower 变
+                // "-at32…" 被判非法。规范化掉前导杠（其他厂商 Dname 无杠，不受影响）。
+                while (d.name.startsWith(QLatin1Char('-')))
+                    d.name.remove(0, 1);
+            }
         } else if (scope.element == QLatin1String("variant")) {
             d.variantOf = scopes.at(scope.parent).resolved.name;
             d.name = a.value(QLatin1String("Dvariant")).toString();
+            while (d.name.startsWith(QLatin1Char('-')))
+                d.name.remove(0, 1);
             d.variants.clear();
         }
         for (const auto &declaration : scope.declarations)

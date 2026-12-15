@@ -57,9 +57,14 @@ struct FamilyTraits
         St,
         Geehy,
         Gd,       // 新 GD API：gpio_mode_set / usart_*（E23x/F1x0/F4xx）
-        GdLegacy  // 旧 GD API：gpio_init / usart_*（F10x/F30x，DFP 自带固件库）
+        GdLegacy, // 旧 GD API：gpio_init / usart_*（F10x/F30x，DFP 自带固件库）
+        At        // AT32 自有 API：crm_*(confirm_state) / gpio_init 结构体 / usart_init 四参
     };
     SplFlavor splFlavor = SplFlavor::St;
+    // v2.189：pack 自带 system 头与生成代码命名冲突时置 true（AT32 官方头
+    // #define SystemCoreClock system_core_clock → extern uint32_t 展开类型冲突）
+    // ——pack 原版 system 头跳过拷贝，统一走档案 systemHeaderSource 合成版。
+    bool overridesPackSystemHeader = false;
     QString splRoot = QStringLiteral("Device/StdPeriph_Driver");
     // HAL GPIO_InitTypeDef 是否带 Alternate 字段（F4 起 AF 矩阵，串口引脚要给 AF 号）
     bool gpioHasAlternate = false;

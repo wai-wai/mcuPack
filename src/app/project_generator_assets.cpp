@@ -93,13 +93,8 @@ bool collectSplAssets(RenderCtx &c)
         defines << QStringLiteral("USE_STDPERIPH_DRIVER");
     // v2.46-B：基础集 + 勾选外设（来源：外设目录；不认识的 key 跳过并记 warning）。
     // v2.186：时钟源文件名按风格——ST/AIR 叫 rcc.c、Geehy 叫 rcm.c、GD 叫 rcu.c；
-    // 库根也按家族（GD 固件库在 Device/Firmware/Peripherals）。
-    const QString clkStem = (family.splFlavor == FamilyTraits::SplFlavor::Gd
-                             || family.splFlavor == FamilyTraits::SplFlavor::GdLegacy)
-                                ? QStringLiteral("rcu")
-                                : (family.splFlavor == FamilyTraits::SplFlavor::Geehy
-                                       ? QStringLiteral("rcm")
-                                       : QStringLiteral("rcc"));
+    // v2.189 抽 splClockStem 同源（makeSpl/renderer conf 共用）。
+    const QString clkStem = ProjectRenderer::splClockStem(family);
     const QString splSrcRoot = family.splRoot + QStringLiteral("/src/");
     // 注意：这里存文件名（下方循环按 fileName 匹配），不是 pack 相对路径
     QStringList splSources = {family.splPrefix + clkStem + QStringLiteral(".c"),
@@ -191,7 +186,7 @@ bool collectSplAssets(RenderCtx &c)
     // Keil pack 的 conf 模板 include 全外设头还带 RTE_Components.h（pack 专用），
     // 按裁剪集重新生成（基础集 + 勾选外设的头）
     vendorFiles.append({QStringLiteral("include/") + family.splConfHeader,
-                        ProjectRenderer::splConfSource(confHeaders, family)});
+                        ProjectRenderer::splConfSource(confHeaders, family, req.hseHz)});
     if (family.splFlavor == FamilyTraits::SplFlavor::GdLegacy)
         vendorFiles.append({QStringLiteral("include/RTE_Components.h"),
                             rteComponentsSource(pack, family)});
@@ -481,6 +476,11 @@ QStringList collectPackHeaderEntries(RenderCtx &c)
         if (entry.startsWith(QLatin1String("Device/Include/"), Qt::CaseInsensitive)
             && entry.endsWith(QLatin1String(".h"), Qt::CaseInsensitive)
             && ProjectRenderer::isSafeVendorFileName(QFileInfo(entry).fileName())) {
+            // v2.189：SPL 场景跳过 splConfHeader（AT32 的 at32f403_conf.h 在
+            // Device/Include 批量拷贝里）——渲染版 conf 接管，防"重复的输出路径"。
+            if (c.req.kind == TemplateKind::Spl
+                && QFileInfo(entry).fileName().compare(c.family.splConfHeader, Qt::CaseInsensitive) == 0)
+                continue;
             headerEntries << entry;
         }
     }
@@ -562,6 +562,11 @@ bool copyPackDeviceHeaders(RenderCtx &c)
         // core_cm3.h 就在 Device/Include 里，不跳会"重复的输出路径"当场失败。
         if (name.compare(coreProfile->coreHeader(), Qt::CaseInsensitive) == 0)
             continue;
+        // v2.189：家族声明接管 system 头（AT32 官方头的 SystemCoreClock 宏与
+        // 生成代码命名冲突）——pack 原版跳过，走下方合成版。
+        if (family.overridesPackSystemHeader
+            && name.compare(coreProfile->systemHeaderName(), Qt::CaseInsensitive) == 0)
+            continue;
         const QByteArray data = pack.read(entry);
         if (data.isEmpty()) {
             res.message = Tr::tr("设备头为空或读取失败：%1（%2）").arg(entry, pack.lastError());
@@ -616,6 +621,10 @@ bool copyPackDeviceHeaders(RenderCtx &c)
     // 之外的部件（gd32e23x.h → gd32e23x_libopt.h 在 Device/Template，libopt 又
     // include Peripherals/inc 的外设头），按 FamilyTraits.extraHeaderDirs 的目录
     // 前缀把 .h 一并补拷进 include/；已拷过的名字跳过（防同名重复路径）。
+    // v2.189：SPL 场景跳过与 splConfHeader 同名的头（AT32 的 at32f403_conf.h
+    // 恰好也在 Device/Include）——collectSplAssets 渲染版 conf 接管；REG 场景
+    // 不渲染 conf，仍拷 pack 原版全量 include。
+    const bool splConfTaken = c.req.kind == TemplateKind::Spl;
     if (!family.extraHeaderDirs.isEmpty()) {
         QSet<QString> copiedNames;
         for (const Infra::TextFile &gf : files) {
@@ -629,6 +638,8 @@ bool copyPackDeviceHeaders(RenderCtx &c)
                     continue;
                 const QString name = QFileInfo(entry).fileName();
                 if (!ProjectRenderer::isSafeVendorFileName(name) || copiedNames.contains(name))
+                    continue;
+                if (splConfTaken && name == family.splConfHeader)
                     continue;
                 const QByteArray data = pack.read(entry);
                 if (data.isEmpty())

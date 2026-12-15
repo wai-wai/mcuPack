@@ -84,6 +84,22 @@ QVector<PeripheralModule> TemplateCatalog::peripheralCatalog(const QString &fami
             if (s == QLatin1String("bkp")) return QStringLiteral("bakpr");
             if (s == QLatin1String("flash")) return QStringLiteral("fmc");
             if (s == QLatin1String("cec")) return QString();   // APM32E1 没有
+        } else if (f.splFlavor == FamilyTraits::SplFlavor::At) {
+            // v2.189：AT32F403 自有库。src 全集 23 个：crm/tmr/rtc/bpr/gpio/
+            // i2c/usart/pwc/can/adc/dac/spi/dma/debug/flash/crc/wwdt/wdt/
+            // exint/sdio/xmc/misc/usb。STM 词干映射：rcc→crm、tim→tmr、
+            // exti→exint、iwdg→wdt、wwdg→wwdt、bkp→bpr、pwr→pwc、fsmc→xmc、
+            // dbgmcu→debug；usb 原名（at32f403_usb.c 存在）。
+            if (s == QLatin1String("rcc")) return QStringLiteral("crm");
+            if (s == QLatin1String("tim")) return QStringLiteral("tmr");
+            if (s == QLatin1String("exti")) return QStringLiteral("exint");
+            if (s == QLatin1String("iwdg")) return QStringLiteral("wdt");
+            if (s == QLatin1String("wwdg")) return QStringLiteral("wwdt");
+            if (s == QLatin1String("bkp")) return QStringLiteral("bpr");
+            if (s == QLatin1String("pwr")) return QStringLiteral("pwc");
+            if (s == QLatin1String("fsmc")) return QStringLiteral("xmc");
+            if (s == QLatin1String("dbgmcu")) return QStringLiteral("debug");
+            if (s == QLatin1String("cec")) return QString();   // 没有
         }
         return s;
     };

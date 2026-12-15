@@ -423,14 +423,22 @@ QString syscallsSource(const Domain::ICoreProfile &profile, const QString &devic
 // v2.186：conf 头按家族风格参数化——头名（splConfHeader）、基础三头的文件名
 // 词干（ST/AIR=rcc、Geehy=rcm、GD=rcu，都带各自前缀）、统一守卫宏。分发头
 // 不一定 include conf（apm32e10x.h 就不 include），SPL main 会显式 include 本头。
-QString splConfSource(const QStringList &extraHeaders, const FamilyTraits &fam)
+// v2.189：时钟词干抽 splClockStem（makeSpl / collectSplAssets 同源，三处曾各抄一份）。
+QString splClockStem(const FamilyTraits &fam)
 {
-    const QString clkStem = (fam.splFlavor == FamilyTraits::SplFlavor::Gd
-                             || fam.splFlavor == FamilyTraits::SplFlavor::GdLegacy)
-                                ? QStringLiteral("rcu")
-                                : (fam.splFlavor == FamilyTraits::SplFlavor::Geehy
-                                       ? QStringLiteral("rcm")
-                                       : QStringLiteral("rcc"));
+    if (fam.splFlavor == FamilyTraits::SplFlavor::Gd
+        || fam.splFlavor == FamilyTraits::SplFlavor::GdLegacy)
+        return QStringLiteral("rcu");
+    if (fam.splFlavor == FamilyTraits::SplFlavor::Geehy)
+        return QStringLiteral("rcm");
+    if (fam.splFlavor == FamilyTraits::SplFlavor::At)
+        return QStringLiteral("crm");
+    return QStringLiteral("rcc");
+}
+
+QString splConfSource(const QStringList &extraHeaders, const FamilyTraits &fam, quint32 hseHz)
+{
+    const QString clkStem = splClockStem(fam);
     QStringList out;
     out << QStringLiteral("/*");
     out << QStringLiteral(" * %1 —— 由 McuPack 生成").arg(fam.splConfHeader);
@@ -440,11 +448,29 @@ QString splConfSource(const QStringList &extraHeaders, const FamilyTraits &fam)
     out << QStringLiteral("#ifndef __MCUPACK_SPL_CONF_H");
     out << QStringLiteral("#define __MCUPACK_SPL_CONF_H");
     out << QString();
-    out << QStringLiteral("#include \"%1%2.h\"").arg(fam.splPrefix, clkStem);
-    out << QStringLiteral("#include \"%1gpio.h\"").arg(fam.splPrefix);
-    out << QStringLiteral("#include \"%1usart.h\"").arg(fam.splPrefix);
+    // v2.189：AT32 的 SPL 源整段 #ifdef <STEM>_MODULE_ENABLED 门控（官方 conf
+    // 自带全开宏）——渲染版 conf 必须对每个 include 的头先 define 对应宏，
+    // 否则 crm/gpio/usart 的 .c 编成空 TU，链接全线 undefined。
+    const bool atNeedsModuleMacros = fam.splFlavor == FamilyTraits::SplFlavor::At;
+    if (atNeedsModuleMacros) {
+        // AT32 SPL 源（crm.c 的 crm_clocks_freq_get）引用 HEXT_VALUE——官方 conf
+        // 顶部自带时钟值宏，渲染版按请求参数补齐（板子晶振改了同步生效）。
+        out << QStringLiteral("#define HEXT_VALUE               ((uint32_t)%1u)").arg(hseHz);
+        out << QStringLiteral("#define HICK_VALUE               ((uint32_t)8000000u)");
+        out << QStringLiteral("#define LEXT_VALUE               ((uint32_t)32768u)");
+        out << QStringLiteral("#define HEXT_STARTUP_TIMEOUT     ((uint16_t)0x3000u)");
+        out << QString();
+    }
+    const auto emitInclude = [&](const QString &stem) {
+        if (atNeedsModuleMacros)
+            out << QStringLiteral("#define %1_MODULE_ENABLED").arg(stem.toUpper());
+        out << QStringLiteral("#include \"%1%2.h\"").arg(fam.splPrefix, stem);
+    };
+    emitInclude(clkStem);
+    emitInclude(QStringLiteral("gpio"));
+    emitInclude(QStringLiteral("usart"));
     for (const QString &h : extraHeaders)
-        out << QStringLiteral("#include \"%1\"").arg(h);
+        emitInclude(h.left(h.size() - 2));   // 去掉 ".h" 后缀还原词干
     out << QString();
     out << QStringLiteral("#ifdef  USE_FULL_ASSERT");
     out << QStringLiteral("void assert_failed(uint8_t *file, uint32_t line);");
