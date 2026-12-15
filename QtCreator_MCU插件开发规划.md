@@ -1888,6 +1888,14 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 
 **M70-② 过期缓存提示（v2.55）定盘**（原「远期」行兑现）：不阻塞、不改变「在线过期自动重下」的既有行为，只是把「你在看过期数据」说清楚。① `PackIndexCache::ageMs()`（缓存 mtime 距今毫秒数，不存在 = -1）+ 纯函数 `formatCacheAge(ms)`（<1h→「X 分钟前」、<24h→「X 小时前」、≥24h→「X 天前」）进 `infra/pack/pack_index`；② PackStoreDialog 状态栏两处带出——离线+过期：「当前处于离线模式，显示的是 X 前的缓存索引…」；在线重下失败：「索引下载失败：…。当前显示的是 X 前的缓存索引，仍可『手动 URL…』…」（在线重下成功路径无需提示，索引已新）；③ 测试：test_packstore +2 例（`formatCacheAge` 纯函数边界；缓存文件 mtime 拨老后 `isFresh`=false 且 `ageMs`>24h——QFile::setFileTime 要写句柄，v2.51 实测坑复用）。
 
+**v2.189.1 补丁：AIR32F103 flash 外设恢复（2026-12-15，用户 air32f103 资料复核，已交付）**
+- 复核用户资料（air32f103 目录）：DFP 1.1.6 与 tools/ 同款；数据手册/寄存器手册/LuatOS 留作后续深度对照（档案 72MHz/E005 豁免 216M 标称 v2.187 已定盘）。
+- 厂商 bug 实锤：air32f10x_flash.c 的 __GNUC__ 分支 `asm("FLAGLABLE")` 缺冒号（同文件 __ICCARM__/__clang__ 分支都带），gcc bad instruction。
+- 修复：pack 原文不动，**生成工程侧修正**——collectSplAssets 写入时 patchVendorSource 把该行替换为 `asm("FLAGLABLE:")`（pack 文件永远不碰）；splStem 撤销 air32f103+flash 隐藏（v2.187 的规避），flash 恢复可选。
+- 连带修复：splConfSource 的 At 分支把完整文件名当词干重拼前缀 → air32f10x_air32f10x_flash.h 双前缀——extraHeaders 按**完整文件名** include，宏名剥 splPrefix 后取大写。
+- e2e（gcc12.3）：AIR32F103CB SPL 带 flash 外设真编译通过（FLASH 5720B / RAM 456B）；ctest 27/27。
+- 版本 2.189.1；dist zip 重建；本机 20.0.2 已部署。
+
 **v2.189 实现：AT32F403 接入（2026-12-15，用户 AIR32F103.7z 实为 AT32F403 资料包，已交付）**
 - 资料实锤：7z 内 Keil5 AddOn 的 ArteryTek.AT32F403_DFP 2.1.6 自带 Device/Firmware/Peripherals 全套 at32f403_* 固件库；另有官方固件库 V2.1.4（时钟模板/clock.c 参考）。
 - 档案 cm4-at32f403：Cortex-M4F（hard-float + fpv4-sp-d16 显式 FPU）、200 MHz = HEXT 8M/2×50（pllmult 枚举值 49，寄存器 pllmult_l/h 按 crm_pll_config 拆位）、GT72MHZ、APB1/2=÷2（100M 官方上限）、AHB 官方三步切（div8→div2→div1）。29→30 档案。

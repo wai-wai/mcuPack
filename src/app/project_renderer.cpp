@@ -461,6 +461,7 @@ QString splConfSource(const QStringList &extraHeaders, const FamilyTraits &fam, 
         out << QStringLiteral("#define HEXT_STARTUP_TIMEOUT     ((uint16_t)0x3000u)");
         out << QString();
     }
+    // 基础三件传词干（拼 splPrefix）；v2.189 At 场景先 define 对应门控宏。
     const auto emitInclude = [&](const QString &stem) {
         if (atNeedsModuleMacros)
             out << QStringLiteral("#define %1_MODULE_ENABLED").arg(stem.toUpper());
@@ -469,8 +470,18 @@ QString splConfSource(const QStringList &extraHeaders, const FamilyTraits &fam, 
     emitInclude(clkStem);
     emitInclude(QStringLiteral("gpio"));
     emitInclude(QStringLiteral("usart"));
-    for (const QString &h : extraHeaders)
-        emitInclude(h.left(h.size() - 2));   // 去掉 ".h" 后缀还原词干
+    // extraHeaders 是外设目录给出的**完整文件名**（已带 splPrefix）——直接
+    // include；At 场景宏名从文件名剥 splPrefix 前缀再取大写（v2.189 修复：
+    // 按词干重拼会把 air32f10x_flash.h 拼成 air32f10x_air32f10x_flash.h）。
+    for (const QString &h : extraHeaders) {
+        if (atNeedsModuleMacros) {
+            QString stem = h.left(h.size() - 2);   // 去 ".h"
+            if (stem.startsWith(fam.splPrefix, Qt::CaseInsensitive))
+                stem.remove(0, fam.splPrefix.size());
+            out << QStringLiteral("#define %1_MODULE_ENABLED").arg(stem.toUpper());
+        }
+        out << QStringLiteral("#include \"%1\"").arg(h);
+    }
     out << QString();
     out << QStringLiteral("#ifdef  USE_FULL_ASSERT");
     out << QStringLiteral("void assert_failed(uint8_t *file, uint32_t line);");

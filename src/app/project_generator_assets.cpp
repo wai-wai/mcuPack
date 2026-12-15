@@ -77,6 +77,22 @@ QString rteComponentsSource(Infra::PackArchive &pack, const FamilyTraits &fam)
     return out.join(QStringLiteral("\r\n")) + QStringLiteral("\r\n");
 }
 
+// ---------------------------------------------------------------- 分相 5.5b-0：厂商源写入前修正（pack 原文不动）
+// v2.189：AIR32F103 官方库 air32f10x_flash.c 的 __GNUC__ 分支把标签写成
+// asm("FLAGLABLE")（缺冒号，对照同文件 __ICCARM__/__clang__ 分支都有）——gcc
+// 直接报 bad instruction。v2.187 只能隐藏 flash 外设；现在在**生成工程侧**
+// 修正这一行（pack 文件永远不碰），flash 外设恢复可选。
+QString patchVendorSource(const QString &familyKey, const QString &fileName, QString src)
+{
+    if (familyKey == QLatin1String("air32f103")
+        && fileName.compare(QLatin1String("air32f10x_flash.c"), Qt::CaseInsensitive) == 0) {
+        if (src.contains(QStringLiteral("asm(\"FLAGLABLE\")")))
+            src.replace(QStringLiteral("asm(\"FLAGLABLE\")"),
+                        QStringLiteral("asm(\"FLAGLABLE:\")"));
+    }
+    return src;
+}
+
 // ---------------------------------------------------------------- 分相 5.5b：SPL 裁剪集（§6.4.2）
 bool collectSplAssets(RenderCtx &c)
 {
@@ -167,7 +183,9 @@ bool collectSplAssets(RenderCtx &c)
                 res.message = Tr::tr("SPL 源读取失败：%1（%2）").arg(entry, pack.lastError());
                 return false;
             }
-            vendorFiles.append({QStringLiteral("src/spl/") + name, Domain::decodeVendorText(data)});
+            vendorFiles.append({QStringLiteral("src/spl/") + name,
+                                patchVendorSource(family.key, name,
+                                                  Domain::decodeVendorText(data))});
             extraSources << (QStringLiteral("src/spl/") + name);
         } else if (entry.startsWith(family.splRoot + QStringLiteral("/inc/"), Qt::CaseInsensitive)
                    && entry.endsWith(QLatin1String(".h"), Qt::CaseInsensitive)) {

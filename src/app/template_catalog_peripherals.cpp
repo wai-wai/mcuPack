@@ -46,11 +46,8 @@ QVector<PeripheralModule> TemplateCatalog::peripheralCatalog(const QString &fami
         if (!f.supportsSpl)
             return QString();
         const QString s = QString::fromLatin1(st);
-        // v2.187：AIR32F103 官方库 air32f10x_flash.c 的 __GNUC__ 分支把 label
-        // 写成 asm("FLAGLABLE")（缺冒号），gcc 报 bad instruction；IAR 分支正确。
-        // 厂商源不补丁（原则），故该家族隐藏 flash 外设——REG 模板不受影响。
-        if (f.key == QLatin1String("air32f103") && s == QLatin1String("flash"))
-            return QString();
+        // v2.187 曾隐藏 air32f103 的 flash（厂商 __GNUC__ 分支 asm("FLAGLABLE")
+        // 缺冒号）——v2.189 改为生成工程侧修正（patchVendorSource），flash 恢复可选。
         if (f.splFlavor == FamilyTraits::SplFlavor::GdLegacy) {
             // v2.188：F10x/F30x 旧库（DFP 自带）有 can/sdio/bkp/exmc，唯独
             // 没有 cec；fsmc 对应器件里的 exmc。
