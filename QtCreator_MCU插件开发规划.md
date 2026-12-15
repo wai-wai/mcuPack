@@ -1892,7 +1892,7 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 - 审核对照 pack 官方头（at32f403_crm.h）逐枚举复核：`CRM_APB1_DIV_2 = 0x04`、`CRM_APB2_DIV_2 = 0x04`（3 位字段合法编码只有 0x00/0x04/0x05/0x06/0x07），而生成的 system_clock.c 写 `apb1div/apb2div = 0x3u`——枚举外非法值，真编译查不出（运行期 APB 实际分频未定义，UART BRR 全错）。
 - 修复：cm4_at32f403_clock.cpp 生成文本 `0x3u → 0x4u`（apb1/apb2 两处）+ 注释标注官方枚举值与修正说明；uart 侧 `pclk = SystemCoreClock/2` 意图不变，随分频修正自然归位。
 - 同标准复核其余三家时钟编码：GD32F10x/F30x 用官方固件库宏（RCU_APB1_CKAHB_DIV2/RCU_AHB_CKSYS_DIV2/RCU_PLL_MUL27 等，厂商头保证）、AIR32F103 用 ST 库宏（RCC_CFGR_PPRE1_DIV2）——全部安全，仅 AT32 手拆位域踩坑。
-- e2e：ctest 27/27 + host_sim 全 PASS。版本 2.189.2；dist zip 重建；本机 20.0.2 已部署。
+- e2e：ctest 27/27 + host_sim 全 PASS。修复后四组复验：mcupack_gen 重生成 AT32F403RCT6 SPL（FLASH 6372B / RAM 456B）与 REG（FLASH 5716B / RAM 456B）gcc 12.3 真编译零警告，两份生成 system_clock.c 均确认 `apb1/apb2div = 0x4u`。版本 2.189.2；dist zip 重建；本机 20.0.2 已部署。
 
 **v2.189.1 补丁：AIR32F103 flash 外设恢复（2026-12-15，用户 air32f103 资料复核，已交付）**
 - 复核用户资料（air32f103 目录）：DFP 1.1.6 与 tools/ 同款；数据手册/寄存器手册/LuatOS 留作后续深度对照（档案 72MHz/E005 豁免 216M 标称 v2.187 已定盘）。
