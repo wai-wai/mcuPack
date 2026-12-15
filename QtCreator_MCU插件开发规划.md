@@ -1888,6 +1888,12 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 
 **M70-② 过期缓存提示（v2.55）定盘**（原「远期」行兑现）：不阻塞、不改变「在线过期自动重下」的既有行为，只是把「你在看过期数据」说清楚。① `PackIndexCache::ageMs()`（缓存 mtime 距今毫秒数，不存在 = -1）+ 纯函数 `formatCacheAge(ms)`（<1h→「X 分钟前」、<24h→「X 小时前」、≥24h→「X 天前」）进 `infra/pack/pack_index`；② PackStoreDialog 状态栏两处带出——离线+过期：「当前处于离线模式，显示的是 X 前的缓存索引…」；在线重下失败：「索引下载失败：…。当前显示的是 X 前的缓存索引，仍可『手动 URL…』…」（在线重下成功路径无需提示，索引已新）；③ 测试：test_packstore +2 例（`formatCacheAge` 纯函数边界；缓存文件 mtime 拨老后 `isFresh`=false 且 `ageMs`>24h——QFile::setFileTime 要写句柄，v2.51 实测坑复用）。
 
+**v2.189.2 附带复验：GD32F10x / GD32F30x 同流程 e2e（2026-12-15，发布审核同标准，已交付）**
+- 同一流程重生成四组：GD32F103C8 SPL/REG（M3）与 GD32F303CC SPL/REG（M4F hard-float fpv4-sp-d16），gcc 12.3 真编译退出码全 0。
+- 时钟编码官方头核验：四组生成的 system_clock.c 全用厂商固件库宏（RCU_AHB_CKSYS_DIV1/APB2_CKAHB_DIV1/APB1_CKAHB_DIV2 + F10x RCU_PLL_MUL27=PLLMF_4|PLLMF(10)→108M、F30x RCU_PLL_MUL30=PLLMF_4|PLLMF(13)→120M，PREDV0=HXTAL÷2），宏值逐条对照 pack 官方 gd32f1x0/f30x_rcu.h 一致——官方宏由厂商头保证，无 AT32 手拆位域类风险。
+- 尺寸（FLASH=text+data / RAM=data+bss）：F103C8 SPL 6070B/RAM 458B、REG 5330B/RAM 458B；F303CC SPL 6540B/RAM 456B、REG 5748B/RAM 456B。与 v2.188 记录差 20~22B 系当时测量口径差异（v2.188 后 GD 生成代码零改动，非回归）。
+- 已知良性厂商瑕疵：GigaDevice F10x DFP 的 gd32f10x_enet.h 在头内声明 static 的 enet_delay/enet_default_init（定义在未裁剪进构建的 enet.c，gcc -Wunused-function 告警 6+6 条，SPL/REG 各半）；enet.c 内同为 static 定义，去掉头的 static 反会在编 enet.c 时报"static declaration follows non-static"——不动 pack 原文、不引入条件 patch，记录在案即可。F30x 四组零警告。
+
 **v2.189.2 补丁：AT32F403 APB 分频非法编码修正（2026-12-15，发布前全面审核发现，已交付）**
 - 审核对照 pack 官方头（at32f403_crm.h）逐枚举复核：`CRM_APB1_DIV_2 = 0x04`、`CRM_APB2_DIV_2 = 0x04`（3 位字段合法编码只有 0x00/0x04/0x05/0x06/0x07），而生成的 system_clock.c 写 `apb1div/apb2div = 0x3u`——枚举外非法值，真编译查不出（运行期 APB 实际分频未定义，UART BRR 全错）。
 - 修复：cm4_at32f403_clock.cpp 生成文本 `0x3u → 0x4u`（apb1/apb2 两处）+ 注释标注官方枚举值与修正说明；uart 侧 `pclk = SystemCoreClock/2` 意图不变，随分频修正自然归位。
