@@ -142,6 +142,13 @@ bool collectSplAssets(RenderCtx &c)
             extraSources << (QStringLiteral("src/spl/") + name);
         } else if (entry.startsWith(family.splRoot + QStringLiteral("/inc/"), Qt::CaseInsensitive)
                    && entry.endsWith(QLatin1String(".h"), Qt::CaseInsensitive)) {
+            // v2.187：AIR32F103 的 SPL inc/ 里也带分发头 air32f10x.h 与
+            // system_air32f10x.h，与 Device/Include 的同名头撞车 →
+            // "重复的输出路径"。像 v2.185 核心头那样跳过：这两份由
+            // copyDeviceHeaders 统一出（分发头 + system 声明头）。
+            if (name.compare(c.headerName, Qt::CaseInsensitive) == 0
+                || name.startsWith(QLatin1String("system_"), Qt::CaseInsensitive))
+                continue;
             // inc 全 24 头都拷（每个几 KB）：用户往 conf 里加外设头不用再翻 pack
             vendorFiles.append({QStringLiteral("include/") + name,
                                 Domain::decodeVendorText(pack.read(entry))});
@@ -371,6 +378,18 @@ bool collectVendorAssets(RenderCtx &c)
         return collectSplAssets(c);
     if (c.useCubeHeader)
         return collectCubeAssets(c);
+    // v2.187：AIR32F103 的厂商分发头把 USE_STDPERIPH_DRIVER 守卫注释掉了，
+    // 无条件 #include "air32f10x_conf.h"——REG 模板不拷 SPL 资产，必须补一个
+    // 空壳 conf（只有守卫）才能让设备头通过预处理。SPL 场景下 conf 由
+    // collectSplAssets 生成完整版，不会走这里。
+    if (c.family.key == QLatin1String("air32f103")) {
+        const QString conf = QStringLiteral(
+            "/* McuPack 生成：AIR32F103 分发头无条件 include 本文件，REG 模板留空壳。 */\r\n"
+            "#ifndef __AIR32F10X_CONF_H\r\n"
+            "#define __AIR32F10X_CONF_H\r\n"
+            "#endif /* __AIR32F10X_CONF_H */\r\n");
+        vendorFiles.append({QStringLiteral("include/") + c.family.splConfHeader, conf});
+    }
     return true;
 }
 

@@ -58,6 +58,14 @@ add_library(mcupack_domain STATIC
   # USART CTRL1/STS/DATA/BR 位段式）——Geehy DFP 实盘映射
   domain/cm3_apm32e1_profile.h
   domain/cm3_apm32e1_profile.cpp
+  domain/cm3_apm32f1_profile.h
+  domain/cm3_apm32f1_profile.cpp
+  # v2.187：AIR32F103（ST F1 同构，72 MHz 官方档，pdsc 216M 标称不采信）
+  domain/cm3_air32f103_profile.h
+  domain/cm3_air32f103_profile.cpp
+  domain/cm3_air32f103_clock.cpp
+  domain/cm3_air32f103_uart.cpp
+  domain/cm3_air32f103_pins.h
   # v2.172：SWM181（M0 / 48M 内部 HRC / GPIO DATA / UART0 单 DATA 寄存器）
   domain/cm0_swm181_profile.h
   domain/cm0_swm181_profile.cpp
@@ -194,6 +202,8 @@ target_link_libraries(mcupack_infra PUBLIC mcupack_domain Qt6::Core Qt6::Network
 add_library(mcupack_app STATIC
   app/template_catalog.h
   app/template_catalog.cpp
+  app/template_catalog_f103_clones.h
+  app/template_catalog_f103_clones.cpp
   app/template_catalog_peripherals.cpp   # v2.111：275 行外设目录拆独立 TU（原 cpp 降到 565 行出基线）
   app/device_resolver.h
   app/device_resolver.cpp

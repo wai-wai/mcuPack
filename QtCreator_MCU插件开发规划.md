@@ -1888,6 +1888,50 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 
 **M70-② 过期缓存提示（v2.55）定盘**（原「远期」行兑现）：不阻塞、不改变「在线过期自动重下」的既有行为，只是把「你在看过期数据」说清楚。① `PackIndexCache::ageMs()`（缓存 mtime 距今毫秒数，不存在 = -1）+ 纯函数 `formatCacheAge(ms)`（<1h→「X 分钟前」、<24h→「X 小时前」、≥24h→「X 天前」）进 `infra/pack/pack_index`；② PackStoreDialog 状态栏两处带出——离线+过期：「当前处于离线模式，显示的是 X 前的缓存索引…」；在线重下失败：「索引下载失败：…。当前显示的是 X 前的缓存索引，仍可『手动 URL…』…」（在线重下成功路径无需提示，索引已新）；③ 测试：test_packstore +2 例（`formatCacheAge` 纯函数边界；缓存文件 mtime 拨老后 `isFresh`=false 且 `ageMs`>24h——QFile::setFileTime 要写句柄，v2.51 实测坑复用）。
 
+**v2.187 实现：F103 兼容替代两家 APM32F1 / AIR32F103（2026-12-15，网上调研 + 本地 pack 勘察 + 真编译，已交付）**
+
+> 用户指令「继续增加其他器件，优先主流常用的」+「直接网上调研，然后补充规划」。① 先做调研与规划；② 用户「继续推进」后同批实现 P0 两家（下表 P0 行已落地）。
+>
+> **v2.187.0 实测收口**：`cm3-apm32f1`（96 MHz，PLL1MULCFG/PLL1EN 位段、FMC WS=2）与 `cm3-air32f103`（官方 72 MHz 档，pdsc 216M 标称豁免，E005 只对 >216M 报）两档案注册进 CoreProfileCatalog（27 档案）。FamilyTraits 各加分支：APM32F1→Geehy SPL（apm32f10x_）、AIR32F103→ST SPL（air32f10x_）。踩坑三则：① APM32F1 壳头 include 11 个容量头 → extraHeaderDirs 补拷；② AIR32F103 的 SPL inc/ 自带分发头与 system 头 → 按 v2.185 核心头口径跳过防「重复输出路径」，且它的分发头把 USE_STDPERIPH_DRIVER 守卫注释掉了（无条件 include conf）→ REG 场景补空壳 conf；③ 厂商 `air32f10x_flash.c` 的 __GNUC__ 分支把 label 写成 `asm("FLAGLABLE")`（缺冒号）→ gcc `bad instruction`，厂商源不补丁 → 外设目录对该家族隐藏 flash（REG 不受影响）。**e2e（gcc 12.3 真编译）**：APM32F103C8 SPL 6595 B / REG 5586 B、AIR32F103CB SPL 6870 B / REG 5574 B（RAM 116–136 B），全绿；ctest 27/27。
+
+#### ① 网上调研：热度口径与结论（2025–2026 公开资料）
+
+"社区使用频率"没有官方计数，采用可观察替代指标：元器件搜索榜（创芯指数 2025-04）、芯查查 2025H1 热搜、立创 11.11 开发板发货、B 站教程播放、RT-Thread BSP 覆盖、厂商年报/Omdia 份额。**社区热度与产业出货要分开看**：
+
+| 维度 | 第一梯队 | 说明 |
+|---|---|---|
+| 社区热度（教程/搜索/开发板） | **STM32F103C8T6**（搜索榜第 1、立创 11.11 发货量 TOP1 开发板、江协入门教程 2637 万播放）+ **STM32F407VET6/ZGT6**（榜第 2/16）、F103RCT6/VCT6/ZET6 全部进前列 | ST 仍是社区默认入口；F030/G0/G070 是低成本默认 |
+| 产业出货 / 国产替代 | **GD32 一家独大**（2025 出货约 5 亿颗、累计 25 亿、国内份额第一、工业 MCU 15–20%）→ AT32F403A、APM32F103/E103、CH32F103、HC32F460、MM32F103 | 国产 MCU 整体份额 >28%，但集中在中低端；高端工业仍进口依赖 ~75% |
+| 替代热点型号 | AT32F403A（M4 pin-to-pin 替 F103，兼容度最高）、APM32F103/E103（寄存器级兼容、90% 代码复用）、GD32F103/303、CH32F103 | 从"pin-to-pin 替代"进入"生态替代"阶段；ST 以 C0 系列反攻低端 |
+
+**对本插件的含义**：F1/F4/F7/H7/C0/G0/L0/L5/U5/H5 的 ST 线已全覆盖；国产线已覆盖 GD32E23x/F1x0/F4xx、APM32E1xx、HC32F460、SWM 八款、AIR001。**最有价值的缺口是"F103 兼容替代系"的另外两家热门派系：极海 APM32F1xx 与雅特力 AT32F403A**；CH32F103 因沁恒官方资料极简 + RISC-V 分支另有工具链，优先级后置。
+
+#### ② 本地 pack 资产勘察（已实测，非推测）
+
+| pack | 器件 | 内核 | 库形态 | 关键事实 |
+|---|---|---|---|---|
+| `Geehy.APM32F1xx_DFP.1.2.0` | 32 款（F103x4/x6/x8/xB/xC/xD/xE + F105/F107 互联型） | Cortex-M3，Dclock 96 MHz | `Device/StdPeriphDriver/`（29 个 .c） | SPL 是 **Geehy 风格**（`RCM_EnableAPB2PeriphClock` / `GPIO_Config_T` / `USART_Config_T`）——与已支持 APM32E1 同构；头 `apm32f10x.h` 包含 `apm32f103xb.h`，寄存器位段 `CFGLOW/CFGHIG/ODATA/RCM->CFG_B/SCLKSEL/SCLKSELSTS/APB2CLKEN_B` 与 E1 一一对应；conf 头需在生成器合成（pack 无现成 conf） |
+| `Keil.AIR32F103_DFP.1.1.6` | 5 款（CB/CC/RP/VE/CG），Dclock 标 216 MHz | Cortex-M3 | `Device/StdPeriph_Driver/`（30 个 .c）+ `templates/air32f10x_conf.h` | SPL 是 **ST F1 同构**（`RCC_APB2PeriphClockCmd` / `GPIO_Init` / `USART_Init`）；官方 `system_air32f10x.c` 默认档 **72 MHz**（216 MHz 是营销标称/超频上限，时钟树按 72 MHz 做）；**关键因果**：v2.186 实锤 AIR001 pack 混入的正是这份 M3 库——AIR32F103 本体反而是它唯一合法宿主 |
+| `Artery.AT32F403A` | **本地无 pack**，需联网获取 | Cortex-M4F 240 MHz | 官方固件库（at32f403a_xx） | 社区兼容度最高的 F103 替代方案；无 pack 前不排期，列入 P1 |
+
+#### ③ 分批实施规划
+
+| 批次 | 器件/家族 | 前置条件 | 技术路径（复用点） | 验收口径 |
+|---|---|---|---|---|
+| **P0（立即）** | **APM32F103**（32 款） | 本地 pack 齐 | `cm3-apm32f1` 档案拷贝 `cm3-apm32e1` 改头名/96 MHz（HSE ×12 @8M，PLL 上限按官方 system 核）；familyTraits 新分支 `splFlavor=Geehy`、`splPrefix=apm32f10x_`、`splRoot=Device/StdPeriphDriver`、外设映射 bakpr/fmc；渲染 Geehy 分支零改动 | APM32F103C8 全外设 SPL + REG 生成 + gcc 真编译通过（参考 E103VE 6659 B）；ctest 全绿；不碰 E1 档案回归 |
+| **P0（立即）** | **AIR32F103**（5 款） | 本地 pack 齐 | `cm3-air32f103` 档案拷 `cm3-f1` 改头名 `air32f10x.h`/sys 头 `system_air32f10x.h`、**时钟上限钳 72 MHz**（忽略 pdsc 216M 标称）；familyTraits 新分支 `splFlavor=St`、`splPrefix=air32f10x_`、`splRoot=Device/StdPeriph_Driver`、conf 头取 pack 的 `templates/`；REG 复用 F1 的 CRL/CRH + RCC 位宏 | AIR32F103CB SPL 全外设 + REG 真编译通过；确认 `air32f10x_conf.h` 与 SPL 源齐全；AIR001 拒绝口径保持不变 |
+| **P1（待 pack）** | AT32F403A / AT32F413 | 需下载 Artery DFP 并逐项核库 | 新 CM4F 档案；SPL 可能需 `SplFlavor::Artery`（若 API 另起命名）；先勘察再定 | 拿到 pack 后按 §6.6 系列模板走"勘察→四件套→接线→真编译"全流程 |
+| **P1（待 pack）** | GD32F103 / GD32F303（国产社区热度最高的两款） | 需下载对应 DFP + 库 | 复用 `cm3-gd32f1x0`/`cm4-gd32f4` 档案骨架 + `SplFlavor::Gd`，注意 108/120 MHz 时钟树与 GD Flash 时序差异 | 真 pack + gcc 真编译；社区常见的 GD32 Flash 解锁 HardFault 属**用户代码**范畴，插件只保证模板生成正确 |
+| **P2（远期）** | CH32F103 / CH32V103、MM32F103、HK32F103、CKS32F103 | 授权/工具链/资料完备度 | CH32V 是 RISC-V → 另一套工具链（当前插件只做 Arm Cortex-M）；CH32F103 资料极简，需实测寄存器模型 | 单独立项，不与本批混排 |
+
+#### ④ 通用护栏（沿用 v2.185/v2.186 已验证的做法）
+
+1. **每家 = 内核档案四件套 + FamilyTraits 分支 + CMake 接线 + 测试三件套**，生成器与渲染器只加分支不改主干（M58 解耦验收）。
+2. **SPL 资产收集自愈校验必须保留**：外设头/源在 pack 中不存在就剔除 conf + warning（v2.186.1 的 bkp 事故教训），新家族接入时逐 pack inc 清单核对文件名映射。
+3. **e2e 必须真编译**：每家至少 SPL + REG 两模板生成后用 gcc 11/12/13 真编译并记 FLASH/RAM 数；只跑 ctest 不算验收。
+4. **厂商头不补丁**：pack 自带库与器件内核不兼容（AIR001 案例）时诚实拒绝，不修改厂商头制造"能编译但语义错"的假支持。
+5. **版本与文档同步**：本批实现落在 v2.187.0；先 ctest 全绿 → dist → 本机部署 → 提交 → 工作日志。
+
 **v2.186.1 SPL 外设文件名映射补齐（2026-12-11，用户 demo103vct6 勾 BKP 实测编译失败）**：apm32e10x_conf.h include 了 `apm32e10x_bkp.h` 但 Geehy 备份寄存器实叫 **bakpr**——基础三件没暴露、一勾外设就炸。逐 pack inc 清单核对补齐第二梯队映射：Geehy `bkp→bakpr`、`flash→fmc`；GD `flash→fmc`、`dbgmcu→dbg`、`sdio/bkp→无`（GD32E23x/F1x0 没有）、`cec 仅 gd32f1x0 有`（E23x 无）。另加**自愈防线**：collectSplAssets 只把 pack 里真实存在的外设头/源写进 conf 与拷贝清单，不存在的剔除 + warning「外设目录映射有误？」（GD32E230 勾 DAC 实测警告触发，不再变成编译错误）。e2e：三家全外设勾选（APM32 18 项 / GD32E230 14 项 / GD32F130 15 项）生成 + gcc 真编译全绿（6659/8295/7679 B）。ctest 27/27；版本 2.186.1。
 
 **v2.186 真机四测修复（2026-12-11，P3 全选/反选 + 分区多行让位 + GCC 下载体验 + SPL 官方厂商库泛化 + 向导失败可回退）**：① **P3 外设批量勾选**——模板页外设组框顶部加「全选」「反选」按钮，只作用于当前可见的勾选框。② **分区"改前面锁死"修复（用户实测 BOOT 48→64 弹回）**——`relayoutFrom` 让位逻辑重写：旧逻辑只试最后一行且要求 `tailSizeKb > overflowKb` 严格大于（尾行恰好等于溢出量即拒绝），满布局扩 BOOT 必败；新语义 = **只让被编辑行下方的行让位**（行序 = 地址序，"前面改、后面跟着动"），从尾行往前逐个缩、每行保底 1 KB，尾行不够继续吃上一行；让位失败（键入超大值如 1000，全员让位也吃不掉）**回滚所有已让位行**再钳编辑行——用户敲超大值的语义是"设个上限看看"，不是"把其他分区清空"（回归钉：upgrade_dialog sizeEdits/typedEdits 的 1000→280、partition_page BOOT 99999→32 且邻行不动）。状态文案回兼容短语「已自动缩至 N KB」。③ **GCC 在线下载**——加取消按钮（busy 可用，aria2 cancel/downloader cancel/tar kill 三路收尾，"已取消"橙色中性提示）、20 秒无进度提示换源、进度文本带 MB 字节数；镜像表增 ghfast.top 并置首（ghproxy.net 用户实测不可达）。④ **SPL 官方厂商库泛化（用户定盘：GD/华大小华等带官方库的家族都按官方库渲染，不能一律标寄存器）**——FamilyTraits 增 `splRoot`（pack 内库根，默认 Device/StdPeriph_Driver）+ `SplFlavor`（St/Geehy/Gd）三元组，资产收集（`collectSplAssets`：时钟源文件名 rcc/rcm/rcu、库根 GD 在 Device/Firmware/Peripherals）与渲染（`project_renderer_spl.cpp` 三分支：ST 式 `RCC_APB2PeriphClockCmd/GPIO_Init`、Geehy 式 `RCM_EnableAPB2PeriphClock/GPIO_Config_T/USART_Config_T`、GD 式 `rcu_periph_clock_enable/gpio_mode_set/usart_transmit_config` 宏族）全按家族驱动；conf 头生成 `splConfSource` 参数化（统一守卫 + fam 前缀词干）；文件名映射 Geehy exti/tim/pwr/iwdg/wwdg/fsmc→eint/tmr/pmu/iwdt/wwdt/smc、GD tim/pwr/iwdg/wwdg→timer/pmu/fwdgt/wwdgt、GD 无 can/fsmc、APM32 无 cec；misc.c 裸名仅 ST F1/AIR 系。**支持面定盘**：APM32E1xx（Geehy 库）、GD32E23x、GD32F1x0 ✅ e2e 真编译通过（APM32E103VE FLASH 6659B / GD32E230C8 8295B / GD32F130C8 7679B，RAM 116B，链接干净）；**AIR001 ❌ 实锤不可支持**——pack 的 StdPeriph_Driver 是 AIR32F103（M3）的库，air32f10x.h 自带 IRQn_Type + 硬 include core_cm3.h + M3 system 头，与 air001_dev.h（M0+，也定义 IRQn_Type）同 TU 必然重定义冲突，厂商头不补丁 → supportsSpl 翻 false（与 HC32F460 同文案：pack 不随兼容的库源码）；HC32F460 pack 无库源码维持拒绝。实现注文案收口为"pack 不随（兼容的）库源码（.c）"。⑤ **向导失败可回退（用户实测 P6 出错闪退全重来）**——新 `McuPackWizard`（Core::BaseFileWizard 子类）拦截 `accept()`：先跑 `generateFiles` 内存渲染预检，失败弹「返回修改（回 P3 模板页）/关闭向导」——QWizard 无 setCurrentWidget（那是 QStackedWidget 的 API），经 `pageIds()` 反查模板页 id 后 `setCurrentId()` 跳页，向导保持打开、六页填写不丢；注意局部按钮变量不得叫 back/close（遮蔽 QWizard 槽）。拆分顺带把 992 行的 mains TU 拆成 `project_renderer_mains.cpp`（~530 行）+ `project_renderer_spl.cpp` + 共享 inline 头 `project_renderer_mains_util.h`，过 800 行护栏。门禁：ctest 27/27；版本 2.186.0。

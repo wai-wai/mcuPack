@@ -46,6 +46,11 @@ QVector<PeripheralModule> TemplateCatalog::peripheralCatalog(const QString &fami
         if (!f.supportsSpl)
             return QString();
         const QString s = QString::fromLatin1(st);
+        // v2.187：AIR32F103 官方库 air32f10x_flash.c 的 __GNUC__ 分支把 label
+        // 写成 asm("FLAGLABLE")（缺冒号），gcc 报 bad instruction；IAR 分支正确。
+        // 厂商源不补丁（原则），故该家族隐藏 flash 外设——REG 模板不受影响。
+        if (f.key == QLatin1String("air32f103") && s == QLatin1String("flash"))
+            return QString();
         if (f.splFlavor == FamilyTraits::SplFlavor::Gd) {
             if (s == QLatin1String("tim")) return QStringLiteral("timer");
             if (s == QLatin1String("pwr")) return QStringLiteral("pmu");
@@ -78,10 +83,11 @@ QVector<PeripheralModule> TemplateCatalog::peripheralCatalog(const QString &fami
         return QPair<QString, QString>{spl + stem + QStringLiteral(".c"),
                                        splInc + stem + QStringLiteral(".h")};
     };
-    // misc：pack 里无前缀裸名的只有 ST F1 与 AIR 系（misc.c/misc.h）；Geehy/GD
-    // 都带前缀（apm32e10x_misc.c / gd32e23x_misc.c）
+    // misc：pack 里无前缀裸名的是 ST F1、AIR 系与 AIR32F103（misc.c/misc.h）；
+    // Geehy/GD 都带前缀（apm32e10x_misc.c / apm32f10x_misc.c / gd32e23x_misc.c）
     const bool bareMisc = f.splFlavor == FamilyTraits::SplFlavor::St
-                          && (f.key == QLatin1String("f1") || f.key == QLatin1String("air001"));
+                          && (f.key == QLatin1String("f1") || f.key == QLatin1String("air001")
+                              || f.key == QLatin1String("air32f103"));
     const QString miscStem = bareMisc ? QStringLiteral("misc")
                                       : f.splPrefix + QStringLiteral("misc");
     const QStringList miscPair = f.supportsSpl

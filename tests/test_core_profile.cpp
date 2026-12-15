@@ -22,6 +22,8 @@
 #include "cm3_f2_profile.h"
 #include "cm3_gd32f1x0_profile.h"
 #include "cm3_apm32e1_profile.h"
+#include "cm3_apm32f1_profile.h"
+#include "cm3_air32f103_profile.h"
 #include "cm0_swm181_profile.h"
 #include "cm0_swm190_profile.h"
 #include "cm0_swm201_profile.h"
@@ -511,6 +513,9 @@ private slots:
     void cm3apm32e1UartPlansAndCode();
     void cm3apm32e1ClockPll120M();
     void cm3apm32e1SystemHeaderIsDeclarationsOnly();
+    void cm3apm32f1IdentityClock96M();
+    void cm3air32f103IdentityAndClock72M();
+    void cm3air32f103EvaluateIgnores216MClaim();
     void cm0swm181IdentityAndCore();
     void cm0swm181EvaluateGate();
     void cm0swm181GpioInitLines();
@@ -4275,13 +4280,68 @@ void TestCoreProfile::cm7h7SystemHeaderIsDeclarationsOnly()
     QVERIFY(h.contains(QStringLiteral("SYSTEM_STM32H7XX_H")));
 }
 
+void TestCoreProfile::cm3apm32f1IdentityClock96M()
+{
+    const Domain::CM3Apm32f1Profile p;
+    QCOMPARE(p.id(), QStringLiteral("cm3-apm32f1"));
+    QCOMPARE(p.coreHeader(), QStringLiteral("core_cm3.h"));
+    QCOMPARE(p.systemHeaderName(), QStringLiteral("system_apm32f10x.h"));
+    QCOMPARE(p.maxClockHz(), 96000000u);
+    const QString c = p.systemClockSource(QStringLiteral("apm32f10x.h"), 8000000u,
+                                          QStringLiteral("APM32F103C8"));
+    QVERIFY(c.contains(QStringLiteral("#include \"apm32f10x.h\"")));
+    QVERIFY(c.contains(QStringLiteral("RCM->CFG_B.PLL1MULCFG = 10u;")));  // ×12
+    QVERIFY(c.contains(QStringLiteral("RCM->CTRL_B.PLL1EN = 1u;")));
+    QVERIFY(c.contains(QStringLiteral("RCM->CTRL_B.PLL1RDYFLG")));
+    QVERIFY(c.contains(QStringLiteral("FMC->CTRL1_B.WS = 2u;")));
+    QVERIFY(c.contains(QStringLiteral("RCM->CFG_B.APB1PSC = 4u;")));
+    QVERIFY(c.contains(QStringLiteral("SystemCoreClock = 96000000u;")));
+    // E1 的旧位名不得复活
+    QVERIFY(!c.contains(QStringLiteral("PLLMULCFG = 13u")));
+    Domain::DeviceDescriptor dev;
+    dev.compileHeader = QStringLiteral("Device/Include/apm32f10x.h");
+    dev.compileDefines = {QStringLiteral("APM32F103x8")};
+    dev.clockHz = 96000000u;
+    QVERIFY(p.evaluate(dev).matches);
+}
+
+void TestCoreProfile::cm3air32f103IdentityAndClock72M()
+{
+    const Domain::CM3Air32f103Profile p;
+    QCOMPARE(p.id(), QStringLiteral("cm3-air32f103"));
+    QCOMPARE(p.coreHeader(), QStringLiteral("core_cm3.h"));
+    QCOMPARE(p.systemHeaderName(), QStringLiteral("system_air32f10x.h"));
+    QCOMPARE(p.maxClockHz(), 72000000u);
+    const QString c = p.systemClockSource(QStringLiteral("air32f10x.h"), 8000000u,
+                                          QStringLiteral("AIR32F103CB"));
+    QVERIFY(c.contains(QStringLiteral("#include \"air32f10x.h\"")));
+    QVERIFY(c.contains(QStringLiteral("RCC->CR |= RCC_CR_HSEON;")));
+    QVERIFY(c.contains(QStringLiteral("RCC_CFGR_PLLMULL9;")));  // HSE 8M ×9 → 72M
+    QVERIFY(c.contains(QStringLiteral("SystemCoreClock = 72000000u;")));
+}
+
+void TestCoreProfile::cm3air32f103EvaluateIgnores216MClaim()
+{
+    const Domain::CM3Air32f103Profile p;
+    Domain::DeviceDescriptor dev;
+    dev.compileHeader = QStringLiteral("Device/Include/air32f10x.h");
+    dev.compileDefines = {QStringLiteral("AIR32F10X_MD")};
+    dev.clockHz = 216000000u;   // pdsc 标称，官方默认 72M
+    QVERIFY(p.evaluate(dev).matches);
+    QVERIFY(p.evaluate(dev).error.isEmpty());
+    dev.clockHz = 250000000u;   // 超 pdsc 216M 标称 → E005
+    const auto over = p.evaluate(dev);
+    QVERIFY(over.matches);
+    QVERIFY(over.error.contains(QStringLiteral("[MCU-E005] 器件时钟")));
+}
+
 void TestCoreProfile::catalogSelectsByDevice()
 {
     // 注册顺序即声明顺序；加系列 = all() 里加一行，这里钉住二十五个都在
     QCOMPARE(Domain::CoreProfileCatalog::ids(),
              (QStringList{QStringLiteral("cm3-f1"), QStringLiteral("cm3-f2"),
-                          QStringLiteral("cm3-gd32f1x0"), QStringLiteral("cm3-apm32e1"),
-                          QStringLiteral("cm0-swm181"),
+                          QStringLiteral("cm3-gd32f1x0"), QStringLiteral("cm3-apm32e1"), QStringLiteral("cm3-apm32f1"),
+                          QStringLiteral("cm3-air32f103"), QStringLiteral("cm0-swm181"),
                           QStringLiteral("cm0-swm190"), QStringLiteral("cm0-swm201"),
                           QStringLiteral("cm0-swm211"), QStringLiteral("cm0-swm260"),
                           QStringLiteral("cm4-swm320"), QStringLiteral("cm33-swm341"),
