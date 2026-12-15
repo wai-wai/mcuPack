@@ -56,7 +56,8 @@ struct FamilyTraits
     {
         St,
         Geehy,
-        Gd
+        Gd,       // 新 GD API：gpio_mode_set / usart_*（E23x/F1x0/F4xx）
+        GdLegacy  // 旧 GD API：gpio_init / usart_*（F10x/F30x，DFP 自带固件库）
     };
     SplFlavor splFlavor = SplFlavor::St;
     QString splRoot = QStringLiteral("Device/StdPeriph_Driver");

@@ -383,6 +383,104 @@ QString splMainSourceGd(const Domain::ICoreProfile &profile, const QString &devi
     return out.join(kCrLf) + kCrLf;
 }
 
+// GD 旧版固件库（GD32F10x/GD32F30x，v2.188）：API 是 gpio_init(port,mode,speed,pin)
+// + gpio_bit_set/reset + gpio_output_bit_get，没有 gpio_mode_set/gpio_af_set/
+// gpio_bit_toggle（那是 E23x/F1x0/F4 的新库）。串口函数名与新版一致，仍按
+// RCU 实际时钟算波特率；默认引脚不配 AFIO 重映射。
+QString splMainSourceGdLegacy(const Domain::ICoreProfile &profile, const QString &deviceHeader,
+                              const QString &device, const GenerationRequest &req,
+                              const FamilyTraits &fam)
+{
+    const bool hasLed = !req.ledPort.isEmpty() && req.ledPort != QLatin1String("-");
+    const QString port = req.ledPort.toUpper();
+    const int pin = req.ledPin;
+    const QString mhz = QString::number(profile.maxClockHz() / 1000000u);
+    const QVector<Domain::UartPlan> plans = profile.uartPlans();
+    const Domain::UartPlan *plan = pickUartPlan(plans, req.printfUart);
+    const bool uartOff = req.printfUart == QLatin1String("-") || !plan;
+
+    QStringList out;
+    out << QStringLiteral("/*");
+    out << QStringLiteral(" * main.%1 —— 由 McuPack 生成的最小可跑工程（%2，官方固件库模板）")
+               .arg(req.cpp ? QStringLiteral("cpp") : QStringLiteral("c"), device);
+    if (uartOff)
+        out << QStringLiteral(" * 行为：%1 MHz 主频（printf 输出已关闭）%2")
+                   .arg(mhz, hasLed ? QStringLiteral(" + 点灯循环") : QStringLiteral(""));
+    else
+        out << QStringLiteral(" * 行为：%1 MHz 主频 + %2 115200 打印一行%3")
+                   .arg(mhz, plan->name,
+                        hasLed ? QStringLiteral(" + 点灯循环") : QStringLiteral(""));
+    out << QStringLiteral(" */");
+    out << QString();
+    out << QStringLiteral("#include \"%1\"").arg(deviceHeader);
+    out << QStringLiteral("#include \"%1\"").arg(fam.splConfHeader);
+    out << QString();
+    out << QStringLiteral("#include <stdio.h>");
+    out << QString();
+    externCBegin(out);
+    out << QStringLiteral("extern uint32_t SystemCoreClock;");
+    out << QStringLiteral("extern void SystemClock_Config(void);");
+    out << QStringLiteral("extern volatile unsigned char g_mcupack_clock_failed;");
+    externCEnd(out);
+    out << QString();
+    if (hasLed) {
+        out << QStringLiteral("#define LED_PORT  GPIO%1").arg(port);
+        out << QStringLiteral("#define LED_PIN   GPIO_PIN_%1").arg(pin);
+        out << QString();
+        out << QStringLiteral("static void led_init(void)");
+        out << QStringLiteral("{");
+        out << QStringLiteral("    rcu_periph_clock_enable(RCU_GPIO%1);").arg(port);
+        out << QStringLiteral("    gpio_init(LED_PORT, GPIO_MODE_OUT_PP, GPIO_OSPEED_50MHZ, LED_PIN);");
+        out << (req.ledActiveLow ? QStringLiteral("    gpio_bit_set(LED_PORT, LED_PIN);")
+                                 : QStringLiteral("    gpio_bit_reset(LED_PORT, LED_PIN);"));
+        out << QStringLiteral("}");
+        out << QString();
+        out << QStringLiteral("static void led_toggle(void)");
+        out << QStringLiteral("{");
+        out << QStringLiteral("    if (gpio_output_bit_get(LED_PORT, LED_PIN) == SET)");
+        out << QStringLiteral("        gpio_bit_reset(LED_PORT, LED_PIN);");
+        out << QStringLiteral("    else");
+        out << QStringLiteral("        gpio_bit_set(LED_PORT, LED_PIN);");
+        out << QStringLiteral("}");
+        out << QString();
+    }
+    if (!uartOff) {
+        QString periph = plan->clockBit;
+        periph = periph.mid(periph.lastIndexOf(QLatin1Char('_')) + 1);
+        if (periph.endsWith(QLatin1String("EN")))
+            periph.chop(2);
+        out << QStringLiteral("static void uart_init(void)");
+        out << QStringLiteral("{");
+        out << QStringLiteral("    /* %1 TX=PA%2/RX=PA%3：旧 GD 库默认映射，无需 AFIO 重映射 */")
+                   .arg(uartComment(*plan)).arg(plan->txPin).arg(plan->rxPin);
+        out << QStringLiteral("    rcu_periph_clock_enable(RCU_%1);").arg(plan->port);
+        out << QStringLiteral("    rcu_periph_clock_enable(RCU_%1);").arg(periph);
+        out << QStringLiteral("    gpio_init(%1, GPIO_MODE_AF_PP, GPIO_OSPEED_50MHZ, GPIO_PIN_%2);")
+                   .arg(plan->port).arg(plan->txPin);
+        out << QStringLiteral("    gpio_init(%1, GPIO_MODE_IN_FLOATING, GPIO_OSPEED_50MHZ, GPIO_PIN_%2);")
+                   .arg(plan->port).arg(plan->rxPin);
+        out << QStringLiteral("    /* 库函数按 RCU 实际 APB 分频算 BAUD */");
+        out << QStringLiteral("    usart_deinit(%1);").arg(plan->name);
+        out << QStringLiteral("    usart_baudrate_set(%1, 115200U);").arg(plan->name);
+        out << QStringLiteral("    usart_word_length_set(%1, USART_WL_8BIT);").arg(plan->name);
+        out << QStringLiteral("    usart_stop_bit_set(%1, USART_STB_1BIT);").arg(plan->name);
+        out << QStringLiteral("    usart_parity_config(%1, USART_PM_NONE);").arg(plan->name);
+        out << QStringLiteral("    usart_transmit_config(%1, USART_TRANSMIT_ENABLE);").arg(plan->name);
+        out << QStringLiteral("    usart_receive_config(%1, USART_RECEIVE_ENABLE);").arg(plan->name);
+        out << QStringLiteral("    usart_enable(%1);").arg(plan->name);
+        out << QStringLiteral("}");
+        out << QString();
+    }
+    out << commonDelayFn();
+    out << QStringLiteral("int main(void)");
+    out << QStringLiteral("{");
+    out << QStringLiteral("    SystemClock_Config();");
+    if (!uartOff)
+        out << QStringLiteral("    uart_init();");
+    appendMainBody(out, device, hasLed, port, pin, delayLoopLines(hasLed));
+    return out.join(kCrLf) + kCrLf;
+}
+
 } // namespace
 
 QString splMainSource(const Domain::ICoreProfile &profile, const QString &deviceHeader,
@@ -391,6 +489,8 @@ QString splMainSource(const Domain::ICoreProfile &profile, const QString &device
 {
     if (fam.splFlavor == FamilyTraits::SplFlavor::Geehy)
         return splMainSourceGeehy(profile, deviceHeader, device, req, fam);
+    if (fam.splFlavor == FamilyTraits::SplFlavor::GdLegacy)
+        return splMainSourceGdLegacy(profile, deviceHeader, device, req, fam);
     if (fam.splFlavor == FamilyTraits::SplFlavor::Gd)
         return splMainSourceGd(profile, deviceHeader, device, req, fam);
     return splMainSourceSt(profile, deviceHeader, device, req, fam);

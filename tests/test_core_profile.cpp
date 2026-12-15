@@ -21,6 +21,8 @@
 #include "cm3_f1_profile.h"
 #include "cm3_f2_profile.h"
 #include "cm3_gd32f1x0_profile.h"
+#include "cm3_gd32f10x_profile.h"
+#include "cm4_gd32f30x_profile.h"
 #include "cm3_apm32e1_profile.h"
 #include "cm3_apm32f1_profile.h"
 #include "cm3_air32f103_profile.h"
@@ -516,6 +518,8 @@ private slots:
     void cm3apm32f1IdentityClock96M();
     void cm3air32f103IdentityAndClock72M();
     void cm3air32f103EvaluateIgnores216MClaim();
+    void cm3gd32f10xIdentityClock108M();
+    void cm4gd32f30xIdentityClock120M();
     void cm0swm181IdentityAndCore();
     void cm0swm181EvaluateGate();
     void cm0swm181GpioInitLines();
@@ -4335,12 +4339,101 @@ void TestCoreProfile::cm3air32f103EvaluateIgnores216MClaim()
     QVERIFY(over.error.contains(QStringLiteral("[MCU-E005] 器件时钟")));
 }
 
+void TestCoreProfile::cm3gd32f10xIdentityClock108M()
+{
+    const Domain::CM3Gd32f10xProfile p;
+    QCOMPARE(p.id(), QStringLiteral("cm3-gd32f10x"));
+    QCOMPARE(p.coreHeader(), QStringLiteral("core_cm3.h"));
+    QCOMPARE(p.systemHeaderName(), QStringLiteral("system_gd32f10x.h"));
+    QCOMPARE(p.maxClockHz(), 108000000u);
+    QVERIFY(p.gpioPortRange().contains(QLatin1Char('G')));
+    // M3 无 FPU
+    QCOMPARE(p.processor().floatAbi, QStringLiteral("soft"));
+
+    Domain::DeviceDescriptor dev;
+    dev.name = QStringLiteral("GD32F103C8");
+    dev.compileHeader = QStringLiteral("Device/Include/gd32f10x.h");
+    dev.compileDefines = {QStringLiteral("GD32F10X_MD USE_STDPERIPH_DRIVER")};
+    dev.clockHz = 108000000u;
+    const auto support = p.evaluate(dev);
+    QVERIFY(support.matches);
+    QVERIFY(support.error.isEmpty());
+    // 旧 GD32F1x0 档案的 define 收紧后不再抢 GD32F10X_MD
+    const Domain::CM3Gd32f1x0Profile old;
+    QVERIFY(!old.evaluate(dev).matches);
+    // CL 明确拒绝（25M HXTAL + PLL1 链路未支持）
+    dev.compileDefines = {QStringLiteral("GD32F10X_CL USE_STDPERIPH_DRIVER")};
+    QVERIFY(p.evaluate(dev).matches);
+    QVERIFY(p.evaluate(dev).error.contains(QStringLiteral("PLL1")));
+    dev.compileDefines = {QStringLiteral("GD32F10X_MD")};
+    dev.clockHz = 120000000u;
+    QVERIFY(p.evaluate(dev).error.contains(QStringLiteral("[MCU-E005] 器件时钟")));
+
+    const QString c = p.systemClockSource(QStringLiteral("gd32f10x.h"), 8000000u,
+                                          QStringLiteral("GD32F103C8"));
+    QVERIFY(c.contains(QStringLiteral("RCU_CFG0_PREDV0")));
+    QVERIFY(c.contains(QStringLiteral("RCU_PLL_MUL27")));
+    QVERIFY(c.contains(QStringLiteral("RCU_PLLSRC_HXTAL")));
+    QVERIFY(c.contains(QStringLiteral("SystemCoreClock = 108000000u;")));
+    QVERIFY(c.contains(QStringLiteral("g_mcupack_clock_failed")));
+    // GPIO_CTL0/CTL1 每脚 4 位（旧 GD 库），不能出现新库的 GPIO_CTL(x) 索引宏
+    const QStringList gpio = p.gpioInitLines(QStringLiteral("A"), QStringLiteral("GPIOA"), 9, 0x2u);
+    QVERIFY(gpio.join(QLatin1Char('\n')).contains(QStringLiteral("GPIO_CTL1(GPIOA)")));
+    QVERIFY(!gpio.join(QLatin1Char('\n')).contains(QStringLiteral("GPIO_CTL(GPIOA)")));
+    // 串口：USART1 PA2/PA3@APB1、USART0 PA9/PA10@APB2；旧库无 AF 矩阵
+    QCOMPARE(p.uartPlans().size(), 2);
+    QCOMPARE(p.uartPlans().first().name, QStringLiteral("USART1"));
+    QCOMPARE(p.uartPlans().first().af, 0u);
+    const Domain::UartCode uc = p.uartCode(p.uartPlans().first());
+    QVERIFY(uc.writeBody.join(QLatin1Char('\n')).contains(QStringLiteral("USART_DATA(USART1)")));
+    QVERIFY(uc.writeBody.join(QLatin1Char('\n')).contains(QStringLiteral("USART_STAT(USART1)")));
+}
+
+void TestCoreProfile::cm4gd32f30xIdentityClock120M()
+{
+    const Domain::CM4Gd32f30xProfile p;
+    QCOMPARE(p.id(), QStringLiteral("cm4-gd32f30x"));
+    QCOMPARE(p.coreHeader(), QStringLiteral("core_cm4.h"));
+    QCOMPARE(p.systemHeaderName(), QStringLiteral("system_gd32f30x.h"));
+    QCOMPARE(p.maxClockHz(), 120000000u);
+    // M4F：hard ABI + 显式 FPU（只给 hard 不会自动 -mfpu）
+    QCOMPARE(p.processor().floatAbi, QStringLiteral("hard"));
+    QCOMPARE(p.processor().fpu, QStringLiteral("fpv4-sp-d16"));
+
+    Domain::DeviceDescriptor dev;
+    dev.name = QStringLiteral("GD32F303CC");
+    dev.compileHeader = QStringLiteral("Device/Include/gd32f30x.h");
+    dev.compileDefines = {QStringLiteral("GD32F30X_HD")};
+    dev.clockHz = 120000000u;
+    const auto support = p.evaluate(dev);
+    QVERIFY(support.matches);
+    QVERIFY(support.error.isEmpty());
+    dev.compileDefines = {QStringLiteral("GD32F30X_CL")};
+    QVERIFY(p.evaluate(dev).error.contains(QStringLiteral("PLL1")));
+    dev.compileDefines = {QStringLiteral("GD32F30X_HD")};
+    dev.clockHz = 130000000u;
+    QVERIFY(p.evaluate(dev).error.contains(QStringLiteral("[MCU-E005] 器件时钟")));
+
+    const QString c = p.systemClockSource(QStringLiteral("gd32f30x.h"), 8000000u,
+                                          QStringLiteral("GD32F303CC"));
+    QVERIFY(c.contains(QStringLiteral("RCU_PLL_MUL30")));
+    QVERIFY(c.contains(QStringLiteral("RCU_PLLSRC_HXTAL_IRC48M")));
+    QVERIFY(c.contains(QStringLiteral("PMU_CTL_LDOVS")));
+    QVERIFY(c.contains(QStringLiteral("PMU_CTL_HDEN")));
+    QVERIFY(c.contains(QStringLiteral("PMU_CS_HDSRF")));
+    QVERIFY(c.contains(QStringLiteral("SystemCoreClock = 120000000u;")));
+    QVERIFY(c.contains(QStringLiteral("SCB->CPACR")));
+    const Domain::UartCode uc = p.uartCode(p.uartPlans().first());
+    QVERIFY(uc.writeBody.join(QLatin1Char('\n')).contains(QStringLiteral("USART_STAT0(USART1)")));
+}
+
 void TestCoreProfile::catalogSelectsByDevice()
 {
-    // 注册顺序即声明顺序；加系列 = all() 里加一行，这里钉住二十五个都在
+    // 注册顺序即声明顺序；加系列 = all() 里加一行，这里钉住二十九个都在
     QCOMPARE(Domain::CoreProfileCatalog::ids(),
              (QStringList{QStringLiteral("cm3-f1"), QStringLiteral("cm3-f2"),
-                          QStringLiteral("cm3-gd32f1x0"), QStringLiteral("cm3-apm32e1"), QStringLiteral("cm3-apm32f1"),
+                          QStringLiteral("cm3-gd32f1x0"), QStringLiteral("cm3-gd32f10x"),
+                          QStringLiteral("cm4-gd32f30x"), QStringLiteral("cm3-apm32e1"), QStringLiteral("cm3-apm32f1"),
                           QStringLiteral("cm3-air32f103"), QStringLiteral("cm0-swm181"),
                           QStringLiteral("cm0-swm190"), QStringLiteral("cm0-swm201"),
                           QStringLiteral("cm0-swm211"), QStringLiteral("cm0-swm260"),
@@ -4377,6 +4470,25 @@ void TestCoreProfile::catalogSelectsByDevice()
     const Domain::ICoreProfile *gdf1x0 = Domain::CoreProfileCatalog::forDevice(makeCm3Gd32f1x0());
     QVERIFY(gdf1x0 != nullptr);
     QCOMPARE(gdf1x0->id(), QStringLiteral("cm3-gd32f1x0"));
+
+    // v2.188：GD32F10x/F30x 各一份档案 + 一行注册；define 收紧后不互抢
+    Domain::DeviceDescriptor gd10 = makeCm3Gd32f1x0();
+    gd10.name = QStringLiteral("GD32F103C8");
+    gd10.compileHeader = QStringLiteral("Device/Include/gd32f10x.h");
+    gd10.compileDefines = {QStringLiteral("GD32F10X_MD USE_STDPERIPH_DRIVER")};
+    gd10.clockHz = 108000000u;
+    const Domain::ICoreProfile *gdf10 = Domain::CoreProfileCatalog::forDevice(gd10);
+    QVERIFY(gdf10 != nullptr);
+    QCOMPARE(gdf10->id(), QStringLiteral("cm3-gd32f10x"));
+
+    Domain::DeviceDescriptor gd30 = gd10;
+    gd30.name = QStringLiteral("GD32F303CC");
+    gd30.compileHeader = QStringLiteral("Device/Include/gd32f30x.h");
+    gd30.compileDefines = {QStringLiteral("GD32F30X_HD")};
+    gd30.clockHz = 120000000u;
+    const Domain::ICoreProfile *gdf30 = Domain::CoreProfileCatalog::forDevice(gd30);
+    QVERIFY(gdf30 != nullptr);
+    QCOMPARE(gdf30->id(), QStringLiteral("cm4-gd32f30x"));
 
     // v2.172：SWM181 = SWM32 家族首站 + 一行注册，生成器一行没动
     const Domain::ICoreProfile *swm181 = Domain::CoreProfileCatalog::forDevice(makeCm0Swm181());

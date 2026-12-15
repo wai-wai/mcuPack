@@ -44,6 +44,39 @@
 
 namespace McuPack::App {
 
+// ------------------------------------------------------- v2.188：旧 GD libopt 的 RTE 兼容头
+// F10x/F30x 的 gd32f10x_libopt.h / gd32f30x_libopt.h 是 Keil RTE 形态：
+//   #include "RTE_Components.h" 后按 RTE_DEVICE_STDPERIPHERALS_<NAME> 决定
+//   是否 include 对应外设头。GCC 工程没有 Keil 生成的 RTE_Components.h，
+//   而且 REG 模板的 system_clock.c 直接引用 RCU_/GPIO_ 宏，必须让整条链带齐。
+// 按 pack 里真实存在的 inc/gd32f10x_*.h 文件名生成一份"全开"的兼容头
+// （与新版 gd32f1x0_libopt.h 无条件 include 全部外设头等价），不改厂商文件。
+QString rteComponentsSource(Infra::PackArchive &pack, const FamilyTraits &fam)
+{
+    QSet<QString> macros;
+    const QString incPrefix = fam.splRoot + QStringLiteral("/inc/") + fam.splPrefix;
+    for (const QString &entry : pack.filePaths()) {
+        if (!entry.startsWith(incPrefix, Qt::CaseInsensitive)
+            || !entry.endsWith(QLatin1String(".h"), Qt::CaseInsensitive))
+            continue;
+        const QString stem = QFileInfo(entry).completeBaseName().mid(fam.splPrefix.size());
+        if (!stem.isEmpty())
+            macros.insert(QStringLiteral("RTE_DEVICE_STDPERIPHERALS_%1").arg(stem.toUpper()));
+    }
+    QStringList out;
+    out << QStringLiteral("/* 由 McuPack 生成：旧 GD DFP 的 libopt.h 需要 Keil RTE 组件宏。 */");
+    out << QStringLiteral("#ifndef __MCUPACK_RTE_COMPONENTS_H");
+    out << QStringLiteral("#define __MCUPACK_RTE_COMPONENTS_H");
+    out << QString();
+    QStringList sorted = macros.values();
+    sorted.sort(Qt::CaseInsensitive);
+    for (const QString &m : sorted)
+        out << QStringLiteral("#define %1").arg(m);
+    out << QString();
+    out << QStringLiteral("#endif /* __MCUPACK_RTE_COMPONENTS_H */");
+    return out.join(QStringLiteral("\r\n")) + QStringLiteral("\r\n");
+}
+
 // ---------------------------------------------------------------- 分相 5.5b：SPL 裁剪集（§6.4.2）
 bool collectSplAssets(RenderCtx &c)
 {
@@ -61,7 +94,8 @@ bool collectSplAssets(RenderCtx &c)
     // v2.46-B：基础集 + 勾选外设（来源：外设目录；不认识的 key 跳过并记 warning）。
     // v2.186：时钟源文件名按风格——ST/AIR 叫 rcc.c、Geehy 叫 rcm.c、GD 叫 rcu.c；
     // 库根也按家族（GD 固件库在 Device/Firmware/Peripherals）。
-    const QString clkStem = family.splFlavor == FamilyTraits::SplFlavor::Gd
+    const QString clkStem = (family.splFlavor == FamilyTraits::SplFlavor::Gd
+                             || family.splFlavor == FamilyTraits::SplFlavor::GdLegacy)
                                 ? QStringLiteral("rcu")
                                 : (family.splFlavor == FamilyTraits::SplFlavor::Geehy
                                        ? QStringLiteral("rcm")
@@ -158,6 +192,9 @@ bool collectSplAssets(RenderCtx &c)
     // 按裁剪集重新生成（基础集 + 勾选外设的头）
     vendorFiles.append({QStringLiteral("include/") + family.splConfHeader,
                         ProjectRenderer::splConfSource(confHeaders, family)});
+    if (family.splFlavor == FamilyTraits::SplFlavor::GdLegacy)
+        vendorFiles.append({QStringLiteral("include/RTE_Components.h"),
+                            rteComponentsSource(pack, family)});
     return true;
 }
 
@@ -382,6 +419,12 @@ bool collectVendorAssets(RenderCtx &c)
     // 无条件 #include "air32f10x_conf.h"——REG 模板不拷 SPL 资产，必须补一个
     // 空壳 conf（只有守卫）才能让设备头通过预处理。SPL 场景下 conf 由
     // collectSplAssets 生成完整版，不会走这里。
+    // v2.188：旧 GD DFP（F10x/F30x）的分发头经 libopt.h 硬 include
+    // RTE_Components.h；REG 模板不拷固件库，补一份"全开"兼容头才能让
+    // system_clock.c 里的 RCU_/GPIO_/USART_ 宏可见。
+    if (c.family.splFlavor == FamilyTraits::SplFlavor::GdLegacy)
+        vendorFiles.append({QStringLiteral("include/RTE_Components.h"),
+                            rteComponentsSource(*c.pack, c.family)});
     if (c.family.key == QLatin1String("air32f103")) {
         const QString conf = QStringLiteral(
             "/* McuPack 生成：AIR32F103 分发头无条件 include 本文件，REG 模板留空壳。 */\r\n"

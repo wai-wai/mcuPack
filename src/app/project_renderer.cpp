@@ -425,7 +425,8 @@ QString syscallsSource(const Domain::ICoreProfile &profile, const QString &devic
 // 不一定 include conf（apm32e10x.h 就不 include），SPL main 会显式 include 本头。
 QString splConfSource(const QStringList &extraHeaders, const FamilyTraits &fam)
 {
-    const QString clkStem = fam.splFlavor == FamilyTraits::SplFlavor::Gd
+    const QString clkStem = (fam.splFlavor == FamilyTraits::SplFlavor::Gd
+                             || fam.splFlavor == FamilyTraits::SplFlavor::GdLegacy)
                                 ? QStringLiteral("rcu")
                                 : (fam.splFlavor == FamilyTraits::SplFlavor::Geehy
                                        ? QStringLiteral("rcm")

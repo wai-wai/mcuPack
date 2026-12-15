@@ -1888,6 +1888,18 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 
 **M70-② 过期缓存提示（v2.55）定盘**（原「远期」行兑现）：不阻塞、不改变「在线过期自动重下」的既有行为，只是把「你在看过期数据」说清楚。① `PackIndexCache::ageMs()`（缓存 mtime 距今毫秒数，不存在 = -1）+ 纯函数 `formatCacheAge(ms)`（<1h→「X 分钟前」、<24h→「X 小时前」、≥24h→「X 天前」）进 `infra/pack/pack_index`；② PackStoreDialog 状态栏两处带出——离线+过期：「当前处于离线模式，显示的是 X 前的缓存索引…」；在线重下失败：「索引下载失败：…。当前显示的是 X 前的缓存索引，仍可『手动 URL…』…」（在线重下成功路径无需提示，索引已新）；③ 测试：test_packstore +2 例（`formatCacheAge` 纯函数边界；缓存文件 mtime 拨老后 `isFresh`=false 且 `ageMs`>24h——QFile::setFileTime 要写句柄，v2.51 实测坑复用）。
 
+**v2.188 实现：GD32F10x / GD32F30x 两家主流 GD 家族（2026-12-15，用户给出两份官方 DFP 链接，已交付）**
+
+> 用户给出 Keil 器件页与 gd32mcu.com 直链：`GigaDevice.GD32F10x_DFP.2.0.3.pack`（985 KB）与 `GigaDevice.GD32F30x_DFP.2.2.1.pack`（880 KB），两份已下载入 `tools/` 并逐文件核对 Pdsc/固件库。这正是 v2.187 规划 P1 的「GD32F103 / F303（待 pack）」，现落地。
+>
+> **内核档案**：新增 `cm3-gd32f10x`（M3，108 MHz = HXTAL 8M /2 ×27，`RCU_CFG0_PREDV0 + RCU_PLL_MUL27`，AHB/APB2=DIV1、APB1=DIV2）与 `cm4-gd32f30x`（M4F，120 MHz = /2 ×30，PMU `LDOVS` + PLL 锁定后 `HDEN→HDRF`、`HDS→HDSRF` 高驱动握手，显式 `fpv4-sp-d16`/hard ABI）。时钟序列逐行对照两家 pack 自带 `Device/Source/system_gd32f{10,30}x.c`；等待全部限时 + `g_mcupack_clock_failed` 降级回 IRC8M。CL 子族（F105/107/F305/307，25 MHz HXTAL + PLL1 链路）由档案门槛明确拒绝，不生成会跑错的时钟。CoreProfileCatalog 27→29；同时把 `cm3-gd32f1x0` 的 define 门槛从 `GD32F1` 收紧到 `GD32F1X0`，防止抢走 `GD32F10X_MD`。
+>
+> **SPL 旧 GD API 新分支**：这两份 DFP 自带的是**旧 GD 固件库**（`gpio_init(port,mode,speed,pin)` / `gpio_bit_set/reset` / `gpio_output_bit_get` / `usart_*`），与 E23x/F1x0/F4 的新 API（`gpio_mode_set/gpio_af_set/gpio_bit_toggle`）不同 → `FamilyTraits::SplFlavor` 增 `GdLegacy`，渲染器与外设目录各加分支（旧库有 can/sdio/bkp/exmc、无 cec；fsmc→exmc）。家族特征拆到 `template_catalog_gd_legacy.{h,cpp}`，主 TU 压回 800 行护栏。旧库 `libopt.h` 是 Keil RTE 形态（`#include "RTE_Components.h"` + `RTE_DEVICE_STDPERIPHERALS_*` 条件包含），GCC 工程没有该头 → 生成器按 pack 里真实存在的 `gd32f10x_*.h`/`gd32f30x_*.h` 文件名生成一份「全开」兼容 `RTE_Components.h`（REG/SPL 都出，不改厂商文件）。REG 模板的 LED 翻转按 id 加到 `gdNoToggleReg` 分支走 `GPIO_OCTL` 读改写（旧库无 `GPIO_TG`）。
+>
+> **e2e（gcc 12.3 真编译，4/4 全绿）**：GD32F103C8 REG 5236 B / SPL 5976 B；GD32F303CC REG 5652 B / SPL 6444 B（RAM 均 436 B）。生成无 warning；F30x 的 hard-float ABI 显式带 `-mfpu=fpv4-sp-d16`。
+>
+> **后续（用户已排期）**：本批交付后接入用户资料包中的 **AT32F403**（7z 实为雅特力资料，含 `ArteryTek.AT32F403_DFP.2.1.6.pack` + 固件库 V2.1.4），再用 `air32f103/` 资料复核 AIR32F103 并解决厂商 `flash.c` 的 GCC 语法错误（不改厂商源）。
+
 **v2.187 实现：F103 兼容替代两家 APM32F1 / AIR32F103（2026-12-15，网上调研 + 本地 pack 勘察 + 真编译，已交付）**
 
 > 用户指令「继续增加其他器件，优先主流常用的」+「直接网上调研，然后补充规划」。① 先做调研与规划；② 用户「继续推进」后同批实现 P0 两家（下表 P0 行已落地）。

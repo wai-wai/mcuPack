@@ -38,7 +38,8 @@ QString CM3Gd32f1x0Profile::id() const
 }
 
 // 系列门槛：设备头是 gd32f1x0.h（pdsc compile@header，全系同一头），或 define
-// 是 GD32F1 前缀（GD32F1x0——pdsc 写法，GD32F130x/F150x 共用宏 GD32F1x0）。
+// 是 GD32F1X0（pdsc 写法，GD32F130x/F150x 共用宏 GD32F1x0）。v2.188 收紧：
+// GD32F10x 的 GD32F10X_MD/HD 也以 GD32F1 开头，旧口径会抢走新档案。
 // 不属于 → matches=false。可达上限按 maxClockHz()=72M 判定：pdsc 两子族 Dclock
 // 都乐观标 72M（GD32F130 真实上限 48M），分档在时钟树按器件名前缀处理——
 // 这里若按 48M 拒 F130，会把 pdsc 标 72M 的全部 F130 误杀。
@@ -48,7 +49,7 @@ CoreSupport CM3Gd32f1x0Profile::evaluate(const DeviceDescriptor &dev) const
     const bool gdHeader = header.compare(QLatin1String("gd32f1x0.h"), Qt::CaseInsensitive) == 0;
     bool gdDefine = false;
     for (const QString &define : dev.compileDefines) {
-        if (define.startsWith(QLatin1String("GD32F1"), Qt::CaseInsensitive))
+        if (define.startsWith(QLatin1String("GD32F1X0"), Qt::CaseInsensitive))
             gdDefine = true;
     }
     if (!gdHeader && !gdDefine)

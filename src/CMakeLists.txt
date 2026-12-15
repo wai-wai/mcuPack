@@ -54,6 +54,16 @@ add_library(mcupack_domain STATIC
   domain/cm3_gd32f1x0_profile.cpp
   domain/cm3_gd32f1x0_clock.cpp
   domain/cm3_gd32f1x0_uart.cpp
+  # v2.188：GD32F10x（M3 / 108M / 旧 GD API 固件库）与 GD32F30x（M4F / 120M /
+  # PMU 高驱动），官方 DFP 2.0.3 / 2.2.1 实盘
+  domain/cm3_gd32f10x_profile.h
+  domain/cm3_gd32f10x_profile.cpp
+  domain/cm3_gd32f10x_clock.cpp
+  domain/cm3_gd32f10x_uart.cpp
+  domain/cm4_gd32f30x_profile.h
+  domain/cm4_gd32f30x_profile.cpp
+  domain/cm4_gd32f30x_clock.cpp
+  domain/cm4_gd32f30x_uart.cpp
   # v2.185：APM32E103（M3 / 72M / F103 克隆改名：RCM/CFGLOW/CFGHIG/ODATA，
   # USART CTRL1/STS/DATA/BR 位段式）——Geehy DFP 实盘映射
   domain/cm3_apm32e1_profile.h
@@ -204,6 +214,9 @@ add_library(mcupack_app STATIC
   app/template_catalog.cpp
   app/template_catalog_f103_clones.h
   app/template_catalog_f103_clones.cpp
+  # v2.188：GD32F10x/F30x 家族特征（主 TU 800 行护栏）
+  app/template_catalog_gd_legacy.h
+  app/template_catalog_gd_legacy.cpp
   app/template_catalog_peripherals.cpp   # v2.111：275 行外设目录拆独立 TU（原 cpp 降到 565 行出基线）
   app/device_resolver.h
   app/device_resolver.cpp

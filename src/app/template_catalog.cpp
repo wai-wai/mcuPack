@@ -4,6 +4,7 @@
 #include "template_catalog.h"
 
 #include "template_catalog_f103_clones.h"
+#include "template_catalog_gd_legacy.h"
 
 #include "core_profile.h"
 #include "mcupacktr.h"
@@ -22,15 +23,10 @@ namespace McuPack::App {
 FamilyTraits familyTraitsFor(const QString &deviceName)
 {
     FamilyTraits f;
-    // Air001（合宙，M0+）：pdsc 头 air001xx.h include 了 pack 里不存在的
-    // air001xx_hal.h——REG 设备头重定向到真正的 CMSIS 器件头 air001_dev.h。
-    // v2.186 e2e 定盘：pack 虽带 StdPeriph_Driver（air32f10x_*），但那是
-    // AIR32F103（Cortex-M3）的库——air32f10x.h 自带 IRQn_Type 定义 + 硬 include
-    // core_cm3.h + M3 system 头，与 air001_dev.h（M0+，也定义 IRQn_Type）同 TU
-    // 必然重定义冲突，寄存器模型也不同。厂商头不补丁 → SPL 只能拒绝（与
-    // HC32F460 同文案：pack 不随兼容的库源码）。
-    // LL/HAL 由 cubeDeviceDefine 推不出自动拒绝；hal 系字段保持默认（列出
-    // 时给 ST 名，选中即被 deviceSupportError 挡下，与 F2 同口径）。
+    // Air001（M0+）：pdsc 头 include 了 pack 里不存在的 air001xx_hal.h，REG
+    // 重定向到 air001_dev.h。v2.186 e2e 定盘：pack 里的 air32f10x_* 其实是
+    // AIR32F103（M3）库，与 M0 头同 TU 必重定义；厂商源不补丁，SPL 拒绝。
+    // LL/HAL 由 cubeDeviceDefine 推不出自动拒绝。
     if (deviceName.startsWith(QLatin1String("AIR001"), Qt::CaseInsensitive)) {
         f.key = QStringLiteral("air001");
         f.regDeviceHeader = QStringLiteral("air001_dev.h");
@@ -58,6 +54,9 @@ FamilyTraits familyTraitsFor(const QString &deviceName)
         return f;
     }
     if (tryF103CloneTraits(deviceName, f))
+        return f;
+    // v2.188：GD32F10x/F30x（DFP 自带旧 GD API 固件库）见独立 TU（同 F103 克隆拆法）。
+    if (tryGdLegacyTraits(deviceName, f))
         return f;
     if (deviceName.startsWith(QLatin1String("GD32F1"), Qt::CaseInsensitive)) {
         // v2.170：GD32F1x0 归自己（REG-only，M3，首个 CM3+GD 宏式组合）。pack
@@ -448,7 +447,8 @@ TemplateSpec makeSpl(const FamilyTraits &f)
     // Firmware/Peripherals 且时钟源叫 rcu.c，Geehy 叫 rcm.c，ST 叫 rcc.c。
     const QString src = f.splRoot + QStringLiteral("/src/") + f.splPrefix;
     const QString inc = f.splRoot + QStringLiteral("/inc/") + f.splPrefix;
-    const QString clkStem = f.splFlavor == FamilyTraits::SplFlavor::Gd
+    const QString clkStem = (f.splFlavor == FamilyTraits::SplFlavor::Gd
+                             || f.splFlavor == FamilyTraits::SplFlavor::GdLegacy)
                                 ? QStringLiteral("rcu")
                                 : (f.splFlavor == FamilyTraits::SplFlavor::Geehy
                                        ? QStringLiteral("rcm")
@@ -524,6 +524,8 @@ FamilyTraits traitsForFamilyKey(const QString &familyKey)
         {QStringLiteral("l0"),      QStringLiteral("STM32L072CZTx")},
         {QStringLiteral("gd32e23"), QStringLiteral("GD32E230C8T6")},
         {QStringLiteral("gd32f1x0"), QStringLiteral("GD32F130C8")},
+        {QStringLiteral("gd32f10x"), QStringLiteral("GD32F103C8")},
+        {QStringLiteral("gd32f30x"), QStringLiteral("GD32F303CC")},
         {QStringLiteral("apm32e1"),  QStringLiteral("APM32E103VE")},
         {QStringLiteral("apm32f1"),  QStringLiteral("APM32F103C8")},
         {QStringLiteral("air32f103"), QStringLiteral("AIR32F103CB")},

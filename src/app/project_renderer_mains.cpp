@@ -139,6 +139,11 @@ QString mainSource(const Domain::ICoreProfile &profile, const QString &deviceHea
         // 引脚号 PCRxy/PODRx/POTRx）——电平走 PODR<port>、翻转走 POTR<port>（写 1
         // 翻转）；LED_PORT 只挂端口字母，寄存器名按字母拼。
         const bool gdMacroStyle = profile.id().contains(QStringLiteral("gd32"));
+        // v2.188：F1x0（新库）与 F10x/F30x（旧库）这几家都没有 GPIO_TG 翻转
+        // 寄存器（E23x/F4xx 有），翻转统一走 GPIO_OCTL 读改写。
+        const bool gdNoToggleReg = profile.id().contains(QStringLiteral("gd32f1x0"))
+                                   || profile.id().contains(QStringLiteral("gd32f10x"))
+                                   || profile.id().contains(QStringLiteral("gd32f30x"));
         const bool hc32Style = profile.id().contains(QStringLiteral("hc32"));
         // v2.172：SWM181（cm0-swm181）是 SWM 自有结构体式——GPIOx->DATA 读写
         // 同一寄存器（无 ODR/BSRR/OCTL/TG），电平与翻转都走 DATA 读改写。
@@ -204,8 +209,9 @@ QString mainSource(const Domain::ICoreProfile &profile, const QString &deviceHea
             // v2.174/175/176/177/179：SWM190/201/211/260/341 电平在 ODR（非 DATA），翻转 = ODR 读改写
             out << QStringLiteral("    LED_PORT->ODR ^= (1u << LED_PIN);");
         } else if (gdMacroStyle) {
-            if (profile.id().contains(QStringLiteral("gd32f1x0"))) {
-                // v2.170：GD32F1x0 无 GPIO_TG 翻转寄存器（E23/F4 有）——OCTL 读改写
+            if (gdNoToggleReg) {
+                // v2.170/188：GD32F1x0/F10x/F30x 无 GPIO_TG 翻转寄存器（E23/F4 有）
+                // ——OCTL 读改写，避免编译期找不到 GPIO_TG 宏。
                 out << QStringLiteral("    GPIO_OCTL(LED_PORT) ^= (1u << LED_PIN);");
             } else {
                 out << QStringLiteral("    GPIO_TG(LED_PORT) = (1u << LED_PIN);");

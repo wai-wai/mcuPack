@@ -51,7 +51,18 @@ QVector<PeripheralModule> TemplateCatalog::peripheralCatalog(const QString &fami
         // 厂商源不补丁（原则），故该家族隐藏 flash 外设——REG 模板不受影响。
         if (f.key == QLatin1String("air32f103") && s == QLatin1String("flash"))
             return QString();
-        if (f.splFlavor == FamilyTraits::SplFlavor::Gd) {
+        if (f.splFlavor == FamilyTraits::SplFlavor::GdLegacy) {
+            // v2.188：F10x/F30x 旧库（DFP 自带）有 can/sdio/bkp/exmc，唯独
+            // 没有 cec；fsmc 对应器件里的 exmc。
+            if (s == QLatin1String("tim")) return QStringLiteral("timer");
+            if (s == QLatin1String("pwr")) return QStringLiteral("pmu");
+            if (s == QLatin1String("iwdg")) return QStringLiteral("fwdgt");
+            if (s == QLatin1String("wwdg")) return QStringLiteral("wwdgt");
+            if (s == QLatin1String("flash")) return QStringLiteral("fmc");
+            if (s == QLatin1String("dbgmcu")) return QStringLiteral("dbg");
+            if (s == QLatin1String("fsmc")) return QStringLiteral("exmc");
+            if (s == QLatin1String("cec")) return QString();
+        } else if (f.splFlavor == FamilyTraits::SplFlavor::Gd) {
             if (s == QLatin1String("tim")) return QStringLiteral("timer");
             if (s == QLatin1String("pwr")) return QStringLiteral("pmu");
             if (s == QLatin1String("iwdg")) return QStringLiteral("fwdgt");
