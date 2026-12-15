@@ -1888,6 +1888,12 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 
 **M70-② 过期缓存提示（v2.55）定盘**（原「远期」行兑现）：不阻塞、不改变「在线过期自动重下」的既有行为，只是把「你在看过期数据」说清楚。① `PackIndexCache::ageMs()`（缓存 mtime 距今毫秒数，不存在 = -1）+ 纯函数 `formatCacheAge(ms)`（<1h→「X 分钟前」、<24h→「X 小时前」、≥24h→「X 天前」）进 `infra/pack/pack_index`；② PackStoreDialog 状态栏两处带出——离线+过期：「当前处于离线模式，显示的是 X 前的缓存索引…」；在线重下失败：「索引下载失败：…。当前显示的是 X 前的缓存索引，仍可『手动 URL…』…」（在线重下成功路径无需提示，索引已新）；③ 测试：test_packstore +2 例（`formatCacheAge` 纯函数边界；缓存文件 mtime 拨老后 `isFresh`=false 且 `ageMs`>24h——QFile::setFileTime 要写句柄，v2.51 实测坑复用）。
 
+**v2.189.2 补丁：AT32F403 APB 分频非法编码修正（2026-12-15，发布前全面审核发现，已交付）**
+- 审核对照 pack 官方头（at32f403_crm.h）逐枚举复核：`CRM_APB1_DIV_2 = 0x04`、`CRM_APB2_DIV_2 = 0x04`（3 位字段合法编码只有 0x00/0x04/0x05/0x06/0x07），而生成的 system_clock.c 写 `apb1div/apb2div = 0x3u`——枚举外非法值，真编译查不出（运行期 APB 实际分频未定义，UART BRR 全错）。
+- 修复：cm4_at32f403_clock.cpp 生成文本 `0x3u → 0x4u`（apb1/apb2 两处）+ 注释标注官方枚举值与修正说明；uart 侧 `pclk = SystemCoreClock/2` 意图不变，随分频修正自然归位。
+- 同标准复核其余三家时钟编码：GD32F10x/F30x 用官方固件库宏（RCU_APB1_CKAHB_DIV2/RCU_AHB_CKSYS_DIV2/RCU_PLL_MUL27 等，厂商头保证）、AIR32F103 用 ST 库宏（RCC_CFGR_PPRE1_DIV2）——全部安全，仅 AT32 手拆位域踩坑。
+- e2e：ctest 27/27 + host_sim 全 PASS。版本 2.189.2；dist zip 重建；本机 20.0.2 已部署。
+
 **v2.189.1 补丁：AIR32F103 flash 外设恢复（2026-12-15，用户 air32f103 资料复核，已交付）**
 - 复核用户资料（air32f103 目录）：DFP 1.1.6 与 tools/ 同款；数据手册/寄存器手册/LuatOS 留作后续深度对照（档案 72MHz/E005 豁免 216M 标称 v2.187 已定盘）。
 - 厂商 bug 实锤：air32f10x_flash.c 的 __GNUC__ 分支 `asm("FLAGLABLE")` 缺冒号（同文件 __ICCARM__/__clang__ 分支都带），gcc bad instruction。

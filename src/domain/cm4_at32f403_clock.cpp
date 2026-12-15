@@ -105,9 +105,11 @@ void appendSystemClockConfigLines(QStringList &out)
     appendWaitBlock(out, QStringLiteral("CRM->ctrl_bit.pllstbl == 0u"),
                     QStringLiteral("PLL 没锁上"));
     out << QString();
-    out << QStringLiteral("    /* APB1/APB2 = ÷2（100 MHz 官方上限） */");
-    out << QStringLiteral("    CRM->cfg_bit.apb2div = 0x3u;   /* CRM_APB2_DIV_2 */");
-    out << QStringLiteral("    CRM->cfg_bit.apb1div = 0x3u;   /* CRM_APB1_DIV_2 */");
+    out << QStringLiteral("    /* APB1/APB2 = ÷2（100 MHz 官方上限）：官方头 CRM_APB1/2_DIV_2=0x04，");
+    out << QStringLiteral("     * 3 位字段合法编码只有 0x00/0x04/0x05/0x06/0x07（v2.189.2 修正，");
+    out << QStringLiteral("     * 原写 0x3 是枚举外非法值） */");
+    out << QStringLiteral("    CRM->cfg_bit.apb2div = 0x4u;   /* CRM_APB2_DIV_2 */");
+    out << QStringLiteral("    CRM->cfg_bit.apb1div = 0x4u;   /* CRM_APB1_DIV_2 */");
     out << QString();
     out << QStringLiteral("    /* 官方三步切换：AHB 先 div8 → 切 PLL → div2 → div1，防过冲 */");
     out << QStringLiteral("    CRM->cfg_bit.ahbdiv = 0x0Au;   /* CRM_AHB_DIV_8 */");
