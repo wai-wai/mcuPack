@@ -1888,6 +1888,14 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 
 **M70-② 过期缓存提示（v2.55）定盘**（原「远期」行兑现）：不阻塞、不改变「在线过期自动重下」的既有行为，只是把「你在看过期数据」说清楚。① `PackIndexCache::ageMs()`（缓存 mtime 距今毫秒数，不存在 = -1）+ 纯函数 `formatCacheAge(ms)`（<1h→「X 分钟前」、<24h→「X 小时前」、≥24h→「X 天前」）进 `infra/pack/pack_index`；② PackStoreDialog 状态栏两处带出——离线+过期：「当前处于离线模式，显示的是 X 前的缓存索引…」；在线重下失败：「索引下载失败：…。当前显示的是 X 前的缓存索引，仍可『手动 URL…』…」（在线重下成功路径无需提示，索引已新）；③ 测试：test_packstore +2 例（`formatCacheAge` 纯函数边界；缓存文件 mtime 拨老后 `isFresh`=false 且 `ageMs`>24h——QFile::setFileTime 要写句柄，v2.51 实测坑复用）。
 
+**v2.189.3 补丁：GD32F10x enet 头静态声明收敛（2026-12-15，用户选定方案 A，已交付）**
+- 复验发现的 18 条良性告警（SPL 12/REG 6，源头同一处）：GigaDevice F10x DFP 2.0.3 的 gd32f10x_enet.h 在头内声明 static 的 enet_default_init/enet_delay，定义在未被 SPL 裁剪集编译的 enet.c → 每个包含该头的 TU 一对 -Wunused-function。实测 __attribute__((unused)) 对"声明 static 从未定义"无效（gcc 12.3）。
+- 方案 A（用户选定）：生成侧**双文件成对**去 static——头 2 行声明 + enet.c 2 处定义（3010/3075），与厂商自家 enet_initpara_reset（头/源均非 static）风格对齐；成对修改保证用户手拷原版 enet.c 时不会出现 "static declaration follows non-static" 冲突。pack 原文不动。
+- 接线：patchVendorSource 扩展 gd32f10x_enet.h/.c 两个分支 + 挂到三个头拷贝出口（SPL inc、Device/Include 批量、重定向兜底）——此前 patch 只覆盖 SPL .c 源。
+- 护栏连带：新增的三处 patch 调用把 `copyPackDeviceHeaders` 顶到 125 行（>120 红线，test_layering noGiantFunctions 红灯）→ 把 v2.79 的「额外头目录补拷」整块抽成文件内静态函数 `appendExtraHeaderDirHeaders(RenderCtx&, bool splConfTaken)`（基线只许减不许增，不往 layering_baseline.json 加条目），语义与三处注释随迁。
+- e2e（gcc 12.3 真编译）：GD32F103C8 SPL text 5954B / RAM 436B、REG text 5214B / RAM 436B，**两组 warning 均为 0**（原 SPL 12 + REG 6 全消）；生成头实核 `gd32f10x_enet.h` 两行为 `void enet_default_init(void);` / `void enet_delay(uint32_t ncount);`。
+- 门禁：ctest 27/27（含 layering）+ build.ps1 交叉编译矩阵全绿；版本 2.189.3；dist zip 重建（`McuPack-2.189.3-dist.zip`，41.81MB/63 entries）。本机 20.0.2 **待部署**——安装时 Qt Creator 正持有 `lib\qtcreator\plugins\McuPack.dll`（进程占用，Copy-Item 报 IOException），关掉 IDE 后重跑 `build.ps1 -Install` 即可。
+
 **v2.189.2 附带复验：GD32F10x / GD32F30x 同流程 e2e（2026-12-15，发布审核同标准，已交付）**
 - 同一流程重生成四组：GD32F103C8 SPL/REG（M3）与 GD32F303CC SPL/REG（M4F hard-float fpv4-sp-d16），gcc 12.3 真编译退出码全 0。
 - 时钟编码官方头核验：四组生成的 system_clock.c 全用厂商固件库宏（RCU_AHB_CKSYS_DIV1/APB2_CKAHB_DIV1/APB1_CKAHB_DIV2 + F10x RCU_PLL_MUL27=PLLMF_4|PLLMF(10)→108M、F30x RCU_PLL_MUL30=PLLMF_4|PLLMF(13)→120M，PREDV0=HXTAL÷2），宏值逐条对照 pack 官方 gd32f1x0/f30x_rcu.h 一致——官方宏由厂商头保证，无 AT32 手拆位域类风险。

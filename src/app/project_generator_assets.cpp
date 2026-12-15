@@ -82,6 +82,12 @@ QString rteComponentsSource(Infra::PackArchive &pack, const FamilyTraits &fam)
 // asm("FLAGLABLE")（缺冒号，对照同文件 __ICCARM__/__clang__ 分支都有）——gcc
 // 直接报 bad instruction。v2.187 只能隐藏 flash 外设；现在在**生成工程侧**
 // 修正这一行（pack 文件永远不碰），flash 外设恢复可选。
+// v2.189.3：GigaDevice F10x DFP 2.0.3 的 gd32f10x_enet.h 在头内声明 static 的
+// enet_default_init/enet_delay（定义在 enet.c，SPL 裁剪集不编 ENET → 每个包含
+// 该头的 TU 一对 -Wunused-function，SPL 12 条/REG 6 条）。厂商自家同类函数
+// enet_initpara_reset 头与源都是非 static，这两处是孤例（新版 GD 库已改掉）。
+// 生成侧把头 2 行声明与 enet.c 2 处定义的 static 去掉（二者必须成对，否则
+// 用户手拷原版 enet.c 会报 "static declaration follows non-static"）。
 QString patchVendorSource(const QString &familyKey, const QString &fileName, QString src)
 {
     if (familyKey == QLatin1String("air32f103")
@@ -89,6 +95,21 @@ QString patchVendorSource(const QString &familyKey, const QString &fileName, QSt
         if (src.contains(QStringLiteral("asm(\"FLAGLABLE\")")))
             src.replace(QStringLiteral("asm(\"FLAGLABLE\")"),
                         QStringLiteral("asm(\"FLAGLABLE:\")"));
+    }
+    if (familyKey == QLatin1String("gd32f10x")
+        && fileName.compare(QLatin1String("gd32f10x_enet.h"), Qt::CaseInsensitive) == 0) {
+        src.replace(QStringLiteral("static void enet_default_init(void);"),
+                    QStringLiteral("void enet_default_init(void);"));
+        src.replace(QStringLiteral("static void enet_delay(uint32_t ncount);"),
+                    QStringLiteral("void enet_delay(uint32_t ncount);"));
+    }
+    if (familyKey == QLatin1String("gd32f10x")
+        && fileName.compare(QLatin1String("gd32f10x_enet.c"), Qt::CaseInsensitive) == 0) {
+        // 定义处签名（无分号），文件内各仅一处（3010/3075 行）
+        src.replace(QStringLiteral("static void enet_default_init(void)"),
+                    QStringLiteral("void enet_default_init(void)"));
+        src.replace(QStringLiteral("static void enet_delay(uint32_t ncount)"),
+                    QStringLiteral("void enet_delay(uint32_t ncount)"));
     }
     return src;
 }
@@ -197,8 +218,10 @@ bool collectSplAssets(RenderCtx &c)
                 || name.startsWith(QLatin1String("system_"), Qt::CaseInsensitive))
                 continue;
             // inc 全 24 头都拷（每个几 KB）：用户往 conf 里加外设头不用再翻 pack
+            // v2.189.3：头也过 patchVendorSource（F10x enet.h 静态声明修正）
             vendorFiles.append({QStringLiteral("include/") + name,
-                                Domain::decodeVendorText(pack.read(entry))});
+                                patchVendorSource(family.key, name,
+                                                  Domain::decodeVendorText(pack.read(entry)))});
         }
     }
     // Keil pack 的 conf 模板 include 全外设头还带 RTE_Components.h（pack 专用），
@@ -549,6 +572,47 @@ QStringList collectPackHeaderEntries(RenderCtx &c)
     return headerEntries;
 }
 
+// v2.79：REG 额外头目录（GD32E23x 首用）——pdsc 正身 include 了 Device/Include
+// 之外的部件（gd32e23x.h → gd32e23x_libopt.h 在 Device/Template，libopt 又
+// include Peripherals/inc 的外设头），按 FamilyTraits.extraHeaderDirs 的目录
+// 前缀把 .h 一并补拷进 include/；已拷过的名字跳过（防同名重复路径）。
+// v2.189：SPL 场景跳过与 splConfHeader 同名的头（AT32 的 at32f403_conf.h
+// 恰好也在 Device/Include）——collectSplAssets 渲染版 conf 接管；REG 场景
+// 不渲染 conf，仍拷 pack 原版全量 include。
+// v2.189.3：从 copyPackDeviceHeaders 抽出（函数长度护栏 ≤120 行），三处头出口
+// 都要过 patchVendorSource。
+static void appendExtraHeaderDirHeaders(RenderCtx &c, bool splConfTaken)
+{
+    Infra::PackArchive &pack = *c.pack;
+    const FamilyTraits &family = c.family;
+    QVector<Infra::TextFile> &files = c.files;
+    QSet<QString> copiedNames;
+    for (const Infra::TextFile &gf : files) {
+        if (gf.relativePath.startsWith(QLatin1String("include/")))
+            copiedNames.insert(gf.relativePath.mid(8));
+    }
+    for (const QString &dir : family.extraHeaderDirs) {
+        for (const QString &entry : pack.filePaths()) {
+            if (!entry.startsWith(dir, Qt::CaseInsensitive)
+                || !entry.endsWith(QLatin1String(".h"), Qt::CaseInsensitive))
+                continue;
+            const QString name = QFileInfo(entry).fileName();
+            if (!ProjectRenderer::isSafeVendorFileName(name) || copiedNames.contains(name))
+                continue;
+            if (splConfTaken && name == family.splConfHeader)
+                continue;
+            const QByteArray data = pack.read(entry);
+            if (data.isEmpty())
+                continue;
+            // v2.189.3：头过 patchVendorSource（F10x enet.h 静态声明修正，
+            // 与 SPL inc 出口同源；REG/SPL 两模板都要收敛）
+            files.append({QStringLiteral("include/") + name,
+                          patchVendorSource(family.key, name, QString::fromUtf8(data))});
+            copiedNames.insert(name);
+        }
+    }
+}
+
 // ---------------------------------------------------------------- 分相 6b：pack 设备头拷贝 + 重定向兜底 + 系统头合成 + 额外头目录（v2.74/v2.79）
 bool copyPackDeviceHeaders(RenderCtx &c)
 {
@@ -590,7 +654,10 @@ bool copyPackDeviceHeaders(RenderCtx &c)
             res.message = Tr::tr("设备头为空或读取失败：%1（%2）").arg(entry, pack.lastError());
             return false;
         }
-        files.append({QStringLiteral("include/") + name, QString::fromUtf8(data)});
+        // v2.189.3：头过 patchVendorSource（F10x enet.h 静态声明修正，与 SPL inc
+        // 出口同源；REG/SPL 两模板都要收敛）
+        files.append({QStringLiteral("include/") + name,
+                      patchVendorSource(family.key, name, QString::fromUtf8(data))});
         // v2.74：拷贝匹配按重定向后的头名比——REG main include 的是
         // regDeviceHeader（air001_dev.h），不是 pdsc 原名（air001xx.h）。
         if (name.compare(regDeviceHeader, Qt::CaseInsensitive) == 0)
@@ -635,38 +702,10 @@ bool copyPackDeviceHeaders(RenderCtx &c)
                             .arg(sysHeaderName);
     }
 
-    // v2.79：REG 额外头目录（GD32E23x 首用）——pdsc 正身 include 了 Device/Include
-    // 之外的部件（gd32e23x.h → gd32e23x_libopt.h 在 Device/Template，libopt 又
-    // include Peripherals/inc 的外设头），按 FamilyTraits.extraHeaderDirs 的目录
-    // 前缀把 .h 一并补拷进 include/；已拷过的名字跳过（防同名重复路径）。
-    // v2.189：SPL 场景跳过与 splConfHeader 同名的头（AT32 的 at32f403_conf.h
-    // 恰好也在 Device/Include）——collectSplAssets 渲染版 conf 接管；REG 场景
-    // 不渲染 conf，仍拷 pack 原版全量 include。
+    // v2.79/v2.189/v2.189.3：额外头目录补拷见 appendExtraHeaderDirHeaders
     const bool splConfTaken = c.req.kind == TemplateKind::Spl;
-    if (!family.extraHeaderDirs.isEmpty()) {
-        QSet<QString> copiedNames;
-        for (const Infra::TextFile &gf : files) {
-            if (gf.relativePath.startsWith(QLatin1String("include/")))
-                copiedNames.insert(gf.relativePath.mid(8));
-        }
-        for (const QString &dir : family.extraHeaderDirs) {
-            for (const QString &entry : pack.filePaths()) {
-                if (!entry.startsWith(dir, Qt::CaseInsensitive)
-                    || !entry.endsWith(QLatin1String(".h"), Qt::CaseInsensitive))
-                    continue;
-                const QString name = QFileInfo(entry).fileName();
-                if (!ProjectRenderer::isSafeVendorFileName(name) || copiedNames.contains(name))
-                    continue;
-                if (splConfTaken && name == family.splConfHeader)
-                    continue;
-                const QByteArray data = pack.read(entry);
-                if (data.isEmpty())
-                    continue;
-                files.append({QStringLiteral("include/") + name, QString::fromUtf8(data)});
-                copiedNames.insert(name);
-            }
-        }
-    }
+    if (!family.extraHeaderDirs.isEmpty())
+        appendExtraHeaderDirHeaders(c, splConfTaken);
     return true;
 }
 
