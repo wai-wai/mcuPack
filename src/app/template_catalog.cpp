@@ -7,6 +7,7 @@
 #include "template_catalog_gd_legacy.h"
 #include "template_catalog_at32.h"
 #include "template_catalog_mm32.h"
+#include "template_catalog_hk32.h"   // v2.191：HK32F103A（航顺，ST 同构 SPL）
 
 #include "core_profile.h"
 #include "mcupacktr.h"
@@ -56,14 +57,13 @@ FamilyTraits familyTraitsFor(const QString &deviceName)
         f.splConfHeader = QStringLiteral("apm32e10x_conf.h");
         return f;
     }
-    if (tryF103CloneTraits(deviceName, f))
-        return f;
+    if (tryF103CloneTraits(deviceName, f)) return f;   // v2.187：APM32F1 / AIR32F103
     // v2.188：GD32F10x/F30x（DFP 自带旧 GD API 固件库）见独立 TU（同 F103 克隆拆法）。
-    if (tryGdLegacyTraits(deviceName, f))
-        return f;
+    if (tryGdLegacyTraits(deviceName, f)) return f;   // v2.188：GD32F10x/F30x（旧 GD API）
     // v2.189：AT32F403（自有 API 库）独立 TU；403A 不归本家族（TU 内排除）。
     if (tryAt32Traits(deviceName, f)) return f;
     if (tryMm32Traits(deviceName, f)) return f;   // v2.190：MM32F103x8xB（REG-only）独立 TU
+    if (tryHk32Traits(deviceName, f)) return f;   // v2.191：HK32F103xxxxA（航顺，SPL St 风格）
     if (deviceName.startsWith(QLatin1String("GD32F1"), Qt::CaseInsensitive)) {
         // v2.170：GD32F1x0 归自己（REG-only，M3，首个 CM3+GD 宏式组合）。pack
         //（DFP 3.7.0，25 器件全 GD32F130x/F150x）设备头是"壳 + 全家桶"：
@@ -528,7 +528,7 @@ FamilyTraits traitsForFamilyKey(const QString &familyKey)
         {QStringLiteral("at32f403"), QStringLiteral("AT32F403RCT6")},
         {QStringLiteral("apm32e1"),  QStringLiteral("APM32E103VE")},
         {QStringLiteral("apm32f1"),  QStringLiteral("APM32F103C8")},
-        {QStringLiteral("mm32f103"), QStringLiteral("MM32F103C8T")}, {QStringLiteral("air32f103"), QStringLiteral("AIR32F103CB")},
+        {QStringLiteral("mm32f103"), QStringLiteral("MM32F103C8T")}, {QStringLiteral("air32f103"), QStringLiteral("AIR32F103CB")}, {QStringLiteral("hk32f103a"), QStringLiteral("HK32F103CBT6A")},
         {QStringLiteral("swm181"),  QStringLiteral("SWM181xC")},
         {QStringLiteral("swm190"),  QStringLiteral("SWM190xB")},
         {QStringLiteral("swm201"),  QStringLiteral("SWM201x6")},

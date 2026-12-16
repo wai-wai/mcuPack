@@ -461,6 +461,31 @@ QString splConfSource(const QStringList &extraHeaders, const FamilyTraits &fam, 
         out << QStringLiteral("#define HEXT_STARTUP_TIMEOUT     ((uint16_t)0x3000u)");
         out << QString();
     }
+    // v2.191：HK32F103A 官方库（rcc.c 的 RCC_DeInit/RCC_GetClocksFreq 等）引用
+    // 晶振常量——官方放在 conf 头里，渲染版 conf 按请求 hseHz 补齐。
+    if (fam.key == QLatin1String("hk32f103a")) {
+        out << QStringLiteral("#define HSE_VALUE               ((uint32_t)%1u)").arg(hseHz);
+        out << QStringLiteral("#define HSE_STARTUP_TIMEOUT     ((uint16_t)0xFFFFu)");
+        out << QStringLiteral("#define HSI_VALUE               ((uint32_t)8000000u)");
+        out << QStringLiteral("#define HSI28M_VALUE            ((uint32_t)28000000u)");
+        out << QStringLiteral("#define HSI56M_VALUE            ((uint32_t)56000000u)");
+        out << QStringLiteral("#define LSE_VALUE               ((uint32_t)32768u)");
+        out << QStringLiteral("#define LSI_VALUE               ((uint32_t)40000u)");
+        out << QStringLiteral("#define EXTCLK_VALUE            ((uint32_t)56000000u)");
+        // 官方 conf 还带外设总线基址（gpio.h 的 AFIO_BASE/PERIPH_BB_BASE 等吃它）。
+        out << QStringLiteral("#define FLASH_BASE              ((uint32_t)0x08000000u)");
+        out << QStringLiteral("#define SRAM_BASE               ((uint32_t)0x20000000u)");
+        out << QStringLiteral("#define PERIPH_BASE             ((uint32_t)0x40000000u)");
+        out << QStringLiteral("#define SRAM_BB_BASE            ((uint32_t)0x22000000u)");
+        out << QStringLiteral("#define PERIPH_BB_BASE          ((uint32_t)0x42000000u)");
+        out << QStringLiteral("#define APB1PERIPH_BASE         PERIPH_BASE");
+        out << QStringLiteral("#define APB2PERIPH_BASE         (PERIPH_BASE + 0x10000u)");
+        out << QStringLiteral("#define AHBPERIPH_BASE          (PERIPH_BASE + 0x20000u)");
+        // 官方库的 .c 直接 include 各外设头 → 外设头只 include 本 conf：官方 conf
+        // 里 include 了器件头，渲染版照做（否则 USART_TypeDef/uint32_t 全部未知）。
+        out << QStringLiteral("#include \"%1\"").arg(fam.deviceHeader);
+        out << QString();
+    }
     // 基础三件传词干（拼 splPrefix）；v2.189 At 场景先 define 对应门控宏。
     const auto emitInclude = [&](const QString &stem) {
         if (atNeedsModuleMacros)
