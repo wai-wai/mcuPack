@@ -4836,4 +4836,15 @@ Qt Creator 是 GUI 子系统程序，**`-version` 也不打印到控制台，没
 > 结论：P-1 的“能编译”已由构建产物证明；“能加载”需上述一步人工确认（GUI 无法在命令行断言）。
 
 
+**Qt Creator 21 支持分析（2026-12-17，源码级核对，方案待实施）**
+
+- 资料获取：清华镜像 `mirrors.tuna.tsinghua.edu.cn/qt/official_releases/qtcreator/21.0/21.0.0/qt-creator-opensource-src-21.0.0.tar.gz`（54,160,920B，SHA256 eab75f2914b72fa92ecb0a818bd0613cb9fb3881ab651a84657268d1547cc8e0），解压于 `.workbuddy/qtcreator21/qt-creator-opensource-src-21.0.0/`。v21.0.0 发布于 2026-11-23（tag `v21.0.0` / commit 9450ce7）。
+- **核心结论：插件 C++ API 对 v21 基本零破坏，唯一阻塞点是插件清单的版本依赖声明。**
+- API 核对：插件引用的 56 个 Qt Creator 头文件在 v21 源码中**全部存在（缺失 0）**；归一化行尾后逐个 diff 关键头——`iplugin.h`/`pluginmanager.h`/`ioptionspage.h`/`basefilewizard.h`/`kit.h`/`runcontrol.h` **零差异**；有差异的头均为增量扩展（`icore.h` 的 `OpenFilesFlags`→`OpenFilesFlag`+Q_DECLARE_FLAGS、`qtcprocess.h` 枚举去掉 QProcess:: 限定、`debuggerengine.h` 新增 DAP 头与默认参数、`filepath.h`/`aspects.h` 换内部 include）——插件不引用任何被删符号（QProcess 用法是 Qt 原生枚举非 Utils::QtcProcess；OpenFilesFlags/setBreakOnMainNextTime/Utils::Store 均未使用）。
+- 构建系统核对：v21 `add_qtc_plugin` 参数**向后兼容**现有 SKIP_TRANSLATION/PLUGIN_DEPENDS/SOURCES 用法（新增 LICENSE_MD/LONG_DESCRIPTION_MD 等可选参数）；插件依赖的 `QtCreator::*` 外部 target 导出机制不变。v21 最低 Qt 6.8.3，当前构建用 6.11.3 满足。
+- **阻塞点（必须改）**：v20/v21 加载器规则相同（`PluginSpec::provides()`）：`spec.version() >= 依赖版本` 且 `spec.compatVersion() <= 依赖版本`。当前 `McuPack.json` 声明 Dependencies Core/ProjectExplorer `20.0.0`；v21 的 Core 是 version=21.0.0/compat=21.0.0 → 第二条件 `21.0.0 <= 20.0.0` 不成立 → **插件在 v21 会被判依赖不满足而拒绝加载**。自身 `CompatVersion: 20.0.0` 同理需评估（那是别人依赖本插件时的下界）。
+- 官方语义再确认（读 v20.0.2/v21.0.0 两版 pluginspec.cpp 及其文档注释）：依赖解析要求 `spec.compatVersion <= dependency.version <= spec.version`；20.0.0 依赖遇 21.0.0/compat 21.0.0 的 Core → 不满足（已由 Qt 官方源码 + 文档双重确认）。另有开发中逃生开关 `QTC_IGNORE_PLUGIN_VERSION_CHECK`（仅 ID 匹配即加载，官方定位为 out-of-tree 开发绕行，非发布方案）。
+- 支持方案（待用户确认后实施，非本次交付）：① 清单双版本——按目标 IDE 提供两份 McuPack.json（v20 依赖 20.0.0、v21 依赖 21.0.0），**单一 dep 值无交集**（v20 Core compat=20.0.0、v21 Core compat=21.0.0，规则 compat<=dep<=version），故必须按 IDE 版本出包/出清单；② 构建脚本加 `-QtcRoot` 参数切换 20/21，dist 包按 IDE 版本分卷；③ 用 v21 的 QtCreatorConfig.cmake 真编译一次验证（API 零破坏预期一次通过）；④ 真机加载验证（GUI 人工确认）。
+- 本次仅完成源码获取 + 静态分析，未改动插件代码/清单（v20 交付链不动）。
+
 *本文档为规划稿（人工 + AI 辅助整理），随 P0 实测结论滚动更新。*
