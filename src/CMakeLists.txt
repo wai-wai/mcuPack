@@ -140,6 +140,22 @@ add_library(mcupack_domain STATIC
   domain/cm0_py32f030_profile.cpp
   domain/cm0_py32f030_clock.cpp
   domain/cm0_py32f030_uart.cpp
+  domain/cm0_py32f003_profile.h
+  domain/cm0_py32f003_profile.cpp
+  domain/cm0_py32f003_clock.cpp
+  domain/cm0_py32f003_uart.cpp
+  domain/cm0_py32f040_profile.h
+  domain/cm0_py32f040_profile.cpp
+  domain/cm0_py32f040_clock.cpp
+  domain/cm0_py32f040_uart.cpp
+  domain/cm0_cw32f030_profile.h
+  domain/cm0_cw32f030_profile.cpp
+  domain/cm0_cw32f030_clock.cpp
+  domain/cm0_cw32f030_uart.cpp
+  domain/cm4_n32g430_profile.h
+  domain/cm4_n32g430_profile.cpp
+  domain/cm4_n32g430_clock.cpp
+  domain/cm4_n32g430_uart.cpp
   domain/cm0_f0_profile.h
   domain/cm0_f0_profile.cpp
   domain/cm0_f0_clock.cpp

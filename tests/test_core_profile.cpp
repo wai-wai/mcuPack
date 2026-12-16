@@ -11,6 +11,10 @@
 
 #include "cm0_air001_profile.h"
 #include "cm0_py32f030_profile.h"
+#include "cm0_py32f003_profile.h"
+#include "cm0_py32f040_profile.h"
+#include "cm0_cw32f030_profile.h"
+#include "cm4_n32g430_profile.h"
 #include "cm0_f0_profile.h"
 #include "cm0_g0_profile.h"
 #include "cm0_c0_profile.h"
@@ -468,6 +472,10 @@ private slots:
     void cm0air001ClockHsi24M();
     void cm0air001SystemHeaderIsDeclarationsOnly();
     void cm0py32f030IdentityClock48M();
+    void cm0py32f003IdentityClock24M();
+    void cm0py32f040IdentityClock48M();
+    void cm0cw32f030IdentityClock64M();
+    void cm4n32g430IdentityClock128M();
     void cm0f0IdentityAndCore();
     void cm0f0EvaluateGate();
     void cm0f0GpioInitLines();
@@ -1250,6 +1258,205 @@ void TestCoreProfile::cm0py32f030IdentityClock48M()
     QVERIFY(h.contains(QStringLiteral("extern uint32_t SystemCoreClock;")));
     QVERIFY(h.contains(QStringLiteral("SYSTEM_PY32F0XX_H")));
 }
+void TestCoreProfile::cm0py32f003IdentityClock24M()
+{
+    const Domain::CM0Py32f003Profile p;
+    QCOMPARE(p.id(), QStringLiteral("cm0-py32f003"));
+    QCOMPARE(p.coreHeader(), QStringLiteral("core_cm0plus.h"));
+    QCOMPARE(p.systemHeaderName(), QStringLiteral("system_py32f0xx.h"));
+    QCOMPARE(p.maxClockHz(), 24000000u);
+    QCOMPARE(p.gpioPortRange(), QStringLiteral("ABF"));
+    Domain::DeviceDescriptor dev;
+    dev.name = QStringLiteral("PY32F003x8");
+    dev.packName = QStringLiteral("Puya.PY32F0xx_DFP");
+    dev.compileHeader = QStringLiteral("Drivers/CMSIS/Device/PY32F0xx/Include/py32f003x8.h");
+    dev.clockHz = 48000000u;
+    QVERIFY(p.evaluate(dev).matches && p.evaluate(dev).error.isEmpty());
+    Domain::DeviceDescriptor other = dev;
+    other.name = QStringLiteral("PY32F030x8");
+    other.compileHeader = QStringLiteral("Drivers/CMSIS/Device/PY32F0xx/Include/py32f030x8.h");
+    QVERIFY(!p.evaluate(other).matches);
+    Domain::DeviceDescriptor oc = dev;
+    oc.clockHz = 72000000u;
+    QVERIFY(p.evaluate(oc).error.contains(QStringLiteral("[MCU-E005]")));
+    const QStringList g = p.gpioInitLines(QStringLiteral("F"), QStringLiteral("LED_PORT"), 9, 0x2u);
+    QVERIFY(g.join(QLatin1Char('\n')).contains(QStringLiteral("RCC->IOPENR |= RCC_IOPENR_GPIOFEN;")));
+    const QVector<Domain::UartPlan> plans = p.uartPlans();
+    QCOMPARE(plans.size(), 2);
+    QCOMPARE(plans.at(0).name, QStringLiteral("USART1"));
+    QCOMPARE(plans.at(0).af, 1u);
+    QCOMPARE(plans.at(1).name, QStringLiteral("USART2"));
+    QCOMPARE(plans.at(1).af, 4u);
+    const QString c = p.systemClockSource(QStringLiteral("py32f003x8.h"), 8000000u, QStringLiteral("PY32F003x8"));
+    QVERIFY(c.contains(QStringLiteral("#include \"py32f003x8.h\"")));
+    QVERIFY(c.contains(QStringLiteral("(0x4u << RCC_ICSCR_HSI_FS_Pos)")));
+    QVERIFY(c.contains(QStringLiteral("*(uint32_t *)0x1fff0f04u & 0x1fffu")));
+    QVERIFY(c.contains(QStringLiteral("SystemCoreClock = 24000000u;")));
+    QVERIFY(c.contains(QStringLiteral("g_mcupack_clock_failed")));
+    QVERIFY(!c.contains(QStringLiteral("RCC_CR_PLLON")));
+    QVERIFY(!c.contains(QStringLiteral("RCC_CR_HSEON")));
+    QCOMPARE(c.count(QStringLiteral("0x20000u")), 1);
+    QVERIFY(p.systemHeaderSource(QStringLiteral("py32f003x8.h")).contains(QStringLiteral("extern uint32_t SystemCoreClock;")));
+}
+
+void TestCoreProfile::cm0py32f040IdentityClock48M()
+{
+    const Domain::CM0Py32f040Profile p;
+    QCOMPARE(p.id(), QStringLiteral("cm0-py32f040"));
+    QCOMPARE(p.maxClockHz(), 48000000u);
+    QCOMPARE(p.gpioPortRange(), QStringLiteral("ABF"));
+    Domain::DeviceDescriptor dev;
+    dev.name = QStringLiteral("PY32F040Cx8");
+    dev.packName = QStringLiteral("Puya.PY32F0xx_DFP");
+    dev.compileHeader = QStringLiteral("Drivers/CMSIS/Device/PY32F0xx/Include/py32f040cx8.h");
+    dev.clockHz = 48000000u;
+    QVERIFY(p.evaluate(dev).matches && p.evaluate(dev).error.isEmpty());
+    Domain::DeviceDescriptor named = dev;
+    named.name = QStringLiteral("PY32F040x8");
+    named.compileHeader = QStringLiteral("Drivers/CMSIS/Device/PY32F0xx/Include/py32f040x8.h");
+    QVERIFY(p.evaluate(named).matches && p.evaluate(named).error.isEmpty());
+    Domain::DeviceDescriptor other = dev;
+    other.name = QStringLiteral("PY32F003x8");
+    other.compileHeader = QStringLiteral("Drivers/CMSIS/Device/PY32F0xx/Include/py32f003x8.h");
+    QVERIFY(!p.evaluate(other).matches);
+    Domain::DeviceDescriptor oc = dev;
+    oc.clockHz = 72000000u;
+    QVERIFY(p.evaluate(oc).error.contains(QStringLiteral("[MCU-E005]")));
+    const QVector<Domain::UartPlan> plans = p.uartPlans();
+    QCOMPARE(plans.size(), 2);
+    const QString b = p.uartCode(plans.at(0)).baudBody.join(QLatin1Char('\n'));
+    QVERIFY(b.contains(QStringLiteral("RCC->APBENR2 |= RCC_APBENR2_USART1EN;")));
+    QVERIFY(b.contains(QStringLiteral("USART1->BRR = (pclk + baud / 2u) / baud;")));
+    const QString c = p.systemClockSource(QStringLiteral("py32f040cx8.h"), 8000000u, QStringLiteral("PY32F040Cx8"));
+    QVERIFY(c.contains(QStringLiteral("*(uint32_t *)0x1fff3208u & 0xFFFFu")));
+    QVERIFY(c.contains(QStringLiteral("*(uint32_t *)0x1fff3348u << 16")));
+    QVERIFY(c.contains(QStringLiteral("RCC_PLLCFGR_PLLSRC_HSI")));
+    QVERIFY(c.contains(QStringLiteral("0x1u << FLASH_ACR_LATENCY_Pos")));
+    QVERIFY(c.contains(QStringLiteral("SystemCoreClock = 48000000u;")));
+    QVERIFY(c.contains(QStringLiteral("g_mcupack_clock_failed")));
+    QCOMPARE(c.count(QStringLiteral("0x20000u")), 3);
+    QVERIFY(!c.contains(QStringLiteral("RCC_CR_HSEON")));
+}
+
+void TestCoreProfile::cm0cw32f030IdentityClock64M()
+{
+    const Domain::CM0Cw32f030Profile p;
+    QCOMPARE(p.id(), QStringLiteral("cm0-cw32f030"));
+    QCOMPARE(p.coreHeader(), QStringLiteral("core_cm0plus.h"));
+    QCOMPARE(p.systemHeaderName(), QStringLiteral("system_cw32f030.h"));
+    QCOMPARE(p.maxClockHz(), 64000000u);
+    QCOMPARE(p.gpioPortRange(), QStringLiteral("ABCF"));
+    Domain::DeviceDescriptor dev;
+    dev.name = QStringLiteral("CW32F030C8");
+    dev.packName = QStringLiteral("WHXY.CW32F030_DFP");
+    dev.compileHeader = QStringLiteral("Device/Include/CW32F030.h");
+    dev.clockHz = 8000000u;
+    QVERIFY(p.evaluate(dev).matches && p.evaluate(dev).error.isEmpty());
+    Domain::DeviceDescriptor oc = dev;
+    oc.clockHz = 72000000u;
+    QVERIFY(p.evaluate(oc).error.contains(QStringLiteral("[MCU-E005]")));
+    Domain::DeviceDescriptor other = dev;
+    other.name = QStringLiteral("CW32L010C8");
+    other.compileHeader = QStringLiteral("Device/Include/cw32l010.h");
+    QVERIFY(!p.evaluate(other).matches);
+    const QStringList g = p.gpioInitLines(QStringLiteral("B"), QStringLiteral("LED_PORT"), 8, 0x2u);
+    const QString gs = g.join(QLatin1Char('\n'));
+    QVERIFY(gs.contains(QStringLiteral("CW_SYSCTRL->AHBEN |= SYSCTRL_AHBEN_GPIOB_Msk;")));
+    QVERIFY(gs.contains(QStringLiteral("LED_PORT->DIR &= ~(0x1u << 8);")));
+    const QVector<Domain::UartPlan> plans = p.uartPlans();
+    QCOMPARE(plans.size(), 2);
+    QCOMPARE(plans.at(0).name, QStringLiteral("UART1"));
+    QCOMPARE(plans.at(0).txPin, 8); QCOMPARE(plans.at(0).rxPin, 9); QCOMPARE(plans.at(0).af, 2u);
+    QCOMPARE(plans.at(1).name, QStringLiteral("UART2"));
+    QCOMPARE(plans.at(1).txPin, 2); QCOMPARE(plans.at(1).rxPin, 3);
+    const Domain::UartCode uc = p.uartCode(plans.at(0));
+    const QString b = uc.baudBody.join(QLatin1Char('\n'));
+    QVERIFY(b.contains(QStringLiteral("CW_SYSCTRL->APBEN2 |= SYSCTRL_APBEN2_UART1_Msk;")));
+    QVERIFY(b.contains(QStringLiteral("GPIOA->AFRH = (GPIOA->AFRH & ~(0xFu << 0)) | (0x2u << 0);")));
+    QVERIFY(b.contains(QStringLiteral("GPIOA->AFRH = (GPIOA->AFRH & ~(0xFu << 4)) | (0x2u << 4);")));
+    QVERIFY(b.contains(QStringLiteral("uint32_t pclk = SystemCoreClock >> ((CW_SYSCTRL->CR0 >> 3) & 0x3u);")));
+    QVERIFY(b.contains(QStringLiteral("UART1->BRRI = (uint16_t)(brr >> 4);")));
+    QVERIFY(b.contains(QStringLiteral("UART1->CR1 = UARTx_CR1_TXEN_Msk | UARTx_CR1_RXEN_Msk;")));
+    QVERIFY(uc.writeBody.join(QLatin1Char('\n')).contains(QStringLiteral("UART1->TDR = (uint8_t)ptr[i];")));
+    const QString c = p.systemClockSource(QStringLiteral("cw32f030.h"), 8000000u, QStringLiteral("CW32F030C8"));
+    QVERIFY(c.contains(QStringLiteral("#include \"cw32f030.h\"")));
+    QVERIFY(c.contains(QStringLiteral("CW_FLASH->CR2 = 0x5A5A0000u | 0x19u;")));
+    QVERIFY(c.contains(QStringLiteral("CW_SYSCTRL->CR0 = 0x5A5A0000u | 0x2u;")));
+    QVERIFY(c.contains(QStringLiteral("SystemCoreClock = 64000000u;")));
+    QVERIFY(c.contains(QStringLiteral("g_mcupack_clock_failed")));
+    QCOMPARE(c.count(QStringLiteral("0x20000u")), 2);
+    QVERIFY(!c.contains(QStringLiteral("SYSCTRL_CR1_HSEEN_Msk")));
+    const QString h = p.systemHeaderSource(QStringLiteral("cw32f030.h"));
+    QVERIFY(h.contains(QStringLiteral("extern uint32_t SystemCoreClock;")));
+    QVERIFY(h.contains(QStringLiteral("#define GPIOA CW_GPIOA")));
+    QVERIFY(h.contains(QStringLiteral("#define UART1 CW_UART1")));
+}
+
+void TestCoreProfile::cm4n32g430IdentityClock128M()
+{
+    const Domain::CM4N32g430Profile p;
+    QCOMPARE(p.id(), QStringLiteral("cm4-n32g430"));
+    QCOMPARE(p.coreHeader(), QStringLiteral("core_cm4.h"));
+    QCOMPARE(p.systemHeaderName(), QStringLiteral("system_n32g430.h"));
+    QCOMPARE(p.maxClockHz(), 128000000u);
+    QCOMPARE(p.gpioPortRange(), QStringLiteral("ABCD"));
+    const Domain::ProcessorProfile proc = p.processor();
+    QCOMPARE(proc.cpu, QStringLiteral("cortex-m4"));
+    QCOMPARE(proc.fpu, QStringLiteral("fpv4-sp-d16"));
+    QCOMPARE(proc.floatAbi, QStringLiteral("hard"));
+    QCOMPARE(proc.runtimeDir, QStringLiteral("thumb/v7e-m+fp/hard"));
+    Domain::DeviceDescriptor dev;
+    dev.name = QStringLiteral("N32G430C8L7");
+    dev.packName = QStringLiteral("NSING.N32G430_DFP");
+    dev.compileHeader = QStringLiteral("Device/Include/n32g430.h");
+    dev.clockHz = 128000000u;
+    QVERIFY(p.evaluate(dev).matches && p.evaluate(dev).error.isEmpty());
+    Domain::DeviceDescriptor oc = dev;
+    oc.clockHz = 144000000u;
+    QVERIFY(p.evaluate(oc).error.contains(QStringLiteral("[MCU-E005]")));
+    Domain::DeviceDescriptor other = dev;
+    other.name = QStringLiteral("N32G030C8L7");
+    other.compileHeader = QStringLiteral("Device/Include/n32g030.h");
+    QVERIFY(!p.evaluate(other).matches);
+    const QStringList g = p.gpioInitLines(QStringLiteral("C"), QStringLiteral("LED_PORT"), 13, 0x2u);
+    const QString gs = g.join(QLatin1Char('\n'));
+    QVERIFY(gs.contains(QStringLiteral("RCC->AHBPCLKEN |= RCC_AHBPCLKEN_IOPCEN;")));
+    QVERIFY(gs.contains(QStringLiteral("LED_PORT->PMODE = (LED_PORT->PMODE & ~(0x3u << 26)) | (0x1u << 26);")));
+    QVERIFY(gs.contains(QStringLiteral("LED_PORT->POTYPE &= ~(0x1u << 13);")));
+    const QVector<Domain::UartPlan> plans = p.uartPlans();
+    QCOMPARE(plans.size(), 2);
+    QCOMPARE(plans.at(0).name, QStringLiteral("USART1"));
+    QCOMPARE(plans.at(0).txPin, 9); QCOMPARE(plans.at(0).rxPin, 10); QCOMPARE(plans.at(0).af, 5u);
+    QCOMPARE(plans.at(1).name, QStringLiteral("USART2"));
+    QCOMPARE(plans.at(1).txPin, 2); QCOMPARE(plans.at(1).rxPin, 3); QCOMPARE(plans.at(1).af, 5u);
+    const Domain::UartCode uc1 = p.uartCode(plans.at(0));
+    const QString b1 = uc1.baudBody.join(QLatin1Char('\n'));
+    QVERIFY(b1.contains(QStringLiteral("RCC->APB2PCLKEN |= RCC_APB2PCLKEN_USART1EN;")));
+    QVERIFY(b1.contains(QStringLiteral("RCC->AHBPCLKEN |= RCC_AHBPCLKEN_IOPAEN;")));
+    QVERIFY(b1.contains(QStringLiteral("GPIOA->AFH = (GPIOA->AFH & ~(0xFu << 4)) | (0x5u << 4);")));
+    QVERIFY(b1.contains(QStringLiteral("GPIOA->AFH = (GPIOA->AFH & ~(0xFu << 8)) | (0x5u << 8);")));
+    QVERIFY(b1.contains(QStringLiteral("const uint32_t pres = (RCC->CFG >> 11) & 0x7u;")));
+    QVERIFY(b1.contains(QStringLiteral("USART1->BRCF = (uint16_t)((pclk + baud / 2u) / baud);")));
+    QVERIFY(b1.contains(QStringLiteral("USART1->CTRL1 = (uint16_t)(USART_CTRL1_UEN | USART_CTRL1_TXEN | USART_CTRL1_RXEN);")));
+    QVERIFY(uc1.writeBody.join(QLatin1Char('\n')).contains(QStringLiteral("USART1->DAT = (uint8_t)ptr[i];")));
+    const Domain::UartCode uc2 = p.uartCode(plans.at(1));
+    QVERIFY(uc2.baudBody.join(QLatin1Char('\n')).contains(QStringLiteral("RCC->APB1PCLKEN |= RCC_APB1PCLKEN_USART2EN;")));
+    QVERIFY(uc2.baudBody.join(QLatin1Char('\n')).contains(QStringLiteral("const uint32_t pres = (RCC->CFG >> 8) & 0x7u;")));
+    const QString c = p.systemClockSource(QStringLiteral("n32g430.h"), 8000000u, QStringLiteral("N32G430C8L7"));
+    QVERIFY(c.contains(QStringLiteral("#include \"n32g430.h\"")));
+    QVERIFY(c.contains(QStringLiteral("RCC->PLLHSIPRE |= RCC_PLLHSIPRE_PLLHSIPRE;")));
+    QVERIFY(c.contains(QStringLiteral("RCC_CFG_PLLMULFCT32")));
+    QVERIFY(c.contains(QStringLiteral("FLASH_AC_LATENCY_3 | FLASH_AC_ICAHEN")));
+    QVERIFY(c.contains(QStringLiteral("RCC_CFG_APB2PRES_DIV2 | RCC_CFG_APB1PRES_DIV4")));
+    QVERIFY(c.contains(QStringLiteral("SystemCoreClock = 128000000u;")));
+    QVERIFY(c.contains(QStringLiteral("g_mcupack_clock_failed")));
+    QCOMPARE(c.count(QStringLiteral("0x20000u")), 3);
+    QVERIFY(!c.contains(QStringLiteral("RCC_CTRL_HSEEN")));
+    const QString h = p.systemHeaderSource(QStringLiteral("n32g430.h"));
+    QVERIFY(h.contains(QStringLiteral("extern uint32_t SystemCoreClock;")));
+    QVERIFY(h.contains(QStringLiteral("#define ODR POD")));
+}
+
 void TestCoreProfile::cm0f0IdentityAndCore()
 {
     const Domain::CM0F0Profile p;
@@ -4823,7 +5030,7 @@ void TestCoreProfile::catalogSelectsByDevice()
                           QStringLiteral("cm4-swm320"), QStringLiteral("cm33-swm341"),
                           QStringLiteral("cm4-f4"), QStringLiteral("cm4-gd32f4"),
                           QStringLiteral("cm4-hc32f460"),
-                          QStringLiteral("cm0-air001"), QStringLiteral("cm0-py32f030"), QStringLiteral("cm0-f0"),
+                          QStringLiteral("cm0-air001"), QStringLiteral("cm0-py32f030"), QStringLiteral("cm0-py32f003"), QStringLiteral("cm0-py32f040"), QStringLiteral("cm0-cw32f030"), QStringLiteral("cm4-n32g430"), QStringLiteral("cm0-f0"),
                           QStringLiteral("cm0-g0"), QStringLiteral("cm0-c0"),
                           QStringLiteral("cm0-l0"), QStringLiteral("cm7-f7"),
                           QStringLiteral("cm7-h7"), QStringLiteral("cm23-gd32e23"),
@@ -4932,6 +5139,38 @@ void TestCoreProfile::catalogSelectsByDevice()
     const Domain::ICoreProfile *pyp = Domain::CoreProfileCatalog::forDevice(py);
     QVERIFY(pyp != nullptr);
     QCOMPARE(pyp->id(), QStringLiteral("cm0-py32f030"));
+
+    // v2.195：PY32F003 / PY32F040 / CW32F030 / N32G430 —— 四家同批注册，各自认领
+    Domain::DeviceDescriptor py3 = py;
+    py3.name = QStringLiteral("PY32F003x8");
+    py3.compileHeader = QStringLiteral("Drivers/CMSIS/Device/PY32F0xx/Include/py32f003x8.h");
+    py3.clockHz = 48000000u;
+    const Domain::ICoreProfile *py3p = Domain::CoreProfileCatalog::forDevice(py3);
+    QVERIFY(py3p != nullptr);
+    QCOMPARE(py3p->id(), QStringLiteral("cm0-py32f003"));
+    Domain::DeviceDescriptor py4 = py;
+    py4.name = QStringLiteral("PY32F040Cx8");
+    py4.compileHeader = QStringLiteral("Drivers/CMSIS/Device/PY32F0xx/Include/py32f040cx8.h");
+    py4.clockHz = 48000000u;
+    const Domain::ICoreProfile *py4p = Domain::CoreProfileCatalog::forDevice(py4);
+    QVERIFY(py4p != nullptr);
+    QCOMPARE(py4p->id(), QStringLiteral("cm0-py32f040"));
+    Domain::DeviceDescriptor cw = py4;
+    cw.name = QStringLiteral("CW32F030C8");
+    cw.packName = QStringLiteral("WHXY.CW32F030_DFP");
+    cw.compileHeader = QStringLiteral("Device/Include/CW32F030.h");
+    cw.clockHz = 8000000u;
+    const Domain::ICoreProfile *cwp = Domain::CoreProfileCatalog::forDevice(cw);
+    QVERIFY(cwp != nullptr);
+    QCOMPARE(cwp->id(), QStringLiteral("cm0-cw32f030"));
+    Domain::DeviceDescriptor n32 = cw;
+    n32.name = QStringLiteral("N32G430C8L7");
+    n32.packName = QStringLiteral("NSING.N32G430_DFP");
+    n32.compileHeader = QStringLiteral("Device/Include/n32g430.h");
+    n32.clockHz = 128000000u;
+    const Domain::ICoreProfile *n32p = Domain::CoreProfileCatalog::forDevice(n32);
+    QVERIFY(n32p != nullptr);
+    QCOMPARE(n32p->id(), QStringLiteral("cm4-n32g430"));
 
     // v2.172：SWM181 = SWM32 家族首站 + 一行注册，生成器一行没动
     const Domain::ICoreProfile *swm181 = Domain::CoreProfileCatalog::forDevice(makeCm0Swm181());

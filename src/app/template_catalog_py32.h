@@ -21,4 +21,9 @@ namespace McuPack::App {
 //（002/003/021/031/032/040/071/072）寄存器/时钟树不同，不认领。
 bool tryPy32f030Traits(const QString &deviceName, FamilyTraits &f);
 
+// v2.195：同批补齐普冉 PY32F003/PY32F040（REG-only）与武汉芯源 CW32F030、
+// 国民技术 N32G430（REG-only）；四家共用这一个入口，主文件 template_catalog.cpp
+// 不增行（与 tryPy32f030Traits 同一行 || 调用）。
+bool tryV2195Traits(const QString &deviceName, FamilyTraits &f);
+
 } // namespace McuPack::App

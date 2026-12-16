@@ -63,7 +63,7 @@ FamilyTraits familyTraitsFor(const QString &deviceName)
     if (tryHk32Traits(deviceName, f)) return f;   // v2.191：HK32F103xxxxA（航顺，SPL St 风格）
     if (tryCh32Traits(deviceName, f)) return f;   // v2.192：CH32F103（沁恒，SPL St 同形 API）
     if (tryCh32f20xTraits(deviceName, f)) return f;   // v2.193：CH32F203（沁恒，144MHz，SPL St 同形 API）
-    if (tryPy32f030Traits(deviceName, f)) return f;   // v2.194：PY32F030（普冉，M0+，REG-only）
+    if (tryPy32f030Traits(deviceName, f) || tryV2195Traits(deviceName, f)) return f;   // v2.194/2.195：PY32F0xx + CW32F030/N32G430（REG-only）
     if (deviceName.startsWith(QLatin1String("GD32F1"), Qt::CaseInsensitive)) {
         // v2.170：GD32F1x0 归自己（REG-only，M3，首个 CM3+GD 宏式组合）。pack
         //（DFP 3.7.0，25 器件全 GD32F130x/F150x）设备头是"壳 + 全家桶"：
@@ -528,7 +528,7 @@ FamilyTraits traitsForFamilyKey(const QString &familyKey)
         {QStringLiteral("at32f403"), QStringLiteral("AT32F403RCT6")},
         {QStringLiteral("apm32e1"),  QStringLiteral("APM32E103VE")},
         {QStringLiteral("apm32f1"),  QStringLiteral("APM32F103C8")},
-        {QStringLiteral("mm32f103"), QStringLiteral("MM32F103C8T")}, {QStringLiteral("air32f103"), QStringLiteral("AIR32F103CB")}, {QStringLiteral("hk32f103a"), QStringLiteral("HK32F103CBT6A")}, {QStringLiteral("ch32f103"), QStringLiteral("CH32F103C8")}, {QStringLiteral("ch32f203"), QStringLiteral("CH32F203C8")}, {QStringLiteral("py32f030"), QStringLiteral("PY32F030x8")},
+        {QStringLiteral("mm32f103"), QStringLiteral("MM32F103C8T")}, {QStringLiteral("air32f103"), QStringLiteral("AIR32F103CB")}, {QStringLiteral("hk32f103a"), QStringLiteral("HK32F103CBT6A")}, {QStringLiteral("ch32f103"), QStringLiteral("CH32F103C8")}, {QStringLiteral("ch32f203"), QStringLiteral("CH32F203C8")}, {QStringLiteral("py32f030"), QStringLiteral("PY32F030x8")}, {QStringLiteral("cw32f030"), QStringLiteral("CW32F030C8")}, {QStringLiteral("n32g430"), QStringLiteral("N32G430C8L7")}, {QStringLiteral("py32f003"), QStringLiteral("PY32F003x8")}, {QStringLiteral("py32f040"), QStringLiteral("PY32F040Cx8")},
         {QStringLiteral("swm181"),  QStringLiteral("SWM181xC")},
         {QStringLiteral("swm190"),  QStringLiteral("SWM190xB")},
         {QStringLiteral("swm201"),  QStringLiteral("SWM201x6")},
