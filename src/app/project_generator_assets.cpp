@@ -10,7 +10,6 @@
 // 拆分前这个文件 1001 行、生成与渲染混在一起；现在编排 ~280 行。
 
 #include "project_generator.h"
-
 #include "device_resolver.h"
 #include "core_profile.h"
 #include "error_codes.h"
@@ -111,9 +110,10 @@ QString patchVendorSource(const QString &familyKey, const QString &fileName, QSt
         src.replace(QStringLiteral("static void enet_delay(uint32_t ncount)"),
                     QStringLiteral("void enet_delay(uint32_t ncount)"));
     }
+    if (familyKey == QLatin1String("cw32f030")) src = patchCw32VendorSource(fileName, src);
+    if (familyKey == QLatin1String("n32g430")) src = patchN32VendorSource(fileName, src);
     return src;
 }
-
 // ---------------------------------------------------------------- 分相 5.5b：SPL 裁剪集（§6.4.2）
 bool collectSplAssets(RenderCtx &c)
 {
@@ -136,7 +136,7 @@ bool collectSplAssets(RenderCtx &c)
     // 注意：这里存文件名（下方循环按 fileName 匹配），不是 pack 相对路径
     QStringList splSources = {family.splPrefix + clkStem + QStringLiteral(".c"),
                               family.splPrefix + QStringLiteral("gpio.c"),
-                              family.splPrefix + QStringLiteral("usart.c")};
+                              family.splPrefix + ProjectRenderer::splUartStem(family) + QStringLiteral(".c")};
     QStringList confHeaders;
     for (const QString &key : req.selectedPeripherals) {
         const auto m = App::TemplateCatalog::peripheralFor(key, family.key);

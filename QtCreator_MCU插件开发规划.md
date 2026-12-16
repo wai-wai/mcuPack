@@ -1888,6 +1888,24 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 
 **M70-② 过期缓存提示（v2.55）定盘**（原「远期」行兑现）：不阻塞、不改变「在线过期自动重下」的既有行为，只是把「你在看过期数据」说清楚。① `PackIndexCache::ageMs()`（缓存 mtime 距今毫秒数，不存在 = -1）+ 纯函数 `formatCacheAge(ms)`（<1h→「X 分钟前」、<24h→「X 小时前」、≥24h→「X 天前」）进 `infra/pack/pack_index`；② PackStoreDialog 状态栏两处带出——离线+过期：「当前处于离线模式，显示的是 X 前的缓存索引…」；在线重下失败：「索引下载失败：…。当前显示的是 X 前的缓存索引，仍可『手动 URL…』…」（在线重下成功路径无需提示，索引已新）；③ 测试：test_packstore +2 例（`formatCacheAge` 纯函数边界；缓存文件 mtime 拨老后 `isFresh`=false 且 `ageMs`>24h——QFile::setFileTime 要写句柄，v2.51 实测坑复用）。
 
+**v2.196 实现：CW32F030 与 N32G430 补齐 SPL 标准外设库模板（PY32F003/F040 仍 REG-only，2026-12-16）**
+- 范围：v2.195 四家 REG-only 档案之后，本轮把两家官方 pack/官方库真正带固件库源码的家族升级为双模板（REG + SPL）；普冉 DFP 只含 CMSIS 设备头，官方 HAL/LL 不在 pack 内，F003/F040 继续只出 REG（生成 SPL 时明确拒绝）。
+- 资源与 pack 事实：
+  - N32G430：`tools/NSING.N32G430_DFP.1.1.1.pack` 本身带 `Device/Firmware/Peripherals/{inc,src}` 全套 NSING SPL + `Device/Include/n32g430_conf.h`，零改包直接出 SPL；生成的 `n32g430_conf.h` 由渲染器裁剪，`misc.c/h` 是裸名，`dbgmcu→dbg`。
+  - CW32F030：官方 DFP 只有设备头（无库源码）；把官网 `CW32F030_StandardPeripheralLib_V2.2.zip` 的 `Libraries/{inc,src}` 合并进本地 `tools/WHXY.CW32F030_DFP.1.0.5.pack`（62 entries / 259,493 B，原包备份 `.official`），traits 指向 `splRoot=Libraries`；库无 conf 头，由渲染器生成 `cw32f030_conf.h`（先 base_types.h），串口号 `uart` 与 ST 的 `usart` 不同（新增 `ProjectRenderer::splUartStem`，模板要求资产与 conf include 同源）；外设词干映射 tim→gtim、iwdg→iwdt、wwdg→wwdt、dbgmcu→debug，CW32 无 misc 库（NVIC 走 CMSIS）。
+- 代码改动：
+  - `src/app/project_renderer.h/.cpp`：新增 `splUartStem()`；`splConfSource` 对 Whxy 输出 base_types.h 前置、按 splUartStem include、并跳过自身 assert_param 定义（CW32 base_types.h 无条件开 USE_FULL_ASSERT）。
+  - 新增 `src/app/project_renderer_spl_v2196.cpp`：`splMainSourceWhxy`（RCC_AHBPeriphClk_Enable / RCC_APBPeriphClk_Enable1|2 / GPIO_Init / USART_Init(CW_UARTx) / 库函数按 USART_UclkFreq=SystemCoreClock 算 BRR；提供 assert_failed 空钩子）与 `splMainSourceNsing`（RCC_AHB/APBx_Peripheral_Clock_Enable / GPIO_Peripheral_Initialize / GPIO_AF5_USARTx / USART_Structure_Initializes + USART_Initializes + USART_Enable）；`splMainSource` 按 SplFlavor::Whxy/Nsing 分发；两个函数各自 <120 行（拆分独立 TU 守 800 行红线）。
+  - `src/app/project_generator_assets.cpp`：SPL 必需 USART 源改用 `splUartStem`；`patchVendorSource` 转调新增 `src/app/project_generator_patch_v2196.cpp`（`patchCw32VendorSource` / `patchN32VendorSource`，只补生成副本不碰 pack）：CW32 库 .c 首个 include 前补 base_types.h、base_types.h 的 assert_param 改空断言消 -Wtype-limits、iwdt.c `void inline`→`inline void`、pwr.c `RegBack` 初值化为当前 CR0（消 -Wmaybe-uninitialized）；N32 can.c 未用 CANx / rtc.c 未用 temp / spi.c temp_vlue 只写不读三处告警清理。
+  - `src/app/template_catalog_py32.cpp`：CW32/N32 traits 置 supportsSpl=true、SplFlavor::Whxy/Nsing、splRoot/splPrefix/splConfHeader；`template_catalog.h` 枚举加 Whxy/Nsing；`template_catalog_peripherals.cpp` 补两家外设词干映射与 misc 裸名/无 misc 分支。
+  - CW32 兼容性关键点：SPL 编译全局定义 USE_STDPERIPH_DRIVER，合成 `system_cw32f030.h` 的 GPIOA/UART1 别名宏改为仅在 `!USE_STDPERIPH_DRIVER` 时输出（否则把厂商头 `APBRST2_f.UART1` 位域宏改坏）；`cm0_cw32f030_uart.cpp` 寄存器串口代码改直接写 `CW_GPIOx/CW_UARTx`（REG/SPL 两模板共用，不再依赖别名）；N32 合成 `system_n32g430.h` 补官方 `SYSCLK_FREQ_128M/64M/32M/39M` 宏（n32g430_rcc.c 引用）。
+- 测试：`test_core_profile` CW32 断言更新为 CW_GPIOA/CW_UART1；`test_renderer` 新增 `v2196WhxyNsingSplMain`（两家 supportsSpl、main API/端口/conf include/assert_param 分支）。ctest 27/27 通过。
+- e2e（gcc 12.3，`--warn-level all`，全部 0 warning）：
+  - CW32F030C8 SPL 基础：text 13695 / data 116 / bss 341，UART2 变体 13707/116/341；REG 复测 5494/116/342。
+  - N32G430C8L7 SPL 基础：text 6080 / data 116 / bss 340，USART2 同尺寸；REG 复测 5392/116/340。
+  - 外设全集选择（CW32 adc,crc,dma,flash,i2c,iwdg,pwr,rtc,spi,tim,wwdg,dbgmcu；N32 adc,can,crc,dma,exti,flash,i2c,iwdg,pwr,rtc,spi,tim,wwdg,dbgmcu）均编译通过且 0 warning。
+- 版本与交付：2.196.0；完整门禁 `build.ps1 -Test` 全绿（ctest 27/27、真编译矩阵 42 项 OK、8 项仿真 SIM OK + host_sim 通过）；dist `dist/McuPack-2.196.0-dist.zip`（43,943,172 B / 41.91 MB / 63 entries）；Qt Creator 20.0.2 已部署 `McuPack.dll`（SHA256 `FEBFEC3D334BC19BBE33C86EE4429742552B2CE48030EA7CEDE6A44949BE2ED8`，旧版备份 `.bak-2.195.0`）。
+
 **v2.195 实现：同批补三家 —— 普冉 PY32F003/PY32F040、武汉芯源 CW32F030、国民技术 N32G430（均 REG-only，2026-12-16，已交付）**
 - 资源获取（全部走官方/Keil 索引，入 `tools/` 不入 git）：
   - 普冉：复用 `tools/Puya.PY32F0xx_DFP.1.2.8.pack`（puyasemi 官网；同 pack 内含 py32f003x4/x6/x7/x8.h、py32f040x6/x8/x9/xB.h 及 C/E/EP 封装变体，system_py32f040.c 厂校 TRIM 两段字实盘）。

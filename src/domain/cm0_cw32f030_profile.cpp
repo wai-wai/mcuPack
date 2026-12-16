@@ -131,7 +131,10 @@ QString CM0Cw32f030Profile::systemHeaderSource(const QString &deviceHeader) cons
            << "}\n"
            << "#endif\n"
            << "\n"
-           << "/* 通用模板用 GPIOA/UART1 名字；CW32 头定义的是 CW_GPIOA/CW_UART1。 */\n"
+           << "/* 通用模板用 GPIOA/UART1 名字；CW32 头定义的是 CW_GPIOA/CW_UART1。\n"
+           << "   SPL 模板编译时全局定义 USE_STDPERIPH_DRIVER：厂商库靠位域名 UART1/UART2\n"
+           << "   访问 SYSCTRL 寄存器，宏别名会把位域改坏，故 SPL 场景不出别名。 */\n"
+           << "#ifndef USE_STDPERIPH_DRIVER\n"
            << "#ifndef GPIOA\n"
            << "#define GPIOA CW_GPIOA\n"
            << "#endif\n"
@@ -153,6 +156,7 @@ QString CM0Cw32f030Profile::systemHeaderSource(const QString &deviceHeader) cons
            << "#ifndef UART3\n"
            << "#define UART3 CW_UART3\n"
            << "#endif\n"
+           << "#endif /* !USE_STDPERIPH_DRIVER */\n"
            << "\n"
            << "#endif /* SYSTEM_CW32F030_H */\n";
     return out;

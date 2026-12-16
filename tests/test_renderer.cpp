@@ -13,6 +13,8 @@
 #include "project_renderer.h"
 
 #include "cm3_f1_profile.h"
+#include "cm0_cw32f030_profile.h"
+#include "cm4_n32g430_profile.h"
 
 #include <QtTest>
 
@@ -41,6 +43,7 @@ private slots:
     void partitionsHeaderEmitsRegionMacros();
     void rtTemplatesCarryRollbackAndAppApis();
     void splMainUsesSplApis();
+    void v2196WhxyNsingSplMain();
     void llMainUsesLlApis();
     void halMainDefinesSysTickHandler();
     void regMainDelayFollowsCoreClock();
@@ -496,6 +499,44 @@ void TestRenderer::splMainUsesSplApis()
     // 时钟树/printf 通道与 REG 模板共享：main 只管调档案出的 SystemClock_Config
     QVERIFY(mainC.contains(QStringLiteral("SystemClock_Config();")));
     QVERIFY(!mainC.contains(QStringLiteral("GPIOA->ODR")));
+}
+
+void TestRenderer::v2196WhxyNsingSplMain()
+{
+    GenerationRequest req;
+    req.ledPort = QStringLiteral("C");
+    req.ledPin = 13;
+    req.printfUart = QStringLiteral("UART2");
+    const Domain::CM0Cw32f030Profile cw;
+    const FamilyTraits cwf = familyTraitsFor(QStringLiteral("CW32F030C8"));
+    QVERIFY(cwf.supportsSpl);
+    const QString cwMain = ProjectRenderer::splMainSource(
+        cw, QStringLiteral("cw32f030.h"), QStringLiteral("CW32F030C8"), req, cwf);
+    QVERIFY(cwMain.contains(QStringLiteral("USART_Init(CW_UART2, &uart);")));
+    QVERIFY(cwMain.contains(QStringLiteral("PA02_AFx_UART2TXD();")));
+    QVERIFY(cwMain.contains(QStringLiteral("GPIO_Init(CW_GPIOA, &gpio);")));
+    QVERIFY(cwMain.contains(QStringLiteral("void assert_failed(uint8_t *file, uint32_t line)")));
+    const QString cwConf = ProjectRenderer::splConfSource({}, cwf);
+    QVERIFY(cwConf.contains(QStringLiteral("#include \"base_types.h\"")));
+    QVERIFY(cwConf.contains(QStringLiteral("#include \"cw32f030_uart.h\"")));
+    QVERIFY(!cwConf.contains(QStringLiteral("#define assert_param(expr)")));
+
+    GenerationRequest nreq;
+    nreq.ledPort = QStringLiteral("A");
+    nreq.ledPin = 8;
+    nreq.printfUart = QStringLiteral("USART2");
+    const Domain::CM4N32g430Profile n32;
+    const FamilyTraits nf = familyTraitsFor(QStringLiteral("N32G430C8L7"));
+    QVERIFY(nf.supportsSpl);
+    const QString nMain = ProjectRenderer::splMainSource(
+        n32, QStringLiteral("n32g430.h"), QStringLiteral("N32G430C8L7"), nreq, nf);
+    QVERIFY(nMain.contains(QStringLiteral("RCC_APB1_Peripheral_Clock_Enable(RCC_APB1_PERIPH_USART2);")));
+    QVERIFY(nMain.contains(QStringLiteral("gpio.GPIO_Alternate = GPIO_AF5_USART2;")));
+    QVERIFY(nMain.contains(QStringLiteral("USART_Initializes(USART2, &uart);")));
+    QVERIFY(nMain.contains(QStringLiteral("GPIO_Pin_Toggle(LED_PORT, LED_PIN);")));
+    const QString nConf = ProjectRenderer::splConfSource({}, nf);
+    QVERIFY(nConf.contains(QStringLiteral("#include \"n32g430_usart.h\"")));
+    QVERIFY(nConf.contains(QStringLiteral("#define assert_param(expr)")));
 }
 
 void TestRenderer::llMainUsesLlApis()

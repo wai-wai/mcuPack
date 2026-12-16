@@ -1372,12 +1372,12 @@ void TestCoreProfile::cm0cw32f030IdentityClock64M()
     const Domain::UartCode uc = p.uartCode(plans.at(0));
     const QString b = uc.baudBody.join(QLatin1Char('\n'));
     QVERIFY(b.contains(QStringLiteral("CW_SYSCTRL->APBEN2 |= SYSCTRL_APBEN2_UART1_Msk;")));
-    QVERIFY(b.contains(QStringLiteral("GPIOA->AFRH = (GPIOA->AFRH & ~(0xFu << 0)) | (0x2u << 0);")));
-    QVERIFY(b.contains(QStringLiteral("GPIOA->AFRH = (GPIOA->AFRH & ~(0xFu << 4)) | (0x2u << 4);")));
+    QVERIFY(b.contains(QStringLiteral("CW_GPIOA->AFRH = (CW_GPIOA->AFRH & ~(0xFu << 0)) | (0x2u << 0);")));
+    QVERIFY(b.contains(QStringLiteral("CW_GPIOA->AFRH = (CW_GPIOA->AFRH & ~(0xFu << 4)) | (0x2u << 4);")));
     QVERIFY(b.contains(QStringLiteral("uint32_t pclk = SystemCoreClock >> ((CW_SYSCTRL->CR0 >> 3) & 0x3u);")));
-    QVERIFY(b.contains(QStringLiteral("UART1->BRRI = (uint16_t)(brr >> 4);")));
-    QVERIFY(b.contains(QStringLiteral("UART1->CR1 = UARTx_CR1_TXEN_Msk | UARTx_CR1_RXEN_Msk;")));
-    QVERIFY(uc.writeBody.join(QLatin1Char('\n')).contains(QStringLiteral("UART1->TDR = (uint8_t)ptr[i];")));
+    QVERIFY(b.contains(QStringLiteral("CW_UART1->BRRI = (uint16_t)(brr >> 4);")));
+    QVERIFY(b.contains(QStringLiteral("CW_UART1->CR1 = UARTx_CR1_TXEN_Msk | UARTx_CR1_RXEN_Msk;")));
+    QVERIFY(uc.writeBody.join(QLatin1Char('\n')).contains(QStringLiteral("CW_UART1->TDR = (uint8_t)ptr[i];")));
     const QString c = p.systemClockSource(QStringLiteral("cw32f030.h"), 8000000u, QStringLiteral("CW32F030C8"));
     QVERIFY(c.contains(QStringLiteral("#include \"cw32f030.h\"")));
     QVERIFY(c.contains(QStringLiteral("CW_FLASH->CR2 = 0x5A5A0000u | 0x19u;")));

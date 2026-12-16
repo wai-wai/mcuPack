@@ -436,6 +436,13 @@ QString splClockStem(const FamilyTraits &fam)
     return QStringLiteral("rcc");
 }
 
+QString splUartStem(const FamilyTraits &fam)
+{
+    if (fam.splFlavor == FamilyTraits::SplFlavor::Whxy)
+        return QStringLiteral("uart");
+    return QStringLiteral("usart");
+}
+
 QString splConfSource(const QStringList &extraHeaders, const FamilyTraits &fam, quint32 hseHz)
 {
     const QString clkStem = splClockStem(fam);
@@ -452,6 +459,7 @@ QString splConfSource(const QStringList &extraHeaders, const FamilyTraits &fam, 
     // 自带全开宏）——渲染版 conf 必须对每个 include 的头先 define 对应宏，
     // 否则 crm/gpio/usart 的 .c 编成空 TU，链接全线 undefined。
     const bool atNeedsModuleMacros = fam.splFlavor == FamilyTraits::SplFlavor::At;
+    const bool whxyStyle = fam.splFlavor == FamilyTraits::SplFlavor::Whxy;
     if (atNeedsModuleMacros) {
         // AT32 SPL 源（crm.c 的 crm_clocks_freq_get）引用 HEXT_VALUE——官方 conf
         // 顶部自带时钟值宏，渲染版按请求参数补齐（板子晶振改了同步生效）。
@@ -499,9 +507,11 @@ QString splConfSource(const QStringList &extraHeaders, const FamilyTraits &fam, 
             out << QStringLiteral("#define %1_MODULE_ENABLED").arg(stem.toUpper());
         out << QStringLiteral("#include \"%1%2.h\"").arg(fam.splPrefix, stem);
     };
+    if (whxyStyle)
+        out << QStringLiteral("#include \"base_types.h\"");   // CW32 类型/断言宏 + 无 USE_FULL_ASSERT 冲突
     emitInclude(clkStem);
     emitInclude(QStringLiteral("gpio"));
-    emitInclude(QStringLiteral("usart"));
+    emitInclude(splUartStem(fam));
     // extraHeaders 是外设目录给出的**完整文件名**（已带 splPrefix）——直接
     // include；At 场景宏名从文件名剥 splPrefix 前缀再取大写（v2.189 修复：
     // 按词干重拼会把 air32f10x_flash.h 拼成 air32f10x_air32f10x_flash.h）。
@@ -515,13 +525,15 @@ QString splConfSource(const QStringList &extraHeaders, const FamilyTraits &fam, 
         out << QStringLiteral("#include \"%1\"").arg(h);
     }
     out << QString();
-    out << QStringLiteral("#ifdef  USE_FULL_ASSERT");
-    out << QStringLiteral("void assert_failed(uint8_t *file, uint32_t line);");
-    out << QStringLiteral("#define assert_param(expr) ((expr) ? (void)0 : assert_failed((uint8_t *)__FILE__, __LINE__))");
-    out << QStringLiteral("#else");
-    out << QStringLiteral("#define assert_param(expr) ((void)0)");
-    out << QStringLiteral("#endif");
-    out << QString();
+    if (!whxyStyle) {   // CW32 base_types.h 已无条件 define USE_FULL_ASSERT / assert_param
+        out << QStringLiteral("#ifdef  USE_FULL_ASSERT");
+        out << QStringLiteral("void assert_failed(uint8_t *file, uint32_t line);");
+        out << QStringLiteral("#define assert_param(expr) ((expr) ? (void)0 : assert_failed((uint8_t *)__FILE__, __LINE__))");
+        out << QStringLiteral("#else");
+        out << QStringLiteral("#define assert_param(expr) ((void)0)");
+        out << QStringLiteral("#endif");
+        out << QString();
+    }
     out << QStringLiteral("#endif /* __MCUPACK_SPL_CONF_H */");
     return out.join(kCrLf) + kCrLf;
 }

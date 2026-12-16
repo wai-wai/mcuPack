@@ -49,6 +49,9 @@ namespace McuPack::App {
 // 跨相共享状态走 RenderCtx；render() 只剩编排。约定：返回 bool 的分相 false =
 // 已写 res.message，编排立即返回；void 分相只产出不失败。分相正文逐字保持原实现。
 
+QString patchCw32VendorSource(const QString &fileName, QString src);   // v2.196：CW32 生成副本补丁
+QString patchN32VendorSource(const QString &fileName, QString src);    // v2.196：N32 SPL 厂商源码告警清理
+
 struct RenderCtx
 {
     explicit RenderCtx(const GenerationRequest &r, ProjectGenerator::RenderedProject &rr)

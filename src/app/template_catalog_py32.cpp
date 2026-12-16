@@ -33,7 +33,13 @@ bool tryCw32f030Traits(const QString &deviceName, FamilyTraits &f)
     f.deviceHeader = QStringLiteral("cw32f030.h");
     f.regDeviceHeader = f.deviceHeader;
     f.systemHeader = QStringLiteral("system_cw32f030.h");
-    f.supportsSpl = false;
+    // v2.196：官方 StandardPeripheralLib V2.2 的 Libraries/{inc,src} 已合并进本地 pack；
+    // 该库没有 conf 头（各外设头自包含），由渲染器生成 cw32f030_conf.h。
+    f.supportsSpl = true;
+    f.splFlavor = FamilyTraits::SplFlavor::Whxy;
+    f.splRoot = QStringLiteral("Libraries");
+    f.splPrefix = QStringLiteral("cw32f030_");
+    f.splConfHeader = QStringLiteral("cw32f030_conf.h");
     return true;
 }
 
@@ -46,7 +52,13 @@ bool tryN32g430Traits(const QString &deviceName, FamilyTraits &f)
     f.deviceHeader = QStringLiteral("n32g430.h");
     f.regDeviceHeader = f.deviceHeader;
     f.systemHeader = QStringLiteral("system_n32g430.h");
-    f.supportsSpl = false;
+    // v2.196：pack 的 Device/Firmware/Peripherals 自带全套 NSING SPL 源码 +
+    // Device/Include/n32g430_conf.h，SPL 模板直接可用（渲染器生成裁剪版 conf）。
+    f.supportsSpl = true;
+    f.splFlavor = FamilyTraits::SplFlavor::Nsing;
+    f.splRoot = QStringLiteral("Device/Firmware/Peripherals");
+    f.splPrefix = QStringLiteral("n32g430_");
+    f.splConfHeader = QStringLiteral("n32g430_conf.h");
     // n32g430.h 自带 USE_STDPERIPH_DRIVER → 无条件 include n32g430_conf.h →
     // 20 个外设头在 Device/Firmware/Peripherals/inc，必须随 REG 资产补拷。
     f.extraHeaderDirs << QStringLiteral("Device/Firmware/Peripherals/inc/");

@@ -58,7 +58,9 @@ struct FamilyTraits
         Geehy,
         Gd,       // 新 GD API：gpio_mode_set / usart_*（E23x/F1x0/F4xx）
         GdLegacy, // 旧 GD API：gpio_init / usart_*（F10x/F30x，DFP 自带固件库）
-        At        // AT32 自有 API：crm_*(confirm_state) / gpio_init 结构体 / usart_init 四参
+        At,       // AT32 自有 API：crm_*(confirm_state) / gpio_init 结构体 / usart_init 四参
+        Whxy,     // v2.196：武汉芯源 CW32 固件库：RCC_AHBPeriphClk_Enable / GPIO_Init / USART_Init(UARTx)
+        Nsing     // v2.196：国民技术 N32G430 SPL：RCC_AHB_Peripheral_Clock_Enable / GPIO_Peripheral_Initialize / USART_Initializes
     };
     SplFlavor splFlavor = SplFlavor::St;
     // v2.189：pack 自带 system 头与生成代码命名冲突时置 true（AT32 官方头

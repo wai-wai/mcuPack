@@ -20,12 +20,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName",      "mcuPlugin project"
             VALUE "FileDescription",  "McuPack Setup"
-            VALUE "FileVersion",      "2.195.0"
+            VALUE "FileVersion",      "2.196.0"
             VALUE "InternalName",     "McuPackSetup"
             VALUE "LegalCopyright",   "GPL-3.0-or-later"
             VALUE "OriginalFilename", "McuPackSetup.exe"
             VALUE "ProductName",      "McuPack Setup"
-            VALUE "ProductVersion",   "2.195.0"
+            VALUE "ProductVersion",   "2.196.0"
         END
     END
     BLOCK "VarFileInfo"

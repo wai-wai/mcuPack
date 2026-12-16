@@ -598,6 +598,10 @@ QString splMainSource(const Domain::ICoreProfile &profile, const QString &device
         return splMainSourceAt(profile, deviceHeader, device, req, fam);
     if (fam.splFlavor == FamilyTraits::SplFlavor::Gd)
         return splMainSourceGd(profile, deviceHeader, device, req, fam);
+    if (fam.splFlavor == FamilyTraits::SplFlavor::Whxy)
+        return splMainSourceWhxy(profile, deviceHeader, device, req, fam);
+    if (fam.splFlavor == FamilyTraits::SplFlavor::Nsing)
+        return splMainSourceNsing(profile, deviceHeader, device, req, fam);
     return splMainSourceSt(profile, deviceHeader, device, req, fam);
 }
 

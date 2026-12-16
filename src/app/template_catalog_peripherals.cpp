@@ -81,6 +81,29 @@ QVector<PeripheralModule> TemplateCatalog::peripheralCatalog(const QString &fami
             if (s == QLatin1String("bkp")) return QStringLiteral("bakpr");
             if (s == QLatin1String("flash")) return QStringLiteral("fmc");
             if (s == QLatin1String("cec")) return QString();   // APM32E1 没有
+        } else if (f.splFlavor == FamilyTraits::SplFlavor::Whxy) {
+            // v2.196：CW32F030 官方库 src：atim/awt/btim/crc/debug/dma/flash/gpio/
+            // gtim/i2c/iwdt/lvd/pwr/ram/rcc/rtc/spi/uart/wwdt；没有 can/dac/exti/
+            // fsmc/bkp/sdio/cec。ST 词干映射：tim→gtim（通用定时器）、iwdg→iwdt、
+            // wwdg→wwdt、dbgmcu→debug。
+            if (s == QLatin1String("tim")) return QStringLiteral("gtim");
+            if (s == QLatin1String("iwdg")) return QStringLiteral("iwdt");
+            if (s == QLatin1String("wwdg")) return QStringLiteral("wwdt");
+            if (s == QLatin1String("dbgmcu")) return QStringLiteral("debug");
+            if (s == QLatin1String("can") || s == QLatin1String("dac")
+                || s == QLatin1String("exti") || s == QLatin1String("fsmc")
+                || s == QLatin1String("bkp") || s == QLatin1String("sdio")
+                || s == QLatin1String("cec"))
+                return QString();
+        } else if (f.splFlavor == FamilyTraits::SplFlavor::Nsing) {
+            // v2.196：N32G430 SPL 源：adc/can/comp/crc/dbg/dma/exti/flash/gpio/
+            // i2c/iwdg/lptim/pwr/rcc/rtc/spi/tim/usart/wwdg；没有 dac/fsmc/bkp/
+            // sdio/cec。dbgmcu→dbg。
+            if (s == QLatin1String("dbgmcu")) return QStringLiteral("dbg");
+            if (s == QLatin1String("dac") || s == QLatin1String("fsmc")
+                || s == QLatin1String("bkp") || s == QLatin1String("sdio")
+                || s == QLatin1String("cec"))
+                return QString();
         } else if (f.splFlavor == FamilyTraits::SplFlavor::At) {
             // v2.189：AT32F403 自有库。src 全集 23 个：crm/tmr/rtc/bpr/gpio/
             // i2c/usart/pwc/can/adc/dac/spi/dma/debug/flash/crc/wwdt/wdt/
@@ -109,12 +132,14 @@ QVector<PeripheralModule> TemplateCatalog::peripheralCatalog(const QString &fami
     };
     // misc：pack 里无前缀裸名的是 ST F1、AIR 系与 AIR32F103（misc.c/misc.h）；
     // Geehy/GD 都带前缀（apm32e10x_misc.c / apm32f10x_misc.c / gd32e23x_misc.c）
-    const bool bareMisc = f.splFlavor == FamilyTraits::SplFlavor::St
+    const bool bareMisc = (f.splFlavor == FamilyTraits::SplFlavor::St
                           && (f.key == QLatin1String("f1") || f.key == QLatin1String("air001")
-                              || f.key == QLatin1String("air32f103"));
-    const QString miscStem = bareMisc ? QStringLiteral("misc")
-                                      : f.splPrefix + QStringLiteral("misc");
-    const QStringList miscPair = f.supportsSpl
+                              || f.key == QLatin1String("air32f103")))
+                          || f.key == QLatin1String("n32g430");   // v2.196：N32 的 misc.c/h 裸名
+    const QString miscStem = f.key == QLatin1String("cw32f030") ? QString()   // CW32 无 misc 库（NVIC 走 CMSIS）
+                              : bareMisc ? QStringLiteral("misc")
+                                         : f.splPrefix + QStringLiteral("misc");
+    const QStringList miscPair = f.supportsSpl && !miscStem.isEmpty()
         ? QStringList{f.splRoot + QStringLiteral("/src/") + miscStem + QStringLiteral(".c"),
                       f.splRoot + QStringLiteral("/inc/") + miscStem + QStringLiteral(".h")}
         : QStringList{};

@@ -38,29 +38,31 @@ UartCode CM0Cw32f030Profile::uartCode(const UartPlan &plan) const
     const unsigned af = plan.af != 0u ? plan.af : 2u;
 
     QStringList &b = code.baudBody;
+    const QString portExpr = QStringLiteral("CW_") + plan.port;
+    const QString uartExpr = QStringLiteral("CW_") + plan.name;
     b << QStringLiteral("    CW_SYSCTRL->AHBEN |= %1;").arg(plan.portClockBit);
     b << QStringLiteral("    CW_SYSCTRL->%1 |= %2;").arg(plan.clockReg, plan.clockBit);
     b << QStringLiteral("    /* %1 复用推挽 AF%2（TX） */")
              .arg(Cm4F4Pins::label(plan.port, plan.txPin)).arg(af);
-    appendAfPin(b, plan.port, plan.txPin, af);
+    appendAfPin(b, portExpr, plan.txPin, af);
     b << QStringLiteral("    /* %1 复用上拉（RX） */").arg(Cm4F4Pins::label(plan.port, plan.rxPin));
-    appendAfPin(b, plan.port, plan.rxPin, af);
+    appendAfPin(b, portExpr, plan.rxPin, af);
     b << QStringLiteral("    %1->PUR |= (0x1u << %2);   /* 上拉，避免悬空收到噪声 */")
-             .arg(plan.port).arg(plan.rxPin);
-    b << QStringLiteral("    %1->PDR &= ~(0x1u << %2);").arg(plan.port).arg(plan.rxPin);
+             .arg(portExpr).arg(plan.rxPin);
+    b << QStringLiteral("    %1->PDR &= ~(0x1u << %2);").arg(portExpr).arg(plan.rxPin);
     // CW32 只有一个 PCLK 分频 PCLKPRS（CR0 位 3..4）：PCLK = HCLK / (1 << PCLKPRS)。
     b << QStringLiteral("    /* APB 时钟 = HCLK / (1 << PCLKPRS)，运行期读 CR0 位 3..4 */");
     b << QStringLiteral("    uint32_t pclk = SystemCoreClock >> ((CW_SYSCTRL->CR0 >> 3) & 0x3u);");
     b << QStringLiteral("    uint32_t brr = (pclk + baud / 2u) / baud;   /* 16 倍采样定点 */");
-    b << QStringLiteral("    %1->BRRI = (uint16_t)(brr >> 4);").arg(plan.name);
-    b << QStringLiteral("    %1->BRRF = (uint16_t)(brr & 0xFu);").arg(plan.name);
-    b << QStringLiteral("    %1->CR1 = UARTx_CR1_TXEN_Msk | UARTx_CR1_RXEN_Msk;").arg(plan.name);
+    b << QStringLiteral("    %1->BRRI = (uint16_t)(brr >> 4);").arg(uartExpr);
+    b << QStringLiteral("    %1->BRRF = (uint16_t)(brr & 0xFu);").arg(uartExpr);
+    b << QStringLiteral("    %1->CR1 = UARTx_CR1_TXEN_Msk | UARTx_CR1_RXEN_Msk;").arg(uartExpr);
 
     QStringList &w = code.writeBody;
     w << QStringLiteral("    for (int i = 0; i < len; ++i) {");
-    w << QStringLiteral("        while ((%1->ISR & UARTx_ISR_TXE_Msk) == 0u) {").arg(plan.name);
+    w << QStringLiteral("        while ((%1->ISR & UARTx_ISR_TXE_Msk) == 0u) {").arg(uartExpr);
     w << QStringLiteral("        }");
-    w << QStringLiteral("        %1->TDR = (uint8_t)ptr[i];").arg(plan.name);
+    w << QStringLiteral("        %1->TDR = (uint8_t)ptr[i];").arg(uartExpr);
     w << QStringLiteral("    }");
 
     return code;

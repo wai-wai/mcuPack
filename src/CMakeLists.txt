@@ -282,6 +282,7 @@ add_library(mcupack_app STATIC
   app/project_generator.cpp
   app/project_generator_assets.cpp
   app/project_generator_plan.cpp
+  app/project_generator_patch_v2196.cpp
   # v2.31：生成器拆分 —— 渲染（纯文本，可断言）与编排分开
   # v2.107 M2：渲染再按产物拆文件（骨架/main 家族/分区/构建系统）
   app/project_renderer.h
@@ -290,6 +291,7 @@ add_library(mcupack_app STATIC
   app/project_renderer_mains_util.h
   # v2.186：SPL main 按家族 API 风格三分支
   app/project_renderer_spl.cpp
+  app/project_renderer_spl_v2196.cpp
   app/project_renderer_partitions.cpp
   app/project_renderer_cmake.cpp
   app/settings_scratch.h

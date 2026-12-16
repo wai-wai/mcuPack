@@ -456,10 +456,10 @@ TemplateSpec makeSpl(const FamilyTraits &f)
     const QString clkStem = ProjectRenderer::splClockStem(f);
     s.requiredAssets = {src + clkStem + QStringLiteral(".c"),
                         src + QStringLiteral("gpio.c"),
-                        src + QStringLiteral("usart.c"),
+                        src + ProjectRenderer::splUartStem(f) + QStringLiteral(".c"),
                         inc + clkStem + QStringLiteral(".h"),
                         inc + QStringLiteral("gpio.h"),
-                        inc + QStringLiteral("usart.h")};
+                        inc + ProjectRenderer::splUartStem(f) + QStringLiteral(".h")};
     s.implemented = f.supportsSpl;
     if (!f.supportsSpl)
         // v2.186：拒绝文案收口为"pack 不带固件库源码"（HC32F460/SWM 系等）。

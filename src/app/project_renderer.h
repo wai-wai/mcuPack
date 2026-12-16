@@ -58,6 +58,12 @@ QString mainSource(const Domain::ICoreProfile &profile, const QString &deviceHea
 QString splMainSource(const Domain::ICoreProfile &profile, const QString &deviceHeader,
                       const QString &device, const GenerationRequest &req,
                       const FamilyTraits &fam);   // v2.186：按家族 API 风格分支
+QString splMainSourceWhxy(const Domain::ICoreProfile &profile, const QString &deviceHeader,
+                         const QString &device, const GenerationRequest &req,
+                         const FamilyTraits &fam);   // v2.196：CW32 官方库
+QString splMainSourceNsing(const Domain::ICoreProfile &profile, const QString &deviceHeader,
+                          const QString &device, const GenerationRequest &req,
+                          const FamilyTraits &fam);   // v2.196：N32G430 SPL
 QString llMainSource(const Domain::ICoreProfile &profile, const QString &deviceHeader,
                      const QString &device, const GenerationRequest &req,
                      const FamilyTraits &fam = familyTraitsFor(QString()));
@@ -71,6 +77,7 @@ QString halMainSource(const Domain::ICoreProfile &profile, const QString &device
 QString splConfSource(const QStringList &extraHeaders, const FamilyTraits &fam,
                       quint32 hseHz = 8000000u);   // v2.186：按家族风格出 conf；v2.189 hseHz 供 AT32 的 HEXT_VALUE 宏
 QString splClockStem(const FamilyTraits &fam);   // v2.189：rcc/rcm/rcu/crm 按 SPL 风格出时钟词干
+QString splUartStem(const FamilyTraits &fam);    // v2.196：usart / uart（CW32 叫 uart）
 
 // HAL 的 stm32f1xx_hal_conf.h：拿 Cube 的 conf 模板只裁模块开关（基础集
 // HAL/RCC/GPIO/UART/DMA/CORTEX/FLASH + 勾选外设的模块宏），其余保持模板原文。
