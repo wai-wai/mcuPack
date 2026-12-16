@@ -10,6 +10,7 @@
 //      片段而不是 F1 的 RCC/CRL/72 MHz —— 这就是"加 F4 只加档案、生成器不改"的可执行证明。
 
 #include "cm0_air001_profile.h"
+#include "cm0_py32f030_profile.h"
 #include "cm0_f0_profile.h"
 #include "cm0_g0_profile.h"
 #include "cm0_c0_profile.h"
@@ -466,6 +467,7 @@ private slots:
     void cm0air001UartPlansAndCode();
     void cm0air001ClockHsi24M();
     void cm0air001SystemHeaderIsDeclarationsOnly();
+    void cm0py32f030IdentityClock48M();
     void cm0f0IdentityAndCore();
     void cm0f0EvaluateGate();
     void cm0f0GpioInitLines();
@@ -1172,6 +1174,82 @@ void TestCoreProfile::cm0air001SystemHeaderIsDeclarationsOnly()
     QVERIFY(h.contains(QStringLiteral("SYSTEM_AIR001XX_H")));
 }
 
+void TestCoreProfile::cm0py32f030IdentityClock48M()
+{
+    const Domain::CM0Py32f030Profile p;
+    QCOMPARE(p.id(), QStringLiteral("cm0-py32f030"));
+    QCOMPARE(p.coreHeader(), QStringLiteral("core_cm0plus.h"));
+    QCOMPARE(p.systemHeaderName(), QStringLiteral("system_py32f0xx.h"));
+    QCOMPARE(p.maxClockHz(), 48000000u);
+    QCOMPARE(p.gpioPortRange(), QStringLiteral("ABF"));
+    const Domain::ProcessorProfile proc = p.processor();
+    QCOMPARE(proc.cpu, QStringLiteral("cortex-m0plus"));
+    QCOMPARE(proc.runtimeDir, QStringLiteral("thumb/v6-m/nofp"));
+
+    // 认领 PY32F030x8 / x6 + 拒绝同 pack 其它子系列与超频
+    Domain::DeviceDescriptor dev;
+    dev.name = QStringLiteral("PY32F030x8");
+    dev.packName = QStringLiteral("Puya.PY32F0xx_DFP");
+    dev.compileHeader = QStringLiteral("Drivers/CMSIS/Device/PY32F0xx/Include/py32f030x8.h");
+    dev.clockHz = 48000000u;
+    QVERIFY(p.evaluate(dev).matches && p.evaluate(dev).error.isEmpty());
+    Domain::DeviceDescriptor x6 = dev;
+    x6.name = QStringLiteral("PY32F030x6");
+    x6.compileHeader = QStringLiteral("Drivers/CMSIS/Device/PY32F0xx/Include/py32f030x6.h");
+    QVERIFY(p.evaluate(x6).matches && p.evaluate(x6).error.isEmpty());
+    Domain::DeviceDescriptor other = dev;
+    other.name = QStringLiteral("PY32F003x4");
+    other.compileHeader = QStringLiteral("Drivers/CMSIS/Device/PY32F0xx/Include/py32f003x4.h");
+    QVERIFY(!p.evaluate(other).matches);
+    Domain::DeviceDescriptor oc = dev;
+    oc.clockHz = 72000000u;
+    QVERIFY(p.evaluate(oc).error.contains(QStringLiteral("[MCU-E005]")));
+
+    // GPIO：IOPENR 端口时钟 + MODER=01 推挽输出（MODER/OTYPER 与 Air001/F4 同代）
+    const QStringList g = p.gpioInitLines(QStringLiteral("F"), QStringLiteral("LED_PORT"), 9, 0x2u);
+    QVERIFY(g.join(QLatin1Char('\n')).contains(QStringLiteral("RCC->IOPENR |= RCC_IOPENR_GPIOFEN;")));
+    QVERIFY(g.join(QLatin1Char('\n')).contains(QStringLiteral("LED_PORT->MODER = (LED_PORT->MODER & ~(0x3u << 18)) | (0x1 << 18);")));
+    QVERIFY(g.join(QLatin1Char('\n')).contains(QStringLiteral("LED_PORT->OTYPER &= ~(0x1u << 9);")));
+
+    // 串口计划：USART1 PA9/PA10 AF1（APBENR2），USART2 PA2/PA3 AF4（APBENR1）
+    const QVector<Domain::UartPlan> plans = p.uartPlans();
+    QCOMPARE(plans.size(), 2);
+    QCOMPARE(plans.at(0).name, QStringLiteral("USART1"));
+    QCOMPARE(plans.at(0).txPin, 9); QCOMPARE(plans.at(0).rxPin, 10); QCOMPARE(plans.at(0).af, 1u);
+    QCOMPARE(plans.at(1).name, QStringLiteral("USART2"));
+    QCOMPARE(plans.at(1).txPin, 2); QCOMPARE(plans.at(1).rxPin, 3); QCOMPARE(plans.at(1).af, 4u);
+    const QString b1 = p.uartCode(plans.at(0)).baudBody.join(QLatin1Char('\n'));
+    QVERIFY(b1.contains(QStringLiteral("RCC->APBENR2 |= RCC_APBENR2_USART1EN;")));
+    QVERIFY(b1.contains(QStringLiteral("GPIOA->MODER = (GPIOA->MODER & ~(0x3u << 18)) | (0x2 << 18);")));
+    QVERIFY(b1.contains(QStringLiteral("GPIOA->AFR[1] = (GPIOA->AFR[1] & ~(0xFu << 8)) | (0x1 << 8);")));
+    QVERIFY(b1.contains(QStringLiteral("const uint32_t ppre = (RCC->CFGR >> 12) & 0x7u;")));
+    QVERIFY(b1.contains(QStringLiteral("USART1->BRR = (pclk + baud / 2u) / baud;")));
+    QVERIFY(b1.contains(QStringLiteral("USART1->CR1 = USART_CR1_UE | USART_CR1_TE | USART_CR1_RE;")));
+    const QString b2 = p.uartCode(plans.at(1)).baudBody.join(QLatin1Char('\n'));
+    QVERIFY(b2.contains(QStringLiteral("RCC->APBENR1 |= RCC_APBENR1_USART2EN;")));
+    QVERIFY(b2.contains(QStringLiteral("GPIOA->AFR[0] = (GPIOA->AFR[0] & ~(0xFu << 8)) | (0x4 << 8);")));
+    QVERIFY(p.uartCode(plans.at(0)).writeBody.join(QLatin1Char('\n')).contains(QStringLiteral("USART1->DR = (uint8_t)ptr[i];")));
+
+    // 时钟：HSI 24M（FS=4 + 厂校 TRIM）→ PLL 固定 ×2 → 48M；1WS；无 HSE；限时 + 降级
+    const QString c = p.systemClockSource(QStringLiteral("py32f030x8.h"), 8000000u, QStringLiteral("PY32F030x8"));
+    QVERIFY(c.contains(QStringLiteral("#include \"py32f030x8.h\"")));
+    QVERIFY(c.contains(QStringLiteral("(0x4u << RCC_ICSCR_HSI_FS_Pos)")));
+    QVERIFY(c.contains(QStringLiteral("*(uint32_t *)0x1fff0f04u & 0x1fffu")));
+    QVERIFY(c.contains(QStringLiteral("FLASH->ACR = (FLASH->ACR & ~FLASH_ACR_LATENCY) | FLASH_ACR_LATENCY;")));
+    QVERIFY(c.contains(QStringLiteral("RCC->PLLCFGR &= ~RCC_PLLCFGR_PLLSRC;")));
+    QVERIFY(c.contains(QStringLiteral("RCC->CFGR = (RCC->CFGR & ~RCC_CFGR_SW) | RCC_CFGR_SW_1;")));
+    QVERIFY(c.contains(QStringLiteral("(RCC->CFGR & RCC_CFGR_SWS) != RCC_CFGR_SWS_PLL")));
+    QVERIFY(c.contains(QStringLiteral("SystemCoreClock = 48000000u;")));
+    QVERIFY(c.contains(QStringLiteral("g_mcupack_clock_failed")));
+    QVERIFY(!c.contains(QStringLiteral("RCC_CR_HSEON")));
+    QVERIFY(c.contains(QStringLiteral("DBGMCU->APBFZ1 |= DBGMCU_APB_FZ1_DBG_IWDG_STOP | DBGMCU_APB_FZ1_DBG_WWDG_STOP;")));
+    QVERIFY(c.contains(QStringLiteral("DBGMCU->CR |= DBGMCU_CR_DBG_STOP;")));
+    QCOMPARE(c.count(QStringLiteral("0x20000u")), 3);   // HSIRDY / PLLRDY / SWS 三处限时
+
+    const QString h = p.systemHeaderSource(QStringLiteral("py32f030x8.h"));
+    QVERIFY(h.contains(QStringLiteral("extern uint32_t SystemCoreClock;")));
+    QVERIFY(h.contains(QStringLiteral("SYSTEM_PY32F0XX_H")));
+}
 void TestCoreProfile::cm0f0IdentityAndCore()
 {
     const Domain::CM0F0Profile p;
@@ -4745,7 +4823,7 @@ void TestCoreProfile::catalogSelectsByDevice()
                           QStringLiteral("cm4-swm320"), QStringLiteral("cm33-swm341"),
                           QStringLiteral("cm4-f4"), QStringLiteral("cm4-gd32f4"),
                           QStringLiteral("cm4-hc32f460"),
-                          QStringLiteral("cm0-air001"), QStringLiteral("cm0-f0"),
+                          QStringLiteral("cm0-air001"), QStringLiteral("cm0-py32f030"), QStringLiteral("cm0-f0"),
                           QStringLiteral("cm0-g0"), QStringLiteral("cm0-c0"),
                           QStringLiteral("cm0-l0"), QStringLiteral("cm7-f7"),
                           QStringLiteral("cm7-h7"), QStringLiteral("cm23-gd32e23"),
@@ -4844,6 +4922,16 @@ void TestCoreProfile::catalogSelectsByDevice()
     const Domain::ICoreProfile *chp203 = Domain::CoreProfileCatalog::forDevice(ch203);
     QVERIFY(chp203 != nullptr);
     QCOMPARE(chp203->id(), QStringLiteral("cm3-ch32f203"));
+
+    // v2.194：PY32F030（普冉 M0+，REG-only）——一行注册进目录即可被 forDevice 选中
+    Domain::DeviceDescriptor py = ch32;
+    py.name = QStringLiteral("PY32F030x8");
+    py.packName = QStringLiteral("Puya.PY32F0xx_DFP");
+    py.compileHeader = QStringLiteral("Drivers/CMSIS/Device/PY32F0xx/Include/py32f030x8.h");
+    py.clockHz = 48000000u;
+    const Domain::ICoreProfile *pyp = Domain::CoreProfileCatalog::forDevice(py);
+    QVERIFY(pyp != nullptr);
+    QCOMPARE(pyp->id(), QStringLiteral("cm0-py32f030"));
 
     // v2.172：SWM181 = SWM32 家族首站 + 一行注册，生成器一行没动
     const Domain::ICoreProfile *swm181 = Domain::CoreProfileCatalog::forDevice(makeCm0Swm181());

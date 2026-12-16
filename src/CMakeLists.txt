@@ -136,6 +136,10 @@ add_library(mcupack_domain STATIC
   domain/cm0_air001_profile.cpp
   domain/cm0_air001_clock.cpp
   domain/cm0_air001_uart.cpp
+  domain/cm0_py32f030_profile.h
+  domain/cm0_py32f030_profile.cpp
+  domain/cm0_py32f030_clock.cpp
+  domain/cm0_py32f030_uart.cpp
   domain/cm0_f0_profile.h
   domain/cm0_f0_profile.cpp
   domain/cm0_f0_clock.cpp
@@ -253,6 +257,7 @@ add_library(mcupack_app STATIC
     app/template_catalog_hk32.cpp
     app/template_catalog_ch32.h
     app/template_catalog_ch32.cpp
+    app/template_catalog_py32.cpp
   app/template_catalog_peripherals.cpp   # v2.111：275 行外设目录拆独立 TU（原 cpp 降到 565 行出基线）
   app/device_resolver.h
   app/device_resolver.cpp
