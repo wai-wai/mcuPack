@@ -489,7 +489,7 @@ QString splConfSource(const QStringList &extraHeaders, const FamilyTraits &fam, 
     // v2.192：CH32F103 器件头把 HSE_VALUE 固定写成 8 MHz 且无条件 include 本
     // conf 头（位于头末尾）——在这里 #undef 后按请求晶振重定义，官方 RCC/Usart
     // 库的 RCC_GetClocksFreq / USART_Init 才算得对波特率；assert_param 走通用尾部。
-    if (fam.key == QLatin1String("ch32f103")) {
+    if (fam.key == QLatin1String("ch32f103") || fam.key == QLatin1String("ch32f203")) {   // v2.192/193：CH32F103/F203 器件头写死 HSE_VALUE 8MHz 且无条件 include 本 conf（头末尾）——#undef 后按请求晶振重定义
         out << QStringLiteral("#undef HSE_VALUE");
         out << QStringLiteral("#define HSE_VALUE               ((uint32_t)%1u)").arg(hseHz);
     }

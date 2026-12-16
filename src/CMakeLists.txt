@@ -80,6 +80,11 @@ add_library(mcupack_domain STATIC
   domain/cm3_ch32f103_profile.cpp
   domain/cm3_ch32f103_clock.cpp
   domain/cm3_ch32f103_uart.cpp
+  # v2.193：CH32F203（M3 / 144M / 沁恒 WDFP 1.0.3：同 CH32 方言，仅 F203 子系列）
+  domain/cm3_ch32f203_profile.h
+  domain/cm3_ch32f203_profile.cpp
+  domain/cm3_ch32f203_clock.cpp
+  domain/cm3_ch32f203_uart.cpp
   # v2.189：AT32F403（M4F / 200M / AT32 自有库 crm_*+gpio_init+usart_init 四参，
   # cfglr/cfghr 每脚4位=(mode&0x08)|(out&0x04)|(drive&0x03)，小写位域 odt/sts_bit）
   domain/cm4_at32f403_profile.h

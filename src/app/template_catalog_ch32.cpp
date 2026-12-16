@@ -29,4 +29,22 @@ bool tryCh32Traits(const QString &deviceName, FamilyTraits &f)
     return true;
 }
 
+// v2.193：CH32F203（WCH32F2xx 1.0.3 单包，器件头 ch32f20x.h + CH32F20x SPL）。
+// 官方 system_ch32f20x.h 已是 uint32_t 声明（与生成代码一致），不接管系统头；
+// 器件头默认 CH32F20x_D6（覆盖 CH32F203*）；F205/207/208 在档案 evaluate 拒绝。
+bool tryCh32f20xTraits(const QString &deviceName, FamilyTraits &f)
+{
+    if (!deviceName.startsWith(QLatin1String("CH32F203"), Qt::CaseInsensitive))
+        return false;
+    f.key = QStringLiteral("ch32f203");
+    f.deviceHeader = QStringLiteral("ch32f20x.h");
+    f.systemHeader = QStringLiteral("system_ch32f20x.h");
+    f.supportsSpl = true;
+    f.splFlavor = FamilyTraits::SplFlavor::St;
+    f.splPrefix = QStringLiteral("ch32f20x_");
+    f.splConfHeader = QStringLiteral("ch32f20x_conf.h");
+    f.splRoot = QStringLiteral("Device/StdPeriph_Driver");
+    return true;
+}
+
 } // namespace McuPack::App

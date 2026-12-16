@@ -475,8 +475,8 @@ bool collectVendorAssets(RenderCtx &c)
             "#ifndef __HK32F103XXXXA_CONF_H\r\n#define __HK32F103XXXXA_CONF_H\r\n"
             "#define HSE_VALUE ((uint32_t)8000000u)\r\n#define HSI_VALUE ((uint32_t)8000000u)\r\n"
             "#define HSE_STARTUP_TIMEOUT ((uint16_t)0xFFFFu)\r\n#endif /* __HK32F103XXXXA_CONF_H */\r\n")});
-    } else if (c.family.key == QLatin1String("ch32f103")) {   // v2.192：CH32F103 器件头无条件 include conf；REG 只留空壳
-        vendorFiles.append({QStringLiteral("include/") + c.family.splConfHeader, QStringLiteral("/* McuPack 生成：CH32F103 器件头无条件 include 本文件，REG 模板留空壳。 */\r\n#ifndef __CH32F10x_CONF_H\r\n#define __CH32F10x_CONF_H\r\n#endif /* __CH32F10x_CONF_H */\r\n")});
+    } else if (c.family.key == QLatin1String("ch32f103") || c.family.key == QLatin1String("ch32f203")) {   // v2.192/193：CH32F103/F203 器件头无条件 include conf；REG 只留空壳
+        vendorFiles.append({QStringLiteral("include/") + c.family.splConfHeader, QStringLiteral("/* McuPack 生成：CH32F10x/F20x 器件头无条件 include 本文件，REG 模板留空壳。 */\r\n#ifndef __CH32F10x_CONF_H\r\n#define __CH32F10x_CONF_H\r\n#endif /* __CH32F10x_CONF_H */\r\n")});
     }
     return true;
 }

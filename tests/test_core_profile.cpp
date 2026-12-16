@@ -30,6 +30,7 @@
 #include "cm3_mm32f103_profile.h"
 #include "cm3_hk32f103a_profile.h"
 #include "cm3_ch32f103_profile.h"
+#include "cm3_ch32f203_profile.h"
 #include "cm0_swm181_profile.h"
 #include "cm0_swm190_profile.h"
 #include "cm0_swm201_profile.h"
@@ -528,6 +529,7 @@ private slots:
     void cm3mm32f103IdentityClock96M();
     void cm3hk32f103aIdentityClock96M();
     void cm3ch32f103IdentityClock72M();
+    void cm3ch32f203IdentityClock144M();
     void cm0swm181IdentityAndCore();
     void cm0swm181EvaluateGate();
     void cm0swm181GpioInitLines();
@@ -4666,6 +4668,70 @@ void TestCoreProfile::cm3ch32f103IdentityClock72M()
     QVERIFY(uc3.baudBody.join(QLatin1Char('\n')).contains(QStringLiteral("0x00040000u")));
 }
 
+void TestCoreProfile::cm3ch32f203IdentityClock144M()
+{
+    const Domain::CM3Ch32f203Profile p;
+    QCOMPARE(p.id(), QStringLiteral("cm3-ch32f203"));
+    QCOMPARE(p.coreHeader(), QStringLiteral("core_cm3.h"));
+    QCOMPARE(p.systemHeaderName(), QStringLiteral("system_ch32f20x.h"));
+    QCOMPARE(p.maxClockHz(), 144000000u);
+    QCOMPARE(p.gpioPortRange(), QStringLiteral("ABCD"));
+    QCOMPARE(p.processor().floatAbi, QStringLiteral("soft"));
+
+    Domain::DeviceDescriptor dev;
+    dev.name = QStringLiteral("CH32F203C8");
+    dev.packName = QStringLiteral("Keil.WCH32F2xx_DFP");
+    dev.compileHeader = QStringLiteral("Device/Include/ch32f20x.h");
+    dev.clockHz = 144000000u;
+    const auto support = p.evaluate(dev);
+    QVERIFY(support.matches);
+    QVERIFY(support.error.isEmpty());
+    // F205/F207/F208 同头同 pack，但 PLL 编码/晶振不同：明确拒绝
+    Domain::DeviceDescriptor f207 = dev;
+    f207.name = QStringLiteral("CH32F207VC");
+    const auto s207 = p.evaluate(f207);
+    QVERIFY(s207.matches);
+    QVERIFY(s207.error.contains(QStringLiteral("只接入 CH32F203")));
+    Domain::DeviceDescriptor other = dev;
+    other.name = QStringLiteral("CH32V203C8T6");
+    other.packName = QStringLiteral("Keil.CH32V_DFP");
+    other.compileHeader = QStringLiteral("Device/Include/ch32v20x.h");
+    QVERIFY(!p.evaluate(other).matches);
+    dev.clockHz = 200000000u;
+    QVERIFY(p.evaluate(dev).error.contains(QStringLiteral("[MCU-E005] 器件时钟")));
+
+    const QString c = p.systemClockSource(QStringLiteral("ch32f20x.h"), 8000000u,
+                                          QStringLiteral("CH32F203C8"));
+    QVERIFY(c.contains(QStringLiteral("(15u << 18)")));   // D6/D8 编码 ×18 → raw 15
+    QVERIFY(c.contains(QStringLiteral("RCC_PLLSRC_HSE")));
+    QVERIFY(c.contains(QStringLiteral("SystemCoreClock = 144000000u;")));
+    QVERIFY(c.contains(QStringLiteral("g_mcupack_clock_failed")));
+    QVERIFY(!c.contains(QStringLiteral("FLASH->ACTLR")));   // 官方 SystemInit 不碰 ACTLR
+    // 12 MHz 晶振 → ×12（raw 10）
+    const QString c12 = p.systemClockSource(QStringLiteral("ch32f20x.h"), 12000000u,
+                                            QStringLiteral("CH32F203C8"));
+    QVERIFY(c12.contains(QStringLiteral("(10u << 18)")));
+    const QString c7 = p.systemClockSource(QStringLiteral("ch32f20x.h"), 7000000u,
+                                           QStringLiteral("CH32F203C8"));
+    QVERIFY(!c7.contains(QStringLiteral("RCC_PLLON")));
+    QVERIFY(p.systemHeaderSource(QStringLiteral("ch32f20x.h")).contains(QStringLiteral("extern uint32_t SystemCoreClock;")));
+
+    const QStringList gpio = p.gpioInitLines(QStringLiteral("C"), QStringLiteral("LED_PORT"), 13, 0x2u);
+    QVERIFY(gpio.join(QLatin1Char('\n')).contains(QStringLiteral("RCC->APB2PCENR |= RCC_IOPCEN;")));
+    QVERIFY(gpio.join(QLatin1Char('\n')).contains(QStringLiteral("LED_PORT->CFGHR")));
+    QCOMPARE(p.uartPlans().size(), 3);
+    const Domain::UartCode uc = p.uartCode(p.uartPlans().first());
+    QVERIFY(uc.baudBody.join(QLatin1Char('\n')).contains(QStringLiteral("USART1->BRR")));
+    QVERIFY(uc.baudBody.join(QLatin1Char('\n')).contains(QStringLiteral("USART_CTLR1_UE")));
+    QVERIFY(uc.baudBody.join(QLatin1Char('\n')).contains(QStringLiteral("GPIOA->CFGHR")));
+    QVERIFY(uc.writeBody.join(QLatin1Char('\n')).contains(QStringLiteral("USART_STATR_TXE")));
+    QVERIFY(uc.writeBody.join(QLatin1Char('\n')).contains(QStringLiteral("USART1->DATAR")));
+    const Domain::UartCode uc2 = p.uartCode(p.uartPlans().at(1));
+    QVERIFY(uc2.baudBody.join(QLatin1Char('\n')).contains(QStringLiteral("ppre1")));
+    const Domain::UartCode uc3 = p.uartCode(p.uartPlans().at(2));
+    QVERIFY(uc3.baudBody.join(QLatin1Char('\n')).contains(QStringLiteral("0x00040000u")));
+}
+
 void TestCoreProfile::catalogSelectsByDevice()
 {
     // 注册顺序即声明顺序；加系列 = all() 里加一行，这里钉住三十个都在
@@ -4673,7 +4739,7 @@ void TestCoreProfile::catalogSelectsByDevice()
              (QStringList{QStringLiteral("cm3-f1"), QStringLiteral("cm3-f2"),
                           QStringLiteral("cm3-gd32f1x0"), QStringLiteral("cm3-gd32f10x"),
                           QStringLiteral("cm4-gd32f30x"), QStringLiteral("cm4-at32f403"), QStringLiteral("cm3-apm32e1"), QStringLiteral("cm3-apm32f1"),
-                          QStringLiteral("cm3-air32f103"), QStringLiteral("cm3-mm32f103"), QStringLiteral("cm3-hk32f103a"), QStringLiteral("cm3-ch32f103"), QStringLiteral("cm0-swm181"),
+                          QStringLiteral("cm3-air32f103"), QStringLiteral("cm3-mm32f103"), QStringLiteral("cm3-hk32f103a"), QStringLiteral("cm3-ch32f103"), QStringLiteral("cm3-ch32f203"), QStringLiteral("cm0-swm181"),
                           QStringLiteral("cm0-swm190"), QStringLiteral("cm0-swm201"),
                           QStringLiteral("cm0-swm211"), QStringLiteral("cm0-swm260"),
                           QStringLiteral("cm4-swm320"), QStringLiteral("cm33-swm341"),
@@ -4768,6 +4834,16 @@ void TestCoreProfile::catalogSelectsByDevice()
     const Domain::ICoreProfile *chp = Domain::CoreProfileCatalog::forDevice(ch32);
     QVERIFY(chp != nullptr);
     QCOMPARE(chp->id(), QStringLiteral("cm3-ch32f103"));
+
+    // v2.193：CH32F203（WCH32F2xx）——只放行 F203 子系列，F207 由档案给明确错误
+    Domain::DeviceDescriptor ch203 = ch32;
+    ch203.name = QStringLiteral("CH32F203C8");
+    ch203.packName = QStringLiteral("Keil.WCH32F2xx_DFP");
+    ch203.compileHeader = QStringLiteral("Device/Include/ch32f20x.h");
+    ch203.clockHz = 144000000u;
+    const Domain::ICoreProfile *chp203 = Domain::CoreProfileCatalog::forDevice(ch203);
+    QVERIFY(chp203 != nullptr);
+    QCOMPARE(chp203->id(), QStringLiteral("cm3-ch32f203"));
 
     // v2.172：SWM181 = SWM32 家族首站 + 一行注册，生成器一行没动
     const Domain::ICoreProfile *swm181 = Domain::CoreProfileCatalog::forDevice(makeCm0Swm181());
