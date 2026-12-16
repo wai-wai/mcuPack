@@ -64,6 +64,12 @@ add_library(mcupack_domain STATIC
   domain/cm4_gd32f30x_profile.cpp
   domain/cm4_gd32f30x_clock.cpp
   domain/cm4_gd32f30x_uart.cpp
+  # v2.190：MM32F103x8xB（M3 / 96M / MindMotion DFP 1.4.8 只带 CMSIS 头，REG-only，
+  # GPIO 同 ST F103 而 PLL 走 PLLDN/PLLDM、UART 为 MM32 自有 TDR/CSR/BRR/FRA）
+  domain/cm3_mm32f103_profile.h
+  domain/cm3_mm32f103_profile.cpp
+  domain/cm3_mm32f103_clock.cpp
+  domain/cm3_mm32f103_uart.cpp
   # v2.189：AT32F403（M4F / 200M / AT32 自有库 crm_*+gpio_init+usart_init 四参，
   # cfglr/cfghr 每脚4位=(mode&0x08)|(out&0x04)|(drive&0x03)，小写位域 odt/sts_bit）
   domain/cm4_at32f403_profile.h
@@ -226,6 +232,8 @@ add_library(mcupack_app STATIC
   # v2.189：AT32F403 家族特征拆 TU（主文件 800 行护栏）
   app/template_catalog_at32.h
   app/template_catalog_at32.cpp
+  app/template_catalog_mm32.h
+  app/template_catalog_mm32.cpp
   app/template_catalog_peripherals.cpp   # v2.111：275 行外设目录拆独立 TU（原 cpp 降到 565 行出基线）
   app/device_resolver.h
   app/device_resolver.cpp

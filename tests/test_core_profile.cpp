@@ -27,6 +27,7 @@
 #include "cm3_apm32e1_profile.h"
 #include "cm3_apm32f1_profile.h"
 #include "cm3_air32f103_profile.h"
+#include "cm3_mm32f103_profile.h"
 #include "cm0_swm181_profile.h"
 #include "cm0_swm190_profile.h"
 #include "cm0_swm201_profile.h"
@@ -522,6 +523,7 @@ private slots:
     void cm3gd32f10xIdentityClock108M();
     void cm4gd32f30xIdentityClock120M();
     void cm4at32f403IdentityClock200M();
+    void cm3mm32f103IdentityClock96M();
     void cm0swm181IdentityAndCore();
     void cm0swm181EvaluateGate();
     void cm0swm181GpioInitLines();
@@ -4480,6 +4482,65 @@ void TestCoreProfile::cm4at32f403IdentityClock200M()
     QVERIFY(uc2.writeBody.join(QLatin1Char('\n')).contains(QStringLiteral("->dt")));
 }
 
+void TestCoreProfile::cm3mm32f103IdentityClock96M()
+{
+    const Domain::CM3Mm32f103Profile p;
+    QCOMPARE(p.id(), QStringLiteral("cm3-mm32f103"));
+    QCOMPARE(p.coreHeader(), QStringLiteral("core_cm3.h"));
+    QCOMPARE(p.systemHeaderName(), QStringLiteral("system_MM32F103x8xB.h"));
+    QCOMPARE(p.maxClockHz(), 96000000u);
+    QVERIFY(p.gpioPortRange().contains(QLatin1Char('G')));
+    QCOMPARE(p.processor().floatAbi, QStringLiteral("soft"));
+
+    Domain::DeviceDescriptor dev;
+    dev.name = QStringLiteral("MM32F103CBT");
+    dev.compileHeader = QStringLiteral("Device/MM32F103x8xB/Include/HAL_device.h");
+    dev.compileDefines = {QStringLiteral("MM32F103CBT")};
+    dev.clockHz = 96000000u;
+    const auto support = p.evaluate(dev);
+    QVERIFY(support.matches);
+    QVERIFY(support.error.isEmpty());
+    // xC/xE 子族（另一份 DFP）与别的 MM32 家族不归本档案
+    Domain::DeviceDescriptor other = dev;
+    other.name = QStringLiteral("MM32F103RCT");
+    other.compileHeader = QStringLiteral("Device/MM32F103xCxE/Include/HAL_device.h");
+    QVERIFY(!p.evaluate(other).matches);
+    other.name = QStringLiteral("MM32L373");
+    other.compileHeader = QStringLiteral("Device/MM32L3xx/Include/HAL_device.h");
+    QVERIFY(!p.evaluate(other).matches);
+    dev.clockHz = 120000000u;
+    QVERIFY(p.evaluate(dev).error.contains(QStringLiteral("[MCU-E005] 器件时钟")));
+
+    const QString c = p.systemClockSource(QStringLiteral("MM32F103x8xB.h"), 8000000u,
+                                          QStringLiteral("MM32F103CBT"));
+    QVERIFY(c.contains(QStringLiteral("RCC_CR_PLLDN")));
+    QVERIFY(c.contains(QStringLiteral("((uint32_t)11u << 26)")));
+    QVERIFY(c.contains(QStringLiteral("RCC_CR_PLLDM")));
+    QVERIFY(c.contains(QStringLiteral("RCC_CFGR_PPRE1_DIV2")));
+    QVERIFY(c.contains(QStringLiteral("FLASH_ACR_PRFTBE")));
+    QVERIFY(c.contains(QStringLiteral("SystemCoreClock = 96000000u;")));
+    QVERIFY(c.contains(QStringLiteral("g_mcupack_clock_failed")));
+    // 12 MHz 晶振 → ×8（PLLDN=7）
+    const QString c12 = p.systemClockSource(QStringLiteral("MM32F103x8xB.h"), 12000000u,
+                                            QStringLiteral("MM32F103CBT"));
+    QVERIFY(c12.contains(QStringLiteral("((uint32_t)7u << 26)")));
+    // GPIO：CRL/CRH 每脚 4 位，端口时钟走 APB2ENR IOPxEN
+    const QStringList gpio = p.gpioInitLines(QStringLiteral("C"), QStringLiteral("LED_PORT"), 13, 0x2u);
+    QVERIFY(gpio.join(QLatin1Char('\n')).contains(QStringLiteral("RCC->APB2ENR |= RCC_APB2ENR_IOPCEN;")));
+    QVERIFY(gpio.join(QLatin1Char('\n')).contains(QStringLiteral("LED_PORT->CRH")));
+    // 串口：UART1 PA9/PA10@APB2、UART2 PA2/PA3@APB1、UART3 PB10/PB11@APB1
+    QCOMPARE(p.uartPlans().size(), 3);
+    QCOMPARE(p.uartPlans().first().name, QStringLiteral("UART1"));
+    const Domain::UartCode uc = p.uartCode(p.uartPlans().first());
+    QVERIFY(uc.baudBody.join(QLatin1Char('\n')).contains(QStringLiteral("UART1->BRR")));
+    QVERIFY(uc.baudBody.join(QLatin1Char('\n')).contains(QStringLiteral("UART1->FRA")));
+    QVERIFY(uc.baudBody.join(QLatin1Char('\n')).contains(QStringLiteral("UART_GCR_UARTEN")));
+    QVERIFY(uc.writeBody.join(QLatin1Char('\n')).contains(QStringLiteral("UART_CSR_TXBUF_EMPTY")));
+    QVERIFY(uc.writeBody.join(QLatin1Char('\n')).contains(QStringLiteral("UART1->TDR")));
+    const Domain::UartCode uc2 = p.uartCode(p.uartPlans().at(1));
+    QVERIFY(uc2.baudBody.join(QLatin1Char('\n')).contains(QStringLiteral("ppre1")));
+}
+
 void TestCoreProfile::catalogSelectsByDevice()
 {
     // 注册顺序即声明顺序；加系列 = all() 里加一行，这里钉住三十个都在
@@ -4487,7 +4548,7 @@ void TestCoreProfile::catalogSelectsByDevice()
              (QStringList{QStringLiteral("cm3-f1"), QStringLiteral("cm3-f2"),
                           QStringLiteral("cm3-gd32f1x0"), QStringLiteral("cm3-gd32f10x"),
                           QStringLiteral("cm4-gd32f30x"), QStringLiteral("cm4-at32f403"), QStringLiteral("cm3-apm32e1"), QStringLiteral("cm3-apm32f1"),
-                          QStringLiteral("cm3-air32f103"), QStringLiteral("cm0-swm181"),
+                          QStringLiteral("cm3-air32f103"), QStringLiteral("cm3-mm32f103"), QStringLiteral("cm0-swm181"),
                           QStringLiteral("cm0-swm190"), QStringLiteral("cm0-swm201"),
                           QStringLiteral("cm0-swm211"), QStringLiteral("cm0-swm260"),
                           QStringLiteral("cm4-swm320"), QStringLiteral("cm33-swm341"),
@@ -4552,6 +4613,16 @@ void TestCoreProfile::catalogSelectsByDevice()
     const Domain::ICoreProfile *at403 = Domain::CoreProfileCatalog::forDevice(at32);
     QVERIFY(at403 != nullptr);
     QCOMPARE(at403->id(), QStringLiteral("cm4-at32f403"));
+
+    // v2.190：MM32F103 = 一份档案 + 一行注册；按器件名/器件头双路认领
+    Domain::DeviceDescriptor mm32 = at32;
+    mm32.name = QStringLiteral("MM32F103CBT");
+    mm32.compileHeader = QStringLiteral("Device/MM32F103x8xB/Include/HAL_device.h");
+    mm32.compileDefines = {QStringLiteral("MM32F103CBT")};
+    mm32.clockHz = 96000000u;
+    const Domain::ICoreProfile *mm = Domain::CoreProfileCatalog::forDevice(mm32);
+    QVERIFY(mm != nullptr);
+    QCOMPARE(mm->id(), QStringLiteral("cm3-mm32f103"));
 
     // v2.172：SWM181 = SWM32 家族首站 + 一行注册，生成器一行没动
     const Domain::ICoreProfile *swm181 = Domain::CoreProfileCatalog::forDevice(makeCm0Swm181());

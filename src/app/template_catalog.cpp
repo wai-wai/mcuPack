@@ -6,6 +6,7 @@
 #include "template_catalog_f103_clones.h"
 #include "template_catalog_gd_legacy.h"
 #include "template_catalog_at32.h"
+#include "template_catalog_mm32.h"
 
 #include "core_profile.h"
 #include "mcupacktr.h"
@@ -61,8 +62,8 @@ FamilyTraits familyTraitsFor(const QString &deviceName)
     if (tryGdLegacyTraits(deviceName, f))
         return f;
     // v2.189：AT32F403（自有 API 库）独立 TU；403A 不归本家族（TU 内排除）。
-    if (tryAt32Traits(deviceName, f))
-        return f;
+    if (tryAt32Traits(deviceName, f)) return f;
+    if (tryMm32Traits(deviceName, f)) return f;   // v2.190：MM32F103x8xB（REG-only）独立 TU
     if (deviceName.startsWith(QLatin1String("GD32F1"), Qt::CaseInsensitive)) {
         // v2.170：GD32F1x0 归自己（REG-only，M3，首个 CM3+GD 宏式组合）。pack
         //（DFP 3.7.0，25 器件全 GD32F130x/F150x）设备头是"壳 + 全家桶"：
@@ -527,7 +528,7 @@ FamilyTraits traitsForFamilyKey(const QString &familyKey)
         {QStringLiteral("at32f403"), QStringLiteral("AT32F403RCT6")},
         {QStringLiteral("apm32e1"),  QStringLiteral("APM32E103VE")},
         {QStringLiteral("apm32f1"),  QStringLiteral("APM32F103C8")},
-        {QStringLiteral("air32f103"), QStringLiteral("AIR32F103CB")},
+        {QStringLiteral("mm32f103"), QStringLiteral("MM32F103C8T")}, {QStringLiteral("air32f103"), QStringLiteral("AIR32F103CB")},
         {QStringLiteral("swm181"),  QStringLiteral("SWM181xC")},
         {QStringLiteral("swm190"),  QStringLiteral("SWM190xB")},
         {QStringLiteral("swm201"),  QStringLiteral("SWM201x6")},

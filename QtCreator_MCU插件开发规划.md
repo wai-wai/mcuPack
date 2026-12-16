@@ -1888,6 +1888,16 @@ p.insertSourcePath(projectRoot, projectRoot);         // 工程挪位置也能�
 
 **M70-② 过期缓存提示（v2.55）定盘**（原「远期」行兑现）：不阻塞、不改变「在线过期自动重下」的既有行为，只是把「你在看过期数据」说清楚。① `PackIndexCache::ageMs()`（缓存 mtime 距今毫秒数，不存在 = -1）+ 纯函数 `formatCacheAge(ms)`（<1h→「X 分钟前」、<24h→「X 小时前」、≥24h→「X 天前」）进 `infra/pack/pack_index`；② PackStoreDialog 状态栏两处带出——离线+过期：「当前处于离线模式，显示的是 X 前的缓存索引…」；在线重下失败：「索引下载失败：…。当前显示的是 X 前的缓存索引，仍可『手动 URL…』…」（在线重下成功路径无需提示，索引已新）；③ 测试：test_packstore +2 例（`formatCacheAge` 纯函数边界；缓存文件 mtime 拨老后 `isFresh`=false 且 `ageMs`>24h——QFile::setFileTime 要写句柄，v2.51 实测坑复用）。
 
+**v2.190 实现：MM32F103x8xB 接入（MindMotion，REG-only，2026-12-16，已交付）**
+- 依据：官方 DFP `MindMotion.MM32F103x8xB_DFP.1.4.8.pack`（下载自 mindmotion.com.cn/Download/MDK_KEIL，已存 tools/）。包内 62 条：**只有 CMSIS 设备头（compile@header 是分发壳 HAL_device.h → 同目录 MM32F103x8xB.h）+ 官方 system 源 + SVD，不含标准外设库源码**（HAL_conf.h 也不随包，且只在 `USE_STDPERIPH_DRIVER` 下 include）→ `supportsSpl=false`，SPL 模板报「MM32F103 系列暂不支持标准外设库（SPL）模板：该 pack 不带库源码」并提示改 REG；LL/HAL 由 cubeDeviceDefine 推不出自动拒绝。
+- 器件：pdsc 8 个 Dname（RBT/CBT/KBT/KBU 128K、R8T/C8T/K8T/K8U 64K），Dclock 96 MHz，RAM 20K，define=MM32F103CBT；REG 重定向 `regDeviceHeader=MM32F103x8xB.h`（按 basename 从全 pack 补拷，同 Air001 先例），HAL_device.h 照旧随批量拷（无害）。
+- 寄存器事实（DFP 头 + UM_MM32F103xx Ver1.69 第 6/20 章实盘）：GPIO 同 ST F103（CRL/CRH 每脚 4 位、APB2ENR IOPxEN A~G）；**PLL 不在 CFGR，在 CR[31:26] PLLDN(=N-1)/CR[22:20] PLLDM(=M-1)，F_CLKO=F_REFIN×N/M**，96 MHz = HSE 8 MHz × 12（CR|=0x2C000000，与官方 SetSysClockTo96 同值）、FLASH 3 等待周期、APB1=DIV2（48 MHz）；**UART 是 MM32 自有外设**（TDR/RDR/CSR/ISR/IER/ICR/GCR/CCR/BRR/FRA@0..0x24），f_baud=f_PCLK/(16×UARTDIV)、UARTDIV=BRR+FRA/16 → div16=round(pclk/baud)、BRR=div16>>4、FRA=div16&0xF；GCR UARTEN@0/TXEN@4/RXEN@3；CCR CHAR=11(0x30) 8N1；发送等 CSR.TXBUF_EMPTY@3 后写 TDR。UART1=PA9/PA10@APB2ENR@14、UART2=PA2/PA3@APB1ENR@17、UART3=PB10/PB11@APB1ENR@18。
+- 档案：`src/domain/cm3_mm32f103_{profile.h,profile.cpp,clock.cpp,uart.cpp}`（cm3-mm32f103），evaluate 按「名字前缀 MM32F103 且容量位(索引9)∈{8,B}」或器件头=mm32f103x8xb.h 认领（xC/xE 等其它 DFP 子族与 MM32L 不归本档案），>96 MHz 报 MCU-E005；时钟带限时等待 + g_mcupack_clock_failed 三处降级（HSE/PLL/SWS 超时写回 HSI）；串口 APB1 方案读 CFGR.PPRE1 实际位算 pclk。
+- 家族特征：`src/app/template_catalog_mm32.{h,cpp}` 的 `tryMm32Traits` 独立 TU（加进 template_catalog.cpp 后到 817 行 > noGiantFiles 800 红线，与 AT32 同法拆 TU；主文件压回 799 行，不往基线加条目）+ `traitsForFamilyKey` 映射 `mm32f103→MM32F103C8T`。
+- 测试：test_core_profile 新增 `cm3mm32f103IdentityClock96M`（身份/评估门/时钟 8M×12 与 12M×8/GPIO/三串口）并登记进 `catalogSelectsByDevice` 与 forDevice 断言。
+- e2e（gcc 12.3 真编译，MM32F103CBT）：REG exit 0、**warning 0**，FLASH 5096 B / RAM 436 B；`syscalls.c` 实核 `UART1->BRR/FRA/CCR/GCR` + `UART_CSR_TXBUF_EMPTY`/`TDR`，`system_clock.c` 实核 `((uint32_t)11u << 26)`；SPL 模板正确拒绝（exit 3）。
+- 门禁：ctest 27/27 + build.ps1 交叉编译矩阵全绿；版本 2.190.0；dist 重建（`McuPack-2.190.0-dist.zip`，41.82 MB/63 entries）；本机 Qt Creator 20.0.2 已部署（Hash 5823B7D1… 一致）。
+
 **v2.189.3 补丁：GD32F10x enet 头静态声明收敛（2026-12-15，用户选定方案 A，已交付）**
 - 复验发现的 18 条良性告警（SPL 12/REG 6，源头同一处）：GigaDevice F10x DFP 2.0.3 的 gd32f10x_enet.h 在头内声明 static 的 enet_default_init/enet_delay，定义在未被 SPL 裁剪集编译的 enet.c → 每个包含该头的 TU 一对 -Wunused-function。实测 __attribute__((unused)) 对"声明 static 从未定义"无效（gcc 12.3）。
 - 方案 A（用户选定）：生成侧**双文件成对**去 static——头 2 行声明 + enet.c 2 处定义（3010/3075），与厂商自家 enet_initpara_reset（头/源均非 static）风格对齐；成对修改保证用户手拷原版 enet.c 时不会出现 "static declaration follows non-static" 冲突。pack 原文不动。
