@@ -486,6 +486,13 @@ QString splConfSource(const QStringList &extraHeaders, const FamilyTraits &fam, 
         out << QStringLiteral("#include \"%1\"").arg(fam.deviceHeader);
         out << QString();
     }
+    // v2.192：CH32F103 器件头把 HSE_VALUE 固定写成 8 MHz 且无条件 include 本
+    // conf 头（位于头末尾）——在这里 #undef 后按请求晶振重定义，官方 RCC/Usart
+    // 库的 RCC_GetClocksFreq / USART_Init 才算得对波特率；assert_param 走通用尾部。
+    if (fam.key == QLatin1String("ch32f103")) {
+        out << QStringLiteral("#undef HSE_VALUE");
+        out << QStringLiteral("#define HSE_VALUE               ((uint32_t)%1u)").arg(hseHz);
+    }
     // 基础三件传词干（拼 splPrefix）；v2.189 At 场景先 define 对应门控宏。
     const auto emitInclude = [&](const QString &stem) {
         if (atNeedsModuleMacros)

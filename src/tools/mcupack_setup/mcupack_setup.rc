@@ -1,7 +1,7 @@
 ﻿// McuPackSetup version info + icon (Windows resource, ASCII only for rc.exe)
 #include <winres.h>
 
-#define VER_FILEVERSION             2,191,0,0
+#define VER_FILEVERSION             2,192,0,0
 
 1 ICON "mcupack.ico"
 
@@ -20,12 +20,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName",      "mcuPlugin project"
             VALUE "FileDescription",  "McuPack Setup"
-            VALUE "FileVersion",      "2.191.0"
+            VALUE "FileVersion",      "2.192.0"
             VALUE "InternalName",     "McuPackSetup"
             VALUE "LegalCopyright",   "GPL-3.0-or-later"
             VALUE "OriginalFilename", "McuPackSetup.exe"
             VALUE "ProductName",      "McuPack Setup"
-            VALUE "ProductVersion",   "2.191.0"
+            VALUE "ProductVersion",   "2.192.0"
         END
     END
     BLOCK "VarFileInfo"

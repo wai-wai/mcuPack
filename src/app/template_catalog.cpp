@@ -8,7 +8,7 @@
 #include "template_catalog_at32.h"
 #include "template_catalog_mm32.h"
 #include "template_catalog_hk32.h"   // v2.191：HK32F103A（航顺，ST 同构 SPL）
-
+#include "template_catalog_ch32.h"   // v2.192：CH32F103（沁恒，SPL St 同形 API）
 #include "core_profile.h"
 #include "mcupacktr.h"
 #include "project_renderer.h"   // v2.189：splClockStem（makeSpl/collectSplAssets 同源）
@@ -22,7 +22,6 @@
 #include <QVector>
 
 namespace McuPack::App {
-
 // M66 家族特征表：加家族 = 加一行（纯数据；碰硬件的代码归内核档案）。
 FamilyTraits familyTraitsFor(const QString &deviceName)
 {
@@ -64,6 +63,7 @@ FamilyTraits familyTraitsFor(const QString &deviceName)
     if (tryAt32Traits(deviceName, f)) return f;
     if (tryMm32Traits(deviceName, f)) return f;   // v2.190：MM32F103x8xB（REG-only）独立 TU
     if (tryHk32Traits(deviceName, f)) return f;   // v2.191：HK32F103xxxxA（航顺，SPL St 风格）
+    if (tryCh32Traits(deviceName, f)) return f;   // v2.192：CH32F103（沁恒，SPL St 同形 API）
     if (deviceName.startsWith(QLatin1String("GD32F1"), Qt::CaseInsensitive)) {
         // v2.170：GD32F1x0 归自己（REG-only，M3，首个 CM3+GD 宏式组合）。pack
         //（DFP 3.7.0，25 器件全 GD32F130x/F150x）设备头是"壳 + 全家桶"：
@@ -528,7 +528,7 @@ FamilyTraits traitsForFamilyKey(const QString &familyKey)
         {QStringLiteral("at32f403"), QStringLiteral("AT32F403RCT6")},
         {QStringLiteral("apm32e1"),  QStringLiteral("APM32E103VE")},
         {QStringLiteral("apm32f1"),  QStringLiteral("APM32F103C8")},
-        {QStringLiteral("mm32f103"), QStringLiteral("MM32F103C8T")}, {QStringLiteral("air32f103"), QStringLiteral("AIR32F103CB")}, {QStringLiteral("hk32f103a"), QStringLiteral("HK32F103CBT6A")},
+        {QStringLiteral("mm32f103"), QStringLiteral("MM32F103C8T")}, {QStringLiteral("air32f103"), QStringLiteral("AIR32F103CB")}, {QStringLiteral("hk32f103a"), QStringLiteral("HK32F103CBT6A")}, {QStringLiteral("ch32f103"), QStringLiteral("CH32F103C8")},
         {QStringLiteral("swm181"),  QStringLiteral("SWM181xC")},
         {QStringLiteral("swm190"),  QStringLiteral("SWM190xB")},
         {QStringLiteral("swm201"),  QStringLiteral("SWM201x6")},

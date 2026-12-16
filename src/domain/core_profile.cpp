@@ -29,6 +29,7 @@
 #include "cm3_air32f103_profile.h"
 #include "cm3_mm32f103_profile.h"
 #include "cm3_hk32f103a_profile.h"
+#include "cm3_ch32f103_profile.h"
 #include "cm0_swm181_profile.h"
 #include "cm0_swm190_profile.h"
 #include "cm0_swm201_profile.h"
@@ -56,6 +57,7 @@ QVector<const ICoreProfile *> CoreProfileCatalog::all()
     static const CM3Air32f103Profile cm3air32f103;
     static const CM3Mm32f103Profile cm3mm32f103;
     static const CM3Hk32f103aProfile cm3hk32f103a;
+    static const CM3Ch32f103Profile cm3ch32f103;
     static const CM0Swm181Profile cm0swm181;
     static const CM0Swm190Profile cm0swm190;
     static const CM0Swm201Profile cm0swm201;
@@ -77,7 +79,7 @@ QVector<const ICoreProfile *> CoreProfileCatalog::all()
     static const CM33L5Profile cm33l5;
     static const CM33U5Profile cm33u5;
     static const CM33H5Profile cm33h5;
-    return {&cm3f1, &cm3f2, &cm3gd32f1x0, &cm3gd32f10x, &cm4gd32f30x, &cm4at32f403, &cm3apm32e1, &cm3apm32f1, &cm3air32f103, &cm3mm32f103, &cm3hk32f103a, &cm0swm181, &cm0swm190, &cm0swm201, &cm0swm211, &cm0swm260, &cm4swm320, &cm33swm341, &cm4f4, &cm4gd32f4, &cm4hc32f460, &cm0air001, &cm0f0, &cm0g0, &cm0c0, &cm0l0,
+    return {&cm3f1, &cm3f2, &cm3gd32f1x0, &cm3gd32f10x, &cm4gd32f30x, &cm4at32f403, &cm3apm32e1, &cm3apm32f1, &cm3air32f103, &cm3mm32f103, &cm3hk32f103a, &cm3ch32f103, &cm0swm181, &cm0swm190, &cm0swm201, &cm0swm211, &cm0swm260, &cm4swm320, &cm33swm341, &cm4f4, &cm4gd32f4, &cm4hc32f460, &cm0air001, &cm0f0, &cm0g0, &cm0c0, &cm0l0,
             &cm7f7, &cm7h7, &cm23gd32e23, &cm33l5, &cm33u5, &cm33h5};
 }
 

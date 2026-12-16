@@ -469,13 +469,14 @@ bool collectVendorAssets(RenderCtx &c)
             "#endif /* __AIR32F10X_CONF_H */\r\n");
         vendorFiles.append({QStringLiteral("include/") + c.family.splConfHeader, conf});
     }
-    if (c.family.key == QLatin1String("hk32f103a")) {
-        // v2.191：HK32F103A 器件头无条件 include conf；REG 不拷库头，只给晶振常量空壳
+    if (c.family.key == QLatin1String("hk32f103a")) {   // v2.191：HK32F103A 器件头无条件 include conf；REG 不拷库头，只给晶振常量空壳
         vendorFiles.append({QStringLiteral("include/") + c.family.splConfHeader, QStringLiteral(
             "/* McuPack 生成：HK32F103A 器件头无条件 include 本文件，REG 模板只留晶振常量。 */\r\n"
             "#ifndef __HK32F103XXXXA_CONF_H\r\n#define __HK32F103XXXXA_CONF_H\r\n"
             "#define HSE_VALUE ((uint32_t)8000000u)\r\n#define HSI_VALUE ((uint32_t)8000000u)\r\n"
             "#define HSE_STARTUP_TIMEOUT ((uint16_t)0xFFFFu)\r\n#endif /* __HK32F103XXXXA_CONF_H */\r\n")});
+    } else if (c.family.key == QLatin1String("ch32f103")) {   // v2.192：CH32F103 器件头无条件 include conf；REG 只留空壳
+        vendorFiles.append({QStringLiteral("include/") + c.family.splConfHeader, QStringLiteral("/* McuPack 生成：CH32F103 器件头无条件 include 本文件，REG 模板留空壳。 */\r\n#ifndef __CH32F10x_CONF_H\r\n#define __CH32F10x_CONF_H\r\n#endif /* __CH32F10x_CONF_H */\r\n")});
     }
     return true;
 }

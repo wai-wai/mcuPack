@@ -176,6 +176,9 @@ QString mainSource(const Domain::ICoreProfile &profile, const QString &deviceHea
         // v2.189：AT32F403（cm4-at32f403）寄存器全小写——电平寄存器 odt（非
         // ODR），无 BSRR/TG；电平/翻转都走 odt 读改写，显式分支钉住。
         const bool at32Style = profile.id().contains(QStringLiteral("at32"));
+        // v2.192：CH32F103（cm3-ch32f103）电平寄存器叫 OUTDR（非 ODR），无 BSRR/TG 结构体别名；
+        // 电平/翻转都走 OUTDR 读改写，显式分支钉住。
+        const bool ch32Style = profile.id().contains(QStringLiteral("ch32"));
         out << QStringLiteral("#define LED_PORT  %1").arg(hc32Style ? port : portObj);
         out << QStringLiteral("#define LED_PIN   %1u").arg(pin);
         out << QStringLiteral("#define LED_ON    %1").arg(req.ledActiveLow ? QStringLiteral("0u") : QStringLiteral("1u"));
@@ -190,6 +193,8 @@ QString mainSource(const Domain::ICoreProfile &profile, const QString &deviceHea
             out << QStringLiteral("    LED_PORT->ODATA = (LED_PORT->ODATA & ~(1u << LED_PIN)) | (LED_OFF << LED_PIN);");
         } else if (at32Style) {
             out << QStringLiteral("    LED_PORT->odt = (LED_PORT->odt & ~(1u << LED_PIN)) | (LED_OFF << LED_PIN);");
+        } else if (ch32Style) {
+            out << QStringLiteral("    LED_PORT->OUTDR = (LED_PORT->OUTDR & ~(1u << LED_PIN)) | (LED_OFF << LED_PIN);");
         } else if (swm190Style || swm201Style || swm211Style || swm260Style || swm341Style) {
             out << QStringLiteral("    LED_PORT->ODR = (LED_PORT->ODR & ~(1u << LED_PIN)) | (LED_OFF << LED_PIN);");
         } else if (gdMacroStyle) {
@@ -213,6 +218,9 @@ QString mainSource(const Domain::ICoreProfile &profile, const QString &deviceHea
         } else if (at32Style) {
             // v2.189：AT32F403 电平在 odt（非 ODR），翻转 = odt 读改写
             out << QStringLiteral("    LED_PORT->odt ^= (1u << LED_PIN);");
+        } else if (ch32Style) {
+            // v2.192：CH32F103 电平在 OUTDR（非 ODR），翻转 = OUTDR 读改写
+            out << QStringLiteral("    LED_PORT->OUTDR ^= (1u << LED_PIN);");
         } else if (swm190Style || swm201Style || swm211Style || swm260Style || swm341Style) {
             // v2.174/175/176/177/179：SWM190/201/211/260/341 电平在 ODR（非 DATA），翻转 = ODR 读改写
             out << QStringLiteral("    LED_PORT->ODR ^= (1u << LED_PIN);");
