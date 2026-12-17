@@ -25,6 +25,10 @@ param(
     [string]$Log,
     [string]$Stamp,
 
+    # v2.197：按目标 IDE 版本出包时由分发脚本注入；默认值与 v20 历史包完全一致
+    [string]$IdeMajor = '20',
+    [string]$QtMinor  = '6.11',
+
     [switch]$Force,
     [switch]$Purge,
     [switch]$Json,
@@ -32,8 +36,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$ExpectedQtMinor = '6.11'       # 插件用 Qt 6.11 头编译；IDE 内置 Qt 6.11.x 才能加载
-$ExpectedIdeMajor = '20'        # 插件 CompatVersion 20.0.0；只认 20.x
+$ExpectedQtMinor = $QtMinor     # 插件编译所用 Qt 小版本（v20 包 6.11 / v21 包 6.12）
+$ExpectedIdeMajor = $IdeMajor   # 插件 CompatVersion 主版本（v20 包 20 / v21 包 21）
 $ExpectedArch = 'x64'           # DLL 是 PE32+（machine=8664），32 位 IDE 加载不了
 $PluginName = 'McuPack.dll'
 $script:Lines = @()

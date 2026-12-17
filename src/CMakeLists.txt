@@ -407,6 +407,12 @@ target_link_libraries(mcupack_app PUBLIC mcupack_infra)
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/McuPack.json" _mcupack_meta)
 string(REGEX MATCH "\"Version\"[ \t]*:[ \t]*\"([^\"]+)\"" _mcupack_ver "${_mcupack_meta}")
 set(MCUPACK_VERSION_DEF MCUPACK_PLUGIN_VERSION="${CMAKE_MATCH_1}")
+# v2.197：安装器 IDE/Qt 门禁也从清单派生（CompatVersion 主版本 + 编译 Qt 小版本）。
+# v20 包 CompatVersion=20.0.0/Qt 6.11 → 20 + 6.11；切到 v21 清单后自动变 21 + 6.12。
+string(REGEX MATCH "\"CompatVersion\"[ \t]*:[ \t]*\"([^\"]+)\"" _mcupack_compat "${_mcupack_meta}")
+string(REGEX REPLACE "^([0-9]+)\\..*$" "\\1" _mcupack_ide_major "${CMAKE_MATCH_1}")
+string(REGEX MATCH "^([0-9]+\\.[0-9]+)" _mcupack_qt_minor "${QTC_QT_VERSION}")
+set(MCUPACK_IDE_GATE_DEF MCUPACK_EXPECT_IDE_MAJOR="${_mcupack_ide_major}" MCUPACK_EXPECT_QT_MINOR="${_mcupack_qt_minor}")
 target_compile_definitions(mcupack_app PRIVATE ${MCUPACK_VERSION_DEF})
 
 # ui 层：只摆控件 + 校验 + 写回 SettingsStore；不认识 cmake、不写工程文件
@@ -587,7 +593,7 @@ add_executable(mcupack_setup WIN32
     tools/mcupack_setup/setup.qrc)
 target_link_libraries(mcupack_setup PRIVATE Qt6::Widgets)
 # v2.182：GUI 安装器标题/关于也要真版本（同源 manifest，不手写第四份）
-target_compile_definitions(mcupack_setup PRIVATE ${MCUPACK_VERSION_DEF})
+target_compile_definitions(mcupack_setup PRIVATE ${MCUPACK_VERSION_DEF} ${MCUPACK_IDE_GATE_DEF})
 if (WIN32)
   target_link_libraries(mcupack_setup PRIVATE version)   # GetFileVersionInfo（IDE/Qt 版本探测）
 endif ()

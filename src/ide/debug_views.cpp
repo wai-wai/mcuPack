@@ -378,13 +378,22 @@ QHash<QString, QDockWidget *> s_docks;
 // 已按记忆摆放过位置的 dock 名（首次创建时判定，决定要不要用默认组合）
 QSet<QString> s_fromMemory;
 
+// Qt Creator 20 → 21：`PerspectivesView::mainWindow()` 由静态成员函数改为实例方法。
+// 用 `instance()->mainWindow()` 单一写法兼容两版（20 的静态函数允许经实例调用），
+// 并在此统一判空——21 的 `instance()` 在早期初始化阶段可能返回 nullptr。
+static Utils::FancyMainWindow *mcuMainWindow()
+{
+    auto *view = Core::PerspectivesView::instance();
+    return view ? view->mainWindow() : nullptr;
+}
+
 } // namespace
 
 QDockWidget *ensureMcuDock(const QString &name, const QString &title)
 {
     if (QDockWidget *existing = s_docks.value(name))
         return existing;
-    auto *main = Core::PerspectivesView::mainWindow();
+    auto *main = mcuMainWindow();
     if (!main)
         return nullptr;
     auto *dock = new QDockWidget(title, main);
@@ -411,7 +420,7 @@ QDockWidget *ensureMcuDock(const QString &name, const QString &title)
     dock->setVisible(checked);
 
     const auto save = [dock, keyBase] {
-        auto *mainWin = Core::PerspectivesView::mainWindow();
+        auto *mainWin = mcuMainWindow();
         if (!mainWin)
             return;
         auto *s = Core::ICore::settings();
@@ -470,7 +479,7 @@ void hideNativeDuplicateDocks()
     static const char *kPrefixes[] = {"Debugger.Dock.Stack.",
                                       "Debugger.Dock.LocalsAndInspector.",
                                       "Debugger.Dock.Watchers."};
-    if (auto *main = Core::PerspectivesView::mainWindow()) {
+    if (auto *main = mcuMainWindow()) {
         const QList<QDockWidget *> docks = main->dockWidgets();
         for (QDockWidget *dock : docks) {
             const QString name = dock->objectName();
@@ -515,7 +524,7 @@ void createDebugViews(QObject *sessionOwner, const QString &cpu)
     // 首次运行（局部变量视图还没有位置记忆）：局部变量+观察(+外设) 一组、
     // 寄存器+堆栈 一组，两组左右并排。之后完全尊重用户的摆放。
     if (!s_fromMemory.contains("locals")) {
-        auto *mainWin = Core::PerspectivesView::mainWindow();
+        auto *mainWin = mcuMainWindow();
         QDockWidget *locals = s_docks.value("locals");
         QDockWidget *registers = s_docks.value("registers");
         mainWin->tabifyDockWidget(locals, s_docks.value("watch"));

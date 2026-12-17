@@ -1,7 +1,7 @@
 ﻿// McuPackSetup version info + icon (Windows resource, ASCII only for rc.exe)
 #include <winres.h>
 
-#define VER_FILEVERSION             2,196,0,0
+#define VER_FILEVERSION             2,197,0,0
 
 1 ICON "mcupack.ico"
 

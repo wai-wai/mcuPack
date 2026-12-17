@@ -12,7 +12,10 @@
 param(
     [string]$BuildDir,
     [string]$SrcDir,
-    [string]$OutZip
+    [string]$OutZip,
+    # v2.197：按目标 IDE 出包；v20 默认（历史行为不变），v21 显式传 21/6.12
+    [string]$IdeMajor = '20',
+    [string]$QtMinor  = '6.11'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -96,6 +99,15 @@ try {
     }
     foreach ($f in $installerFiles) {
         Copy-Item -LiteralPath $f -Destination (Join-Path $stage (Split-Path -Leaf $f)) -Force
+    }
+    # v2.197：v21 包把批处理安装器的 IDE/Qt 门禁默认值改写为目标版本
+    # （GUI 安装器 MpackSetup.exe 的门禁在 build-qtc21 编译期已由清单注入宏固化）。
+    if ($IdeMajor -ne '20' -or $QtMinor -ne '6.11') {
+        $batch = Join-Path $stage 'dist-install.ps1'
+        $bt = Get-Content -LiteralPath $batch -Raw -Encoding UTF8
+        $bt = $bt -replace '\[string\]\$IdeMajor = ''20''', "[string]`$IdeMajor = '$IdeMajor'"
+        $bt = $bt -replace '\[string\]\$QtMinor  = ''6\.11''', "[string]`$QtMinor  = '$QtMinor'"
+        Set-Content -LiteralPath $batch -Value $bt -Encoding UTF8
     }
     Copy-Item -LiteralPath $setupExe -Destination (Join-Path $stage 'McuPackSetup.exe') -Force
     # 最小 Qt 运行时（Core/Gui/Widgets + platform 插件等），离线首启不落空。

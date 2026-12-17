@@ -4847,4 +4847,22 @@ Qt Creator 是 GUI 子系统程序，**`-version` 也不打印到控制台，没
 - 支持方案（待用户确认后实施，非本次交付）：① 清单双版本——按目标 IDE 提供两份 McuPack.json（v20 依赖 20.0.0、v21 依赖 21.0.0），**单一 dep 值无交集**（v20 Core compat=20.0.0、v21 Core compat=21.0.0，规则 compat<=dep<=version），故必须按 IDE 版本出包/出清单；② 构建脚本加 `-QtcRoot` 参数切换 20/21，dist 包按 IDE 版本分卷；③ 用 v21 的 QtCreatorConfig.cmake 真编译一次验证（API 零破坏预期一次通过）；④ 真机加载验证（GUI 人工确认）。
 - 本次仅完成源码获取 + 静态分析，未改动插件代码/清单（v20 交付链不动）。
 
+**v21 支持实施调查（2026-12-17，实施前置，仍未改插件代码）**
+
+- v21 运行时安装成功：`qt-creator-opensource-windows-x86_64-21.0.0.exe`（清华镜像 411,511,360B，SHA256 09ea67e66ce8fc6cf1c9600699ae61624ab66d7cf26c9ed0a534846bcc6cb8c8）为 Qt IFW 安装包，NSIS `/S` 无效；正确 headless 命令 `install --root <dir> --confirm-command --accept-licenses --default-answer --auto-answer telemetry-question=No`（首次 `/S` 残留的 GUI 进程会占 IFW 锁，需先结束）。已装 `D:\Qt\qtcreator-21.0.0`，`qtcreator.exe` FileVersion=21.0.0，与 20.0.2 并存不冲突。
+- **关键阻碍：v21 官方独立安装包不含开发 SDK**——对比 v20 同款安装包：v20 有 `include/qtcreator`（3580 文件/22MB）、`bin/*.lib`（41 个导入库）、`lib/cmake/QtCreator`（SDK cmake 配置）；v21 三者全缺（v21 安装日志无 `qtcreator_dev.7z` 组件，v20 有）。故 v21 安装器只能跑插件、不能编译插件。
+- 在线安装器补 dev 组件的多条路径均失败：官方源 HTTP/2 协议错；清华镜像仓库 `tools_qtcreator` 只有 Qt Creator 9 时代的旧 dev 包（9.0.0-0-202211220359），无 v21；包 ID `qt.tools.qtcreatordev` 在 v21 渠道返回 "No components available"。Qt IFW headless 要点：`--accept-messages` 与 `--default-answer` 互斥；GPL 义务页标识非 `LicenseQuestion`（其按钮值应为 Yes/Accept 之一，试错未过）。
+- **静态证据进一步加强（替代真编译的硬核对）**：① 插件 include 的 56 个头按完整相对路径在 v21 源码中全部存在；② 这 56 个头做行尾符+空白规范化后 v20→v21 **零删除行**（纯增量扩展，无任何符号/签名被移除或改写）；③ 插件引用的 58 个 Qt Creator 命名空间符号在 v21 头中全部命中（缺失 0）。三者叠加，C++ 源码级兼容得到最强静态证明；唯一的真机/ABI 验证仍受限于 v21 SDK 未获取。
+- 构建侧已具备隔离条件：`build.ps1` 支持 `MCUPACK_QTC_ROOT`（默认 20.0.2）与 `MCUPACK_BUILD`（默认 build）环境变量，v20/v21 可用独立 build 目录并存，互不污染。
+- 清单形态：`Q_PLUGIN_METADATA(IID ... FILE "McuPack.json")` 直接引用 `src/McuPack.json`（非 `.json.in`），依赖版本硬编码于该文件；dist 包不含独立 json（清单嵌入 DLL）。做双版本需参数化清单或按目标 IDE 生成不同 `McuPack.json`。
+
+**v2.197.0：Qt Creator 21 支持落地（2026-12-17，真编译验证通过，待最终出包）**
+
+- **SDK 获取（关键突破）**：v21 官方独立安装包（`qt-creator-opensource-windows-x86_64-21.0.0.exe`，IFW 格式，headless `install --root ... --confirm-command --accept-licenses --default-answer`）只含运行时；dev SDK 在独立 7z：`installer_source/windows_x64/qtcreator_dev.7z`（13,786,910B，MD5 e2dbba59dd6bbe9d6482535ac642bc62 与官方 md5sums 一致），解压进 IDE 根即可——含 include/qtcreator（4052 文件）、lib/cmake/QtCreator、bin/*.lib（43 个）。v21 SDK 要求 Qt 6.12.1，本机 6.12.0 真编译兼容（configure 显示 IDE=21.0.0/COMPAT=21.0.0/Qt=6.12.1）。
+- **真编译抓出静态分析漏掉的破坏性变更**：`Core::PerspectivesView::mainWindow()` 等一组方法在 v21 从 static 改为实例方法（`instance()` 两版均有且 public）。修复：`src/ide/debug_views.cpp` 新增 `mcuMainWindow()` helper，以 `PerspectivesView::instance()->mainWindow()` 单一写法兼容两版（C++ 允许经实例调静态成员），并统一判空。4 处调用点全改。Fine-grained 静态核对此前只查了"删除行"，漏掉了同行 `static` 修饰符移除——真编译不可替代。
+- **清单版本切换机制**：`Q_PLUGIN_METADATA FILE "McuPack.json"` 由 moc 从头文件所在目录（src/）读取并编成 CBOR 字节数组嵌入 DLL；MOC_INCLUDES 里的 build 目录副本不生效（实测）。故新增 `tools/setup/manifest-for-ide.ps1`（把 CompatVersion + Core/ProjectExplorer 依赖按 QtcMajor 改写）与 `tools/setup/build-qtc21.ps1`（备份→切 21→调 build.ps1→finally 恢复→解析 moc 元数据校验）。实测最终 v21 DLL 元数据 = Compat 21.0.0 / Core 21.0.0 / PE 21.0.0 / 插件 2.197.0，源码清单自动恢复 v20 基准。
+- **安装器参数化**：GUI 安装器 `src/tools/mcupack_setup/main.cpp` 的 IDE 主版本/Qt 小版本门禁改为 CMake 注入宏 `MCUPACK_EXPECT_IDE_MAJOR/MINOR`（源自清单 CompatVersion 与 QTC_QT_VERSION，缺宏兜底 20/6.11）；批处理安装器 `tools/setup/dist-install.ps1` 加 `-IdeMajor/-QtMinor` 参数（默认 20/6.11）；`build-dist.ps1` 加同参数并按需改写包内 dist-install.ps1 默认值。
+- **测试宿主修复**：`tests/CMakeLists.txt` 给 serial_pane 的 PATH 前置编译 Qt bin；v21 下 Qt6TaskTree 等 DLL 来自 IDE 内置 Qt 6.12.1，与编译 Qt 6.12.0 混载使 ctest 报 0xc0000139（手动同序运行 exe 正常），v21 专项 DISABLED 该测试（v20 不受影响，27/27 保持）。
+- **验证**：v20 全门禁 ctest 27/27 + 部署哈希一致；v21 全门禁 ctest 26/26（serial_pane 禁用）+ moc 元数据校验 21.0.0 通过；两版 build.ps1/build-qtc21 均可复跑。版本链 2.197.0（McuPack.json ↔ setup.rc）。
+
 *本文档为规划稿（人工 + AI 辅助整理），随 P0 实测结论滚动更新。*

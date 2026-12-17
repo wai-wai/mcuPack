@@ -40,6 +40,15 @@
 #include <windows.h>
 #endif
 
+// v2.197：IDE/Qt 门禁从清单派生（CMake 注入）；v20 包=20/6.11，v21 包=21/6.12。
+// 兜底值保持历史行为，缺宏时仍按 v20 校验。
+#ifndef MCUPACK_EXPECT_IDE_MAJOR
+#define MCUPACK_EXPECT_IDE_MAJOR "20"
+#endif
+#ifndef MCUPACK_EXPECT_QT_MINOR
+#define MCUPACK_EXPECT_QT_MINOR "6.11"
+#endif
+
 namespace {
 
 constexpr int kMaxHashBytes = 1LL << 30;   // 单文件 hash 上限 1GB（防呆）
@@ -297,12 +306,14 @@ IdeFacts inspectIde(const QString &ide)
     f.qtVersion = productVersion(QDir(ide).filePath(QStringLiteral("bin/Qt6Core.dll")));
     const QString major = f.version.section(QLatin1Char('.'), 0, 0);
     const QString qtMinor = f.qtVersion.section(QLatin1Char('.'), 0, 1);
-    if (major != QStringLiteral("20")) {
-        f.rejectReason = QStringLiteral("Qt Creator 主版本须为 20.x（当前 %1）").arg(f.version);
+    if (major != QLatin1String(MCUPACK_EXPECT_IDE_MAJOR)) {
+        f.rejectReason = QStringLiteral("Qt Creator 主版本须为 %1.x（当前 %2）")
+                             .arg(QLatin1String(MCUPACK_EXPECT_IDE_MAJOR), f.version);
     } else if (!f.x64) {
         f.rejectReason = QStringLiteral("Qt Creator 必须是 64 位（x64）");
-    } else if (qtMinor != QStringLiteral("6.11")) {
-        f.rejectReason = QStringLiteral("IDE 内置 Qt 须为 6.11.x（当前 %1）").arg(f.qtVersion);
+    } else if (qtMinor != QLatin1String(MCUPACK_EXPECT_QT_MINOR)) {
+        f.rejectReason = QStringLiteral("IDE 内置 Qt 须为 %1.x（当前 %2）")
+                             .arg(QLatin1String(MCUPACK_EXPECT_QT_MINOR), f.qtVersion);
     } else {
         f.valid = true;
     }
@@ -401,10 +412,12 @@ private:
                               ide);
         }
         if (ides.isEmpty()) {
-            m_ideBox->addItem(QStringLiteral("（未检测到 Qt Creator 20.x）"), QString());
+            m_ideBox->addItem(QStringLiteral("（未检测到 Qt Creator %1.x）")
+                                  .arg(QLatin1String(MCUPACK_EXPECT_IDE_MAJOR)), QString());
             m_factsLabel->setText(QStringLiteral(
-                "未检测到 Qt Creator。本插件只匹配 20.0.2 x64（CompatVersion 20.0.0），"
-                "请先安装官方 Qt Creator 20.0.2 x64。"));
+                "未检测到 Qt Creator。本插件只匹配 %1.x x64（CompatVersion %1.0.0），"
+                "请先安装官方 Qt Creator %1.x x64。")
+                                      .arg(QLatin1String(MCUPACK_EXPECT_IDE_MAJOR)));
             m_factsLabel->setStyleSheet(QStringLiteral("color: #c00;"));
         } else {
             probeIde();
@@ -420,10 +433,14 @@ private:
             return;
         }
         const IdeFacts f = inspectIde(dir);
-        QString text = QStringLiteral("IDE：%1    版本：%2    架构：%3    内置 Qt：%4    （期望 20.x x64 + Qt 6.11.x）")
+        const QString expect = QStringLiteral("%1.x x64 + Qt %2.x")
+                                   .arg(QLatin1String(MCUPACK_EXPECT_IDE_MAJOR),
+                                        QLatin1String(MCUPACK_EXPECT_QT_MINOR));
+        QString text = QStringLiteral("IDE：%1    版本：%2    架构：%3    内置 Qt：%4    （期望 %5）")
                            .arg(dir, f.version.isEmpty() ? QStringLiteral("(未读到)") : f.version,
                                 f.x64 ? QStringLiteral("x64") : QStringLiteral("非x64/未知"),
-                                f.qtVersion.isEmpty() ? QStringLiteral("(未读到)") : f.qtVersion);
+                                f.qtVersion.isEmpty() ? QStringLiteral("(未读到)") : f.qtVersion,
+                                expect);
         m_factsLabel->setText(text);
         m_factsLabel->setStyleSheet(f.valid ? QStringLiteral("color: #070;")
                                             : QStringLiteral("color: #c00;"));
@@ -471,7 +488,8 @@ private:
     {
         const QString dir = ide();
         if (dir.isEmpty()) {
-            *why = QStringLiteral("未检测到可用的 Qt Creator：请先安装 20.0.2 x64");
+            *why = QStringLiteral("未检测到可用的 Qt Creator：请先安装 %1.x x64")
+                       .arg(QLatin1String(MCUPACK_EXPECT_IDE_MAJOR));
             return false;
         }
         const IdeFacts f = inspectIde(dir);
@@ -518,7 +536,9 @@ private:
             return;
         }
         const IdeFacts f = inspectIde(dir);
-        log(f.valid ? QStringLiteral("[检测] %1 兼容（20.x x64 + Qt 6.11.x）").arg(dir)
+        log(f.valid ? QStringLiteral("[检测] %1 兼容（%2.x x64 + Qt %3.x）")
+                          .arg(dir, QLatin1String(MCUPACK_EXPECT_IDE_MAJOR),
+                               QLatin1String(MCUPACK_EXPECT_QT_MINOR))
                     : QStringLiteral("[检测] %1 不兼容：%2").arg(dir, f.rejectReason));
         log(QStringLiteral("[检测] payload：%1").arg(payloadDir()));
     }
