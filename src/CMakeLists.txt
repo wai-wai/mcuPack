@@ -413,6 +413,21 @@ string(REGEX MATCH "\"CompatVersion\"[ \t]*:[ \t]*\"([^\"]+)\"" _mcupack_compat 
 string(REGEX REPLACE "^([0-9]+)\\..*$" "\\1" _mcupack_ide_major "${CMAKE_MATCH_1}")
 string(REGEX MATCH "^([0-9]+\\.[0-9]+)" _mcupack_qt_minor "${QTC_QT_VERSION}")
 set(MCUPACK_IDE_GATE_DEF MCUPACK_EXPECT_IDE_MAJOR="${_mcupack_ide_major}" MCUPACK_EXPECT_QT_MINOR="${_mcupack_qt_minor}")
+# v2.197 修复：安装器 .rc 的四处版本字段也从 manifest 单一真源派生。
+# 此前 .rc 数值字段随升版更新、字符串块 FileVersion/ProductVersion 却漏改
+# （v2.196 曾专门修一次，v2.197 又漂移 → 包内 setup.exe 版本资源落后一版）。
+# 根治：改成 .rc.in 模板由 configure_file 生成，升版本只改 McuPack.json 一处。
+# 注意 CMAKE_MATCH_1 已被上面的 CompatVersion REGEX 覆盖，这里从版本串重取
+string(REGEX MATCH "\"Version\"[ \t]*:[ \t]*\"([^\"]+)\"" _mcupack_ver_again "${_mcupack_meta}")
+set(MCUPACK_VERSION_DOT "${CMAKE_MATCH_1}")
+string(REPLACE "." "," MCUPACK_RC_VERSION_COMMA "${MCUPACK_VERSION_DOT}")
+# rc.exe 图标路径用正斜杠绝对路径，避免生成到 build 目录后相对路径失效
+file(TO_CMAKE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/tools/mcupack_setup/mcupack.ico" _mcupack_rc_icon)
+set(MCUPACK_RC_ICON_PATH "${_mcupack_rc_icon}")
+configure_file(
+  "${CMAKE_CURRENT_SOURCE_DIR}/tools/mcupack_setup/mcupack_setup.rc.in"
+  "${CMAKE_CURRENT_BINARY_DIR}/tools/mcupack_setup/mcupack_setup.rc"
+  @ONLY)
 target_compile_definitions(mcupack_app PRIVATE ${MCUPACK_VERSION_DEF})
 
 # ui 层：只摆控件 + 校验 + 写回 SettingsStore；不认识 cmake、不写工程文件
@@ -589,7 +604,7 @@ target_link_libraries(mcupack_debug PRIVATE mcupack_infra mcupack_app)
 # .qrc 嵌同一份 ico 供 setWindowIcon（任务栏/Alt-Tab 用 exe 图标）
 add_executable(mcupack_setup WIN32
     tools/mcupack_setup/main.cpp
-    tools/mcupack_setup/mcupack_setup.rc
+    "${CMAKE_CURRENT_BINARY_DIR}/tools/mcupack_setup/mcupack_setup.rc"
     tools/mcupack_setup/setup.qrc)
 target_link_libraries(mcupack_setup PRIVATE Qt6::Widgets)
 # v2.182：GUI 安装器标题/关于也要真版本（同源 manifest，不手写第四份）

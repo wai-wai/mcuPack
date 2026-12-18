@@ -1,9 +1,11 @@
-﻿// McuPackSetup version info + icon (Windows resource, ASCII only for rc.exe)
+// McuPackSetup version info + icon (Windows resource, ASCII only for rc.exe)
+// GENERATED from mcupack_setup.rc.in by CMake configure_file — DO NOT EDIT the generated .rc.
+// Version fields are derived from the single source of truth: src/McuPack.json Version.
 #include <winres.h>
 
-#define VER_FILEVERSION             2,197,0,0
+#define VER_FILEVERSION             @MCUPACK_RC_VERSION_COMMA@
 
-1 ICON "mcupack.ico"
+1 ICON "@MCUPACK_RC_ICON_PATH@"
 
 VS_VERSION_INFO VERSIONINFO
  FILEVERSION    VER_FILEVERSION
@@ -20,12 +22,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName",      "mcuPlugin project"
             VALUE "FileDescription",  "McuPack Setup"
-            VALUE "FileVersion",      "2.196.0"
+            VALUE "FileVersion",      "@MCUPACK_VERSION_DOT@"
             VALUE "InternalName",     "McuPackSetup"
             VALUE "LegalCopyright",   "GPL-3.0-or-later"
             VALUE "OriginalFilename", "McuPackSetup.exe"
             VALUE "ProductName",      "McuPack Setup"
-            VALUE "ProductVersion",   "2.196.0"
+            VALUE "ProductVersion",   "@MCUPACK_VERSION_DOT@"
         END
     END
     BLOCK "VarFileInfo"

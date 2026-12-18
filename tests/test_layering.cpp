@@ -349,6 +349,7 @@ private slots:
     void v274Air001GuardSourcePatterns();        // v2.74：CM0+/Air001 落地（REG 头重定向/startup 按内核出）
     void v275F7GuardSourcePatterns();            // v2.75：CM7/F7 落地（PWR CR1 VOS/新式 USART/cachel1）
     void v276H7GuardSourcePatterns();            // v2.76：CM7/H7 落地（PWR D3CR VOS0/PLL1 M-N-1 编码/D1-D2-D3CFGR/TXFE）
+    void setupVersionSingleSource();             // v2.197：安装器 rc 版本必须从 manifest 单一真源派生
     void v277F0GuardSourcePatterns();            // v2.77：CM0/F0 落地（M0 无 VTOR/AHBENR/ISR-TDR/PLLMUL12/APB1FZ）
     void v278G0GuardSourcePatterns();            // v2.78：CM0+/G0 落地（PLL M-1-N直-R-1/DBG 外设/TXE_TXFNF/APBENR1-2/IOPENR）
     void v279Gd32e23GuardSourcePatterns();       // v2.79：CM23/GD32E23x 落地（GD 宏式/PLLMF=倍频-2/FMC_WS/GPIO_TG/TDATA/M23 布局）
@@ -5165,6 +5166,42 @@ void TestLayering::f13IdeAuditGuard()
         QVERIFY2(f.contains(QStringLiteral("拿不到工程目录")),
                  "F13-2：SVD 段拿不到目录必须只提示跳过，不挡调试主线");
     }
+}
+
+void TestLayering::setupVersionSingleSource()
+{
+    // v2.197：安装器 setup.exe 的 VERSIONINFO 曾有 P1 缺陷——数值字段随升版更新，
+    // 字符串块 FileVersion/ProductVersion 却漏改（v2.196 修过一次，v2.197 又漂移）。
+    // 根治：版本四处全部从 manifest 单一真源派生，静态 rc 不得复活。
+    const QString repo = mcupackRepoRoot();
+    auto source = [&repo](const QString &rel) {
+        QFile f(repo + rel);
+        return f.open(QIODevice::ReadOnly | QIODevice::Text)
+                   ? QString::fromUtf8(f.readAll())
+                   : QString();
+    };
+    const QString manifest = source(QStringLiteral("/src/McuPack.json"));
+    QVERIFY2(manifest.contains(QStringLiteral("\"Version\"")), "manifest 必须有 Version 字段");
+
+    const QString rcIn = source(QStringLiteral("/src/tools/mcupack_setup/mcupack_setup.rc.in"));
+    QVERIFY2(!rcIn.isEmpty(), "必须存在 mcupack_setup.rc.in 模板");
+    // 四个版本字段全部是 CMake 占位符，不得有硬编码版本号（防字符串块再次漏改）
+    QVERIFY2(rcIn.contains(QStringLiteral("#define VER_FILEVERSION             @MCUPACK_RC_VERSION_COMMA@")),
+             "数值字段必须由 CMake 占位符生成");
+    QVERIFY2(rcIn.count(QStringLiteral("@MCUPACK_VERSION_DOT@")) == 2,
+             "FileVersion 与 ProductVersion 字符串块都必须用同一占位符（防单点漏改）");
+    QRegularExpression hardVersion(QStringLiteral("\"[0-9]+\\.[0-9]+\\.[0-9]+\""));
+    QVERIFY2(!hardVersion.match(rcIn).hasMatch(),
+             "rc.in 里不得残留硬编码版本字符串（必须从 manifest 派生）");
+
+    const QString cmake = source(QStringLiteral("/src/CMakeLists.txt"));
+    QVERIFY2(cmake.contains(QStringLiteral("configure_file(")), "CMake 必须用 configure_file 生成 rc");
+    QVERIFY2(cmake.contains(QStringLiteral("mcupack_setup.rc.in")), "CMake 必须以 .rc.in 为模板");
+    QVERIFY2(cmake.contains(QStringLiteral("string(REPLACE \".\" \",\" MCUPACK_RC_VERSION_COMMA")),
+             "CMake 必须从 manifest 版本派生数值字段（逗号分隔）");
+    // 静态 rc 已删除，若复活会造成双源漂移
+    QVERIFY2(!QFile::exists(repo + QStringLiteral("/src/tools/mcupack_setup/mcupack_setup.rc")),
+             "静态 mcupack_setup.rc 不得复活（版本真源只能有 manifest 一处）");
 }
 
 QTEST_GUILESS_MAIN(TestLayering)
