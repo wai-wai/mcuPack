@@ -161,7 +161,7 @@ docs 数据（_pack_survey.txt / _pack_detail.txt）  tools 下 21 个 pack 的�
 .\build.ps1 -Clean
 ```
 
-产物：`build\lib\qtcreator\plugins\McuPack.dll`，另带自检程序 `mcupack_pdsc_probe.exe`、`mcupack_toolchain_probe.exe`、`mcupack_gen.exe`、`mcupack_packs.exe`（在 `build\src\`）与测试程序 `test_domain.exe`、`test_generator.exe`、`test_settings.exe`、`test_pack_locator.exe`（在 `build\tests\`）。
+产物：`build\lib\qtcreator\plugins\McuPack.dll`，另带自检程序 `mcupack_pdsc_probe.exe`、`mcupack_toolchain_probe.exe`、`mcupack_gen.exe`、`mcupack_packs.exe`（在 `build\src\`）与 26 个 `test_*.exe`（在 `build\tests\`，对应 ctest 各组；v21 的 `serial_pane` 按设计禁用）。
 
 三条约定的硬规范（少一条就配不过）：
 1. `PLUGIN_DEPENDS` 必须写 `QtCreator::Core`
@@ -171,7 +171,7 @@ docs 数据（_pack_survey.txt / _pack_detail.txt）  tools 下 21 个 pack 的�
 ## 自检
 
 ```powershell
-# 单测（domain 11 + generator 9 + settings 13 + pack_locator 10 = 43 例，0 skip）
+# 单测（27 组用例；各组用例数见本文"当前状态"表，统一取 Qt Test 的 Totals 行）
 # -Test 还会用夹具生成工程真交叉编译（必须有 elf），再跑 host_sim 两个模式；-NoSim 跳仿真、-NoCompile 跳真编译
 .\build.ps1 -Test
 # 或手工（完整门禁以 build.ps1 -Test 为准——它会设 MCUPACK_REPO、并把 QtC bin/plugins 加进 PATH）：
