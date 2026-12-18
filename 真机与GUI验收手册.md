@@ -74,7 +74,7 @@
 |---|---|---|---|
 | C1 | 远端 CI | `.workflow/MasterPipeline.yml` 骨架已落地，YAML 离线校验通过、冒烟命令本机退出码 0 | Gitee Go 接 Windows 自有主机；把 `hostGroupID` 占位符与 `variables` 路径换成实际值；assets 不入库故保持 `-NoCompile -NoSim` |
 | C2 | 发布签名 | 未做（无证书，M34 明确留项） | 有证书后给 setup.exe / DLL 签名 |
-| C3 | v21 真机加载 | 见 G5 | 人工启动 QtC 21 确认 |
+| C3 | v21 真机加载 | 见 G5（编号已并入 G5，不重复立项） | 人工启动 QtC 21 确认 |
 
 ---
 
