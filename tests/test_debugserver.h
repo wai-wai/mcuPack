@@ -19,6 +19,8 @@ private slots:
     void missingExecutableExplainsWhy();
     void probeUidAndConnectModeReachTheCommandLine();
     void portBumpsWhenPreferredIsTaken();
+    // v2.197（四条链路复查）：端口顺延重建 plan 时，speedKhz/readyTimeoutMs 不得漂移
+    void portBumpRebuildPreservesSpeedAndReadyTimeout();
     void backendNamesRoundTrip();
     void resolverFindsToolRootSdkAndPrefersExplicitDir();
 

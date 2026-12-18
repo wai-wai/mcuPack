@@ -1,11 +1,23 @@
 # mcu-pack
 
-Qt Creator 20.0.2 的 CMSIS-Pack 单片机插件（工程名 `McuPack`）。
+Qt Creator 20.0.2 / 21.0.0 双版本支持的 CMSIS-Pack 单片机插件（工程名 `McuPack`）。
 
 目标：在 Qt Creator 里"选芯片 → 一键生成工程 → 一键编译 → 一键烧录/调试"，不捆绑工具链、不依赖 Keil，Packs 走在线商店按需下载。
 
-## 当前状态（2026-12-10）
+## 当前状态（2026-12-18）
 
+> **v2.197.0（2026-12-18）Qt Creator 21 支持 + 烧录端口顺延修复**：①**双 IDE 版本**——同一套源码按目标 IDE 出两个包（`McuPack-2.197.0-qtc20-dist.zip` / `-qtc21-dist.zip`），清单依赖由 `manifest-for-ide.ps1` 按 QtcMajor 切换、moc CBOR 元数据校验，源码清单自动恢复 v20 基线；v21 真编译抓出 `PerspectivesView::mainWindow()` static→实例的破坏性变更，用 `mcuMainWindow()` helper 兼容两版。②**烧录链路**——修复端口顺延重建 server 计划时静默丢失 `speedKhz`/`readyTimeoutMs`，抽 `rebuildPlanForChangedPort()` 纯函数保真并补回归测试；v20 ctest 27/27、v21 26/26（serial_pane 按设计禁用），42 组真交叉编译全绿。
+>
+> **v2.196.0（2026-12-14）安装器版本资源对齐 + v21 源码级分析**：`mcupack_setup.rc` 数值版本字段从 2,194,0,0 校正为 2,196,0,0（与字符串块一致，包内 setup.exe 实测 FileVersion=2.196.0）；Qt Creator 21 源码级核对（56 个 API 头全在、核心接口零差异，唯一阻塞=清单依赖版本，附双清单方案）。
+>
+> **v2.190~v2.195（2026-12-14/15）家族接入十一连**：MM32F103 / HK32F103A / CH32F103 / CH32F203 / PY32F030 / PY32F003 / PY32F040 / CW32F030 / N32G430 等 REG/SPL 档案接入，e2e 真编译逐站全绿。
+>
+> **v2.189.x（2026-12-15）F103 兼容替代与补丁**：AT32F403（M4F 200M 硬浮点）接入；AIR32F103 flash 外设恢复（生成侧修厂商 asm 缺冒号）；AT32F403 APB 分频非法编码 `0x3→0x4` 修正（对照官方 crm.h）；GD32F10x enet 头静态声明收敛（生成侧成对去 static，厂商瑕疵记录保留）。
+>
+> **v2.188（2026-12-15）GD32 两家主流**：GD32F10x（M3 108M）/ GD32F30x（M4F 120M）两档案，DFP 自带旧 GD API 固件库走 `GdLegacy` 分支，四组 e2e 真编译全绿。
+>
+> **v2.185~v2.187（2026-12-14）SPL 泛化与 F103 替代**：APM32E103 内核档案 + P4 在线下载 GCC；SPL 官方厂商库泛化（APM32E1/GD32E23x/GD32F1x0）+ 外设文件名映射自愈校验；F103 兼容替代 APM32F103（Geehy 库 96M）/ AIR32F103（ST 库 72M）。
+>
 > **v2.184（2026-12-10）E004 复发根因修复 + pyOCD 随包分发**：①真机 P6 仍报 E004——根因是安装器把 CMSIS 头落成**平铺** `McuPack\cmsis\core_cm3.h` 而回落链只认 `cmsis/Include` 子层，差一层判缺；回落链两种布局都认。②**pyOCD 随包**（消 MCU-E030）：`build-pyocd.ps1`（PyInstaller onefile，26.1MB）打出自包含 `pyocd.exe`，payload 随包，两个安装器装进插件资源 `bin\` 并把该目录**注册进用户 PATH**（卸载同步摘除）——所有后端解析点靠 PATH 兜底命中，零插件代码改动。PyInstaller 坑：`--collect-data pyocd`（sequences.lark）+ `--collect-data cmsis_pack_manager`（Rust 扩展 DLL error 0x7e）。ctest 27/27（pyocd.exe 落位后 probedetector 两条 live 用例真跑通过）；版本 2.184.0，dist zip 重建（约 42MB，pyOCD 占 26MB）。
 >
 > **v2.183（2026-12-10）软件侧收尾**：①A2 `--run` 判据勘误——v2.122/153/159 已三次修复闭环，非待办；②生成 `.ld` 加显式 PHDRS（text/data/ram 三段），binutils ≥2.39 的 "LOAD segment with RWX permissions" 警告清除（42 组真编译零命中）；③P4 收尾：**Pack 管理器**（工具菜单）——已装 pack 列表/禁用启用（marker 文件，向导不可见可逆）/删除版本（同步去登记）/登记簿对账点名孤儿。门禁 GATE_EXIT=0；dist zip 重建。

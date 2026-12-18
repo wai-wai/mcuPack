@@ -527,14 +527,18 @@ void createDebugViews(QObject *sessionOwner, const QString &cpu)
         auto *mainWin = mcuMainWindow();
         QDockWidget *locals = s_docks.value("locals");
         QDockWidget *registers = s_docks.value("registers");
-        mainWin->tabifyDockWidget(locals, s_docks.value("watch"));
-        mainWin->splitDockWidget(locals, registers, Qt::Horizontal);
-        mainWin->tabifyDockWidget(registers, s_docks.value("stack"));
-        if (QDockWidget *periph = s_docks.value("peripherals");
-            periph && !s_fromMemory.contains("peripherals"))
-            mainWin->tabifyDockWidget(s_docks.value("watch"), periph);
-        locals->raise();
-        registers->raise();
+        // mcuMainWindow() 在 21 早期初始化可能返回 nullptr（见 helper 注）；
+        // dock 创建失败时 locals/registers 亦为空。首次布局整段跳过即可。
+        if (mainWin && locals && registers) {
+            mainWin->tabifyDockWidget(locals, s_docks.value("watch"));
+            mainWin->splitDockWidget(locals, registers, Qt::Horizontal);
+            mainWin->tabifyDockWidget(registers, s_docks.value("stack"));
+            if (QDockWidget *periph = s_docks.value("peripherals");
+                periph && !s_fromMemory.contains("peripherals"))
+                mainWin->tabifyDockWidget(s_docks.value("watch"), periph);
+            locals->raise();
+            registers->raise();
+        }
     }
 
     // 引擎随会话创建/销毁，500ms 轮询重绑 model（模型在引擎存活期间稳定）

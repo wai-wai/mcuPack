@@ -30,6 +30,7 @@ using McuPack::Infra::GdbSessionOptions;
 using McuPack::Infra::normalizeConnectMode;
 using McuPack::Infra::parseListeningPort;
 using McuPack::Infra::pickFreeTcpPort;
+using McuPack::Infra::rebuildPlanForChangedPort;
 using McuPack::Infra::resolveDebugServerExecutable;
 using McuPack::Infra::buildJlinkCommanderArguments;
 using McuPack::Infra::buildJlinkFlashCommands;
@@ -254,6 +255,63 @@ void TestDebugServer::portBumpsWhenPreferredIsTaken()
     QCOMPARE(pickFreeTcpPort(3477), 3478);
     holder.close();
     QCOMPARE(pickFreeTcpPort(3477), 3477);
+}
+
+void TestDebugServer::portBumpRebuildPreservesSpeedAndReadyTimeout()
+{
+    // v2.197 回归：CLI 烧录路径的自定义 SWD 速率与就绪超时，在端口顺延重拼后必须
+    // 原样保留。旧实现的 rebuild 逐字段拷贝漏了 speedKhz、且 request 根本没有
+    // readyTimeoutMs 字段，导致默认端口被占时两者静默回落默认（最难查的那类
+    // "配置没生效"）。这里直接对抽出的纯函数断言，离线可跑。
+    DebugServerRequest req = serverReq(DebugBackend::PyOcd,
+                                       QStringLiteral("D:/tools/pyocd/pyocd.exe"),
+                                       QStringLiteral("STM32F103ZET6"), QString(), 3333, true);
+    req.speedKhz = 1800;   // 长线降速（clamp 后仍 1800）
+    req.probeUid = QStringLiteral("070000011A5A5CC6");
+    req.connectMode = QStringLiteral("under-reset");
+    DebugServerPlan plan = buildDebugServerPlan(req);
+    QVERIFY(plan.isValid());
+    plan.readyTimeoutMs = 42000;   // 模拟 CLI --timeout 84 → max(15000, 84000/2)
+    QCOMPARE(plan.speedKhz, 1800);
+
+    const DebugServerPlan rebuilt = rebuildPlanForChangedPort(plan, 3334);
+
+    // ① 速率：plan 字段保真，且命令行里三种方言之一（pyOCD）带上了降速参数
+    QCOMPARE(rebuilt.speedKhz, 1800);
+    QVERIFY(rebuilt.arguments.join(QLatin1Char(' ')).contains(
+        QStringLiteral("--frequency 1800000")));
+    // ② 就绪超时不被砍回默认 15000
+    QCOMPARE(rebuilt.readyTimeoutMs, 42000);
+    // ③ 顺延本身生效：端口换了、uid/连接模式没丢（旧契约不回退）
+    QCOMPARE(rebuilt.gdbPort, 3334);
+    QCOMPARE(rebuilt.probeUid, req.probeUid);
+    QCOMPARE(rebuilt.connectMode, QStringLiteral("under-reset"));
+    QVERIFY(rebuilt.notes.join(QLatin1Char(' ')).contains(QStringLiteral("顺延到 3334")));
+
+    // ④ J-Link 方言：丢速率时会静默回落 -speed 4000（最隐蔽），重建后必须仍是 1800
+    DebugServerRequest jlReq = serverReq(DebugBackend::JLink,
+                                         QStringLiteral("D:/SEGGER/JLinkGDBServerCL.exe"),
+                                         QStringLiteral("STM32F103ZE"), QString(), 3333, true);
+    jlReq.speedKhz = 1800;
+    const DebugServerPlan jr = rebuildPlanForChangedPort(buildDebugServerPlan(jlReq), 3334);
+    QCOMPARE(jr.speedKhz, 1800);
+    QVERIFY(jr.arguments.join(QLatin1Char(' ')).contains(QStringLiteral("-speed 1800")));
+
+    // ⑤ 越界速率在 plan 层已钳位，重建不得把它放大回去；负值/0 保持"不覆盖"
+    DebugServerRequest clamped = req;
+    clamped.speedKhz = 99999;
+    const DebugServerPlan cp = buildDebugServerPlan(clamped);
+    QCOMPARE(cp.speedKhz, 12000);
+    const DebugServerPlan cr = rebuildPlanForChangedPort(cp, 3335);
+    QCOMPARE(cr.speedKhz, 12000);
+    QVERIFY(cr.arguments.join(QLatin1Char(' ')).contains(QStringLiteral("--frequency 12000000")));
+
+    DebugServerRequest zero = req;
+    zero.speedKhz = 0;
+    const DebugServerPlan zp = buildDebugServerPlan(zero);
+    const DebugServerPlan zr = rebuildPlanForChangedPort(zp, 3336);
+    QCOMPARE(zr.speedKhz, 0);
+    QVERIFY(!zr.arguments.join(QLatin1Char(' ')).contains(QStringLiteral("--frequency")));
 }
 
 void TestDebugServer::backendNamesRoundTrip()

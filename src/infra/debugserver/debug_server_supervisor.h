@@ -111,6 +111,10 @@ struct DebugServerPlan
     QString probeKind;       // 同上（OpenOCD interface cfg 选型，P3）
     bool freezeWatchdog = true;
     int readyTimeoutMs = 15000;
+    // 端口顺延重拼时要保真的适配器速率（buildDebugServerPlan 回填的钳位值）。
+    // 不存这一份的话，重建 DebugServerRequest 时 speedKhz 无处可取，用户为长线
+    // 降速设的值会被静默丢弃（v2.197 四条链路复查发现）。
+    int speedKhz = 0;
     // 命令行不是 buildDebugServerPlan 拼的（例如 QEMU 的 -gdb tcp::PORT）：
     // 端口被占时不能靠重拼来换端口，只能让调用方换一个 --port。
     bool customCommandLine = false;
@@ -148,6 +152,11 @@ struct DebugServerRequest
 // 纯函数：命令行怎么拼。三个后端的参数形态完全不同，别让 Run 配置各写一遍。
 // error 非空时调用方应把理由原样显示，而不是起一个必失败的进程。
 DebugServerPlan buildDebugServerPlan(const DebugServerRequest &request);
+
+// 端口顺延重拼（§6.6.1 的 3333 → 3334/3335）：把 plan 换成监听 actualPort 的新 plan。
+// 重拼时 speedKhz / readyTimeoutMs 必须原样保真——它们不都在 DebugServerRequest 里，
+// 逐字段拷贝最容易漏。抽成纯函数以便离线断言"顺延后配置没被静默改掉"（v2.197 复查）。
+DebugServerPlan rebuildPlanForChangedPort(const DebugServerPlan &plan, int actualPort);
 
 // 端口占用：bind 试探成功即空闲；冲突顺延（§6.6.1 的 3333 → 3334/3335）
 int pickFreeTcpPort(int preferredPort, int maxTries = 10);

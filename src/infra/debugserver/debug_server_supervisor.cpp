@@ -697,6 +697,10 @@ DebugServerPlan buildDebugServerPlan(const DebugServerRequest &request)
     plan.probeKind = request.probeKind.trimmed().toLower();
     plan.gdbPort = request.gdbPort;
     plan.freezeWatchdog = request.freezeWatchdog;
+    // v2.197（四条链路复查）：回填钳位后的速率，供端口顺延重拼时保真。
+    // 原先只在命令行里用局部变量 speedKhz，plan 自身不带这个值，
+    // start() 顺延重建 request 时无处可取 → 用户设的 SWD 速率被静默丢弃。
+    plan.speedKhz = clampSpeedKhz(request.speedKhz);
 
     if (request.executable.isEmpty()) {
         plan.error = Tr::tr("%1没找到调试服务器可执行文件（%2）")
@@ -715,7 +719,9 @@ DebugServerPlan buildDebugServerPlan(const DebugServerRequest &request)
     const QString connectMode = plan.connectMode;
     // v2.115（M3 适配器速率）：0 = 不覆盖，下面三分支都不加速率参数 → 命令行
     // 与 v2.114 逐字节一致；非 0 才按各后端方言拼。
-    const int speedKhz = clampSpeedKhz(request.speedKhz);
+    // v2.197：直接用上面回填进 plan 的钳位值，命令行与 plan.speedKhz 同源，
+    // 顺延重建时拿它还原 request，不会出现"命令行有速率、plan 没速率"的分裂。
+    const int speedKhz = plan.speedKhz;
 
     switch (request.backend) {
     case DebugBackend::PyOcd:
@@ -744,6 +750,35 @@ DebugServerPlan buildDebugServerPlan(const DebugServerRequest &request)
     }
 
     return plan;
+}
+
+DebugServerPlan rebuildPlanForChangedPort(const DebugServerPlan &plan, int actualPort)
+{
+    DebugServerRequest rebuilt;
+    rebuilt.backend = plan.backend;
+    rebuilt.executable = plan.executable;
+    rebuilt.targetName = plan.targetName;
+    rebuilt.packPath = plan.packPath;
+    rebuilt.probeUid = plan.probeUid;
+    rebuilt.connectMode = plan.connectMode;
+    rebuilt.probeKind = plan.probeKind;
+    rebuilt.freezeWatchdog = plan.freezeWatchdog;
+    rebuilt.gdbPort = actualPort;
+    // v2.197（四条链路复查）：以下两条是此前逐字段拷贝漏掉的——
+    // ① speedKhz 原先根本没拷：DebugServerRequest 有此字段，但 plan 不带，
+    //    重建时拿到默认 0 → 三后端方言的速率参数全丢（pyOCD --frequency /
+    //    J-Link -speed 回落 4000 / OpenOCD adapter speed 消失）。
+    // ② readyTimeoutMs 更是连 DebugServerRequest 字段都没有，重拼后必回落默认
+    //    15000，CLI 的 --timeout 被砍半。
+    // 现在从原 plan 原样还原，确保"换端口"不挟带任何配置漂移。
+    rebuilt.speedKhz = plan.speedKhz;
+    DebugServerPlan effective = buildDebugServerPlan(rebuilt);
+    effective.readyTimeoutMs = plan.readyTimeoutMs > 0 ? plan.readyTimeoutMs
+                                                       : effective.readyTimeoutMs;
+    effective.notes << Tr::tr("GDB 端口 %1 被占用，顺延到 %2")
+                           .arg(plan.gdbPort)
+                           .arg(actualPort);
+    return effective;
 }
 
 QProcessEnvironment debugServerProcessEnvironment()
@@ -1035,20 +1070,9 @@ bool DebugServerSupervisor::start(const DebugServerPlan &plan)
         return false;
     }
     if (actualPort != plan.gdbPort) {
-        DebugServerRequest rebuilt;
-        rebuilt.backend = plan.backend;
-        rebuilt.executable = plan.executable;
-        rebuilt.targetName = plan.targetName;
-        rebuilt.packPath = plan.packPath;
-        rebuilt.probeUid = plan.probeUid;
-        rebuilt.connectMode = plan.connectMode;
-        rebuilt.probeKind = plan.probeKind;
-        rebuilt.freezeWatchdog = plan.freezeWatchdog;
-        rebuilt.gdbPort = actualPort;
-        effective = buildDebugServerPlan(rebuilt);
-        effective.notes << Tr::tr("GDB 端口 %1 被占用，顺延到 %2")
-                               .arg(plan.gdbPort)
-                               .arg(actualPort);
+        // v2.197：重拼逻辑抽成纯函数（speedKhz / readyTimeoutMs 一并保真），
+        // start() 与回归测试共用同一份，杜绝逐字段拷贝再次漏字段。
+        effective = rebuildPlanForChangedPort(plan, actualPort);
         if (!effective.isValid()) {
             m_lastError = effective.error;
             emit failed(m_lastError);
