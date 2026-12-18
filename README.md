@@ -174,8 +174,11 @@ docs 数据（_pack_survey.txt / _pack_detail.txt）  tools 下 21 个 pack 的�
 # 单测（domain 11 + generator 9 + settings 13 + pack_locator 10 = 43 例，0 skip）
 # -Test 还会用夹具生成工程真交叉编译（必须有 elf），再跑 host_sim 两个模式；-NoSim 跳仿真、-NoCompile 跳真编译
 .\build.ps1 -Test
-# 或手工：
-$env:Path='D:\Qt\6.11.3\msvc2022_64\bin;'+$env:Path
+# 或手工（完整门禁以 build.ps1 -Test 为准——它会设 MCUPACK_REPO、并把 QtC bin/plugins 加进 PATH）：
+$env:Path='D:\Qt\6.11.3\msvc2022_64\bin;D:\Qt\qtcreator-20.0.2\bin;D:\Qt\qtcreator-20.0.2\lib\qtcreator;'+$env:Path
+$env:MCUPACK_REPO=(Get-Location).Path
+# 注：probedetector 需 MCUPACK_REPO 才能跑仓库自带 pyOCD；settings_ui 截图用例需有桌面会话
+# （offscreen 下 canvas.grab().save() 返回 false，会误报失败）。两者都不是代码缺陷。
 ctest --test-dir .\build --output-on-failure
 
 # 解析层：给 pack 路径和器件名，打印内存/算法/SVD/宏
