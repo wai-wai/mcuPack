@@ -81,6 +81,13 @@
 
 **芯片身份实锤（2026-12-19 gdb 读寄存器）**：`DBGMCU_IDCODE@0xE0042000 = 0x10036414`（DEV_ID `0x414`=高密度线、REV `0x1000`）、`Flash size@0x1FFFF7E0 = 0x0200`=**512KB**、UID `0x1FFFF7E8` 三字有效。板标 "smaller-F103CC"（ST F103CC 应为 256KB）与实际 512KB 不符已坐实——这解释了按 CC/256KB 或 HSE 时钟编译的固件在此板跑飞。后续若要恢复，应按 512KB 高密度档 + 实测可用的时钟源重新生成固件。
 
+**G6 串口窗格真机数据层闭环（2026-12-19，用户接 LY-M3S）**：
+- **硬件**：用户换板为德飞莱 LY-M3S / STM32F103ZET6（gdb 实测 IDCODE `0x10036414`、Flash 512KB、RAM 64KB，向量表合法）+ Air32 CMSIS-DAP（UID `07000001…`）+ CH340（COM6，VID_1A86&PID_7523，Status OK）。板上原程序是此前烧的 GD32F103C8 固件（108MHz + GD32 专用 RCU），在 ZE 板跑飞（CFSR `0x00010001`、栈顶 `0x20005000`），COM6 无数据。
+- **固件**：用插件生成器 `mcupack_gen Keil.STM32F1xx_DFP.2.4.0.pack --device STM32F103ZE --template reg --gcc <gcc13.2> --cmsis <tools/sdk/cmsis/Include> --cpu cortex-m3 --hse 12000000` 现场生成，gcc13.2 真编译 5696B/512KB（`.workbuddy/g6_zet6_12m/`）。**关键**：该板 HSE 实测 12MHz（历史 2026-11-15 v2.64 留档亦记「F103ZET6 12 MHz 须 `--hse 12000000`」），首版误用 8MHz → PLL 按 8×9 算、实际 12×9=108MHz → 波特率错乱且 HardFault；改 12MHz×6=72MHz 后 `SystemCoreClock=72000000`、`g_mcupack_clock_failed=0`、USART1 BRR=`0x271`(=625, 72MHz/115200)、SR=`0xc0`(TXE+TC)。
+- **接线**：原理图 `开发板原理图/德飞莱STM32开发板尼莫M3S V1.0电路图.pdf` 确认——J8(CON2X2) `PA9→UART1_TX`、`PA10→UART1_RX` 经 MAX232 转 RS232；**板无板载 CH340**，外接 CH340 的 RXD 须接 PA9。用户确认接 PA9。
+- **实测证据**：DAP `load` 4/4 matched + `monitor reset` 运行后，COM6@115200 连续读到 `[mcupack] 割台测试 tick\r\n`（原始字节 `5B 6D 63 75 70 61 63 6B 5D 20 E5 89 B2 E5 8F B0 E6 B5 8B E8 AF 95 20 74 69 63 6B 0D 0A`，UTF-8 中文"割台测试"逐字节正确），中文无乱码、115200 波特率正确。**排障坑**：插拔 DAP 前 COM6 `BytesToRead=0` 且端口一度"访问被拒绝"，插拔后端口重枚举才通——属 Windows CDC 枚举状态，非插件问题。
+- **判定边界**：数据层（QSerialPortLink 本体读真字节 + UTF-8 中文无乱码）已闭环；插件串口窗格 GUI 实点（时间戳/HEX/拔插状态行的视觉呈现）待真人——判定逻辑点已由 `test_serial_pane` 16 用例覆盖（见 G6 行）。
+
 ---
 
 ## 二、GUI / IDE 内实点留项（需稳定 GUI 环境）
@@ -95,7 +102,7 @@
 | G3 | 设置页视觉与焦点 | 工具 → 选项 → MCU Pack 五子页逐页查看 | 布局无重叠、焦点顺序合理（offscreen 只证明控件树，不证明视觉） | ☐ |
 | G4 | v20 插件加载 | 打开 QtC 20.0.2，工具 → MCU Pack 菜单在位 | 菜单可见且环境诊断能弹窗 | ✅ 2026-12-19 实测：工具菜单见 MCU Pack（深色可用）；关于插件见 `MCU Pack 2.197.0 (20.0.0) mcuPlugin`、载入列勾选。部署 DLL MD5 `947cb868…` 与构建产物一致。截图 `g4_tools_open2.png`/`g4_about_mcu_filter.png` |
 | G5 | **v21 插件加载** | 打开 QtC 21.0.0，确认 McuPack 插件被加载 | 帮助 → 关于插件见 McuPack 且未禁用；工具菜单在位；清单依赖满足（metadata 21.0.0） | ✅ 2026-12-19 实测闭环（原唯一非阻塞残留已清）：工具菜单见 MCU Pack；关于插件见 `MCU Pack 2.197.0 (21.0.0) mcuPlugin`、载入列勾选——metadata 21.0.0 满足。部署 DLL MD5 `964066a1…` 与构建产物一致。截图 `g5_tools_menu.png`/`g5_about_mcu_filter.png` |
-| G6 | 串口窗格真机 | 插 CH340，连接 COM 口，观察输出 | 中文无乱码、时间戳/HEX/拔插状态行正确 | ☐ **2026-12-19 本机可行性探测**：本机 COM7=DAPLink CDC（OK）、COM4=JLink CDC、COM5/6/8=CH340（均 Unknown，未接有效设备）。实测 COM7 可打开但 `BytesToRead=0`（板停 reset-halt）。关键接线事实（2026-11-18 实测留档）：**这块 Air32 兼容板的 DAPLink CDC 未接 USART1 的 PA9/PA10**，固件 printf 走 PA9 → 板载 USB 串口抓不到 tick，故本机即使用 HSI 固件让程序跑起来，COM7 也收不到数据。G6 需**外接 CH340 并接到目标板 USART1 TX(PA9)** 才能真验；判定逻辑点（中文/时间戳/HEX/拔插状态行/UTF-8 分片）已由 `test_serial_pane` 16 用例覆盖，真机增量仅 QSerialPortLink 本体读真字节 + 自动重连 |
+| G6 | 串口窗格真机 | 插 CH340，连接 COM 口，观察输出 | 中文无乱码、时间戳/HEX/拔插状态行正确 | 🟡 **2026-12-19 数据层闭环**：用户接德飞莱 LY-M3S / STM32F103ZET6（gdb IDCODE `0x10036414`、Flash `0x0200`=512KB）+ Air32 CMSIS-DAP + CH340(COM6)。现场用生成器生成 `STM32F103ZE` reg 模板固件（`--hse 12000000`，12MHz×6=72MHz，**该板 HSE 是 12MHz 非 8MHz**）、gcc13.2 真编译 5696B/512KB，J-Link 无关的 DAP 链路 `load` 4/4 matched + 复位运行。COM6@115200 连续读到 `[mcupack] 割台测试 tick\r\n`，原始字节 `5B 6D… E5 89 B2 E5 8F B0 E6 B5 8B E8 AF 95 20 74 69 63 6B 0D 0A`——UTF-8 中文"割台测试"正确无乱码、115200 波特率正确。**关键排障**：首版 8MHz HSE 固件在 12MHz 晶振板上跑飞（CFSR `0x00010001`）；换 12MHz 后正常；且 CH340 RXD 须接 PA9（原理图 J8 排针 PA9/UART1_TX→MAX232，板无板载 CH340）；插拔 DAP 后端口重枚举才通。判定逻辑点（时间戳/HEX/拔插状态行/UTF-8 分片）由 `test_serial_pane` 16 用例覆盖。GUI 部分已推进到：QtC 20 `Alt+4` 成功打开「MCU Serial」输出窗格（截图 `g6_alt4.png`），窗格自动回填上次设置 `COM6`/`115200`/Hex/Timestamp 控件齐备（记忆功能正常）；但 **Connect 按钮鼠标点击与键盘 Tab+Space 均受本机注入免疫**（焦点停在文档区，无法移入工具栏），需真人点 Connect 后观察时间戳/HEX/拔插状态行。数据层（QSerialPortLink 读真字节 + UTF-8 中文无乱码）已闭环，仅剩窗格视觉实点 |
 | G7 | 整条一键链路 | 选芯片 → 生成 → 编译 → 烧录 → F5 断点 main | 端到端 <10 min，断点停住 | ☐ |
 
 ---
