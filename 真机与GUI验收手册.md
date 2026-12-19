@@ -63,7 +63,7 @@
 - 双向都不通，判为**本机驱动绑定异常**（非插件缺陷）。插件 J-Link 方言（R3 J-Link 分支、`monitor reset` 方言）待驱动修复后补验。
 - 修复方向：重装 SEGGER 驱动 / 换 USB 口 / 确认 J-Link 固件，非代码问题。
 
-**测试固件副作用**：R1/R3 烧录用 `.workbuddy/e2e_gd10_reg/.../gd32f103c8.elf`（GD32F103C8）烧到 Air32F103 板，因固件与板型不匹配，运行后进 HardFault LOCKUP（CFSR=0x00010001 IACCVIOL+IBUSERR）——**这是固件不适配，非链路故障**；板子已复位停在 reset-halt 安全态（CFSR 清零）。板上原程序已被测试固件覆盖，如需恢复请重新烧录原固件。
+**测试固件副作用与恢复尝试**：R1/R3 烧录用 `.workbuddy/e2e_gd10_reg/.../gd32f103c8.elf`（GD32F103C8，GD32 专用 RCU 寄存器 + 108MHz 档）烧到 Air32F103 板，运行进 HardFault LOCKUP（CFSR=0x00010001 IACCVIOL+IBUSERR）——固件不适配，非链路故障。用插件生成器以 `air32f103/Keil.AIR32F103_DFP.1.1.6.pack` + `AIR32F103VE` 现场生成并真编译的原生固件（`.workbuddy/air32_restore/`，5728B/512KB）烧录同样 4/4 matched，但 `continue` 后进 `Default_Handler`（LR=0xFFFFFFF9 HardFault、SCB 0xE000ED00 段不可访问）——**连 AIR32 原生固件也在此板跑飞**，指向这块具体板子的时钟/HSE 焊接或板型标称与实际不符（板标 smaller-F103CC，Flash reg 却读 512KB）。两版均是固件/板适配问题，非插件链路；板子已复位停在 reset-halt 安全态（PC=0x08000268，CFSR=0）。板上原程序已被覆盖，如需恢复请用用户自己的原固件重烧。
 
 ---
 
