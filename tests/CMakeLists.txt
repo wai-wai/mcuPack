@@ -164,8 +164,10 @@ set_tests_properties(serial_pane PROPERTIES
   ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin};PATH=path_list_append:${qtc_root}/bin;PATH=path_list_append:${qtc_root}/lib/qtcreator/plugins")
 # v21 专项：test_serial_pane 链了 IDE 的 QtCreator::Core，其 Qt6TaskTree 等 DLL
 # 来自 IDE 内置 Qt 6.12.1，与编译用 Qt 6.12.0 微版本混载会让 ctest 报 0xc0000139
-# （手动按同顺序设 PATH 运行 exe 正常，属测试宿主 DLL 解析边缘问题，不影响
-# 插件 DLL 本身——v21 插件已由 build-qtc21 真编译验证）。仅 v21 禁用此测试。
+# （2026-12-19 复核：手动按同顺序设 PATH 运行 exe 同样 0xc0000139；去掉 QtC bin
+# 则 0xc0000135 缺 QtCreator::Core——两套 Qt 无法共存，PATH 技巧绕不过。对比 v20
+# 编译 Qt 6.11.3 / QtC 内置 6.11.2 ABI 恰好兼容故 27/27 全过。属测试宿主 DLL 解析
+# 边缘问题，不影响插件 DLL 本身——v21 插件已由 build-qtc21 真编译验证）。仅 v21 禁用。
 if (IDE_VERSION VERSION_GREATER_EQUAL 21)
   set_tests_properties(serial_pane PROPERTIES DISABLED TRUE)
 endif()
