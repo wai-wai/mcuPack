@@ -15,7 +15,7 @@
 | # | 板型 | 待验事实 | 判定证据 | 状态 |
 |---|---|---|---|---|
 | R1 | STM32F103ZET6 + J-Link/DAP | 三后端 `--run` 复位运行后目标持续运行 | 串口 tick 连续 / DWT CYCCNT 递增 | ✅ **2026-12-19 DAP@Air32F103 兼容板复核**：DAPLink SWD 链路通（CPUID `0x411FC231` Cortex-M3、UID 有效、Flash 512KB）；pyocd gdbserver(3333)+gdb13.2 全链：`monitor reset halt`→`load`(5330B/4段)→`compare-sections` **4/4 matched**→`break main` 命中 0x8000104(main.c:53)→复位后停在 main；烧录前板载程序 DWT CYCCNT 两段递增 1962万/2168万周期。三后端中 J-Link 本机驱动异常未验（见下） |
-| R2 | STM32F103ZET6 | 中文工程路径下 pyOCD 日志无乱码 | 日志区逐行 UTF-8 可读 | 代码已修（v2.70 A4 残留收官），待真机确认 |
+| R2 | STM32F103ZET6 | 中文工程路径下 pyOCD 日志无乱码 | 日志区逐行 UTF-8 可读 | ✅ **2026-12-19 DAP@Air32F103 兼容板复核（等价链路）**：用正确工具链 `tools/sdk/python311/Scripts/pyocd.exe` + gcc13.2 gdb，对中文工程 `C:/Users/Administrator/Documents/中文 工程/中文F103/` 起 server→`load`→`break main`→命中（PC `0x80001b0`）。gdb 输出路径字节为 GBK（`\xd6\xd0\xce\xc4`="中文"），插件 `decodeServerLine()` 往返校验失败→回退 `fromLocal8Bit`(GBK)→正确显示"中文 工程/中文F103"，无乱码。**旧"涓枃"mojibake 根因已定位**：废弃冻结版 `tools/sdk/pyocd/pyocd.exe` 把 GBK 二次编码成合法 UTF-8（往返校验反被误判为 UTF-8），非插件链路缺陷（见 §1.5 工具口径） |
 | R3 | STM32F407VE + J-Link | F5 断点 main 命中、复位类型方言 | gdb 停在 main、PC 正确 | ✅ **2026-12-19 DAP@Air32F103 复核（等价链路）**：F5 同款 gdb 命令序列 attach→`monitor reset halt`→load→`break main`→复位 continue，命中 `Breakpoint 1, main () ... main.c:53`，PC 0x8000104 正确；J-Link 方言本机未验（驱动异常，见 §1.5） |
 
 ### 1.2 SWM32 家族（7 站，均无板）
@@ -57,10 +57,12 @@
 **DAPLink（Arm Air32 CMSIS-DAP，UID `070000011a5a5cc6…`）— 全链路可用** ✅
 - 探针识别、SWD 连接、gdbserver、烧录、校验、断点 main、复位运行全部实测通过（R1/R3 证据见上）。
 - **关键工具口径**：插件实际调用 `tools/sdk/python311/Scripts/pyocd.exe`（正常 Python 环境），能识别探针；`tools/sdk/pyocd/pyocd.exe` 是**已废弃的冻结版**（目录内 `.frozen-broken` 标记），识别不到探针，勿用它验收。
+- **R2 中文路径乱码根因（2026-12-19 字节级复核）**：中文工程 ELF 的 DWARF 源文件路径是 GBK 字节（`\xd6\xd0\xce\xc4`="中文"）。正确 pyocd + gdb13.2 下该字节原样输出，插件 `decodeServerLine()` 的 UTF-8 往返校验失败→回退 `fromLocal8Bit`(GBK)→显示正确。旧记录 `t8_chinese_path2.log` 里的"涓枃/宸ョ▼"是**冻结版 pyocd 把 GBK 二次编码成合法 UTF-8** 造成的 mojibake——往返校验反而通过、无法回退，属废弃工具问题，正确工具链不复现。R2 据此闭环（见 R2 行）。
 
 **J-Link（Segger，VID_1366/PID_0105，SN `000602717758`）— 本机驱动异常，阻塞** ⚠️
 - PnP Status=OK、服务=`jlink`，但 pyOCD 走 libusb 报 `Entity not found`（厂商驱动独占）；SEGGER 原生 `JLinkGDBServerCL`/Commander 卡在 `Connecting to J-Link…` 无错误码。
 - 双向都不通，判为**本机驱动绑定异常**（非插件缺陷）。插件 J-Link 方言（R3 J-Link 分支、`monitor reset` 方言）待驱动修复后补验。
+- 2026-12-19 再复核：设备树出现 `OK` 接口（USB 复合设备 `VID_1366&PID_0105&MI_02`、CDC 串口 `MI_00`=COM4），但那是 **CDC/复合接口**；SWD 调试接口 `VID_1366&PID_0101` 仍 `Unknown`。用原厂 SEGGER V812g `JLinkGDBServerCL.exe` 按插件同款命令行重试：自动选择卡 `Connecting to J-Link...`，指定 `-select USB=000602717758` 报 `Could not select J-Link with specified S/N`。与既有结论一致，非插件缺陷。
 - 修复方向：重装 SEGGER 驱动 / 换 USB 口 / 确认 J-Link 固件，非代码问题。
 
 **测试固件副作用与恢复尝试**：R1/R3 烧录用 `.workbuddy/e2e_gd10_reg/.../gd32f103c8.elf`（GD32F103C8，GD32 专用 RCU 寄存器 + 108MHz 档）烧到 Air32F103 板，运行进 HardFault LOCKUP（CFSR=0x00010001 IACCVIOL+IBUSERR）——固件不适配，非链路故障。用插件生成器以 `air32f103/Keil.AIR32F103_DFP.1.1.6.pack` + `AIR32F103VE` 现场生成并真编译的原生固件（`.workbuddy/air32_restore/`，5728B/512KB）烧录同样 4/4 matched，但 `continue` 后进 `Default_Handler`（LR=0xFFFFFFF9 HardFault、SCB 0xE000ED00 段不可访问）——**连 AIR32 原生固件也在此板跑飞**，指向这块具体板子的时钟/HSE 焊接或板型标称与实际不符（板标 smaller-F103CC，Flash reg 却读 512KB）。两版均是固件/板适配问题，非插件链路；板子已复位停在 reset-halt 安全态（PC=0x08000268，CFSR=0）。板上原程序已被覆盖，如需恢复请用用户自己的原固件重烧。
