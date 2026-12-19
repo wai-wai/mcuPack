@@ -65,7 +65,9 @@
 - 2026-12-19 再复核：设备树出现 `OK` 接口（USB 复合设备 `VID_1366&PID_0105&MI_02`、CDC 串口 `MI_00`=COM4），但那是 **CDC/复合接口**；SWD 调试接口 `VID_1366&PID_0101` 仍 `Unknown`。用原厂 SEGGER V812g `JLinkGDBServerCL.exe` 按插件同款命令行重试：自动选择卡 `Connecting to J-Link...`，指定 `-select USB=000602717758` 报 `Could not select J-Link with specified S/N`。与既有结论一致，非插件缺陷。
 - 修复方向：重装 SEGGER 驱动 / 换 USB 口 / 确认 J-Link 固件，非代码问题。
 
-**测试固件副作用与恢复尝试**：R1/R3 烧录用 `.workbuddy/e2e_gd10_reg/.../gd32f103c8.elf`（GD32F103C8，GD32 专用 RCU 寄存器 + 108MHz 档）烧到 Air32F103 板，运行进 HardFault LOCKUP（CFSR=0x00010001 IACCVIOL+IBUSERR）——固件不适配，非链路故障。用插件生成器以 `air32f103/Keil.AIR32F103_DFP.1.1.6.pack` + `AIR32F103VE` 现场生成并真编译的原生固件（`.workbuddy/air32_restore/`，5728B/512KB）烧录同样 4/4 matched，但 `continue` 后进 `Default_Handler`（LR=0xFFFFFFF9 HardFault、SCB 0xE000ED00 段不可访问）——**连 AIR32 原生固件也在此板跑飞**，指向这块具体板子的时钟/HSE 焊接或板型标称与实际不符（板标 smaller-F103CC，Flash reg 却读 512KB）。两版均是固件/板适配问题，非插件链路；板子已复位停在 reset-halt 安全态（PC=0x08000268，CFSR=0）。板上原程序已被覆盖，如需恢复请用用户自己的原固件重烧。
+**测试固件副作用与恢复尝试**：R1/R3 烧录用 `.workbuddy/e2e_gd10_reg/.../gd32f103c8.elf`（GD32F103C8，GD32 专用 RCU 寄存器 + 108MHz 档）烧到 Air32F103 板，运行进 HardFault LOCKUP（CFSR=0x00010001 IACCVIOL+IBUSERR）——固件不适配，非链路故障。用插件生成器以 `air32f103/Keil.AIR32F103_DFP.1.1.6.pack` + `AIR32F103VE` 现场生成并真编译的原生固件（`.workbuddy/air32_restore/`，5728B/512KB）烧录同样 4/4 matched，但 `continue` 后进 `Default_Handler`（LR=0xFFFFFFF9 HardFault、SCB 0xE000ED00 段不可访问）——**连 AIR32 原生固件也在此板跑飞**，指向这块具体板子的时钟/HSE 焊接或板型标称与实际不符。两版均是固件/板适配问题，非插件链路；板子已复位停在 reset-halt 安全态（PC=0x08000268，CFSR=0）。板上原程序已被覆盖，如需恢复请用用户自己的原固件重烧。
+
+**芯片身份实锤（2026-12-19 gdb 读寄存器）**：`DBGMCU_IDCODE@0xE0042000 = 0x10036414`（DEV_ID `0x414`=高密度线、REV `0x1000`）、`Flash size@0x1FFFF7E0 = 0x0200`=**512KB**、UID `0x1FFFF7E8` 三字有效。板标 "smaller-F103CC"（ST F103CC 应为 256KB）与实际 512KB 不符已坐实——这解释了按 CC/256KB 或 HSE 时钟编译的固件在此板跑飞。后续若要恢复，应按 512KB 高密度档 + 实测可用的时钟源重新生成固件。
 
 ---
 
@@ -81,7 +83,7 @@
 | G3 | 设置页视觉与焦点 | 工具 → 选项 → MCU Pack 五子页逐页查看 | 布局无重叠、焦点顺序合理（offscreen 只证明控件树，不证明视觉） | ☐ |
 | G4 | v20 插件加载 | 打开 QtC 20.0.2，工具 → MCU Pack 菜单在位 | 菜单可见且环境诊断能弹窗 | ✅ 2026-12-19 实测：工具菜单见 MCU Pack（深色可用）；关于插件见 `MCU Pack 2.197.0 (20.0.0) mcuPlugin`、载入列勾选。部署 DLL MD5 `947cb868…` 与构建产物一致。截图 `g4_tools_open2.png`/`g4_about_mcu_filter.png` |
 | G5 | **v21 插件加载** | 打开 QtC 21.0.0，确认 McuPack 插件被加载 | 帮助 → 关于插件见 McuPack 且未禁用；工具菜单在位；清单依赖满足（metadata 21.0.0） | ✅ 2026-12-19 实测闭环（原唯一非阻塞残留已清）：工具菜单见 MCU Pack；关于插件见 `MCU Pack 2.197.0 (21.0.0) mcuPlugin`、载入列勾选——metadata 21.0.0 满足。部署 DLL MD5 `964066a1…` 与构建产物一致。截图 `g5_tools_menu.png`/`g5_about_mcu_filter.png` |
-| G6 | 串口窗格真机 | 插 CH340，连接 COM 口，观察输出 | 中文无乱码、时间戳/HEX/拔插状态行正确 | ☐ |
+| G6 | 串口窗格真机 | 插 CH340，连接 COM 口，观察输出 | 中文无乱码、时间戳/HEX/拔插状态行正确 | ☐ **2026-12-19 本机可行性探测**：本机 COM7=DAPLink CDC（OK）、COM4=JLink CDC、COM5/6/8=CH340（均 Unknown，未接有效设备）。实测 COM7 可打开但 `BytesToRead=0`（板停 reset-halt）。关键接线事实（2026-11-18 实测留档）：**这块 Air32 兼容板的 DAPLink CDC 未接 USART1 的 PA9/PA10**，固件 printf 走 PA9 → 板载 USB 串口抓不到 tick，故本机即使用 HSI 固件让程序跑起来，COM7 也收不到数据。G6 需**外接 CH340 并接到目标板 USART1 TX(PA9)** 才能真验；判定逻辑点（中文/时间戳/HEX/拔插状态行/UTF-8 分片）已由 `test_serial_pane` 16 用例覆盖，真机增量仅 QSerialPortLink 本体读真字节 + 自动重连 |
 | G7 | 整条一键链路 | 选芯片 → 生成 → 编译 → 烧录 → F5 断点 main | 端到端 <10 min，断点停住 | ☐ |
 
 ---
