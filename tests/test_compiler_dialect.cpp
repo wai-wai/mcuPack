@@ -3,10 +3,12 @@
 //
 // 阶段四 T4.1：编译器方言纯函数单测。协议值按 ARMv7-M / armclang 6.14 /
 // IAR EWARM 10.1x 官方文档核实，不凭印象断言。
+// T4.3：flagsFor() 完整开关组装的离线断言（通用开关 + 方言内核开关）。
 
 #include <QtTest>
 
 #include "compiler_dialect.h"
+#include "toolchain_profile.h"
 
 using namespace McuPack::Domain;
 
@@ -41,6 +43,12 @@ private slots:
     void dialectOfMappingAndFallback();
     void emptyProcessorDoesNotCrash();
     void labelsAreHumanReadable();
+    // T4.3：完整开关清单组装
+    void flagsForGccIsCommonPlusArch();
+    void flagsForAc6HasTargetPrefix();
+    void flagsForIarUsesIarArchFlags();
+    void flagsForCxxSharesArchFlags();
+    void flagsForLinkFlagsUntouched();
 };
 
 void TestCompilerDialect::gccMatchesLegacyCflags()
@@ -155,6 +163,68 @@ void TestCompilerDialect::labelsAreHumanReadable()
                               CompilerDialect::Clang, CompilerDialect::Iar})
         QVERIFY2(!dialectLabel(d).isEmpty(), "标签不应为空");
     QCOMPARE(dialectLabel(CompilerDialect::Iar), QStringLiteral("IAR EWARM (iccarm)"));
+}
+
+// ---- T4.3：flagsFor() 完整开关组装 ----
+
+void TestCompilerDialect::flagsForGccIsCommonPlusArch()
+{
+    const ToolchainProfile p = ToolchainProfile::gccArm();
+    const ProcessorProfile proc = cortexM4();
+    const DialectFlagSet f = flagsFor(p, proc, CompilerDialect::Gcc);
+    QCOMPARE(f.profileId, QStringLiteral("gcc-arm"));
+    QCOMPARE(f.dialect, CompilerDialect::Gcc);
+    QCOMPARE(f.processorId, QStringLiteral("cortex-m4"));
+    // 通用开关原样、内核开关复用 cflags()，C 开关 = 两者顺序拼接
+    QCOMPARE(f.commonFlags, p.defaultCFlags);
+    QCOMPARE(f.archFlags, proc.cflags());
+    QCOMPARE(f.cFlags, p.defaultCFlags + proc.cflags());
+}
+
+void TestCompilerDialect::flagsForAc6HasTargetPrefix()
+{
+    const ToolchainProfile p = ToolchainProfile::ac6Arm();
+    const DialectFlagSet f = flagsFor(p, cortexM4(), CompilerDialect::ArmClang);
+    QCOMPARE(f.dialect, CompilerDialect::ArmClang);
+    QCOMPARE(f.archFlags.first(), QStringLiteral("--target=arm-arm-none-eabi"));
+    QCOMPARE(f.cFlags, p.defaultCFlags + f.archFlags);
+    // 通用开关不含内核开关（T4.2 职责分离护栏），拼接后才出现 -mcpu
+    QVERIFY2(!p.defaultCFlags.contains(QStringLiteral("-mcpu=cortex-m4")),
+             "通用开关不应含内核开关");
+    QVERIFY(f.cFlags.contains(QStringLiteral("-mcpu=cortex-m4")));
+}
+
+void TestCompilerDialect::flagsForIarUsesIarArchFlags()
+{
+    const ToolchainProfile p = ToolchainProfile::iarArm();
+    const DialectFlagSet f = flagsFor(p, cortexM4(), CompilerDialect::Iar);
+    QCOMPARE(f.archFlags, QStringList({QStringLiteral("--cpu=Cortex-M4"),
+                                       QStringLiteral("--fpu=VFPv4_sp")}));
+    QCOMPARE(f.cFlags, p.defaultCFlags + f.archFlags);
+    // IAR 段不应混入 GCC 方言开关
+    for (const QString &flag : f.cFlags) {
+        QVERIFY2(!flag.contains(QLatin1String("-mcpu")), "IAR 不应有 -mcpu");
+        QVERIFY2(!flag.contains(QLatin1String("--target")), "IAR 不应有 --target");
+    }
+}
+
+void TestCompilerDialect::flagsForCxxSharesArchFlags()
+{
+    const ToolchainProfile p = ToolchainProfile::gccArm();
+    const ProcessorProfile proc = cortexM4();
+    const DialectFlagSet f = flagsFor(p, proc, CompilerDialect::Gcc);
+    QCOMPARE(f.cxxFlags, p.defaultCxxFlags + proc.cflags());
+    QCOMPARE(f.archFlags, f.cFlags.mid(f.commonFlags.size())); // archFlags 即 C 开关尾部
+}
+
+void TestCompilerDialect::flagsForLinkFlagsUntouched()
+{
+    for (const ToolchainProfile &p : {ToolchainProfile::gccArm(), ToolchainProfile::ac6Arm(),
+                                      ToolchainProfile::iarArm()}) {
+        const DialectFlagSet f = flagsFor(p, cortexM4(), dialectOf(p.id));
+        // 链接开关不掺内核开关，原样透传
+        QCOMPARE(f.linkFlags, p.defaultLinkFlags);
+    }
 }
 
 QTEST_MAIN(TestCompilerDialect)

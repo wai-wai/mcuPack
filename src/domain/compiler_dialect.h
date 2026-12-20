@@ -36,6 +36,25 @@ CompilerDialect dialectOf(const QString &profileId);        // 从 profile id �
 // Gcc 分支直接复用 p.cflags()：与现状逐字节一致，零回归。
 QStringList archFlagsFor(const ProcessorProfile &p, CompilerDialect d);
 
+// 阶段四 T4.3：完整开关清单（通用开关 + 方言内核开关）的组装纯函数。
+// CLI 只做 IO/呈现，组装逻辑留在这里离线可测；dialect 由调用方用 dialectOf(profile.id)
+// 推导后显式传入，函数内无隐藏决策。
+struct DialectFlagSet
+{
+    QString profileId;       // gcc-arm / ac6 / iar
+    CompilerDialect dialect = CompilerDialect::Gcc;
+    QString processorId;     // cortex-m3 等（仅显示用）
+    QStringList commonFlags; // ToolchainProfile.defaultCFlags（不含内核开关）
+    QStringList archFlags;   // archFlagsFor(processor, dialect)
+    QStringList cFlags;      // commonFlags + archFlags
+    QStringList cxxFlags;    // defaultCxxFlags + archFlags
+    QStringList linkFlags;   // defaultLinkFlags 原样
+};
+
+DialectFlagSet flagsFor(const ToolchainProfile &profile,
+                        const ProcessorProfile &processor,
+                        CompilerDialect dialect);
+
 // IAR 专用映射（单独成函数，便于独立断言）：
 //   GCC fpu 值 → IAR --fpu 值；soft/空 → none
 QString iarFpuFor(const QString &gccFpu, const QString &floatAbi);

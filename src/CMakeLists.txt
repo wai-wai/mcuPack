@@ -601,6 +601,11 @@ target_link_libraries(mcupack_packs PRIVATE mcupack_app)
 add_executable(mcupack_coverage tools/coverage_probe/main.cpp)
 target_link_libraries(mcupack_coverage PRIVATE mcupack_app)
 
+# 方言开关核对 CLI（阶段四 T4.3）：列出各 profile 的编译开关供人工核对；
+# 组装逻辑在 domain/compiler_dialect::flagsFor，本工具只做 IO/呈现。
+add_executable(mcupack_dialect tools/dialect_probe/main.cpp)
+target_link_libraries(mcupack_dialect PRIVATE mcupack_domain)
+
 # 调试链路 CLI（P0-3 第二片 b）：起 GDB server → gdb attach → break main。
 # Run 配置的 runnable() 就指这里，所以"F5 能跑"不依赖任何 IDE 内部类。
 add_executable(mcupack_debug
@@ -680,7 +685,7 @@ target_compile_definitions(McuPack PRIVATE ${MCUPACK_VERSION_DEF})
 if (MSVC)
   foreach (tgt McuPack mcupack_domain mcupack_infra mcupack_app mcupack_ide mcupack_ui
                mcupack_pdsc_probe mcupack_toolchain_probe mcupack_gen mcupack_packs
-               mcupack_coverage mcupack_debug mcupack_setup)
+               mcupack_coverage mcupack_dialect mcupack_debug mcupack_setup)
     if (TARGET ${tgt})
       target_compile_options(${tgt} PRIVATE /utf-8 /W3 /permissive-)
     endif ()

@@ -112,4 +112,22 @@ QStringList archFlagsFor(const ProcessorProfile &p, CompilerDialect d)
     return p.cflags();
 }
 
+DialectFlagSet flagsFor(const ToolchainProfile &profile,
+                        const ProcessorProfile &processor,
+                        CompilerDialect dialect)
+{
+    DialectFlagSet s;
+    s.profileId = profile.id;
+    s.dialect = dialect;
+    s.processorId = processor.id;
+    s.commonFlags = profile.defaultCFlags;
+    // 内核开关同一份：C 与 C++ 共用（IAR 的 --cpu/--fpu 对两者都适用；
+    // GCC/AC6/Clang 的 -mcpu/-mthumb/-mfpu/-mfloat-abi 亦然）。
+    s.archFlags = archFlagsFor(processor, dialect);
+    s.cFlags = s.commonFlags + s.archFlags;
+    s.cxxFlags = profile.defaultCxxFlags + s.archFlags;
+    s.linkFlags = profile.defaultLinkFlags;
+    return s;
+}
+
 } // namespace McuPack::Domain
