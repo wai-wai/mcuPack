@@ -49,6 +49,9 @@ add_library(mcupack_domain STATIC
   # 阶段四 T4.5：引脚冲突检测纯函数（引脚描述数据 + 冲突判定，图形配置地基）
   domain/pin_conflict.h
   domain/pin_conflict.cpp
+  # 阶段四 T4.6：时钟树计算纯函数（HSE→PLL→SYSCLK→AHB/APB + 合法性校验）
+  domain/clock_tree.h
+  domain/clock_tree.cpp
   # M58：内核/系列档案（时钟树、GPIO、printf 串口方案从生成器搬进档案）
   domain/core_profile.h
   domain/core_profile.cpp
