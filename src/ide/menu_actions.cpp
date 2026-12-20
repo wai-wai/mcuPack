@@ -26,6 +26,7 @@
 #include "error_codes.h"
 #include "setup_log.h"
 #include "tool_center_dialog.h"
+#include "pin_clock_config_dialog.h"
 #include "pack_updates_dialog.h"
 #include "pack_manager_dialog.h"
 #include "use_cases/check_pack_updates.h"
@@ -187,6 +188,17 @@ void MenuActions::registerActions()
     toolCenter.addToContainer(menuId);
     toolCenter.addOnTriggered(this, [this] {
         ToolCenterDialog dialog(m_settings, Core::ICore::dialogParent());
+        dialog.exec();
+    });
+
+    // 阶段四 T4.7：引脚与时钟配置（核对用）——纯 Qt 对话框，数据驱动 + 实时校验。
+    // 完整 CubeMX 封装图/连线属 B 类，本入口只给可核对的配置面板。
+    Core::ActionBuilder pinClockConfig(this, "McuPack.PinClockConfig");
+    pinClockConfig.setText(Tr::tr("引脚与时钟配置（核对）…"));
+    pinClockConfig.setContext(Core::Context(Core::Constants::C_GLOBAL));
+    pinClockConfig.addToContainer(menuId);
+    pinClockConfig.addOnTriggered(this, [] {
+        Ui::PinClockConfigDialog dialog(Core::ICore::dialogParent());
         dialog.exec();
     });
 

@@ -455,6 +455,9 @@ add_library(mcupack_ui STATIC
   # v2.166（M41-①）：语义状态色按 IDE 亮/暗主题自适应（QPalette 亮度判别，纯 Qt）
   ui/theme_palette.h
   ui/theme_palette.cpp
+  # 阶段四 T4.7：引脚与时钟配置对话框（图形配置的可离线验证切片，T4.5/T4.6 驱动）
+  ui/pin_clock_config_dialog.h
+  ui/pin_clock_config_dialog.cpp
   # v2.32：设置页拆成「纯 Qt 控件」+「ide 适配器」，ui 层不再 include coreplugin
   ui/settings_page/mcupack_settings_widget.h
   ui/settings_page/mcupack_settings_widget.cpp

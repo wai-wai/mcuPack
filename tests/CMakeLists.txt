@@ -128,6 +128,11 @@ add_executable(test_clock_tree test_clock_tree.cpp)
 target_link_libraries(test_clock_tree PRIVATE mcupack_domain Qt6::Test Qt6::Core)
 add_test(NAME clock_tree COMMAND test_clock_tree)
 
+# 阶段四 T4.7：引脚与时钟配置对话框真控件测试（offscreen，T4.5/T4.6 驱动）。
+add_executable(test_pin_clock_config test_pin_clock_config.cpp)
+target_link_libraries(test_pin_clock_config PRIVATE mcupack_ui Qt6::Test Qt6::Core Qt6::Widgets)
+add_test(NAME pin_clock_config COMMAND test_pin_clock_config)
+
 # 阶段四 T4.2：多编译器 profile 工厂（AC6/IAR），全字段 JSON 往返 + 职责分离护栏。
 add_executable(test_toolchain_profile test_toolchain_profile.cpp)
 target_link_libraries(test_toolchain_profile PRIVATE mcupack_domain Qt6::Test Qt6::Core)
@@ -267,7 +272,8 @@ if (MSVC)
                test_partition_upgrade test_file_ops test_upgrade_project
                test_build_upgrade_artifacts test_project_layout_record test_serial_pane
                test_template_page test_profile_coverage test_trace_decode test_rtt_link
-               test_compiler_dialect test_toolchain_profile test_pin_conflict test_clock_tree)
+               test_compiler_dialect test_toolchain_profile test_pin_conflict test_clock_tree
+               test_pin_clock_config)
     target_compile_options(${tgt} PRIVATE /utf-8 /W3 /permissive-)
   endforeach ()
 endif ()
