@@ -55,6 +55,13 @@ struct ToolchainProfile
     // ---- 内置默认（xPack arm-none-eabi-gcc 的实测布局，见附录 I / §15.8）----
     static ToolchainProfile gccArm();
 
+    // ---- 阶段四 T4.2：多编译器 profile 工厂（数据描述，换工具链=换 JSON）----
+    // 注意：这两份只描述"程序路径 + 通用开关"，内核开关由 compiler_dialect::archFlagsFor 生成；
+    // 能力候选留空（AC6/IAR 无 newlib specs），ToolchainProbe 的 AC6/IAR 适配属 T4.4（需真工具链）。
+    // 程序路径按公开文档布局填写，实际安装位置需真机核对后由用户 JSON 覆盖。
+    static ToolchainProfile ac6Arm();   // ARM Compiler 6 (armclang)
+    static ToolchainProfile iarArm();   // IAR EWARM (iccarm)
+
     // ---- 外部覆盖：用户在 IDE 里改了路径就存成 JSON，读回来即可 ----
     static ToolchainProfile fromJson(const QByteArray &json, QString *error = nullptr);
     QByteArray toJson() const;

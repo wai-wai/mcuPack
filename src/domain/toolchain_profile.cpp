@@ -158,6 +158,98 @@ ToolchainProfile ToolchainProfile::gccArm()
 }
 
 // ------------------------------------------------------------------------------
+// 阶段四 T4.2：多编译器 profile 工厂（数据描述）
+// ------------------------------------------------------------------------------
+
+ToolchainProfile ToolchainProfile::ac6Arm()
+{
+    ToolchainProfile p;
+    p.id = QStringLiteral("ac6");
+    p.label = QStringLiteral("ARM Compiler 6 (armclang)");
+    p.vendor = QStringLiteral("ARM");
+
+    // 程序名按 AC6 独立工具链 / Keil MDK ARMCLANG/bin 的公开布局；
+    // 实际安装位置因版本而异，需真机核对后由用户 JSON 覆盖 programs 逻辑名。
+    p.programs.insert(QStringLiteral("cc"),      QStringLiteral("bin/armclang.exe"));
+    p.programs.insert(QStringLiteral("cxx"),     QStringLiteral("bin/armclang.exe"));
+    p.programs.insert(QStringLiteral("ar"),      QStringLiteral("bin/armar.exe"));
+    p.programs.insert(QStringLiteral("ld"),      QStringLiteral("bin/armlink.exe"));
+    p.programs.insert(QStringLiteral("objcopy"), QStringLiteral("bin/fromelf.exe"));
+    p.programs.insert(QStringLiteral("size"),    QStringLiteral("bin/fromelf.exe"));
+    p.programs.insert(QStringLiteral("nm"),      QStringLiteral("bin/fromelf.exe"));
+
+    // 能力候选留空：AC6 用 armlib / 自带 C 库，无 newlib nano.specs 概念。
+    // ToolchainProbe 的 AC6 适配（版本探测 --vsn、能力判定）属 T4.4，需真工具链。
+
+    // 通用开关（不含内核开关，内核开关由 compiler_dialect::archFlagsFor 生成）。
+    p.defaultCFlags = {
+        QStringLiteral("-std=gnu11"),
+        QStringLiteral("-ffunction-sections"),
+        QStringLiteral("-fdata-sections"),
+        QStringLiteral("-Wall"),
+    };
+    p.defaultCxxFlags = {
+        QStringLiteral("-std=gnu++17"),
+        QStringLiteral("-fno-exceptions"),
+        QStringLiteral("-fno-rtti"),
+        QStringLiteral("-ffunction-sections"),
+        QStringLiteral("-fdata-sections"),
+    };
+    p.defaultLinkFlags = {
+        QStringLiteral("--map"),
+        QStringLiteral("--info"),
+        QStringLiteral("sizes"),
+    };
+
+    p.processor.id = QStringLiteral("cortex-m3");
+    p.processor.cpu = QStringLiteral("cortex-m3");
+    p.processor.floatAbi = QStringLiteral("soft");
+    p.processor.thumb = true;
+    // AC6 无 newlib runtimeDir 概念，留空（runtimeDirs() 返回空，不误拼 newlib 库）
+    return p;
+}
+
+ToolchainProfile ToolchainProfile::iarArm()
+{
+    ToolchainProfile p;
+    p.id = QStringLiteral("iar");
+    p.label = QStringLiteral("IAR EWARM (iccarm)");
+    p.vendor = QStringLiteral("IAR Systems");
+
+    // 程序名按 EWARM 公开布局 arm/bin；实际安装位置需真机核对后由用户 JSON 覆盖。
+    p.programs.insert(QStringLiteral("cc"),      QStringLiteral("arm/bin/iccarm.exe"));
+    p.programs.insert(QStringLiteral("cxx"),     QStringLiteral("arm/bin/iccarm.exe"));
+    p.programs.insert(QStringLiteral("ar"),      QStringLiteral("arm/bin/iarchive.exe"));
+    p.programs.insert(QStringLiteral("ld"),      QStringLiteral("arm/bin/ilinkarm.exe"));
+    p.programs.insert(QStringLiteral("objcopy"), QStringLiteral("arm/bin/ielftool.exe"));
+    p.programs.insert(QStringLiteral("size"),    QStringLiteral("arm/bin/ielftool.exe"));
+    p.programs.insert(QStringLiteral("nm"),      QStringLiteral("arm/bin/ielftool.exe"));
+
+    // 能力候选留空：IAR 用 DLIB 运行时（--dlib_config），无 newlib specs；适配属 T4.4。
+
+    // 通用开关（不含内核开关：--cpu/--fpu 由 compiler_dialect::archFlagsFor 生成）。
+    p.defaultCFlags = {
+        QStringLiteral("--dlib_config"),
+        QStringLiteral("normal"),
+        QStringLiteral("--require_prototypes"),
+    };
+    p.defaultCxxFlags = {
+        QStringLiteral("--dlib_config"),
+        QStringLiteral("normal"),
+        QStringLiteral("--require_prototypes"),
+    };
+    p.defaultLinkFlags = {
+        QStringLiteral("--map"),
+    };
+
+    p.processor.id = QStringLiteral("cortex-m3");
+    p.processor.cpu = QStringLiteral("cortex-m3");
+    p.processor.floatAbi = QStringLiteral("soft");
+    p.processor.thumb = true;
+    return p;
+}
+
+// ------------------------------------------------------------------------------
 // JSON 往返
 // ------------------------------------------------------------------------------
 
@@ -182,6 +274,9 @@ ToolchainProfile ToolchainProfile::fromJson(const QByteArray &json, QString *err
 
     if (root.value(QStringLiteral("programs")).isObject()) {
         const QJsonObject obj = root.value(QStringLiteral("programs")).toObject();
+        // 整体替换而非增量合并：JSON 给出 programs 就是完整描述，
+        // 否则从 gccArm() 起步读 AC6/IAR profile 会残留 gcc 的 gdb/objdump/strip 路径。
+        p.programs.clear();
         for (auto it = obj.begin(); it != obj.end(); ++it) {
             // 值类型不对（数字/数组等）时 toString() 静默给空串，落库成空路径——直接拒
             if (!it.value().isString()) {
@@ -194,6 +289,8 @@ ToolchainProfile ToolchainProfile::fromJson(const QByteArray &json, QString *err
     }
     if (root.value(QStringLiteral("capabilityFiles")).isObject()) {
         const QJsonObject obj = root.value(QStringLiteral("capabilityFiles")).toObject();
+        // 同理整体替换：AC6/IAR 无 newlib specs，不能残留 GCC 的 7 个能力候选。
+        p.capabilityCandidates.clear();
         for (auto it = obj.begin(); it != obj.end(); ++it)
             p.capabilityCandidates.insert(it.key(), toStringList(it.value()));
     }
