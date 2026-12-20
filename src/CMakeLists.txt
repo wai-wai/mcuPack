@@ -46,6 +46,9 @@ add_library(mcupack_domain STATIC
   # 阶段四 T4.1：编译器方言策略（Gcc 零回归复用 cflags；IAR cpu/fpu 映射）
   domain/compiler_dialect.h
   domain/compiler_dialect.cpp
+  # 阶段四 T4.5：引脚冲突检测纯函数（引脚描述数据 + 冲突判定，图形配置地基）
+  domain/pin_conflict.h
+  domain/pin_conflict.cpp
   # M58：内核/系列档案（时钟树、GPIO、printf 串口方案从生成器搬进档案）
   domain/core_profile.h
   domain/core_profile.cpp

@@ -118,6 +118,11 @@ add_executable(test_compiler_dialect test_compiler_dialect.cpp)
 target_link_libraries(test_compiler_dialect PRIVATE mcupack_domain Qt6::Test Qt6::Core)
 add_test(NAME compiler_dialect COMMAND test_compiler_dialect)
 
+# 阶段四 T4.5：引脚冲突检测纯函数（端口归一 + 两类冲突 + 幂等/无效边界），离线断言。
+add_executable(test_pin_conflict test_pin_conflict.cpp)
+target_link_libraries(test_pin_conflict PRIVATE mcupack_domain Qt6::Test Qt6::Core)
+add_test(NAME pin_conflict COMMAND test_pin_conflict)
+
 # 阶段四 T4.2：多编译器 profile 工厂（AC6/IAR），全字段 JSON 往返 + 职责分离护栏。
 add_executable(test_toolchain_profile test_toolchain_profile.cpp)
 target_link_libraries(test_toolchain_profile PRIVATE mcupack_domain Qt6::Test Qt6::Core)
@@ -257,7 +262,7 @@ if (MSVC)
                test_partition_upgrade test_file_ops test_upgrade_project
                test_build_upgrade_artifacts test_project_layout_record test_serial_pane
                test_template_page test_profile_coverage test_trace_decode test_rtt_link
-               test_compiler_dialect test_toolchain_profile)
+               test_compiler_dialect test_toolchain_profile test_pin_conflict)
     target_compile_options(${tgt} PRIVATE /utf-8 /W3 /permissive-)
   endforeach ()
 endif ()
