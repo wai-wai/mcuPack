@@ -36,6 +36,11 @@ add_library(mcupack_domain STATIC
   domain/numeric_decode.h
   # M28：统一错误码与诊断 ID（MCU-E0xx 唯一数据源，header-only 可直测）
   domain/error_codes.h
+  # 能力增强阶段二 T2.1/T2.2：ITM/SWO 与 RTT 解码纯函数（不碰 IO/IDE）
+  domain/itm_swo_decode.h
+  domain/itm_swo_decode.cpp
+  domain/rtt_decode.h
+  domain/rtt_decode.cpp
   domain/toolchain_profile.h
   domain/toolchain_profile.cpp
   # M58：内核/系列档案（时钟树、GPIO、printf 串口方案从生成器搬进档案）

@@ -108,6 +108,11 @@ add_executable(test_profile_coverage test_profile_coverage.cpp)
 target_link_libraries(test_profile_coverage PRIVATE mcupack_app Qt6::Test Qt6::Core)
 add_test(NAME profile_coverage COMMAND test_profile_coverage)
 
+# 调试深度地基（能力增强规划阶段二 T2.1~T2.3）：ITM/SWO 与 RTT 解码纯函数，录制字节流离线断言。
+add_executable(test_trace_decode test_trace_decode.cpp)
+target_link_libraries(test_trace_decode PRIVATE mcupack_domain Qt6::Test Qt6::Core)
+add_test(NAME trace_decode COMMAND test_trace_decode)
+
 # 用例层（v2.30）：脱机跑 create_project / scan_devices / run_selfcheck。
 # 这一组是"把编排从 UI 里拉出来"的直接回报：以前只能靠点向导验，现在能断言。
 add_executable(test_usecases test_usecases.cpp)
@@ -236,7 +241,7 @@ if (MSVC)
                test_packstore test_toolcenter test_upgrade_dialog test_ota_dialog
                test_partition_upgrade test_file_ops test_upgrade_project
                test_build_upgrade_artifacts test_project_layout_record test_serial_pane
-               test_template_page test_profile_coverage)
+               test_template_page test_profile_coverage test_trace_decode)
     target_compile_options(${tgt} PRIVATE /utf-8 /W3 /permissive-)
   endforeach ()
 endif ()
