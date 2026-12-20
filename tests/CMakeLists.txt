@@ -138,6 +138,11 @@ add_executable(test_toolchain_profile test_toolchain_profile.cpp)
 target_link_libraries(test_toolchain_profile PRIVATE mcupack_domain Qt6::Test Qt6::Core)
 add_test(NAME toolchain_profile COMMAND test_toolchain_profile)
 
+# 阶段四后续：ToolchainProbe 多编译器适配（判定纯函数离线断言 + 真机条件探测）。
+add_executable(test_toolchain_probe test_toolchain_probe.cpp)
+target_link_libraries(test_toolchain_probe PRIVATE mcupack_infra Qt6::Test Qt6::Core)
+add_test(NAME toolchain_probe COMMAND test_toolchain_probe)
+
 # RTT 链路适配（能力增强规划阶段三）：假内存注入驱动全链路，不依赖探针/真机。
 add_executable(test_rtt_link test_rtt_link.cpp)
 target_link_libraries(test_rtt_link PRIVATE mcupack_infra Qt6::Test Qt6::Core)
@@ -272,7 +277,8 @@ if (MSVC)
                test_partition_upgrade test_file_ops test_upgrade_project
                test_build_upgrade_artifacts test_project_layout_record test_serial_pane
                test_template_page test_profile_coverage test_trace_decode test_rtt_link
-               test_compiler_dialect test_toolchain_profile test_pin_conflict test_clock_tree
+               test_compiler_dialect test_toolchain_profile test_toolchain_probe
+               test_pin_conflict test_clock_tree
                test_pin_clock_config)
     target_compile_options(${tgt} PRIVATE /utf-8 /W3 /permissive-)
   endforeach ()

@@ -149,6 +149,13 @@ ToolchainProfile ToolchainProfile::gccArm()
         QStringLiteral("-Wl,-Map=output.map"),
     };
 
+    // 探测参数（回退链）：12.3 起 -dumpfullversion 有输出；10.3 可能只回空，
+    // 再退 -dumpversion / --version 首行。probe 只认 exitCode=0 且非空的输出。
+    p.versionProbeArgs = {QStringLiteral("-dumpfullversion"),
+                          QStringLiteral("-dumpversion"),
+                          QStringLiteral("--version")};
+    p.tripleProbeArg = QStringLiteral("-dumpmachine");
+
     p.processor.id = QStringLiteral("cortex-m3");
     p.processor.cpu = QStringLiteral("cortex-m3");
     p.processor.floatAbi = QStringLiteral("soft");
@@ -178,8 +185,19 @@ ToolchainProfile ToolchainProfile::ac6Arm()
     p.programs.insert(QStringLiteral("size"),    QStringLiteral("bin/fromelf.exe"));
     p.programs.insert(QStringLiteral("nm"),      QStringLiteral("bin/fromelf.exe"));
 
-    // 能力候选留空：AC6 用 armlib / 自带 C 库，无 newlib nano.specs 概念。
-    // ToolchainProbe 的 AC6 适配（版本探测 --vsn、能力判定）属 T4.4，需真工具链。
+    // 运行时能力（真机核实：ARMCLANG/lib/armlib/c_*.l 存在）；无 newlib specs 概念。
+    // 能力名与 GCC 的 7 个 newlib 名不同，probe 不写死 newlib 话术。
+    p.capabilityCandidates.insert(QStringLiteral("armlib"), {
+        QStringLiteral("lib/armlib/c_2.l"),
+        QStringLiteral("lib/armlib/c_8.l"),
+    });
+
+    // 真机实测：-dumpfullversion 返回 rc=1 且把 fatal error 写进 stdout，
+    // -dumpversion=13.0.0、--version 首行="Product: MDK Plus 5.35"。
+    // 只给 --version：回退链唯一一项，避免把错误信息当版本；-dumpmachine 返回
+    // "unspecified-arm-none-unspecified" 无意义，留空不探测。
+    p.versionProbeArgs = {QStringLiteral("--version")};
+    p.tripleProbeArg.clear();
 
     // 通用开关（不含内核开关，内核开关由 compiler_dialect::archFlagsFor 生成）。
     p.defaultCFlags = {
@@ -225,7 +243,16 @@ ToolchainProfile ToolchainProfile::iarArm()
     p.programs.insert(QStringLiteral("size"),    QStringLiteral("arm/bin/ielftool.exe"));
     p.programs.insert(QStringLiteral("nm"),      QStringLiteral("arm/bin/ielftool.exe"));
 
-    // 能力候选留空：IAR 用 DLIB 运行时（--dlib_config），无 newlib specs；适配属 T4.4。
+    // 运行时能力（真机核实：EWARM/arm/lib/dl4t_*.a 存在）；DLIB 对应 --dlib_config。
+    p.capabilityCandidates.insert(QStringLiteral("dlib"), {
+        QStringLiteral("arm/lib/dl4t_abf.a"),
+        QStringLiteral("arm/lib/dl4t_abn.a"),
+    });
+
+    // 真机实测：iccarm 只接受 --version（首行 "IAR ANSI C/C++ Compiler V8.32..."），
+    // -dumpfullversion/-dumpmachine 均 rc=2 无输出。
+    p.versionProbeArgs = {QStringLiteral("--version")};
+    p.tripleProbeArg.clear();
 
     // 通用开关（不含内核开关：--cpu/--fpu 由 compiler_dialect::archFlagsFor 生成）。
     p.defaultCFlags = {
@@ -312,6 +339,25 @@ ToolchainProfile ToolchainProfile::fromJson(const QByteArray &json, QString *err
         || !assignFlags("defaultLinkFlags", p.defaultLinkFlags))
         return {};
 
+    // 探测参数：未给时保留内置默认（GCC 三件套）；给了空数组 = 显式不探测。
+    const QJsonValue vArgs = root.value(QStringLiteral("versionProbeArgs"));
+    if (vArgs.isArray() || vArgs.isString()) {
+        p.versionProbeArgs = toStringList(vArgs);
+    } else if (root.contains(QStringLiteral("versionProbeArgs"))) {
+        if (error)
+            *error = QStringLiteral("versionProbeArgs 必须是字符串或字符串数组");
+        return {};
+    }
+    const QJsonValue vTriple = root.value(QStringLiteral("tripleProbeArg"));
+    if (root.contains(QStringLiteral("tripleProbeArg"))) {
+        if (!vTriple.isString()) {
+            if (error)
+                *error = QStringLiteral("tripleProbeArg 必须是字符串");
+            return {};
+        }
+        p.tripleProbeArg = vTriple.toString();
+    }
+
     if (root.value(QStringLiteral("processor")).isObject()) {
         const QJsonObject obj = root.value(QStringLiteral("processor")).toObject();
         p.processor.id         = obj.value(QStringLiteral("id")).toString(p.processor.id);
@@ -355,6 +401,8 @@ QByteArray ToolchainProfile::toJson() const
     root.insert(QStringLiteral("defaultCFlags"), toArr(defaultCFlags));
     root.insert(QStringLiteral("defaultCxxFlags"), toArr(defaultCxxFlags));
     root.insert(QStringLiteral("defaultLinkFlags"), toArr(defaultLinkFlags));
+    root.insert(QStringLiteral("versionProbeArgs"), toArr(versionProbeArgs));
+    root.insert(QStringLiteral("tripleProbeArg"), tripleProbeArg);
 
     QJsonObject proc;
     proc.insert(QStringLiteral("id"), processor.id);
@@ -386,11 +434,25 @@ QStringList ToolchainProfile::requiredPrograms() const
 
 QStringList ToolchainProfile::capabilityNames() const
 {
-    // 稳定顺序：自检与日志比对时不受 QHash 顺序影响
-    return {QStringLiteral("nanoSpecs"), QStringLiteral("nosysSpecs"),
-            QStringLiteral("libcNano"), QStringLiteral("libmNano"),
-            QStringLiteral("libnosys"), QStringLiteral("libstdcxxNano"),
-            QStringLiteral("libsupcxxNano")};
+    // 稳定顺序：自检与日志比对不受 QHash 顺序影响。
+    // GCC 的 7 个 newlib 名保持历史优先序（零回归）；其他家族的运行时能力
+    // （AC6 armlib / IAR dlib）按字母序追加，由 profile 数据驱动而非写死。
+    static const QStringList newlibOrder = {
+        QStringLiteral("nanoSpecs"), QStringLiteral("nosysSpecs"),
+        QStringLiteral("libcNano"), QStringLiteral("libmNano"),
+        QStringLiteral("libnosys"), QStringLiteral("libstdcxxNano"),
+        QStringLiteral("libsupcxxNano")
+    };
+    QStringList names;
+    for (const QString &name : newlibOrder)
+        if (capabilityCandidates.contains(name))
+            names << name;
+    QStringList extra;
+    for (const QString &key : capabilityCandidates.keys())
+        if (!newlibOrder.contains(key))
+            extra << key;
+    extra.sort(Qt::CaseSensitive);
+    return names + extra;
 }
 
 QString ToolchainProfile::describe() const

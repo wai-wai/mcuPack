@@ -27,6 +27,8 @@ private slots:
     void malformedJsonRejected();
     void factoryIdMapsToDialect();
     void archFlagsUseFactoryProcessor();
+    void probeArgsAreProfileData();        // 版本/三元组探测参数随 profile，不写死 GCC
+    void capabilityNamesFollowCandidates(); // 能力名从候选 key 派生，GCC 保持历史优先序
 };
 
 void TestToolchainProfile::gccFactoryBaseline()
@@ -47,7 +49,8 @@ void TestToolchainProfile::ac6FactoryFields()
     QCOMPARE(p.programs.value(QStringLiteral("ar")), QStringLiteral("bin/armar.exe"));
     QCOMPARE(p.programs.value(QStringLiteral("ld")), QStringLiteral("bin/armlink.exe"));
     QCOMPARE(p.programs.value(QStringLiteral("objcopy")), QStringLiteral("bin/fromelf.exe"));
-    QVERIFY(p.capabilityCandidates.isEmpty());   // AC6 无 newlib specs
+    QVERIFY(!p.capabilityCandidates.contains(QStringLiteral("nanoSpecs")));  // 无 newlib specs
+    QVERIFY(p.capabilityCandidates.contains(QStringLiteral("armlib")));      // 有 armlib 运行时
     QVERIFY(p.processor.runtimeDir.isEmpty());   // 不误拼 newlib 库目录
     QCOMPARE(p.processor.cpu, QStringLiteral("cortex-m3"));
 }
@@ -61,7 +64,8 @@ void TestToolchainProfile::iarFactoryFields()
     QCOMPARE(p.programs.value(QStringLiteral("ar")), QStringLiteral("arm/bin/iarchive.exe"));
     QCOMPARE(p.programs.value(QStringLiteral("ld")), QStringLiteral("arm/bin/ilinkarm.exe"));
     QCOMPARE(p.programs.value(QStringLiteral("objcopy")), QStringLiteral("arm/bin/ielftool.exe"));
-    QVERIFY(p.capabilityCandidates.isEmpty());   // IAR 用 DLIB，无 newlib specs
+    QVERIFY(!p.capabilityCandidates.contains(QStringLiteral("nanoSpecs")));  // 无 newlib specs
+    QVERIFY(p.capabilityCandidates.contains(QStringLiteral("dlib")));        // 用 DLIB 运行时
 }
 
 void TestToolchainProfile::allFactoriesHaveRequiredPrograms()
@@ -77,7 +81,7 @@ void TestToolchainProfile::allFactoriesHaveRequiredPrograms()
             QVERIFY2(!p.programs.value(name).isEmpty(),
                      qPrintable(QStringLiteral("profile %1 的 %2 路径为空").arg(p.id, name)));
         }
-        // 稳定能力顺序：GCC 非空，AC6/IAR 空但不应崩
+        // 三份 profile 都声明了各自运行时能力（GCC newlib / AC6 armlib / IAR dlib）
         QVERIFY(!p.capabilityNames().isEmpty());
     }
 }
@@ -122,6 +126,8 @@ void TestToolchainProfile::jsonRoundTripAllFactories()
         QCOMPARE(back.defaultCFlags, p.defaultCFlags);
         QCOMPARE(back.defaultCxxFlags, p.defaultCxxFlags);
         QCOMPARE(back.defaultLinkFlags, p.defaultLinkFlags);
+        QCOMPARE(back.versionProbeArgs, p.versionProbeArgs);
+        QCOMPARE(back.tripleProbeArg, p.tripleProbeArg);
         QCOMPARE(back.processor.id, p.processor.id);
         QCOMPARE(back.processor.cpu, p.processor.cpu);
         QCOMPARE(back.processor.fpu, p.processor.fpu);
@@ -141,7 +147,9 @@ void TestToolchainProfile::ac6RoundTripDropsGccLeftovers()
     QVERIFY2(!back.programs.contains(QStringLiteral("gdb")), "不应残留 GCC 的 gdb");
     QVERIFY2(!back.programs.contains(QStringLiteral("objdump")), "不应残留 GCC 的 objdump");
     QVERIFY2(!back.programs.contains(QStringLiteral("strip")), "不应残留 GCC 的 strip");
-    QVERIFY2(back.capabilityCandidates.isEmpty(), "不应残留 GCC 的 newlib 能力候选");
+    QVERIFY2(!back.capabilityCandidates.contains(QStringLiteral("nanoSpecs")),
+             "不应残留 GCC 的 newlib 能力候选");
+    QVERIFY2(back.capabilityCandidates.contains(QStringLiteral("armlib")), "应保留 AC6 的 armlib");
     QCOMPARE(back.programs.size(), ToolchainProfile::ac6Arm().programs.size());
 }
 
@@ -189,6 +197,56 @@ void TestToolchainProfile::archFlagsUseFactoryProcessor()
     const QStringList iarArch = archFlagsFor(iar.processor, CompilerDialect::Iar);
     QVERIFY(!iarArch.isEmpty());
     QVERIFY(iarArch.first().startsWith(QStringLiteral("--cpu=Cortex-")));
+}
+
+void TestToolchainProfile::probeArgsAreProfileData()
+{
+    // GCC 走回退链；AC6/IAR 真机实测只有 --version 可用且 -dumpmachine 无意义 → 留空
+    const ToolchainProfile gcc = ToolchainProfile::gccArm();
+    QVERIFY(gcc.versionProbeArgs.contains(QStringLiteral("-dumpfullversion")));
+    QVERIFY(gcc.versionProbeArgs.contains(QStringLiteral("--version")));
+    QCOMPARE(gcc.tripleProbeArg, QStringLiteral("-dumpmachine"));
+
+    const QStringList singleVersionArg{QStringLiteral("--version")};
+    for (const ToolchainProfile &p : {ToolchainProfile::ac6Arm(), ToolchainProfile::iarArm()}) {
+        QCOMPARE(p.versionProbeArgs, singleVersionArg);
+        QVERIFY2(p.tripleProbeArg.isEmpty(),
+                 qPrintable(QStringLiteral("profile %1 不应探测无意义三元组").arg(p.id)));
+    }
+
+    // JSON 可覆盖为空数组 = 显式不探测（区别于"未给"时保留 GCC 默认）
+    QString err;
+    const ToolchainProfile custom = ToolchainProfile::fromJson(
+        "{\"versionProbeArgs\":[],\"tripleProbeArg\":\"\"}", &err);
+    QVERIFY(err.isEmpty());
+    QVERIFY(custom.versionProbeArgs.isEmpty());
+    QVERIFY(custom.tripleProbeArg.isEmpty());
+
+    err.clear();
+    const ToolchainProfile bad = ToolchainProfile::fromJson("{\"versionProbeArgs\":123}", &err);
+    QVERIFY(!err.isEmpty());
+    QVERIFY(bad.id.isEmpty());
+}
+
+void TestToolchainProfile::capabilityNamesFollowCandidates()
+{
+    // GCC 保持 7 个 newlib 名的历史优先序（零回归）；AC6/IAR 由候选 key 派生
+    const ToolchainProfile gcc = ToolchainProfile::gccArm();
+    QCOMPARE(gcc.capabilityNames().first(), QStringLiteral("nanoSpecs"));
+    QCOMPARE(gcc.capabilityNames().size(), 7);
+    const QStringList ac6Caps{QStringLiteral("armlib")};
+    const QStringList iarCaps{QStringLiteral("dlib")};
+    QCOMPARE(ToolchainProfile::ac6Arm().capabilityNames(), ac6Caps);
+    QCOMPARE(ToolchainProfile::iarArm().capabilityNames(), iarCaps);
+
+    // 自定义候选 key 按字母序追加，顺序稳定
+    ToolchainProfile custom = ToolchainProfile::iarArm();
+    custom.capabilityCandidates.insert(QStringLiteral("zzzExtra"), {});
+    custom.capabilityCandidates.insert(QStringLiteral("aaaExtra"), {});
+    // dlib 不在 newlib 优先表，与自定义 key 一起按字母序（aaaExtra < dlib < zzzExtra）
+    const QStringList expected{QStringLiteral("aaaExtra"), QStringLiteral("dlib"),
+                               QStringLiteral("zzzExtra")};
+    QCOMPARE(custom.capabilityNames(), expected);
 }
 
 QTEST_MAIN(TestToolchainProfile)
