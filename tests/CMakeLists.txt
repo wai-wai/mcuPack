@@ -113,6 +113,11 @@ add_executable(test_trace_decode test_trace_decode.cpp)
 target_link_libraries(test_trace_decode PRIVATE mcupack_domain Qt6::Test Qt6::Core)
 add_test(NAME trace_decode COMMAND test_trace_decode)
 
+# RTT 链路适配（能力增强规划阶段三）：假内存注入驱动全链路，不依赖探针/真机。
+add_executable(test_rtt_link test_rtt_link.cpp)
+target_link_libraries(test_rtt_link PRIVATE mcupack_infra Qt6::Test Qt6::Core)
+add_test(NAME rtt_link COMMAND test_rtt_link)
+
 # 用例层（v2.30）：脱机跑 create_project / scan_devices / run_selfcheck。
 # 这一组是"把编排从 UI 里拉出来"的直接回报：以前只能靠点向导验，现在能断言。
 add_executable(test_usecases test_usecases.cpp)
@@ -241,7 +246,7 @@ if (MSVC)
                test_packstore test_toolcenter test_upgrade_dialog test_ota_dialog
                test_partition_upgrade test_file_ops test_upgrade_project
                test_build_upgrade_artifacts test_project_layout_record test_serial_pane
-               test_template_page test_profile_coverage test_trace_decode)
+               test_template_page test_profile_coverage test_trace_decode test_rtt_link)
     target_compile_options(${tgt} PRIVATE /utf-8 /W3 /permissive-)
   endforeach ()
 endif ()

@@ -48,6 +48,10 @@ struct RttControlBlock
 // 只解析、不消费；畸形（count 过大）钳制上限防内存爆。
 bool parseRttControlBlock(const QByteArray &memory, int cbOffset, RttControlBlock *out);
 
+// 从镜像 offset 处解析单个 24B 上行描述符（链路层每轮重读 WrOff/RdOff 用）。
+// 与 parseRttControlBlock 同一字段布局；返回 false 表示字段越界。
+bool parseRttDescriptor(const QByteArray &memory, int offset, RttBufferDesc *out);
+
 // 上行环形可读区间（相对 pBuffer 起点，两段）。size/rd/wr 为镜像里读到的值。
 // 空缓冲返回 total=0。rd/wr 越界（>=size）视为畸形，返回 total=0 不崩。
 struct RttReadSpan

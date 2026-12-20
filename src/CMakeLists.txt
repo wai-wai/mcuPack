@@ -255,6 +255,9 @@ add_library(mcupack_infra STATIC
   # v2.64 M45 串口终端：ISerialLink 抽象（测试注入 FakeLink）+ QSerialPort 包装（§6.6.10）
   infra/serial/serial_link.h
   infra/serial/serial_link.cpp
+  # 能力增强阶段三：RTT 链路适配（探针内存访问注入，与 QSerialPortLink 并列）
+  infra/serial/rtt_link.h
+  infra/serial/rtt_link.cpp
   # M8：一键诊断包（zip I/O 归 infra，与 pack_archive 同层复用 QtCore 私有头）
   infra/diagnostic_bundle.h
   infra/diagnostic_bundle.cpp

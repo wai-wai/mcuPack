@@ -72,6 +72,11 @@ bool parseRttControlBlock(const QByteArray &memory, int cbOffset, RttControlBloc
     return true;
 }
 
+bool parseRttDescriptor(const QByteArray &memory, int offset, RttBufferDesc *out)
+{
+    return out && readDescriptor(memory, offset, *out);
+}
+
 RttReadSpan rttUpReadSpan(quint32 size, quint32 rd, quint32 wr)
 {
     RttReadSpan span;
