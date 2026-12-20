@@ -130,4 +130,28 @@ DialectFlagSet flagsFor(const ToolchainProfile &profile,
     return s;
 }
 
+PresetDialectFlags presetFlagsFor(const ToolchainProfile &profile,
+                                   const ProcessorProfile &processor,
+                                   CompilerDialect dialect)
+{
+    PresetDialectFlags f;
+    f.dialectId = dialectLabel(dialect);
+    // Gcc 是既有路径：active=false，调用方不写任何方言字段，逐字节零回归。
+    if (dialect == CompilerDialect::Gcc)
+        return f;
+
+    f.active = true;
+    const DialectFlagSet set = flagsFor(profile, processor, dialect);
+    f.cFlags = set.cFlags.join(QLatin1Char(' '));
+    f.cxxFlags = set.cxxFlags.join(QLatin1Char(' '));
+    f.linkFlags = set.linkFlags.join(QLatin1Char(' '));
+    // AC6/Clang 在 CMake 3.30 要求 CMAKE_SYSTEM_PROCESSOR 显式给内核，否则
+    // 策略 CMP0123 报错（真机实测：补 cortex-m4 后 configure 通过）。IAR 用
+    // --cpu 开关已表达内核，不读该字段，留空。
+    if (dialect == CompilerDialect::ArmClang || dialect == CompilerDialect::Clang)
+        f.systemProcessor = processor.cpu;
+    f.ccProgram = profile.programRelative(QStringLiteral("cc"));
+    return f;
+}
+
 } // namespace McuPack::Domain

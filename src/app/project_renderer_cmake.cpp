@@ -575,7 +575,8 @@ QString cmakeListsMultiTargetSource(const QString &projectName, const QStringLis
 
 QString presetsSource(const QString &projectName, const GenerationRequest &req,
                       const QString &cpu, const Domain::ProcessorProfile &proc,
-                      bool useNano, bool useNosys, const QString &ldScriptName)
+                      bool useNano, bool useNosys, const QString &ldScriptName,
+                      const Domain::PresetDialectFlags &dialect)
 {
     // 审核问题 10：preset 是严格 JSON——用户输入（工程名、路径、cStd、优化档）先转义再拼。
     const QString gcc = jsonEscape(toSlash(req.gccDir));
@@ -615,6 +616,19 @@ QString presetsSource(const QString &projectName, const GenerationRequest &req,
                                                                                 : QStringLiteral("OFF"));
         arch << QStringLiteral("        \"MCU_USE_NOSYS\": \"%1\",").arg(useNosys ? QStringLiteral("ON")
                                                                                   : QStringLiteral("OFF"));
+        // 阶段四 T4.4：非 Gcc 方言写开关串字段（工具链文件据此配置真编译器）。
+        // 追加进 arch 让尾逗号由既有 ldScriptName 分支统一处理；Gcc（active=false）
+        // 一个字段都不写，逐字节零回归。
+        if (dialect.active) {
+            arch << QStringLiteral("        \"MCU_DIALECT\": \"%1\",").arg(jsonEscape(dialect.dialectId));
+            arch << QStringLiteral("        \"MCU_C_FLAGS\": \"%1\",").arg(jsonEscape(dialect.cFlags));
+            arch << QStringLiteral("        \"MCU_CXX_FLAGS\": \"%1\",").arg(jsonEscape(dialect.cxxFlags));
+            arch << QStringLiteral("        \"MCU_LINK_FLAGS\": \"%1\",").arg(jsonEscape(dialect.linkFlags));
+            if (!dialect.systemProcessor.isEmpty())
+                arch << QStringLiteral("        \"MCU_SYSTEM_PROCESSOR\": \"%1\",").arg(jsonEscape(dialect.systemProcessor));
+            if (!dialect.ccProgram.isEmpty())
+                arch << QStringLiteral("        \"MCU_CC_PROGRAM\": \"%1\",").arg(jsonEscape(dialect.ccProgram));
+        }
         const QString archCache = arch.join(kCrLf);
 
         out << QStringLiteral("    {");

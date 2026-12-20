@@ -30,6 +30,9 @@ struct GenerationRequest
 
     QString projectName;   // 空则用器件名小写
     QString gccDir;        // tools/sdk/gcc-12.3（写进 preset 的 MCU_GCC_DIR）
+    // 阶段四 T4.4：工具链 profile id（gcc-arm / ac6 / iar）。空 = 从
+    // toolchainReport.profileId 推导；非 Gcc 时 preset 写方言开关串字段。
+    QString toolchainProfileId;
     // A9：工具链能力由调用方探测后传入（向导走 ToolchainProbeTask 异步，CLI 显式同步）。
     // 生成器本身不再起进程——toolchainProbed=false 时保持历史默认（nano/nosys 都开）。
     Infra::ToolchainReport toolchainReport;

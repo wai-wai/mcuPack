@@ -49,6 +49,10 @@ private slots:
     void flagsForIarUsesIarArchFlags();
     void flagsForCxxSharesArchFlags();
     void flagsForLinkFlagsUntouched();
+    // T4.4：preset 方言字段组装
+    void presetFlagsGccInactive();
+    void presetFlagsAc6HasProcessorAndCc();
+    void presetFlagsIarHasCpuNoProcessor();
 };
 
 void TestCompilerDialect::gccMatchesLegacyCflags()
@@ -225,6 +229,47 @@ void TestCompilerDialect::flagsForLinkFlagsUntouched()
         // 链接开关不掺内核开关，原样透传
         QCOMPARE(f.linkFlags, p.defaultLinkFlags);
     }
+}
+
+void TestCompilerDialect::presetFlagsGccInactive()
+{
+    const PresetDialectFlags f = presetFlagsFor(ToolchainProfile::gccArm(), cortexM4(),
+                                                CompilerDialect::Gcc);
+    // Gcc 走既有 MCU_CPU/MCU_FPU 路径：所有方言字段必须 inactive 且空，零回归。
+    QVERIFY(!f.active);
+    QVERIFY(f.cFlags.isEmpty());
+    QVERIFY(f.cxxFlags.isEmpty());
+    QVERIFY(f.linkFlags.isEmpty());
+    QVERIFY(f.systemProcessor.isEmpty());
+    QVERIFY(f.ccProgram.isEmpty());
+}
+
+void TestCompilerDialect::presetFlagsAc6HasProcessorAndCc()
+{
+    const PresetDialectFlags f = presetFlagsFor(ToolchainProfile::ac6Arm(), cortexM4(),
+                                                CompilerDialect::ArmClang);
+    QVERIFY(f.active);
+    QCOMPARE(f.dialectId, QStringLiteral("ARM Compiler 6 (armclang)"));
+    // CMake 3.30 CMP0123：AC6 必须显式给 cortex-m4（真机实测缺它 configure 失败）
+    QCOMPARE(f.systemProcessor, QStringLiteral("cortex-m4"));
+    QCOMPARE(f.ccProgram, QStringLiteral("bin/armclang.exe"));
+    // 开关串是空格连接的单串，含 target + cpu，不含列表分号
+    QVERIFY(f.cFlags.contains(QStringLiteral("--target=arm-arm-none-eabi")));
+    QVERIFY(f.cFlags.contains(QStringLiteral("-mcpu=cortex-m4")));
+    QVERIFY(!f.cFlags.contains(QLatin1Char(';')));
+    QVERIFY(f.cxxFlags.contains(QStringLiteral("--target=arm-arm-none-eabi")));
+}
+
+void TestCompilerDialect::presetFlagsIarHasCpuNoProcessor()
+{
+    const PresetDialectFlags f = presetFlagsFor(ToolchainProfile::iarArm(), cortexM4(),
+                                                CompilerDialect::Iar);
+    QVERIFY(f.active);
+    QVERIFY(f.cFlags.contains(QStringLiteral("--cpu=Cortex-M4")));
+    QVERIFY(f.cFlags.contains(QStringLiteral("--fpu=VFPv4_sp")));
+    // IAR 用 --cpu 表达内核，不写 CMAKE_SYSTEM_PROCESSOR
+    QVERIFY(f.systemProcessor.isEmpty());
+    QCOMPARE(f.ccProgram, QStringLiteral("arm/bin/iccarm.exe"));
 }
 
 QTEST_MAIN(TestCompilerDialect)

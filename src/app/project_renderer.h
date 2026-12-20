@@ -18,6 +18,7 @@
 
 #include "project_generator.h"
 
+#include "compiler_dialect.h"   // 阶段四 T4.4：PresetDialectFlags
 #include "core_profile.h"
 #include "template_catalog.h"
 
@@ -193,9 +194,12 @@ QString cmakeListsMultiTargetSource(const QString &projectName, const QStringLis
 // 不再写死 cortex-m3（M58 / D27）。
 // ldScriptName：单 target 传项目名（preset 挂 ld/<name>.ld）；多 target 传空——
 // 三个目标各挂各的 ld，preset 不能把某一份挂到全局链接参数上。
+// dialect（阶段四 T4.4）：非 Gcc 时按方言写 C/CXX/link 开关串；Gcc（默认空）
+// 时逐字节保持既有 MCU_CPU/MCU_FPU 路径，零回归。
 QString presetsSource(const QString &projectName, const GenerationRequest &req,
                       const QString &cpu, const Domain::ProcessorProfile &proc,
-                      bool useNano, bool useNosys, const QString &ldScriptName);
+                      bool useNano, bool useNosys, const QString &ldScriptName,
+                      const Domain::PresetDialectFlags &dialect = {});
 
 // ledDirectRegister：reg 模板为 true —— README 里说明 LED 直写寄存器是设计使然（v2.46-D）。
 // cpp：C++ 变体（M49）—— README 的 main 扩展名与用户区添加文件的提示随语言走。

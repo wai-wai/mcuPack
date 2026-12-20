@@ -28,6 +28,7 @@
 #include "pack/pack_archive.h"
 #include "toolchain_probe.h"
 #include "toolchain_profile.h"
+#include "compiler_dialect.h"   // 阶段四 T4.4：方言 preset 字段
 
 #include <QDateTime>
 #include <QDir>
@@ -489,10 +490,23 @@ bool emitProjectFiles(RenderCtx &c, const QString &mainSrc)
                                                   &res.warnings)});
     files.append({mainPath, mainSrc});
     files.append({QStringLiteral("CMakeLists.txt"), cmakeLists});
+    // 阶段四 T4.4：按工具链 profile 方言写 preset 开关串。Gcc（默认/未知）走
+    // 既有 MCU_CPU/MCU_FPU 路径，逐字节零回归；AC6/IAR 才写方言字段。
+    Domain::PresetDialectFlags dialectFlags;
+    const QString profileId = req.toolchainProfileId.isEmpty()
+                                  ? req.toolchainReport.profileId
+                                  : req.toolchainProfileId;
+    const Domain::CompilerDialect dialect = Domain::dialectOf(profileId);
+    if (dialect != Domain::CompilerDialect::Gcc) {
+        const Domain::ToolchainProfile tp = dialect == Domain::CompilerDialect::ArmClang
+                                                ? Domain::ToolchainProfile::ac6Arm()
+                                                : Domain::ToolchainProfile::iarArm();
+        dialectFlags = Domain::presetFlagsFor(tp, coreProfile->processor(), dialect);
+    }
     files.append({QStringLiteral("CMakePresets.json"),
                   ProjectRenderer::presetsSource(projectName, presetReq, coreCpu,
                                                  coreProfile->processor(), useNano, useNosys,
-                                                 multiTarget ? QString() : ldName)});
+                                                 multiTarget ? QString() : ldName, dialectFlags)});
     files.append({QStringLiteral("README.md"),
                   ProjectRenderer::readmeSource(projectName, dev->name,
                                                 dev->packName + QLatin1Char('@') + dev->packVersion,

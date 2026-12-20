@@ -55,6 +55,24 @@ DialectFlagSet flagsFor(const ToolchainProfile &profile,
                         const ProcessorProfile &processor,
                         CompilerDialect dialect);
 
+// 阶段四 T4.4：写进生成工程 CMakePresets.json 的方言字段。
+// 由 flagsFor() 派生，把开关串 join 成空格串（CMake cache 变量是字符串，不是列表）。
+// active=false（Gcc）时调用方必须走既有 MCU_CPU/MCU_FPU 路径——逐字节零回归。
+struct PresetDialectFlags
+{
+    QString dialectId;       // gcc / ac6 / iar
+    bool active = false;     // Gcc=false → 既有路径；非 Gcc=true → 写方言字段
+    QString cFlags;          // 空格串：通用 + arch 内核开关
+    QString cxxFlags;
+    QString linkFlags;
+    QString systemProcessor; // AC6/Clang 必需（CMake 3.30 策略 CMP0123）；IAR 空
+    QString ccProgram;       // cc 相对路径（如 bin/armclang.exe / arm/bin/iccarm.exe）
+};
+
+PresetDialectFlags presetFlagsFor(const ToolchainProfile &profile,
+                                   const ProcessorProfile &processor,
+                                   CompilerDialect dialect);
+
 // IAR 专用映射（单独成函数，便于独立断言）：
 //   GCC fpu 值 → IAR --fpu 值；soft/空 → none
 QString iarFpuFor(const QString &gccFpu, const QString &floatAbi);

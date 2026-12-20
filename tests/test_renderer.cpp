@@ -29,6 +29,7 @@ private slots:
     void cmakeListsCarriesElfSuffix();
     void presetsToggleNanoAndNosys();
     void presetsOmitNinjaWhenNotGiven();
+    void presetsDialectFieldsAndGccZeroRegression();   // T4.4
     void presetsReleaseSizeFollowsNanoProbe();   // v2.126 / M4-4：release-size 变体随探测结果出没
     void readmeSizeVariantFollowsPreset();       // v2.126：README 与 preset 清单一致
     void mainSkipsLedWhenPortEmpty();
@@ -184,6 +185,44 @@ void TestRenderer::presetsToggleNanoAndNosys()
         QStringLiteral("p"));
     QVERIFY(on.contains(QStringLiteral("\"MCU_USE_NANO\": \"ON\"")));
     QVERIFY(on.contains(QStringLiteral("\"MCU_USE_NOSYS\": \"ON\"")));
+}
+
+void TestRenderer::presetsDialectFieldsAndGccZeroRegression()
+{
+    // T4.4：Gcc（默认 dialect）输出必须与不传参数逐字节一致——零回归护栏。
+    GenerationRequest req;
+    req.gccDir = QStringLiteral("C:/gcc");
+    const Domain::CM3F1Profile profile;
+    const QString base = ProjectRenderer::presetsSource(
+        QStringLiteral("p"), req, QStringLiteral("cortex-m3"), profile.processor(), true, true,
+        QStringLiteral("p"));
+    const Domain::PresetDialectFlags gcc;
+    const QString withGcc = ProjectRenderer::presetsSource(
+        QStringLiteral("p"), req, QStringLiteral("cortex-m3"), profile.processor(), true, true,
+        QStringLiteral("p"), gcc);
+    QCOMPARE(withGcc, base);
+    QVERIFY(!withGcc.contains(QStringLiteral("MCU_DIALECT")));
+    QVERIFY(!withGcc.contains(QStringLiteral("MCU_C_FLAGS")));
+
+    // 非 Gcc：写入方言字段，JSON 仍合法，且 GCC 风格字段仍在（工具链文件兼容）。
+    Domain::PresetDialectFlags ac6;
+    ac6.active = true;
+    ac6.dialectId = QStringLiteral("ARM Compiler 6 (armclang)");
+    ac6.cFlags = QStringLiteral("--target=arm-arm-none-eabi -mcpu=cortex-m3");
+    ac6.cxxFlags = ac6.cFlags;
+    ac6.linkFlags = QStringLiteral("--verbose");
+    ac6.systemProcessor = QStringLiteral("cortex-m3");
+    ac6.ccProgram = QStringLiteral("bin/armclang.exe");
+    const QString withAc6 = ProjectRenderer::presetsSource(
+        QStringLiteral("p"), req, QStringLiteral("cortex-m3"), profile.processor(), true, true,
+        QStringLiteral("p"), ac6);
+    QVERIFY(withAc6.contains(QStringLiteral("\"MCU_DIALECT\": \"ARM Compiler 6 (armclang)\"")));
+    QVERIFY(withAc6.contains(QStringLiteral("\"MCU_C_FLAGS\": \"--target=arm-arm-none-eabi -mcpu=cortex-m3\"")));
+    QVERIFY(withAc6.contains(QStringLiteral("\"MCU_SYSTEM_PROCESSOR\": \"cortex-m3\"")));
+    QVERIFY(withAc6.contains(QStringLiteral("\"MCU_CC_PROGRAM\": \"bin/armclang.exe\"")));
+    QVERIFY(withAc6.contains(QStringLiteral("\"MCU_CPU\"")));  // 既有字段保留
+    const QJsonDocument doc = QJsonDocument::fromJson(withAc6.toUtf8());
+    QVERIFY2(doc.isObject(), "方言 preset 不是合法 JSON");
 }
 
 void TestRenderer::presetsOmitNinjaWhenNotGiven()
