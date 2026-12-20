@@ -41,6 +41,9 @@ add_library(mcupack_domain STATIC
   # M58：内核/系列档案（时钟树、GPIO、printf 串口方案从生成器搬进档案）
   domain/core_profile.h
   domain/core_profile.cpp
+  # 档案覆盖度诊断（能力增强规划阶段一 T1.1）：纯函数，不碰 IO/IDE
+  domain/profile_coverage.h
+  domain/profile_coverage.cpp
   domain/cm3_f1_profile.h
   domain/cm3_f1_profile.cpp
   domain/cm3_f1_clock.cpp
@@ -583,6 +586,10 @@ target_link_libraries(mcupack_gen PRIVATE mcupack_app)
 add_executable(mcupack_packs tools/packs_probe/main.cpp)
 target_link_libraries(mcupack_packs PRIVATE mcupack_app)
 
+# 档案覆盖度诊断 CLI（能力增强规划阶段一 T1.2）：看已装 pack 有多少器件能生成工程
+add_executable(mcupack_coverage tools/coverage_probe/main.cpp)
+target_link_libraries(mcupack_coverage PRIVATE mcupack_app)
+
 # 调试链路 CLI（P0-3 第二片 b）：起 GDB server → gdb attach → break main。
 # Run 配置的 runnable() 就指这里，所以"F5 能跑"不依赖任何 IDE 内部类。
 add_executable(mcupack_debug
@@ -662,7 +669,7 @@ target_compile_definitions(McuPack PRIVATE ${MCUPACK_VERSION_DEF})
 if (MSVC)
   foreach (tgt McuPack mcupack_domain mcupack_infra mcupack_app mcupack_ide mcupack_ui
                mcupack_pdsc_probe mcupack_toolchain_probe mcupack_gen mcupack_packs
-               mcupack_debug mcupack_setup)
+               mcupack_coverage mcupack_debug mcupack_setup)
     if (TARGET ${tgt})
       target_compile_options(${tgt} PRIVATE /utf-8 /W3 /permissive-)
     endif ()

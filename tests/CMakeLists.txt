@@ -103,6 +103,11 @@ add_executable(test_core_profile test_core_profile.cpp)
 target_link_libraries(test_core_profile PRIVATE mcupack_app Qt6::Test Qt6::Core)
 add_test(NAME core_profile COMMAND test_core_profile)
 
+# 档案覆盖度诊断（能力增强规划阶段一 T1.1）：纯 domain 层分类/计数，假档案离线断言。
+add_executable(test_profile_coverage test_profile_coverage.cpp)
+target_link_libraries(test_profile_coverage PRIVATE mcupack_app Qt6::Test Qt6::Core)
+add_test(NAME profile_coverage COMMAND test_profile_coverage)
+
 # 用例层（v2.30）：脱机跑 create_project / scan_devices / run_selfcheck。
 # 这一组是"把编排从 UI 里拉出来"的直接回报：以前只能靠点向导验，现在能断言。
 add_executable(test_usecases test_usecases.cpp)
@@ -231,7 +236,7 @@ if (MSVC)
                test_packstore test_toolcenter test_upgrade_dialog test_ota_dialog
                test_partition_upgrade test_file_ops test_upgrade_project
                test_build_upgrade_artifacts test_project_layout_record test_serial_pane
-               test_template_page)
+               test_template_page test_profile_coverage)
     target_compile_options(${tgt} PRIVATE /utf-8 /W3 /permissive-)
   endforeach ()
 endif ()
