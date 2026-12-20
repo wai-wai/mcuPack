@@ -43,6 +43,9 @@ add_library(mcupack_domain STATIC
   domain/rtt_decode.cpp
   domain/toolchain_profile.h
   domain/toolchain_profile.cpp
+  # 阶段四 T4.1：编译器方言策略（Gcc 零回归复用 cflags；IAR cpu/fpu 映射）
+  domain/compiler_dialect.h
+  domain/compiler_dialect.cpp
   # M58：内核/系列档案（时钟树、GPIO、printf 串口方案从生成器搬进档案）
   domain/core_profile.h
   domain/core_profile.cpp

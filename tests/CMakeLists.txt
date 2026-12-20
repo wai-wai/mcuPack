@@ -113,6 +113,11 @@ add_executable(test_trace_decode test_trace_decode.cpp)
 target_link_libraries(test_trace_decode PRIVATE mcupack_domain Qt6::Test Qt6::Core)
 add_test(NAME trace_decode COMMAND test_trace_decode)
 
+# 阶段四 T4.1：编译器方言策略（Gcc 零回归 + AC6/Clang target + IAR 映射），离线断言。
+add_executable(test_compiler_dialect test_compiler_dialect.cpp)
+target_link_libraries(test_compiler_dialect PRIVATE mcupack_domain Qt6::Test Qt6::Core)
+add_test(NAME compiler_dialect COMMAND test_compiler_dialect)
+
 # RTT 链路适配（能力增强规划阶段三）：假内存注入驱动全链路，不依赖探针/真机。
 add_executable(test_rtt_link test_rtt_link.cpp)
 target_link_libraries(test_rtt_link PRIVATE mcupack_infra Qt6::Test Qt6::Core)
@@ -246,7 +251,8 @@ if (MSVC)
                test_packstore test_toolcenter test_upgrade_dialog test_ota_dialog
                test_partition_upgrade test_file_ops test_upgrade_project
                test_build_upgrade_artifacts test_project_layout_record test_serial_pane
-               test_template_page test_profile_coverage test_trace_decode test_rtt_link)
+               test_template_page test_profile_coverage test_trace_decode test_rtt_link
+               test_compiler_dialect)
     target_compile_options(${tgt} PRIVATE /utf-8 /W3 /permissive-)
   endforeach ()
 endif ()

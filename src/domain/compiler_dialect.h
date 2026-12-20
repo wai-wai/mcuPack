@@ -1,0 +1,45 @@
+// Copyright (C) 2026 mcuPlugin project
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// 阶段四 T4.1 / D3：编译器方言策略——把写死在 ProcessorProfile::cflags() 里的
+// GCC 开关抽成"按方言生成"的纯函数。domain 层，不碰 IO/IDE。
+//
+// 纪律（D27 延续）：
+//   * ToolchainProfile.id 是数据，方言是策略，两者解耦；未知 id 回退 Gcc 不崩；
+//   * Gcc 方言输出直接复用 ProcessorProfile::cflags()，逐字节一致，零回归；
+//   * IAR 映射表按 EWARM 10.10.x 官方文档，升级需跑 iccarm --fpu=list 复核。
+//   * 协议依据：ARMv7-M DDI 0403E / Arm Compiler 6.14 User Guide / IAR EWARM 10.1x。
+
+#pragma once
+
+#include <QString>
+#include <QStringList>
+
+#include "toolchain_profile.h"
+
+namespace McuPack::Domain {
+
+// 方言标识：与 ToolchainProfile.id 解耦。
+// AC6/Clang 原生支持 GCC 风格开关（只需 --target 前缀），真差异在 IAR。
+enum class CompilerDialect
+{
+    Gcc,       // arm-none-eabi-gcc（现状）
+    ArmClang,  // armclang（AC6），需 --target=arm-arm-none-eabi
+    Clang,     // clang / arm-none-eabi-clang，需 --target=arm-arm-none-eabi
+    Iar        // iccarm，--cpu=Cortex-Mx + --fpu=VFPxx，无 thumb/float-abi
+};
+
+QString dialectLabel(CompilerDialect d);                    // 人话标签（仅显示）
+CompilerDialect dialectOf(const QString &profileId);        // 从 profile id 推方言，未知回退 Gcc
+
+// 内核开关生成（唯一方言决策点）。
+// Gcc 分支直接复用 p.cflags()：与现状逐字节一致，零回归。
+QStringList archFlagsFor(const ProcessorProfile &p, CompilerDialect d);
+
+// IAR 专用映射（单独成函数，便于独立断言）：
+//   GCC fpu 值 → IAR --fpu 值；soft/空 → none
+QString iarFpuFor(const QString &gccFpu, const QString &floatAbi);
+//   cortex-m4 → Cortex-M4；cortex-m0plus → Cortex-M0+
+QString iarCpuName(const QString &gccCpu);
+
+} // namespace McuPack::Domain
