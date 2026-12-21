@@ -2688,18 +2688,20 @@ void GeneratorTests::mcuProjectRejectsInvalidNumericFields()
     // ① 合法值回归（与 generatedProjectJsonReadsBack 同口径）
     const auto good = parseWith(QStringLiteral(
         ",\"link\":{\"stackSize\":1024,\"heapSize\":3072,\"ramSizeOverride\":0},"
-        "\"runtime\":{\"hseHz\":8000000}"));
+        "\"runtime\":{\"hseHz\":8000000,\"interrupts\":60}"));
     QVERIFY2(good.valid, qPrintable(good.error));
     QCOMPARE(good.stackSize, 1024u);
     QCOMPARE(good.heapSize, 3072u);
     QCOMPARE(good.ramSizeOverride, 0u);
     QCOMPARE(good.hseHz, 8000000u);
+    QCOMPARE(good.interruptCount, 60);   // 合法值逐字节保真（回读不改报告字段）
 
     // ② 缺 link / runtime 段：v2.22 之前的老工程仍可读（默认值，不报错）
     const auto legacy = parseWith(QString());
     QVERIFY2(legacy.valid, qPrintable(legacy.error));
     QCOMPARE(legacy.stackSize, 0u);
     QCOMPARE(legacy.hseHz, 0u);
+    QCOMPARE(legacy.interruptCount, 0);   // 缺 interrupts 键回退 0，旧工程照读
 
     // ③ 0 是合法语义的字段不能被误拒（heap 0 / ram override 0 / hse 0 = HSI）
     const auto zeros = parseWith(QStringLiteral(
@@ -2717,6 +2719,12 @@ void GeneratorTests::mcuProjectRejectsInvalidNumericFields()
         QStringLiteral(",\"link\":{\"stackSize\":null}"),
         QStringLiteral(",\"link\":{\"heapSize\":true}"),
         QStringLiteral(",\"runtime\":{\"hseHz\":100000001}"),
+        // O1：interrupts 非法值不再静默变 0（负数/小数/字符串/越界/null）
+        QStringLiteral(",\"runtime\":{\"interrupts\":-1}"),
+        QStringLiteral(",\"runtime\":{\"interrupts\":1.5}"),
+        QStringLiteral(",\"runtime\":{\"interrupts\":\"abc\"}"),
+        QStringLiteral(",\"runtime\":{\"interrupts\":65536}"),
+        QStringLiteral(",\"runtime\":{\"interrupts\":null}"),
     };
     for (const QString &extra : bad) {
         const auto p = parseWith(extra);
@@ -2728,6 +2736,10 @@ void GeneratorTests::mcuProjectRejectsInvalidNumericFields()
     QVERIFY(stackBad.error.contains(QStringLiteral("-1")));
     const auto hseBad = parseWith(QStringLiteral(",\"runtime\":{\"hseHz\":100000001}"));
     QVERIFY(hseBad.error.contains(QStringLiteral("runtime.hseHz")));
+    // O1：error 必须带字段全名 runtime.interrupts 与实际值，便于定位
+    const auto interruptsBad = parseWith(QStringLiteral(",\"runtime\":{\"interrupts\":-1}"));
+    QVERIFY(interruptsBad.error.contains(QStringLiteral("runtime.interrupts")));
+    QVERIFY(interruptsBad.error.contains(QStringLiteral("-1")));
 }
 
 void GeneratorTests::v2135RegenerateKeepsNinjaPath()

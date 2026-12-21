@@ -36,6 +36,23 @@ const U32FieldSpec kRamOverrideField{"ramSizeOverride", 0u, kFieldMaxBytes, 0u};
 // hseHz: 0 = 用 HSI；非零上界放宽到 100 MHz（评审原文 4M..32M，但收紧会误拒
 // 25 MHz 之外合法的老工程时钟配置，理由写进主规划 §6.6.16）。
 const U32FieldSpec kHseField{"hseHz", 0u, 100000000u, 0u};
+// interrupts: 外设中断数量，仅为报告展示字段（生成时从 pack vectors 重算，
+// 不参与链接产物）。保守上界 65535——Cortex-M 向量表远小于此；缺键回退 0
+// 兼容 v2.22 之前的旧工程，与 ledPin 缺省 -1 的口径各自独立。
+const U32FieldSpec kInterruptCountField{"interrupts", 0u, 65535u, 0u};
+
+// O1：与其余数值字段同口径——interrupts 非法值（负数/小数/越界/非数字）报人话，
+// 不在 parse 内静默变 0；抽成自由函数守住 parse 的 120 行护栏。
+bool readInterruptCount(const QJsonObject &rt, McuProject *p)
+{
+    const U32FieldResult r = readU32Field(rt, kInterruptCountField, QStringLiteral("runtime"));
+    if (!r.ok) {
+        p->error = r.error;
+        return false;
+    }
+    p->interruptCount = static_cast<int>(r.value);
+    return true;
+}
 
 // v2.124（M4-1）：顶层四个字符串数组字段回读。抽成自由函数而非 parse 内 lambda，
 // 一是守住 parse 的 120 行护栏，二是"键存在但不是数组 → 空"的口径集中一处。
@@ -280,7 +297,8 @@ McuProject McuProject::parse(const QByteArray &json, const QString &fallbackName
     const QJsonObject rt = root.value(QStringLiteral("runtime")).toObject();
     if (!readField(rt, kHseField, QStringLiteral("runtime"), &p.hseHz))
         return p;
-    p.interruptCount = rt.value(QStringLiteral("interrupts")).toInt();
+    if (!readInterruptCount(rt, &p))
+        return p;
     p.printfUart = rt.value(QStringLiteral("printfUart")).toString();
     const QJsonObject led = rt.value(QStringLiteral("led")).toObject();
     p.ledPort = led.value(QStringLiteral("port")).toString();
