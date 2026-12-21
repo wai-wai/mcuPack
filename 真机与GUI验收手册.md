@@ -140,3 +140,15 @@
 | C-AC6-3 | 向量表与 VTOR 锚点 | Intel HEX 第 2 行数据首 4 字节 `00 00 02 20`=小端 `0x20020000`（F407VE 128KB RAM 栈顶）；map 中 `Image$$ARM_LIB_STACK$$ZI$$Limit=0x20020000`、`Image$$ER_IROM1$$Base=0x08000000` | ✅ |
 
 证据文件：`.workbuddy/t51_probe/verify_ac6_final.log`、`.workbuddy/t51_probe/gen_f407_ac6_final/firmware.axf`。门禁：v20 ctest 37/37、v21 36/36，42 组 GCC 真交叉编译 + host_sim 全绿，Gcc 生成路径零回归。
+
+## 六、IAR 裸机工程生成真机编译（T5.2，2026-12-21）
+
+| 项 | 操作 | 判定证据 | 状态 |
+|---|---|---|---|
+| C-IAR-1 | CLI 生成 F407VE(reg, `--profile iar`) 工程 | 21 个文件；`ld/stm32f407ve.icf`、`cmake/arm-none-eabi.cmake`(IAR 版)、`cmsis_iccarm.h`、IAR startup/syscalls 到位；`CMakePresets.json` 含 `MCU_IAR_DIR` | ✅ |
+| C-IAR-2 | CMake preset `debug` 配置 + iccarm 编译 + ilinkarm 链接 | configure rc=0；iccarm 编 4 个 TU 全过；ilinkarm `--config <icf>` rc=0；ielftool 两次调用产出 `stm32f407ve.elf/.hex/.bin` | ✅ |
+| C-IAR-3 | 向量表与 VTOR 锚点 | `.bin` 首 4 字节 `00 00 02 20`=小端 `0x20020000`（F407VE 128KB RAM 栈顶，与 AC6 结果一致）；icf `define/export __MCUPACK_ACTIVE_BASE=0x08000000` + `__StackTop=0x20020000` | ✅ |
+
+真机坐实并修正的五个方言坑：① iccarm 8.32 不支持 GCC 的 `weak/alias` 与 `__asm` 标签 → 改 IAR 原生 `#pragma weak/location`；② `cmsis_compiler.h` 的 `__ICCARM__` 分支 include `cmsis_iccarm.h`（非 `cmsis_armcc.h`）；③ `--require_prototypes` 要求定义前有原型，档案 system_clock.c 只有定义 → `systemClockSourceIar()` 补原型；④ ilinkarm 不认 UTF-8 中文注释 → icf 注释全 ASCII；⑤ profile 的 `--map` 是 CMake IAR 单值选项会吞 `--config` → 工具链文件消费时移除（profile 数据保留）。
+
+证据文件：`.workbuddy/t52_cmake_build6.log`、`.workbuddy/t52_probe/gen_f407_iar/build/debug/stm32f407ve.hex`。门禁：v20 ctest 38/38、v21 37/37，42 组 GCC 真交叉编译 + host_sim 全绿，Gcc 与 AC6 生成路径零回归。
