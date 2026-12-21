@@ -242,6 +242,8 @@ void TestCompilerDialect::presetFlagsGccInactive()
     QVERIFY(f.linkFlags.isEmpty());
     QVERIFY(f.systemProcessor.isEmpty());
     QVERIFY(f.ccProgram.isEmpty());
+    // Gcc 工具链文件不读工具链目录变量，必须留空（零回归）。
+    QVERIFY(f.toolchainDirVar.isEmpty());
 }
 
 void TestCompilerDialect::presetFlagsAc6HasProcessorAndCc()
@@ -258,6 +260,8 @@ void TestCompilerDialect::presetFlagsAc6HasProcessorAndCc()
     QVERIFY(f.cFlags.contains(QStringLiteral("-mcpu=cortex-m4")));
     QVERIFY(!f.cFlags.contains(QLatin1Char(';')));
     QVERIFY(f.cxxFlags.contains(QStringLiteral("--target=arm-arm-none-eabi")));
+    // T5.3：AC6 工具链文件读 MCU_AC6_DIR，preset 必须注入，工程才开箱即用。
+    QCOMPARE(f.toolchainDirVar, QStringLiteral("MCU_AC6_DIR"));
 }
 
 void TestCompilerDialect::presetFlagsIarHasCpuNoProcessor()
@@ -270,6 +274,8 @@ void TestCompilerDialect::presetFlagsIarHasCpuNoProcessor()
     // IAR 用 --cpu 表达内核，不写 CMAKE_SYSTEM_PROCESSOR
     QVERIFY(f.systemProcessor.isEmpty());
     QCOMPARE(f.ccProgram, QStringLiteral("arm/bin/iccarm.exe"));
+    // IAR 工具链文件读 MCU_IAR_DIR（T5.2 既有，T5.3 不回退）。
+    QCOMPARE(f.toolchainDirVar, QStringLiteral("MCU_IAR_DIR"));
 }
 
 QTEST_MAIN(TestCompilerDialect)

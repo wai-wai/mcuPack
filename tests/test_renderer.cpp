@@ -213,6 +213,7 @@ void TestRenderer::presetsDialectFieldsAndGccZeroRegression()
     ac6.linkFlags = QStringLiteral("--verbose");
     ac6.systemProcessor = QStringLiteral("cortex-m3");
     ac6.ccProgram = QStringLiteral("bin/armclang.exe");
+    ac6.toolchainDirVar = QStringLiteral("MCU_AC6_DIR");   // T5.3：开箱即用注入
     const QString withAc6 = ProjectRenderer::presetsSource(
         QStringLiteral("p"), req, QStringLiteral("cortex-m3"), profile.processor(), true, true,
         QStringLiteral("p"), ac6);
@@ -220,6 +221,8 @@ void TestRenderer::presetsDialectFieldsAndGccZeroRegression()
     QVERIFY(withAc6.contains(QStringLiteral("\"MCU_C_FLAGS\": \"--target=arm-arm-none-eabi -mcpu=cortex-m3\"")));
     QVERIFY(withAc6.contains(QStringLiteral("\"MCU_SYSTEM_PROCESSOR\": \"cortex-m3\"")));
     QVERIFY(withAc6.contains(QStringLiteral("\"MCU_CC_PROGRAM\": \"bin/armclang.exe\"")));
+    // T5.3：工具链目录变量随 preset 注入，值取 --gcc（req.gccDir），AC6 工程开箱即用。
+    QVERIFY(withAc6.contains(QStringLiteral("\"MCU_AC6_DIR\": \"C:/gcc\"")));
     QVERIFY(withAc6.contains(QStringLiteral("\"MCU_CPU\"")));  // 既有字段保留
     const QJsonDocument doc = QJsonDocument::fromJson(withAc6.toUtf8());
     QVERIFY2(doc.isObject(), "方言 preset 不是合法 JSON");

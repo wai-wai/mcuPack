@@ -88,6 +88,66 @@ QStringList codeRegion(const QString &name, quint32 start, quint32 size)
     };
 }
 
+// 单镜像的 RAM 尾部（RW +ZI / stack / heap），分区场景复用，缩进与单镜像一致。
+QStringList ramTailLines(const LdConfig &cfg)
+{
+    QStringList s;
+    s << QStringLiteral("  RW_IRAM1 %1 %2  {").arg(hexAddr(cfg.ramStart), hexSize(cfg.ramSize));
+    s << QStringLiteral("   .ANY (+RW +ZI)");
+    s << QStringLiteral("  }");
+    const quint32 stackTop = cfg.ramStart + cfg.ramSize;
+    s << QStringLiteral("  ARM_LIB_STACK %1 EMPTY -%2  { }")
+             .arg(hexAddr(stackTop), hexSize(cfg.stackSize));
+    s << QStringLiteral("  ARM_LIB_HEAP  +0 EMPTY %1  { }").arg(hexSize(cfg.heapSize));
+    if (cfg.useRam2 && cfg.hasSecondRam) {
+        s << QStringLiteral("  RW_IRAM2 %1 %2  {")
+                 .arg(hexAddr(cfg.ram2Start), hexSize(cfg.ram2Size));
+        s << QStringLiteral("   *(.data2)");
+        s << QStringLiteral("   *(.bss2)");
+        s << QStringLiteral("  }");
+    }
+    return s;
+}
+
+// 分区版 scatter：每个分区一个 load region；activeImage 的 load region 把 RW/stack/heap
+// 一并收进去，使其成为 load region 的第一个执行区（root region）。
+// 关键（真机 L6202E/L6203E 坐实）：armlink 要求 InRoot$$Sections 与入口点所在执行区
+// 必须是 root region；若沿用单镜像把 BOOT 当第一个执行区，activeImage(如 app_a @
+// 0x08010000) 会变成非 root region，链接失败。独立 load region 让 activeImage 天然 root。
+QString assembleScatterLayout(const LdConfig &cfg, const QString &sourceNote,
+                              const PartitionLayout &layout)
+{
+    QStringList s;
+    s << QStringLiteral("; AC6/armlink scatter script —— 由 McuPack 依据器件内存映射生成");
+    if (!sourceNote.isEmpty())
+        s << QStringLiteral("; 来源：%1").arg(sourceNote);
+    s << QStringLiteral(";");
+    s << QStringLiteral("; 内存常量写死在脚本里；换器件/换容量必须重新生成。");
+    s << QStringLiteral("; armlib 的 __main 自动完成 .data/.bss 初始化，故不像 GNU .ld 产出");
+    s << QStringLiteral("; GNU 风格的 copy/zero 表（startup 的 AC6 方言也不引用它们）。");
+    s << QStringLiteral("; 每个分区一个 load region；activeImage 的 load region 首个执行区为 root；");
+    s << QStringLiteral("; startup.c / system_clock.c 用 __asm 标签绑定 Image$$<执行区>$$Base 符号。");
+    s << QStringLiteral("; 不要手改——重新生成会覆盖。");
+    s << QString();
+    const QString activeUpper = PartitionLayoutValidator::regionName(layout.activeImage);
+    for (const MemoryPartition &p : layout.partitions) {
+        const QString upper = PartitionLayoutValidator::regionName(p.name);
+        const QString lr = QStringLiteral("LR_%1").arg(upper);
+        if (upper == activeUpper) {
+            s << QStringLiteral("%1 %2 %3  {").arg(lr, hexAddr(p.start), hexSize(p.size));
+            s << codeRegion(upper, p.start, p.size);
+            s << ramTailLines(cfg);
+            s << QStringLiteral("}");
+        } else {
+            // 非启动分区：EMPTY 占位 load region（size 紧跟 EMPTY，避免 L6228E）。
+            s << QStringLiteral("%1 %2 %3  {").arg(lr, hexAddr(p.start), hexSize(p.size));
+            s << QStringLiteral("  %1 %2 EMPTY %3  { }").arg(upper, hexAddr(p.start), hexSize(p.size));
+            s << QStringLiteral("}");
+        }
+    }
+    return s.join(kCrLf) + kCrLf;
+}
+
 } // namespace
 
 QString ScatterScriptBuilder::build(const LdConfig &cfg, const QString &sourceNote)
@@ -131,26 +191,12 @@ QString ScatterScriptBuilder::buildForLayout(const DeviceDescriptor &dev,
     cfg.heapSize = heapSize;
     clampStackHeap(cfg);
 
-    // 与 GNU .ld 同口径：每个分区一个区，代码段落 activeImage 区；Param 区只读占位。
-    // activeImage 的区承载向量表（+First）与全部 RO；其余分区以 EMPTY 占位，
-    // 避免 .ANY 把代码散落到非启动区。
-    QStringList lines;
-    const QString activeUpper = PartitionLayoutValidator::regionName(layout.activeImage);
-    for (const MemoryPartition &p : layout.partitions) {
-        const QString upper = PartitionLayoutValidator::regionName(p.name);
-        if (upper == activeUpper) {
-            lines << codeRegion(upper, p.start, p.size);
-        } else if (p.kind == PartitionKind::Param) {
-            lines << QStringLiteral("  %1 %2 %3 EMPTY  { }").arg(upper, hexAddr(p.start), hexSize(p.size));
-        } else {
-            // 非启动的 Boot/App 槽：EMPTY 占位，向量表只在 activeImage。
-            lines << QStringLiteral("  %1 %2 %3 EMPTY  { }").arg(upper, hexAddr(p.start), hexSize(p.size));
-        }
-    }
+    // 每个分区一个 load region；activeImage 独占一个 root region 承载入口点与 InRoot$$Sections。
+    // 详见 assembleScatterLayout 注释（L6202E/L6203E 真机根因）。
     const QString note = QStringLiteral("%1 @ %2 %3（分区 %4，启动镜像 = %5）")
                              .arg(dev.name, dev.packName, dev.packVersion,
                                   QString::number(layout.partitions.size()), layout.activeImage);
-    return assembleScatter(cfg, note, lines);
+    return assembleScatterLayout(cfg, note, layout);
 }
 
 QString ScatterScriptBuilder::armSymbolsSource(const LdConfig &cfg, quint32 activeBase)

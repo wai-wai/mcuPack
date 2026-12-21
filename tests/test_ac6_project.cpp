@@ -17,6 +17,7 @@
 #include "core_profile.h"
 #include "devicedescriptor.h"
 #include "compiler_dialect.h"
+#include "partitions.h"
 
 using namespace McuPack;
 
@@ -43,7 +44,36 @@ Domain::DeviceDescriptor f407Device()
     dev.compileHeader = QStringLiteral("Drivers/CMSIS/Device/ST/stm32f4xx.h");
     dev.compileDefines = {QStringLiteral("STM32F407xx")};
     dev.clockHz = 168000000u;
+    Domain::MemoryRegion rom;
+    rom.id = QStringLiteral("IROM1");
+    rom.start = 0x08000000u;
+    rom.size = 0x00080000u;
+    rom.isStartup = true;
+    Domain::MemoryRegion ram;
+    ram.id = QStringLiteral("IRAM1");
+    ram.start = 0x20000000u;
+    ram.size = 0x00010000u;
+    ram.isDefault = true;
+    dev.memories = {rom, ram};
     return dev;
+}
+
+Domain::PartitionLayout twoSlotLayout()
+{
+    Domain::PartitionLayout layout;
+    layout.activeImage = QStringLiteral("app_a");
+    Domain::MemoryPartition boot;
+    boot.name = QStringLiteral("boot");
+    boot.start = 0x08000000u;
+    boot.size = 0x00010000u;
+    boot.kind = Domain::PartitionKind::Boot;
+    Domain::MemoryPartition app;
+    app.name = QStringLiteral("app_a");
+    app.start = 0x08010000u;
+    app.size = 0x00020000u;
+    app.kind = Domain::PartitionKind::App;
+    layout.partitions = {boot, app};
+    return layout;
 }
 
 } // namespace
@@ -54,6 +84,7 @@ class TestAc6Project : public QObject
 
 private slots:
     void scatterSingleImageLayout();
+    void scatterPartitionEmptyOrder();   // T5.3：EMPTY 执行区语法回归
     void scatterNoGnuCopyTable();
     void armSymbolsValues();
     void ac6ToolchainUsesArmclangAndFromelf();
@@ -76,6 +107,28 @@ void TestAc6Project::scatterSingleImageLayout()
     QVERIFY(s.contains(QStringLiteral("RW_IRAM1 0x20000000 0x10000")));
     QVERIFY(s.contains(QStringLiteral("ARM_LIB_STACK 0x20010000 EMPTY -0x400")));
     QVERIFY(s.contains(QStringLiteral("ARM_LIB_HEAP  +0 EMPTY 0xC00")));
+}
+
+void TestAc6Project::scatterPartitionEmptyOrder()
+{
+    QString err;
+    const QString s = Domain::ScatterScriptBuilder::buildForLayout(
+        f407Device(), twoSlotLayout(), &err);
+    QVERIFY2(!s.isEmpty(), qPrintable(err));
+    // 非启动的 Boot 槽在独立 load region 里 EMPTY 占位，语法 "base EMPTY size { }"——
+    // 写成 "base size EMPTY" 会被 armlink 报 L6228E Expected '{'（真机坐实）。
+    QVERIFY(s.contains(QStringLiteral("LR_BOOT 0x08000000 0x10000  {")));
+    QVERIFY(s.contains(QStringLiteral("BOOT 0x08000000 EMPTY 0x10000  { }")));
+    QVERIFY(!s.contains(QStringLiteral("BOOT 0x08000000 0x10000 EMPTY")));
+    // activeImage=app_a 独占 load region 且为其首个执行区（root region），
+    // 否则 armlink 报 L6202E/L6203E（InRoot$$Sections 与入口点必须在 root region）。
+    QVERIFY(s.contains(QStringLiteral("LR_APP_A 0x08010000 0x20000  {")));
+    QVERIFY(s.contains(QStringLiteral("APP_A 0x08010000 0x20000  {")));
+    QVERIFY(s.contains(QStringLiteral("*.o (.isr_vector, +First)")));
+    QVERIFY(s.contains(QStringLiteral("*(InRoot$$Sections)")));
+    // RW/stack/heap 收进 activeImage 的 root load region。
+    QVERIFY(s.contains(QStringLiteral("RW_IRAM1 0x20000000 0x10000  {")));
+    QVERIFY(s.contains(QStringLiteral("ARM_LIB_STACK 0x20010000 EMPTY -0x400  { }")));
 }
 
 void TestAc6Project::scatterNoGnuCopyTable()
