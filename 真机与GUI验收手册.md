@@ -128,3 +128,15 @@
 | SWM341 "下一站" | ❌ 作废 | v2.179 已落地首个 CM33 站 |
 | PHDRS RWX 警告 | ❌ 已闭环 | v2.183 生成 `.ld` 加显式 PHDRS，42 组真编译零命中 |
 | 三后端 resume 语义 "唯一堵点" | ❌ 作废 | v2.48 J-Link `--run` 真机基线 + 2026-11-15 pyOCD DWT 复核，§6.6.16.2 已降级为复核清单 |
+
+---
+
+## 五、AC6 裸机工程生成真机编译（T5.1，2026-12-21）
+
+| 项 | 操作 | 判定证据 | 状态 |
+|---|---|---|---|
+| C-AC6-1 | CLI 生成 F407VE(reg, `--profile ac6`) 工程 | 22 个文件；`ld/stm32f407ve.sct`、AC6 工具链文件、`cmsis_armclang*.h`、AC6 startup/syscalls 到位；无 `mcupack_symbols.s` | ✅ |
+| C-AC6-2 | armclang 编译 + armlink scatter 链接 | 4 个 C TU 全过；armlink rc=0；fromelf 产出 `firmware.axf` / `.hex` / `.bin` | ✅ |
+| C-AC6-3 | 向量表与 VTOR 锚点 | Intel HEX 第 2 行数据首 4 字节 `00 00 02 20`=小端 `0x20020000`（F407VE 128KB RAM 栈顶）；map 中 `Image$$ARM_LIB_STACK$$ZI$$Limit=0x20020000`、`Image$$ER_IROM1$$Base=0x08000000` | ✅ |
+
+证据文件：`.workbuddy/t51_probe/verify_ac6_final.log`、`.workbuddy/t51_probe/gen_f407_ac6_final/firmware.axf`。门禁：v20 ctest 37/37、v21 36/36，42 组 GCC 真交叉编译 + host_sim 全绿，Gcc 生成路径零回归。
