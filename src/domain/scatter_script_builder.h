@@ -9,8 +9,9 @@
 //   * armlib 自带 __main 做 .data/.bss 初始化，scatter 不产出 GNU 的
 //     __mcupack_copy_table/__mcupack_zero_table（startup 的 AC6 方言也不引用）；
 //   * 栈/堆用 ARM_LIB_STACK / ARM_LIB_HEAP 执行区；__StackTop 与
-//     __MCUPACK_ACTIVE_BASE 由 mcupack_symbols.s 导出（armasm 汇编），
-//     见 armSymbolsSource()。
+//     __MCUPACK_ACTIVE_BASE 由 startup.c/system_clock.c 用 __asm 标签直接绑定
+//     scatter 的 Image$$ARM_LIB_STACK$$ZI$$Limit / Image$$<ER>$$Base 符号。
+//     不可用 DCD 存值再取地址——那会让向量表首项变成 Flash 存储地址（T5.1 真机坐实）。
 // 协议依据：Arm Linker User Guide (armlink 6.16) scatter 文件语法。
 
 #pragma once
@@ -39,12 +40,6 @@ public:
                                   QString *error = nullptr, quint32 stackSize = 0x400,
                                   quint32 heapSize = 0xC00, quint32 ramSizeOverride = 0,
                                   bool useRam2 = false);
-
-    // armasm 符号定义文件：导出 startup.c/system_clock.c 引用的两个链接期符号。
-    //   __StackTop            = RAM 起始 + RAM 大小（满降栈）
-    //   __MCUPACK_ACTIVE_BASE = 启动镜像向量表基址（VTOR 锚点）
-    // 值来自 LdConfig 与 activeImage 分区；无分区时 activeBase = romStart。
-    static QString armSymbolsSource(const LdConfig &cfg, quint32 activeBase);
 };
 
 } // namespace McuPack::Domain

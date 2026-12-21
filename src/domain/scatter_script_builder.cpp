@@ -21,7 +21,7 @@ QString hexSize(quint32 v)
     return QStringLiteral("0x") + QString::number(v, 16).toUpper();
 }
 
-void clampStackHeap(LdConfig &cfg)
+void clampStackHeapToRamQuarter(LdConfig &cfg)
 {
     const quint32 quarter = cfg.ramSize / 4;
     if (cfg.stackSize > quarter)
@@ -58,7 +58,7 @@ QString assembleScatter(const LdConfig &cfg, const QString &sourceNote,
     s << QStringLiteral("  RW_IRAM1 %1 %2  {").arg(hexAddr(cfg.ramStart), hexSize(cfg.ramSize));
     s << QStringLiteral("   .ANY (+RW +ZI)");
     s << QStringLiteral("  }");
-    // 栈从 RAM 顶端满降，堆紧随栈底向下；两处基址与 armSymbolsSource 的 __StackTop 同源。
+    // 栈从 RAM 顶端满降，堆紧随栈底向下；栈顶值由 startup.c 的 __asm 标签绑定。
     const quint32 stackTop = cfg.ramStart + cfg.ramSize;
     s << QStringLiteral("  ARM_LIB_STACK %1 EMPTY -%2  { }")
              .arg(hexAddr(stackTop), hexSize(cfg.stackSize));
@@ -167,7 +167,7 @@ QString ScatterScriptBuilder::buildFor(const DeviceDescriptor &dev, QString *err
     cfg.useRam2 = useRam2;
     cfg.stackSize = stackSize;
     cfg.heapSize = heapSize;
-    clampStackHeap(cfg);
+    clampStackHeapToRamQuarter(cfg);
     return build(cfg, QStringLiteral("%1 @ %2 %3").arg(dev.name, dev.packName, dev.packVersion));
 }
 
@@ -189,7 +189,7 @@ QString ScatterScriptBuilder::buildForLayout(const DeviceDescriptor &dev,
     cfg.useRam2 = useRam2;
     cfg.stackSize = stackSize;
     cfg.heapSize = heapSize;
-    clampStackHeap(cfg);
+    clampStackHeapToRamQuarter(cfg);
 
     // 每个分区一个 load region；activeImage 独占一个 root region 承载入口点与 InRoot$$Sections。
     // 详见 assembleScatterLayout 注释（L6202E/L6203E 真机根因）。
@@ -197,24 +197,6 @@ QString ScatterScriptBuilder::buildForLayout(const DeviceDescriptor &dev,
                              .arg(dev.name, dev.packName, dev.packVersion,
                                   QString::number(layout.partitions.size()), layout.activeImage);
     return assembleScatterLayout(cfg, note, layout);
-}
-
-QString ScatterScriptBuilder::armSymbolsSource(const LdConfig &cfg, quint32 activeBase)
-{
-    const quint32 stackTop = cfg.ramStart + cfg.ramSize;
-    QStringList s;
-    s << QStringLiteral("; armasm 符号定义 —— 由 McuPack 生成，请勿手改");
-    s << QStringLiteral("; 导出 startup.c / system_clock.c 引用的两个链接期符号。");
-    s << QStringLiteral("; 值与 scatter 的 ARM_LIB_STACK 基址 / activeImage 向量表基址一致。");
-    s << QStringLiteral("        PRESERVE8");
-    s << QStringLiteral("        THUMB");
-    s << QStringLiteral("        AREA    |.mcupack.symbols|, DATA, READONLY");
-    s << QStringLiteral("        EXPORT  __MCUPACK_ACTIVE_BASE");
-    s << QStringLiteral("        EXPORT  __StackTop");
-    s << QStringLiteral("__MCUPACK_ACTIVE_BASE   DCD     %1").arg(hexAddr(activeBase));
-    s << QStringLiteral("__StackTop              DCD     %1").arg(hexAddr(stackTop));
-    s << QStringLiteral("        END");
-    return s.join(kCrLf) + kCrLf;
 }
 
 } // namespace McuPack::Domain

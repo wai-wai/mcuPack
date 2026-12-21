@@ -21,7 +21,7 @@ QString hexSize(quint32 v)
     return QStringLiteral("0x") + QString::number(v, 16).toUpper();
 }
 
-void clampStackHeap(LdConfig &cfg)
+void clampStackHeapToRamQuarter(LdConfig &cfg)
 {
     const quint32 quarter = cfg.ramSize / 4;
     if (cfg.stackSize > quarter)
@@ -115,7 +115,7 @@ QString IcfScriptBuilder::buildFor(const DeviceDescriptor &dev, QString *error,
     cfg.useRam2 = useRam2;
     cfg.stackSize = stackSize;
     cfg.heapSize = heapSize;
-    clampStackHeap(cfg);
+    clampStackHeapToRamQuarter(cfg);
     return build(cfg, QStringLiteral("%1 @ %2 %3").arg(dev.name, dev.packName, dev.packVersion));
 }
 
@@ -137,7 +137,7 @@ QString IcfScriptBuilder::buildForLayout(const DeviceDescriptor &dev,
     cfg.useRam2 = useRam2;
     cfg.stackSize = stackSize;
     cfg.heapSize = heapSize;
-    clampStackHeap(cfg);
+    clampStackHeapToRamQuarter(cfg);
 
     // 与 GNU .ld / AC6 scatter 同口径：每个分区 define region 占位，
     // 只有 activeImage 收 readonly 与向量表；其余分区不 place（空占位）。

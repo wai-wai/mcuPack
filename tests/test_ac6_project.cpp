@@ -86,7 +86,6 @@ private slots:
     void scatterSingleImageLayout();
     void scatterPartitionEmptyOrder();   // T5.3：EMPTY 执行区语法回归
     void scatterNoGnuCopyTable();
-    void armSymbolsValues();
     void ac6ToolchainUsesArmclangAndFromelf();
     void ac6ToolchainScatterNotObjcopy();
     void startupAc6UsesMainAndNoGnuTables();
@@ -139,15 +138,6 @@ void TestAc6Project::scatterNoGnuCopyTable()
     QVERIFY(!s.contains(QStringLiteral("__mcupack_zero_table")));
     QVERIFY(!s.contains(QStringLiteral("MEMORY")));
     QVERIFY(!s.contains(QStringLiteral("SECTIONS")));
-}
-
-void TestAc6Project::armSymbolsValues()
-{
-    const QString s = Domain::ScatterScriptBuilder::armSymbolsSource(f407Cfg(), 0x08000000u);
-    QVERIFY(s.contains(QStringLiteral("EXPORT  __StackTop")));
-    QVERIFY(s.contains(QStringLiteral("EXPORT  __MCUPACK_ACTIVE_BASE")));
-    QVERIFY(s.contains(QStringLiteral("__StackTop              DCD     0x20010000")));
-    QVERIFY(s.contains(QStringLiteral("__MCUPACK_ACTIVE_BASE   DCD     0x08000000")));
 }
 
 void TestAc6Project::ac6ToolchainUsesArmclangAndFromelf()
