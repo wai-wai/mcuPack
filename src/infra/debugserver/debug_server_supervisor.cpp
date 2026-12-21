@@ -424,11 +424,14 @@ static QString resolveExecutableByNames(const QStringList &names, const QString 
             }
         }
     }
-    // SEGGER 安装包不往 PATH 里加（默认 C:\Program Files\SEGGER\JLink_Vxxx），
-    // 显式扫标准安装根目录，目录名倒序取最新版本。
+    // SEGGER 安装包不往 PATH 里加（默认 <ProgramFiles>\SEGGER\JLink_Vxxx），
+    // 显式扫标准安装根目录，目录名倒序取最新版本。根目录取自环境变量
+    // （O2 减硬编码），缺省回退标准值，行为不变。
     const QStringList seggerRoots{
-        QStringLiteral("C:/Program Files/SEGGER"),
-        QStringLiteral("C:/Program Files (x86)/SEGGER"),
+        qEnvironmentVariable("ProgramFiles", QStringLiteral("C:/Program Files"))
+            + QStringLiteral("/SEGGER"),
+        qEnvironmentVariable("ProgramFiles(x86)", QStringLiteral("C:/Program Files (x86)"))
+            + QStringLiteral("/SEGGER"),
     };
     for (const QString &root : seggerRoots) {
         const QFileInfoList versions = QDir(root).entryInfoList(

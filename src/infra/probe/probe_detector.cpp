@@ -568,10 +568,14 @@ QList<ProbeBackend> ProbeDetector::defaultBackends(const QString &toolRoot)
     list.append(pyocd);
 
     // J-Link：SEGGER 装在各版本子目录里（JLink_V812 / JLink_V794 ...），
-    // 环境变量优先，否则扫 Program Files 下最靠后的那个版本目录。
+    // 环境变量优先，否则扫 Program Files 下最靠后的那个版本目录
+    // （根目录取自环境变量，O2 减硬编码，缺省回退标准值）。
     QStringList jlinkCandidates;
-    const QStringList roots{QStringLiteral("C:/Program Files/SEGGER"),
-                            QStringLiteral("C:/Program Files (x86)/SEGGER")};
+    const QStringList roots{
+        qEnvironmentVariable("ProgramFiles", QStringLiteral("C:/Program Files"))
+            + QStringLiteral("/SEGGER"),
+        qEnvironmentVariable("ProgramFiles(x86)", QStringLiteral("C:/Program Files (x86)"))
+            + QStringLiteral("/SEGGER")};
     for (const QString &root : roots) {
         const QDir dir(root);
         if (!dir.exists())

@@ -250,7 +250,14 @@ bool ideRunning() { return false; }
 
 QStringList ideSearchRoots()
 {
+    // MCUPACK_IDE_SEARCH_ROOTS 前置自定义搜索根（';' 分隔），便于非标准盘安装；
+    // 默认根（D:/Qt、C:/Qt 等）作兜底保留（O2 减硬编码）。
     QStringList roots = { QStringLiteral("D:/Qt"), QStringLiteral("C:/Qt") };
+    const QString custom = qEnvironmentVariable("MCUPACK_IDE_SEARCH_ROOTS");
+    if (!custom.isEmpty()) {
+        const QStringList customRoots = custom.split(u';', Qt::SkipEmptyParts);
+        roots = customRoots + roots;
+    }
     const QString pf = qEnvironmentVariable("ProgramFiles");
     const QString pf86 = qEnvironmentVariable("ProgramFiles(x86)");
     if (!pf.isEmpty())

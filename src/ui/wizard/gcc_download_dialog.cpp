@@ -332,8 +332,10 @@ void GccDownloadDialog::onDownloadFinished(const QString &destPath, const QStrin
 
 void GccDownloadDialog::startExtract()
 {
-    // Windows 10 1803+ 自带 bsdtar（C:\Windows\System32\tar.exe），支持 tar.gz
-    const QString tar = QStringLiteral("C:/Windows/System32/tar.exe");
+    // Windows 10 1803+ 自带 bsdtar（<SystemRoot>\System32\tar.exe），支持 tar.gz；
+    // 路径取自 SystemRoot 环境变量（与 pack_archive.cpp 同口径，O2 减硬编码）
+    const QString tar = qEnvironmentVariable("SystemRoot", QStringLiteral("C:/Windows"))
+                        + QStringLiteral("/System32/tar.exe");
     if (!QFileInfo::exists(tar)) {
         setBusy(false);
         setStatusFail(tr("系统里没有 tar.exe（Win10 1803 起才内置）。"
