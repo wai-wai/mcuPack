@@ -91,6 +91,7 @@ private slots:
     void iarToolchainIcfNotObjcopy();
     void iarDialectDeclaresToolchainDirVar();
     void startupIarUsesPragmaWeakAndDlib();
+    void startupIarCm3Vectors();
     void startupGccZeroRegression();
     void syscallsIarUsesWrite();
     void syscallsGccZeroRegression();
@@ -197,6 +198,24 @@ void TestIarProject::startupIarUsesPragmaWeakAndDlib()
     // 不支持 GCC 属性语法
     QVERIFY(!s.contains(QStringLiteral("__attribute__")));
     QVERIFY(!s.contains(QStringLiteral("__mcupack_copy_table")));
+}
+
+void TestIarProject::startupIarCm3Vectors()
+{
+    // F103ZE + CM3：核心段 pragma weak 须含 MemManage/BusFault/UsageFault（CM3 有），
+    // 外设 IRQ 按 vectors 参数落地（WWDG/PVD/TAMPER 是 F1 特有，验证不硬编码 F4 中断集）。
+    QVector<QString> vectors;
+    vectors << QStringLiteral("WWDG") << QStringLiteral("PVD") << QStringLiteral("TAMPER");
+    const QString s = App::ProjectRenderer::startupSourcesIar(
+        vectors, QStringLiteral("STM32F103ZE"), QStringLiteral("cortex-m3"));
+    QVERIFY(s.contains(QStringLiteral("#pragma weak MemManage_Handler = Default_Handler")));
+    QVERIFY(s.contains(QStringLiteral("#pragma weak BusFault_Handler = Default_Handler")));
+    QVERIFY(s.contains(QStringLiteral("#pragma weak UsageFault_Handler = Default_Handler")));
+    QVERIFY(s.contains(QStringLiteral("#pragma weak WWDG_IRQHandler = Default_Handler")));
+    QVERIFY(s.contains(QStringLiteral("    WWDG_IRQHandler,")));
+    QVERIFY(s.contains(QStringLiteral("#pragma location=\".isr_vector\"")));
+    QVERIFY(s.contains(QStringLiteral("__iar_program_start()")));
+    QVERIFY(!s.contains(QStringLiteral("__attribute__")));
 }
 
 void TestIarProject::startupGccZeroRegression()

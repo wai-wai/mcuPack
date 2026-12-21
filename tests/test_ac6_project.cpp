@@ -90,6 +90,7 @@ private slots:
     void ac6ToolchainUsesArmclangAndFromelf();
     void ac6ToolchainScatterNotObjcopy();
     void startupAc6UsesMainAndNoGnuTables();
+    void startupAc6Cm3Vectors();
     void startupGccZeroRegression();
     void syscallsAc6UsesRetarget();
     void syscallsGccZeroRegression();
@@ -182,6 +183,24 @@ void TestAc6Project::startupAc6UsesMainAndNoGnuTables()
     QVERIFY(!s.contains(QStringLiteral("__mcupack_copy_table")));
     QVERIFY(!s.contains(QStringLiteral("__mcupack_zero_table")));
     QVERIFY(!s.contains(QStringLiteral("__libc_init_array")));
+}
+
+void TestAc6Project::startupAc6Cm3Vectors()
+{
+    // F103ZE + CM3：核心段须含 MemManage/BusFault/UsageFault（CM3 有、CM0+ 无），
+    // 外设 IRQ 按 vectors 参数落地（WWDG/PVD/TAMPER 是 F1 特有，验证不硬编码 F4 中断集）。
+    QVector<QString> vectors;
+    vectors << QStringLiteral("WWDG") << QStringLiteral("PVD") << QStringLiteral("TAMPER");
+    const QString s = App::ProjectRenderer::startupSourcesAc6(
+        vectors, QStringLiteral("STM32F103ZE"), QStringLiteral("cortex-m3"));
+    QVERIFY(s.contains(QStringLiteral("MemManage_Handler")));
+    QVERIFY(s.contains(QStringLiteral("BusFault_Handler")));
+    QVERIFY(s.contains(QStringLiteral("UsageFault_Handler")));
+    QVERIFY(s.contains(QStringLiteral("void WWDG_IRQHandler(void) __attribute__((weak, alias(\"Default_Handler\")));")));
+    QVERIFY(s.contains(QStringLiteral("    WWDG_IRQHandler,")));
+    QVERIFY(s.contains(QStringLiteral("Image$$ARM_LIB_STACK$$ZI$$Limit")));
+    QVERIFY(s.contains(QStringLiteral("__main()")));
+    QVERIFY(!s.contains(QStringLiteral("__mcupack_copy_table")));
 }
 
 void TestAc6Project::startupGccZeroRegression()
