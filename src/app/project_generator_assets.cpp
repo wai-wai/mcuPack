@@ -749,6 +749,9 @@ bool copyCmsisCore(RenderCtx &c)
     const bool ac6Cmsis = c.dialect == Domain::CompilerDialect::ArmClang
                           || c.dialect == Domain::CompilerDialect::Clang;
     coreFiles += Domain::ArmToolchainFile::extraCmsisHeaders(ac6Cmsis);
+    // 阶段五 T5.2：IAR（__ICCARM__）补拷 cmsis_iccarm.h。
+    if (c.dialect == Domain::CompilerDialect::Iar)
+        coreFiles += Domain::ArmToolchainFile::extraCmsisHeadersIar();
     for (const QString &f : coreFiles) {
         const QString src = ProjectRenderer::toSlash(cmsisDir + QLatin1Char('/') + f);
         if (!QFileInfo::exists(src)) {

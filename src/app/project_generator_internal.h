@@ -32,7 +32,8 @@
 #include "toolchain_profile.h"
 #include "compiler_dialect.h"   // 阶段五 T5.1：dialect 字段
 #include "scatter_script_builder.h"  // 阶段五 T5.1：AC6 scatter + armasm 符号
-#include "arm_toolchain_file.h"      // 阶段五 T5.1：AC6 工具链文件渲染
+#include "icf_script_builder.h"      // 阶段五 T5.2：IAR ILINK icf 链接配置
+#include "arm_toolchain_file.h"      // 阶段五 T5.1/T5.2：AC6/IAR 工具链文件渲染
 
 #include <QDateTime>
 #include <QDir>

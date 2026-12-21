@@ -275,7 +275,11 @@ QString cmakeListsSource(const QString &projectName, const QStringList &defines,
     }
     out << QString();
     out << QStringLiteral("# 产物：elf / hex / bin + size（M43 的后处理最小版）");
-    if (ac6) {
+    const bool iar = dialect == Domain::CompilerDialect::Iar;
+    if (iar) {
+        out << iarPostBuildLines(QString(), QStringLiteral("${PROJECT_NAME}"),
+                                 QStringLiteral("${PROJECT_NAME}"));
+    } else if (ac6) {
         // AC6：armclang 无 objcopy，用 fromelf 产 hex/bin（--i32 / --bin）。
         out << QStringLiteral("add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD");
         out << QStringLiteral("    COMMAND ${MCU_FROMELF} --i32 $<TARGET_FILE:${PROJECT_NAME}>");
@@ -452,6 +456,7 @@ QString cmakeListsMultiTargetSource(const QString &projectName, const QStringLis
 {
     const bool ac6 = dialect == Domain::CompilerDialect::ArmClang
                      || dialect == Domain::CompilerDialect::Clang;
+    const bool iar = dialect == Domain::CompilerDialect::Iar;
     QStringList out;
     out << QStringLiteral("# 由 McuPack 生成，请勿手改（重新生成会覆盖）");
     out << QStringLiteral("# M70-④ 多 target：boot* = 引导（跳转样板 + 运行期表），");
@@ -543,6 +548,9 @@ QString cmakeListsMultiTargetSource(const QString &projectName, const QStringLis
         if (ac6)
             out << QStringLiteral("target_link_options(%1 PRIVATE --scatter \"${CMAKE_CURRENT_SOURCE_DIR}/ld/%1.sct\")")
                     .arg(t);
+        else if (iar)
+            out << QStringLiteral("target_link_options(%1 PRIVATE --config \"${CMAKE_CURRENT_SOURCE_DIR}/ld/%1.icf\")")
+                    .arg(t);
         else
             out << QStringLiteral("target_link_options(%1 PRIVATE -T \"${CMAKE_CURRENT_SOURCE_DIR}/ld/%1.ld\")")
                     .arg(t);
@@ -577,7 +585,10 @@ QString cmakeListsMultiTargetSource(const QString &projectName, const QStringLis
     }
     // 基名用 TARGET_FILE_BASE_NAME（跟随 OUTPUT_NAME）：app_a 输出名=工程名（A1），
     // hex/bin 与 elf 同名；boot/app_b 保持自己的名字
-    if (ac6) {
+    if (iar) {
+        out << iarPostBuildLines(QStringLiteral("    "), QStringLiteral("${t}"),
+                                 QStringLiteral("$<TARGET_FILE_BASE_NAME:${t}>"));
+    } else if (ac6) {
         out << QStringLiteral("    add_custom_command(TARGET ${t} POST_BUILD");
         out << QStringLiteral("        COMMAND ${MCU_FROMELF} --i32 $<TARGET_FILE:${t}>");
         out << QStringLiteral("                --output ${CMAKE_CURRENT_BINARY_DIR}/$<TARGET_FILE_BASE_NAME:${t}>.hex");
@@ -656,6 +667,9 @@ QString presetsSource(const QString &projectName, const GenerationRequest &req,
                 arch << QStringLiteral("        \"MCU_SYSTEM_PROCESSOR\": \"%1\",").arg(jsonEscape(dialect.systemProcessor));
             if (!dialect.ccProgram.isEmpty())
                 arch << QStringLiteral("        \"MCU_CC_PROGRAM\": \"%1\",").arg(jsonEscape(dialect.ccProgram));
+            // 阶段五 T5.2：IAR 读 MCU_IAR_DIR（复用 --gcc 传的 EWARM arm 根，开箱即用）。
+            if (!dialect.toolchainDirVar.isEmpty() && !req.gccDir.isEmpty())
+                arch << QStringLiteral("        \"%1\": \"%2\",").arg(dialect.toolchainDirVar, gcc);
         }
         const QString archCache = arch.join(kCrLf);
 

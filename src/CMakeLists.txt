@@ -24,6 +24,9 @@ add_library(mcupack_domain STATIC
   domain/scatter_script_builder.cpp
   domain/arm_toolchain_file.h
   domain/arm_toolchain_file.cpp
+  # 阶段五 T5.2：IAR/ILINK 方言（icf 链接配置 + 工具链渲染）
+  domain/icf_script_builder.h
+  domain/icf_script_builder.cpp
   domain/partitions.h
   domain/partitions.cpp
   # Trae 需求⑦：单 App → Boot+双 App 结构升级的纯规则（分类/校验/迁移计划）
@@ -314,6 +317,7 @@ add_library(mcupack_app STATIC
   app/project_renderer.h
   app/project_renderer.cpp
   app/project_renderer_ac6.cpp
+  app/project_renderer_iar.cpp
   app/project_renderer_mains.cpp
   app/project_renderer_mains_util.h
   # v2.186：SPL main 按家族 API 风格三分支

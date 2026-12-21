@@ -107,11 +107,121 @@ QString ArmToolchainFile::renderAc6()
     return out.join(QStringLiteral("\r\n")) + QStringLiteral("\r\n");
 }
 
+QString ArmToolchainFile::renderIar()
+{
+    // 逐行构造（对齐 renderAc6 的纪律）。IAR 由 CMake 内置 IAR ARM 平台模块识别，
+    // 实测 CMake 3.30 + EWARM 8.32 configure/build 全过；链接器开关不得含 --dlib_config
+    // （那是编译器开关，ilinkarm 会拒绝）。
+    const QStringList out{
+        QStringLiteral("# ------------------------------------------------------------------------------"),
+        QStringLiteral("# arm-none-eabi.cmake —— IAR/EWARM 工具链文件（McuPack T5.2 生成）"),
+        QStringLiteral("#"),
+        QStringLiteral("# 由 McuPack 依据 toolchainProfileId=iar 生成，请勿手改。"),
+        QStringLiteral("# Gcc 工程用的是仓库静态版；本文件只在 iar 方言写到同一路径。"),
+        QStringLiteral("# ------------------------------------------------------------------------------"),
+        QStringLiteral(""),
+        QStringLiteral("cmake_minimum_required(VERSION 3.20)"),
+        QStringLiteral(""),
+        QStringLiteral("# ---- 工具链根目录：IAR EWARM 安装根（其下 arm/bin/ 与 arm/lib/）----"),
+        QStringLiteral("if (NOT MCU_IAR_DIR)"),
+        QStringLiteral("    if (DEFINED ENV{MCU_IAR_DIR})"),
+        QStringLiteral("        set(MCU_IAR_DIR \"$ENV{MCU_IAR_DIR}\")"),
+        QStringLiteral("    else ()"),
+        QStringLiteral("        message(FATAL_ERROR"),
+        QStringLiteral("            \"未指定 IAR 工具链目录 MCU_IAR_DIR。\\n\""),
+        QStringLiteral("            \"请加 -DMCU_IAR_DIR=<路径>，或设置环境变量 MCU_IAR_DIR。\\n\""),
+        QStringLiteral("            \"例如 C:/Program Files (x86)/IAR Systems/Embedded Workbench 8.2/arm。\")"),
+        QStringLiteral("    endif ()"),
+        QStringLiteral("endif ()"),
+        QStringLiteral("file(TO_CMAKE_PATH \"${MCU_IAR_DIR}\" MCU_IAR_DIR)"),
+        QStringLiteral("set(MCU_IAR_DIR \"${MCU_IAR_DIR}\" CACHE PATH \"IAR EWARM arm 工具链根目录\" FORCE)"),
+        QStringLiteral(""),
+        QStringLiteral("# 调试信息：方言开关串 / 链接脚本由 preset 注入"),
+        QStringLiteral("set(CMAKE_TRY_COMPILE_PLATFORM_VARIABLES"),
+        QStringLiteral("    MCU_IAR_DIR MCU_DIALECT MCU_C_FLAGS MCU_CXX_FLAGS MCU_LINK_FLAGS"),
+        QStringLiteral("    MCU_CPU MCU_LD_SCRIPT MCU_EXTRA_LINK_FLAGS)"),
+        QStringLiteral(""),
+        QStringLiteral("# 方言字段默认值（preset 未给时不至于空跑）"),
+        QStringLiteral("set(MCU_DIALECT \"iar\" CACHE STRING \"编译器方言\")"),
+        QStringLiteral("set(MCU_C_FLAGS \"\" CACHE STRING \"iccarm C 开关串\")"),
+        QStringLiteral("set(MCU_CXX_FLAGS \"\" CACHE STRING \"iccarm C++ 开关串\")"),
+        QStringLiteral("set(MCU_LINK_FLAGS \"\" CACHE STRING \"ilinkarm 链接开关串\")"),
+        QStringLiteral("set(MCU_CPU \"cortex-m4\" CACHE STRING \"内核（信息展示，开关在 MCU_C_FLAGS）\")"),
+        QStringLiteral("set(MCU_EXTRA_LINK_FLAGS \"\" CACHE STRING \"附加链接参数\")"),
+        QStringLiteral(""),
+        QStringLiteral("set(CMAKE_SYSTEM_NAME Generic)"),
+        QStringLiteral("set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)"),
+        QStringLiteral(""),
+        QStringLiteral("# ---- 工具路径（绝对 + 正斜杠）----"),
+        QStringLiteral("if (NOT EXISTS \"${MCU_IAR_DIR}/bin/iccarm.exe\")"),
+        QStringLiteral("    message(FATAL_ERROR \"MCU_IAR_DIR 下没有 bin/iccarm.exe：${MCU_IAR_DIR}\")"),
+        QStringLiteral("endif ()"),
+        QStringLiteral("set(CMAKE_C_COMPILER    \"${MCU_IAR_DIR}/bin/iccarm.exe\")"),
+        QStringLiteral("set(CMAKE_CXX_COMPILER  \"${MCU_IAR_DIR}/bin/iccarm.exe\")"),
+        QStringLiteral("set(CMAKE_ASM_COMPILER  \"${MCU_IAR_DIR}/bin/iasmarm.exe\")"),
+        QStringLiteral("set(CMAKE_AR            \"${MCU_IAR_DIR}/bin/iarchive.exe\")"),
+        QStringLiteral("set(CMAKE_LINKER        \"${MCU_IAR_DIR}/bin/ilinkarm.exe\")"),
+        QStringLiteral("set(CMAKE_NM            \"${MCU_IAR_DIR}/bin/ielftool.exe\")"),
+        QStringLiteral("set(CMAKE_OBJDUMP       \"${MCU_IAR_DIR}/bin/ielftool.exe\")"),
+        QStringLiteral("set(CMAKE_SIZE          \"${MCU_IAR_DIR}/bin/ielftool.exe\")"),
+        QStringLiteral("# ielftool 兼作 hex/bin 转换（POST_BUILD 由 CMakeLists 按方言调用）"),
+        QStringLiteral("set(MCU_IELFTOOL        \"${MCU_IAR_DIR}/bin/ielftool.exe\")"),
+        QStringLiteral(""),
+        QStringLiteral("# iccarm 编译开关（含 CPU / DLIB 配置 / 原型检查）由 preset 注入"),
+        QStringLiteral("set(CMAKE_C_FLAGS_INIT   \"${MCU_C_FLAGS}\")"),
+        QStringLiteral("set(CMAKE_CXX_FLAGS_INIT \"${MCU_CXX_FLAGS}\")"),
+        QStringLiteral("set(CMAKE_ASM_FLAGS_INIT \"\")"),
+        QStringLiteral(""),
+        QStringLiteral("# 优化等级由 preset 的 MCU_OPT_LEVEL 唯一决定（对齐 GCC 版）"),
+        QStringLiteral("set(MCU_C_STD \"c11\" CACHE STRING \"C 标准\")"),
+        QStringLiteral("set(MCU_OPT_LEVEL \"\" CACHE STRING \"优化等级\")"),
+        QStringLiteral("set(CMAKE_C_FLAGS_DEBUG           \"\"          CACHE STRING \"\" FORCE)"),
+        QStringLiteral("set(CMAKE_CXX_FLAGS_DEBUG         \"\"          CACHE STRING \"\" FORCE)"),
+        QStringLiteral("set(CMAKE_C_FLAGS_RELEASE         \"\"          CACHE STRING \"\" FORCE)"),
+        QStringLiteral("set(CMAKE_CXX_FLAGS_RELEASE       \"\"          CACHE STRING \"\" FORCE)"),
+        QStringLiteral("set(CMAKE_C_FLAGS_RELWITHDEBINFO  \"\"          CACHE STRING \"\" FORCE)"),
+        QStringLiteral("set(CMAKE_CXX_FLAGS_RELWITHDEBINFO \"\"          CACHE STRING \"\" FORCE)"),
+        QStringLiteral("set(CMAKE_C_FLAGS_MINSIZEREL      \"\"          CACHE STRING \"\" FORCE)"),
+        QStringLiteral("set(CMAKE_CXX_FLAGS_MINSIZEREL    \"\"          CACHE STRING \"\" FORCE)"),
+        QStringLiteral(""),
+        QStringLiteral("# ---- 链接：ilinkarm 开关串 + icf 配置 ----"),
+        QStringLiteral("# 注意：DLIB 配置是编译器开关，不能进链接行（ilinkarm 拒绝）。"),
+        QStringLiteral("# --map 是 CMake IAR 模块的单值选项，裸写会吞掉后面的 --config；"),
+        QStringLiteral("# 这里移除它（profile 数据保留，往返单测不变），map 由 ilinkarm 默认输出。"),
+        QStringLiteral("string(REPLACE \"--map\" \"\" MCU_LINK_FLAGS_CLEAN \"${MCU_LINK_FLAGS}\")"),
+        QStringLiteral("set(CMAKE_EXE_LINKER_FLAGS_INIT \"${MCU_LINK_FLAGS_CLEAN}\")"),
+        QStringLiteral("if (MCU_EXTRA_LINK_FLAGS)"),
+        QStringLiteral("    set(CMAKE_EXE_LINKER_FLAGS_INIT"),
+        QStringLiteral("        \"${CMAKE_EXE_LINKER_FLAGS_INIT} ${MCU_EXTRA_LINK_FLAGS}\")"),
+        QStringLiteral("endif ()"),
+        QStringLiteral("if (MCU_LD_SCRIPT)"),
+        QStringLiteral("    file(TO_CMAKE_PATH \"${MCU_LD_SCRIPT}\" MCU_LD_SCRIPT)"),
+        QStringLiteral("    set(CMAKE_EXE_LINKER_FLAGS_INIT"),
+        QStringLiteral("        \"${CMAKE_EXE_LINKER_FLAGS_INIT} --config \\\"${MCU_LD_SCRIPT}\\\"\")"),
+        QStringLiteral("endif ()"),
+        QStringLiteral(""),
+        QStringLiteral("set(CMAKE_FIND_ROOT_PATH \"${MCU_IAR_DIR}\")"),
+        QStringLiteral("set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)"),
+        QStringLiteral("set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)"),
+        QStringLiteral("set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)"),
+        QStringLiteral("set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)"),
+        QStringLiteral(""),
+        QStringLiteral("message(STATUS \"IAR: root=${MCU_IAR_DIR} icf=${MCU_LD_SCRIPT}\")"),
+    };
+    return out.join(QStringLiteral("\r\n")) + QStringLiteral("\r\n");
+}
+
 QStringList ArmToolchainFile::extraCmsisHeaders(bool ac6)
 {
     if (!ac6)
         return {};
     return {QStringLiteral("cmsis_armclang.h"), QStringLiteral("cmsis_armclang_ltm.h")};
+}
+
+QStringList ArmToolchainFile::extraCmsisHeadersIar()
+{
+    // 实测 cmsis_compiler.h 的 __ICCARM__ 分支 include 的是 cmsis_iccarm.h。
+    return {QStringLiteral("cmsis_iccarm.h")};
 }
 
 } // namespace McuPack::Domain

@@ -67,6 +67,7 @@ struct PresetDialectFlags
     QString linkFlags;
     QString systemProcessor; // AC6/Clang 必需（CMake 3.30 策略 CMP0123）；IAR 空
     QString ccProgram;       // cc 相对路径（如 bin/armclang.exe / arm/bin/iccarm.exe）
+    QString toolchainDirVar; // 阶段五 T5.2：工具链根目录 cache 变量名（IAR=MCU_IAR_DIR，其余空）
 };
 
 PresetDialectFlags presetFlagsFor(const ToolchainProfile &profile,

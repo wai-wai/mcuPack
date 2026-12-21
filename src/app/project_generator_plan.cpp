@@ -45,6 +45,15 @@
 
 namespace McuPack::App {
 
+// 阶段五 T5.2：链接脚本扩展名（Gcc=.ld / AC6=.sct / IAR=.icf）。
+// 前置到文件顶部，供 probeToolchainCaps（分相 4.5）与 buildMetadata（分相 8）共用。
+static QString ldExtFor(Domain::CompilerDialect d)
+{
+    if (d == Domain::CompilerDialect::ArmClang || d == Domain::CompilerDialect::Clang)
+        return QStringLiteral(".sct");
+    return d == Domain::CompilerDialect::Iar ? QStringLiteral(".icf") : QStringLiteral(".ld");
+}
+
 // ---------------------------------------------------------------- 分相 2/3：内核头 + 中断向量（设备头 IRQn_Type 优先，SVD 兜底，审核问题 11）
 void buildVectors(RenderCtx &c)
 {
@@ -187,10 +196,15 @@ bool buildLinkPlan(RenderCtx &c)
     QString &ld = c.ld;
     const bool ac6 = c.dialect == Domain::CompilerDialect::ArmClang
                      || c.dialect == Domain::CompilerDialect::Clang;
+    const bool iar = c.dialect == Domain::CompilerDialect::Iar;
+    // 阶段五 T5.2：IAR 走 ILINK .icf；AC6 走 scatter；Gcc 走 GNU .ld（逐字节零回归）。
     if (req.partitions.isEmpty()) {
         ld = ac6
             ? Domain::ScatterScriptBuilder::buildFor(*dev, &ldError, req.stackSize, req.heapSize,
                                                      ramSizeOverride, useRam2)
+            : iar
+            ? Domain::IcfScriptBuilder::buildFor(*dev, &ldError, req.stackSize, req.heapSize,
+                                                 ramSizeOverride, useRam2)
             : Domain::LdScriptBuilder::buildFor(*dev, &ldError, req.stackSize, req.heapSize,
                                                 ramSizeOverride, useRam2);
     } else if (!Domain::PartitionLayoutValidator::validate(req.partitions, *dev, &ldError)) {
@@ -201,6 +215,10 @@ bool buildLinkPlan(RenderCtx &c)
             ? Domain::ScatterScriptBuilder::buildForLayout(*dev, req.partitions, &ldError,
                                                            req.stackSize, req.heapSize,
                                                            ramSizeOverride, useRam2)
+            : iar
+            ? Domain::IcfScriptBuilder::buildForLayout(*dev, req.partitions, &ldError,
+                                                       req.stackSize, req.heapSize,
+                                                       ramSizeOverride, useRam2)
             : Domain::LdScriptBuilder::buildForLayout(*dev, req.partitions, &ldError,
                                                       req.stackSize, req.heapSize,
                                                       ramSizeOverride, useRam2);
@@ -258,10 +276,9 @@ void probeToolchainCaps(RenderCtx &c)
                                 .arg(tcReport.missingPrograms.join(QStringLiteral(", ")));
     }
 
-    // 阶段五 T5.1：AC6 的链接脚本是 armlink scatter（.sct），Gcc 保持 .ld。
-    const bool ac6Ld = c.dialect == Domain::CompilerDialect::ArmClang
-                       || c.dialect == Domain::CompilerDialect::Clang;
-    c.ldName = projectName + (ac6Ld ? QStringLiteral(".sct") : QStringLiteral(".ld"));
+    // 阶段五 T5.1/T5.2：AC6 链接脚本是 armlink scatter（.sct），IAR 是 ILINK .icf，
+    // Gcc 保持 .ld（逐字节零回归）。
+    c.ldName = projectName + ldExtFor(c.dialect);
 }
 
 // ---------------------------------------------------------------- 分相 4.6：设备头路线 + 编译宏合并 + 用户宏/警告等级归一（M64/A10）
@@ -442,22 +459,20 @@ static QString toolKindFor(Domain::CompilerDialect d)
     return d == Domain::CompilerDialect::Iar ? QStringLiteral("iar") : QStringLiteral("ac6");
 }
 
-// 阶段五 T5.1：链接脚本扩展名（AC6 scatter=.sct，Gcc=.ld）。
-static QString ldExtFor(Domain::CompilerDialect d)
-{
-    return (d == Domain::CompilerDialect::ArmClang || d == Domain::CompilerDialect::Clang)
-        ? QStringLiteral(".sct") : QStringLiteral(".ld");
-}
-
-// 阶段五 T5.1：按方言生成单个 target 的链接脚本（多 target 路径调用）。
+// 阶段五 T5.1/T5.2：按方言生成单个 target 的链接脚本（多 target 路径调用）。
 static QString targetLinkScript(RenderCtx &c, const Domain::PartitionLayout &layout,
                                 QString *error)
 {
     const GenerationRequest &req = c.req;
     const bool ac6 = c.dialect == Domain::CompilerDialect::ArmClang
                      || c.dialect == Domain::CompilerDialect::Clang;
+    const bool iar = c.dialect == Domain::CompilerDialect::Iar;
     return ac6
         ? Domain::ScatterScriptBuilder::buildForLayout(
+            *c.dev, layout, error, req.stackSize, req.heapSize,
+            c.ramSizeOverride, c.useRam2)
+        : iar
+        ? Domain::IcfScriptBuilder::buildForLayout(
             *c.dev, layout, error, req.stackSize, req.heapSize,
             c.ramSizeOverride, c.useRam2)
         : Domain::LdScriptBuilder::buildForLayout(
@@ -474,9 +489,11 @@ static void appendRuntimeSources(RenderCtx &c, QVector<Infra::TextFile> &files)
     const Domain::ICoreProfile *coreProfile = c.coreProfile;
     const bool ac6Runtime = c.dialect == Domain::CompilerDialect::ArmClang
                             || c.dialect == Domain::CompilerDialect::Clang;
+    const bool iarRuntime = c.dialect == Domain::CompilerDialect::Iar;
 
     files.append({QStringLiteral("src/startup.c"),
                   ac6Runtime ? ProjectRenderer::startupSourcesAc6(c.vectors, dev->name, c.coreCpu)
+                  : iarRuntime ? ProjectRenderer::startupSourcesIar(c.vectors, dev->name, c.coreCpu)
                              : ProjectRenderer::startupSources(c.vectors, dev->name, c.coreCpu)});
 
     QString sysClockSrc = coreProfile->systemClockSource(c.runtimeHeader, req.hseHz, dev->name);
@@ -487,12 +504,18 @@ static void appendRuntimeSources(RenderCtx &c, QVector<Infra::TextFile> &files)
             ? QStringLiteral("ER_IROM1")
             : Domain::PartitionLayoutValidator::regionName(req.partitions.activeImage);
         sysClockSrc = ProjectRenderer::systemClockSourceAc6(sysClockSrc, active);
+    } else if (iarRuntime) {
+        // IAR 的 --require_prototypes 要求定义前先有原型；档案只给定义，补原型。
+        sysClockSrc = ProjectRenderer::systemClockSourceIar(sysClockSrc);
     }
     files.append({QStringLiteral("src/system_clock.c"), sysClockSrc});
 
     files.append({QStringLiteral("src/syscalls.c"),
                   ac6Runtime
                       ? ProjectRenderer::syscallsSourceAc6(*coreProfile, c.runtimeHeader,
+                                                           req.printfUart, &c.res.warnings)
+                  : iarRuntime
+                      ? ProjectRenderer::syscallsSourceIar(*coreProfile, c.runtimeHeader,
                                                            req.printfUart, &c.res.warnings)
                       : ProjectRenderer::syscallsSource(*coreProfile, c.runtimeHeader,
                                                         req.printfUart, &c.res.warnings)});
@@ -545,9 +568,7 @@ bool emitProjectFiles(RenderCtx &c, const QString &mainSrc)
             ProjectRenderer::multiTargetSpecs(req.partitions);
         QString ldError;
         // D2-L：循环里的 spec/ld 与外层引用（c.spec/c.ld）同名遮蔽——改名去歧义
-        const bool ac6Multi = c.dialect == Domain::CompilerDialect::ArmClang
-                              || c.dialect == Domain::CompilerDialect::Clang;
-        const QString tgtExt = ac6Multi ? QStringLiteral(".sct") : QStringLiteral(".ld");
+        const QString tgtExt = ldExtFor(c.dialect);
         for (const auto &tgtSpec : specs) {
             const QString tgtLd = targetLinkScript(c, layoutFor(tgtSpec.partitionName), &ldError);
             if (tgtLd.isEmpty()) {

@@ -34,6 +34,12 @@ bool copyToolchainFile(RenderCtx &c)
                       Domain::ArmToolchainFile::renderAc6()});
         return true;
     }
+    // 阶段五 T5.2：IAR 用纯函数渲染工具链文件（同路径）；Gcc 读静态文件零回归。
+    if (c.dialect == Domain::CompilerDialect::Iar) {
+        files.append({QStringLiteral("cmake/arm-none-eabi.cmake"),
+                      Domain::ArmToolchainFile::renderIar()});
+        return true;
+    }
     if (!req.toolchainFile.isEmpty() && QFileInfo::exists(req.toolchainFile)) {
         QFile in(req.toolchainFile);
         if (!in.open(QIODevice::ReadOnly)) {

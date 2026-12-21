@@ -46,19 +46,32 @@ QString startupSources(const QVector<QString> &vectors, const QString &device,
                        const QString &coreCpu);
 QString startupSourcesAc6(const QVector<QString> &vectors, const QString &device,
                           const QString &coreCpu);
+// 阶段五 T5.2：IAR/iccarm 方言——原生 #pragma weak + #pragma location，不用 GCC 的
+// weak/alias 属性（实测 iccarm 8.32 不支持）。栈符号 __StackTop 用 DLIB 原生符号。
+QString startupSourcesIar(const QVector<QString> &vectors, const QString &device,
+                          const QString &coreCpu);
 
 // syscalls.c：Gcc 走 newlib 通用骨架（_write/_sbrk + sys/stat.h，逐字节零回归）；
-// AC6 走 armlib retarget（fputc，无 sys/stat.h 依赖）。
+// AC6 走 armlib retarget（fputc，无 sys/stat.h 依赖）；
+// IAR 走 DLIB retarget（__write，无 newlib 栈管理，堆由 --dlib_config 提供）。
 QString syscallsSource(const Domain::ICoreProfile &profile, const QString &deviceHeader,
                        const QString &uartName, QStringList *warnings);
 QString syscallsSourceAc6(const Domain::ICoreProfile &profile, const QString &deviceHeader,
                           const QString &uartName, QStringList *warnings);
+QString syscallsSourceIar(const Domain::ICoreProfile &profile, const QString &deviceHeader,
+                          const QString &uartName, QStringList *warnings);
+// 阶段五 T5.2：IAR POST_BUILD 的 hex/bin 命令行（单/多 target 共用）。
+QStringList iarPostBuildLines(const QString &indent, const QString &targetExpr,
+                              const QString &baseExpr);
 
 // 阶段五 T5.1：system_clock.c 的 VTOR 锚点声明按方言适配。
 // Gcc：ld 的绝对符号，保持原样；AC6：绑定 scatter 的 ROM 执行区基址符号，
 // 因为 armasm 的 DCD 存值再取地址会拿到 Flash 里的存储地址而非向量表基址。
 // activeRegion：AC6 scatter 里承载向量表的执行区名（单镜像 ER_IROM1，分区=分区名）。
 QString systemClockSourceAc6(const QString &systemClockSrc, const QString &activeRegion);
+// 阶段五 T5.2：IAR 的 --require_prototypes 要求每个函数定义前有原型。档案生成的
+// system_clock.c 只有定义没有原型，这里在 include 后插入提取出的原型（Gcc/AC6 不改）。
+QString systemClockSourceIar(const QString &systemClockSrc);
 
 // main.c：通用框架（printf / 延时 / 循环）+ 档案给出的 GPIO 点灯片段
 QString mainSource(const Domain::ICoreProfile &profile, const QString &deviceHeader,

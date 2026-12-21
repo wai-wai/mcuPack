@@ -36,9 +36,15 @@ public:
     // 生成 AC6 版工具链文件文本（CRLF）。纯函数，可离线断言。
     static QString renderAc6();
 
+    // 阶段五 T5.2：生成 IAR/EWARM 版工具链文件文本（CRLF）。纯函数。
+    // 消费 preset 注入的 MCU_IAR_DIR / MCU_C_FLAGS / MCU_LINK_FLAGS / MCU_LD_SCRIPT。
+    static QString renderIar();
+
     // AC6/armclang 走 cmsis_compiler.h 的 __ARMCC_VERSION 分支，需要这两头。
-    // Gcc 返回空列表（零回归）。
+    // IAR（__ICCARM__）走 cmsis_iccarm.h。Gcc 返回空列表（零回归）。
     static QStringList extraCmsisHeaders(bool ac6);
+    // 阶段五 T5.2：IAR 方言需要补拷的 CMSIS 编译器头（cmsis_iccarm.h）。
+    static QStringList extraCmsisHeadersIar();
 };
 
 } // namespace McuPack::Domain

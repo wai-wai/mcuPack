@@ -151,6 +151,10 @@ PresetDialectFlags presetFlagsFor(const ToolchainProfile &profile,
     if (dialect == CompilerDialect::ArmClang || dialect == CompilerDialect::Clang)
         f.systemProcessor = processor.cpu;
     f.ccProgram = profile.programRelative(QStringLiteral("cc"));
+    // 阶段五 T5.2：IAR 工具链文件读 MCU_IAR_DIR；由 preset 注入（= --gcc 传的 EWARM arm 根）。
+    // AC6 走 MCU_AC6_DIR（历史靠外部 -D），Gcc 不写，故只 IAR 填值。
+    if (dialect == CompilerDialect::Iar)
+        f.toolchainDirVar = QStringLiteral("MCU_IAR_DIR");
     return f;
 }
 

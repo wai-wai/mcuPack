@@ -701,4 +701,82 @@ QString halPrescTablesSource(const QString &deviceHeader)
 // 分区布局头：地址常量与 ld/<工程>.ld 的 MEMORY 区一一对应，用户代码据此寻址
 // 参数区（MCUPACK_REGION_PARAM_BASE）或做双区跳转（MCUPACK_REGION_APP_BASE）。
 
+// 阶段五 T5.2：IAR/iccarm 方言 startup。实测 iccarm 8.32 **不支持** GCC 的
+// __attribute__((weak,alias)) 与 __asm 标签，故走 IAR 原生语法：
+//   * 弱别名用 `#pragma weak H = Default_Handler` + 只声明不定义；
+//   * 段定位用 `#pragma location=".isr_vector"`；
+//   * 栈符号 __StackTop 用 DLIB 原生符号（= CSTACK 顶），不自定义 define；
+//   * 复位流程 SystemInit → __iar_program_start（DLIB 自动初始化 .data/.bss 进 main）。
+// 与 Gcc/AC6 共用 coreVectorLayoutFor/sanitizeIdentifier，向量表内容同源。
+QString startupSourcesIar(const QVector<QString> &vectors, const QString &device,
+                          const QString &coreCpu)
+{
+    const CoreVectorLayout layout = coreVectorLayoutFor(coreCpu, device);
+    QStringList out;
+    out << QStringLiteral("/*");
+    out << QStringLiteral(" * startup.c —— 由 McuPack 生成（IAR/DLIB 方言），请勿手改");
+    out << QStringLiteral(" * 器件：%1").arg(device);
+    out << QStringLiteral(" * 向量表来源：设备头 IRQn_Type 优先，SVD 兜底；内核 %1（%2 项核心段）")
+               .arg(coreCpu).arg(layout.table.size());
+    out << QStringLiteral(" * 复位流程：SystemInit → __iar_program_start（DLIB 自动初始化 .data/.bss 并进 main）");
+    out << QStringLiteral(" */");
+    out << QString();
+    out << QStringLiteral("#include <stdint.h>");
+    out << QString();
+    out << QStringLiteral("/* __StackTop 由 IAR DLIB 提供（= CSTACK 顶），__MCUPACK_ACTIVE_BASE");
+    out << QStringLiteral(" * 由 icf 的 define/export symbol 提供（= 向量表基址），两者取址即得绝对值。 */");
+    out << QStringLiteral("extern uint32_t __StackTop;");
+    out << QStringLiteral("extern uint32_t __MCUPACK_ACTIVE_BASE;");
+    out << QString();
+    out << QStringLiteral("extern void SystemInit(void);");
+    out << QStringLiteral("extern void __iar_program_start(void);");
+    out << QString();
+    out << QStringLiteral("typedef void (*vector_t)(void);");
+    out << QString();
+    out << QStringLiteral("void Default_Handler(void);");
+    out << QStringLiteral("void Reset_Handler(void);");
+    out << QString();
+    // IAR 弱别名：只声明，别名绑定交给 pragma（有定义会报 Pe1154）。
+    for (const QString &h : layout.handlers) {
+        out << QStringLiteral("#pragma weak %1 = Default_Handler").arg(h);
+        out << QStringLiteral("void %1(void);").arg(h);
+    }
+    for (const QString &v : vectors) {
+        if (v.isEmpty())
+            continue;
+        const QString name = sanitizeIdentifier(v) + QStringLiteral("_IRQHandler");
+        out << QStringLiteral("#pragma weak %1 = Default_Handler").arg(name);
+        out << QStringLiteral("void %1(void);").arg(name);
+    }
+    out << QString();
+    out << QStringLiteral("#pragma location=\".isr_vector\"");
+    out << QStringLiteral("const vector_t g_pfnVectors[] = {");
+    out << QStringLiteral("    (vector_t)&__StackTop,        /* 0x00 初始 MSP */");
+    out << QStringLiteral("    Reset_Handler,                /* 0x04 Reset */");
+    for (const QString &line : layout.table)
+        out << line;
+    for (const QString &v : vectors) {
+        if (v.isEmpty())
+            out << QStringLiteral("    Default_Handler,");
+        else
+            out << QStringLiteral("    %1_IRQHandler,").arg(sanitizeIdentifier(v));
+    }
+    out << QStringLiteral("};");
+    out << QString();
+    out << QStringLiteral("void Default_Handler(void)");
+    out << QStringLiteral("{");
+    out << QStringLiteral("    for (;;) {");
+    out << QStringLiteral("    }");
+    out << QStringLiteral("}");
+    out << QString();
+    out << QStringLiteral("void Reset_Handler(void)");
+    out << QStringLiteral("{");
+    out << QStringLiteral("    SystemInit();");
+    out << QStringLiteral("    __iar_program_start();");
+    out << QStringLiteral("    for (;;) {");
+    out << QStringLiteral("    }");
+    out << QStringLiteral("}");
+    return out.join(kCrLf) + kCrLf;
+}
+
 } // namespace McuPack::App::ProjectRenderer

@@ -123,6 +123,11 @@ add_executable(test_ac6_project test_ac6_project.cpp)
 target_link_libraries(test_ac6_project PRIVATE mcupack_app mcupack_domain Qt6::Test Qt6::Core)
 add_test(NAME ac6_project COMMAND test_ac6_project)
 
+# 阶段五 T5.2：IAR 裸机工程方言（icf 配置 / 工具链文件 / startup pragma / DLIB syscalls + Gcc 零回归）。
+add_executable(test_iar_project test_iar_project.cpp)
+target_link_libraries(test_iar_project PRIVATE mcupack_app mcupack_domain Qt6::Test Qt6::Core)
+add_test(NAME iar_project COMMAND test_iar_project)
+
 # 阶段四 T4.5：引脚冲突检测纯函数（端口归一 + 两类冲突 + 幂等/无效边界），离线断言。
 add_executable(test_pin_conflict test_pin_conflict.cpp)
 target_link_libraries(test_pin_conflict PRIVATE mcupack_domain Qt6::Test Qt6::Core)
