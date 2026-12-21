@@ -57,6 +57,8 @@ int main(int argc, char **argv)
     QString cmsis = QDir(toolsRoot).filePath(QStringLiteral("sdk/cmsis/Include"));
     QString cube = QDir(toolsRoot).filePath(QStringLiteral("sdk/cube"));   // LL/HAL 模板的 Cube 根
     QString cpu = QStringLiteral("cortex-m3");
+    // 阶段五 T5.1：--profile <gcc-arm|ac6|iar> 选工具链方言（空 = gcc-arm）。
+    QString profileId;
     quint32 stack = 0x400;
     quint32 heap = 0xC00;
     quint32 hse = 8000000;
@@ -107,6 +109,8 @@ int main(int argc, char **argv)
             gcc = next();
         else if (a == QLatin1String("--toolchain"))
             toolchain = next();
+        else if (a == QLatin1String("--profile"))
+            profileId = next();
         else if (a == QLatin1String("--cmsis"))
             cmsis = next();
         else if (a == QLatin1String("--cube"))
@@ -285,6 +289,7 @@ int main(int argc, char **argv)
         std::fprintf(stderr,
                      "用法：mcupack_gen <pack> --device <器件名|订购型号> --out <目录> "
                      "[--template reg|spl|ll|hal] [--gcc <dir>] [--toolchain <file>] "
+                     "[--profile gcc-arm|ac6|iar]（工具链方言，T5.1）"
                      "[--peripherals adc,can,spi,…] [--define M[=V]] [--include-dir DIR]\n"
                      "       [--warn-level none|normal|all|werror] [--ram-size SIZE] [--ram2]\n"
                      "       [--link-flag FLAG] "
@@ -311,6 +316,7 @@ int main(int argc, char **argv)
     req.projectName = QString();
     req.gccDir = gcc;
     req.toolchainFile = toolchain;
+    req.toolchainProfileId = profileId;
     req.cmsisIncludeDir = cmsis;
     req.cubeDir = cube;
     req.cpu = cpu;
@@ -384,7 +390,9 @@ int main(int argc, char **argv)
     req.extraLinkFlags = extraLinkFlags;
 
     // A9：CLI 允许同步探测（命令行本来就在等），但必须显式做——生成器已变成纯消费者。
-    if (!req.gccDir.isEmpty()) {
+    // 阶段五 T5.1：非 Gcc 方言跳过 GCC specs 探测（nano/nosys 是 newlib 概念，AC6 不用），
+    // 让 dialect 完全由 --profile 决定，不被 report.profileId=gcc-arm 干扰。
+    if (!req.gccDir.isEmpty() && profileId.isEmpty()) {
         req.toolchainReport = Infra::ToolchainProbe::probe(
             req.gccDir, Domain::ToolchainProfile::gccArm(), 10000);
         req.toolchainProbed = true;

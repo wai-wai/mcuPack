@@ -145,6 +145,11 @@ bool buildLinkPlan(RenderCtx &c)
     auto &res = c.res;
     const Domain::DeviceDescriptor *dev = c.dev;
     const QString &projectName = c.projectName;
+    // 阶段五 T5.1：从 profile id 推方言（与 emitProjectFiles 同源，统一在此算一次）。
+    c.toolchainProfileId = req.toolchainProfileId.isEmpty()
+                               ? req.toolchainReport.profileId
+                               : req.toolchainProfileId;
+    c.dialect = Domain::dialectOf(c.toolchainProfileId);
     // ---- 4. 链接脚本（分区布局非空时按分区生成，先过域层校验）----
     // v2.48 M64-④⑤：RAM 覆写（只允许缩，放大忽略并记 warning）与 IRAM2 勾选
     //（器件没有第二块 RAM 时忽略并记 warning）。
@@ -180,16 +185,25 @@ bool buildLinkPlan(RenderCtx &c)
     }
     QString ldError;
     QString &ld = c.ld;
+    const bool ac6 = c.dialect == Domain::CompilerDialect::ArmClang
+                     || c.dialect == Domain::CompilerDialect::Clang;
     if (req.partitions.isEmpty()) {
-        ld = Domain::LdScriptBuilder::buildFor(*dev, &ldError, req.stackSize, req.heapSize,
-                                               ramSizeOverride, useRam2);
+        ld = ac6
+            ? Domain::ScatterScriptBuilder::buildFor(*dev, &ldError, req.stackSize, req.heapSize,
+                                                     ramSizeOverride, useRam2)
+            : Domain::LdScriptBuilder::buildFor(*dev, &ldError, req.stackSize, req.heapSize,
+                                                ramSizeOverride, useRam2);
     } else if (!Domain::PartitionLayoutValidator::validate(req.partitions, *dev, &ldError)) {
         res.message = Tr::tr("分区布局不合法：%1").arg(ldError);
         return false;
     } else {
-        ld = Domain::LdScriptBuilder::buildForLayout(*dev, req.partitions, &ldError,
-                                                     req.stackSize, req.heapSize,
-                                                     ramSizeOverride, useRam2);
+        ld = ac6
+            ? Domain::ScatterScriptBuilder::buildForLayout(*dev, req.partitions, &ldError,
+                                                           req.stackSize, req.heapSize,
+                                                           ramSizeOverride, useRam2)
+            : Domain::LdScriptBuilder::buildForLayout(*dev, req.partitions, &ldError,
+                                                      req.stackSize, req.heapSize,
+                                                      ramSizeOverride, useRam2);
     }
     if (ld.isEmpty()) {
         res.message = Tr::tr("生成链接脚本失败：%1").arg(ldError);
@@ -210,7 +224,13 @@ void probeToolchainCaps(RenderCtx &c)
     // A9（2026-11-18）：这里**不再起进程**。探测报告由调用方传入——向导用
     // ToolchainProbeTask 在后台线程探完再生成，CLI 显式同步探测；未探测时保持
     // 历史默认（nano/nosys 都开），与没有 gccDir 的旧行为一致。
-    c.tcProfile = Domain::ToolchainProfile::gccArm();  // JSON 留档用，不探测
+    // 阶段五 T5.1：profile 按方言加载（Gcc 保持 gccArm，零回归；AC6 用 ac6Arm）。
+    if (c.dialect == Domain::CompilerDialect::ArmClang)
+        c.tcProfile = Domain::ToolchainProfile::ac6Arm();
+    else if (c.dialect == Domain::CompilerDialect::Iar)
+        c.tcProfile = Domain::ToolchainProfile::iarArm();
+    else
+        c.tcProfile = Domain::ToolchainProfile::gccArm();  // JSON 留档用，不探测
     const Domain::ToolchainProfile &tcProfile = c.tcProfile;
     c.tcReport = &req.toolchainReport;
     const Infra::ToolchainReport &tcReport = *c.tcReport;
@@ -238,7 +258,10 @@ void probeToolchainCaps(RenderCtx &c)
                                 .arg(tcReport.missingPrograms.join(QStringLiteral(", ")));
     }
 
-    c.ldName = projectName + QStringLiteral(".ld");
+    // 阶段五 T5.1：AC6 的链接脚本是 armlink scatter（.sct），Gcc 保持 .ld。
+    const bool ac6Ld = c.dialect == Domain::CompilerDialect::ArmClang
+                       || c.dialect == Domain::CompilerDialect::Clang;
+    c.ldName = projectName + (ac6Ld ? QStringLiteral(".sct") : QStringLiteral(".ld"));
 }
 
 // ---------------------------------------------------------------- 分相 4.6：设备头路线 + 编译宏合并 + 用户宏/警告等级归一（M64/A10）
@@ -399,6 +422,82 @@ void appendPartitionRuntimeFiles(RenderCtx &c, QVector<Infra::TextFile> &files)
     }
 }
 
+// 阶段四 T4.4：按方言生成 preset 开关串（Gcc 空结构 → 逐字节零回归）。
+// 从 emitProjectFiles 抽出，复用已算好的 c.dialect，去掉重复的 profileId 推导。
+static Domain::PresetDialectFlags presetDialectFlagsFor(RenderCtx &c)
+{
+    if (c.dialect == Domain::CompilerDialect::Gcc)
+        return {};
+    const Domain::ToolchainProfile tp = c.dialect == Domain::CompilerDialect::ArmClang
+        ? Domain::ToolchainProfile::ac6Arm()
+        : Domain::ToolchainProfile::iarArm();
+    return Domain::presetFlagsFor(tp, c.coreProfile->processor(), c.dialect);
+}
+
+// 阶段五 T5.1：方言 → 工程元数据里的工具链 kind（Gcc 保持 gcc，零回归）。
+static QString toolKindFor(Domain::CompilerDialect d)
+{
+    if (d == Domain::CompilerDialect::Gcc)
+        return QStringLiteral("gcc");
+    return d == Domain::CompilerDialect::Iar ? QStringLiteral("iar") : QStringLiteral("ac6");
+}
+
+// 阶段五 T5.1：链接脚本扩展名（AC6 scatter=.sct，Gcc=.ld）。
+static QString ldExtFor(Domain::CompilerDialect d)
+{
+    return (d == Domain::CompilerDialect::ArmClang || d == Domain::CompilerDialect::Clang)
+        ? QStringLiteral(".sct") : QStringLiteral(".ld");
+}
+
+// 阶段五 T5.1：按方言生成单个 target 的链接脚本（多 target 路径调用）。
+static QString targetLinkScript(RenderCtx &c, const Domain::PartitionLayout &layout,
+                                QString *error)
+{
+    const GenerationRequest &req = c.req;
+    const bool ac6 = c.dialect == Domain::CompilerDialect::ArmClang
+                     || c.dialect == Domain::CompilerDialect::Clang;
+    return ac6
+        ? Domain::ScatterScriptBuilder::buildForLayout(
+            *c.dev, layout, error, req.stackSize, req.heapSize,
+            c.ramSizeOverride, c.useRam2)
+        : Domain::LdScriptBuilder::buildForLayout(
+            *c.dev, layout, error, req.stackSize, req.heapSize,
+            c.ramSizeOverride, c.useRam2);
+}
+
+// 阶段五 T5.1：启动/时钟/syscalls 三个运行期源文件按方言组装。
+// 从 emitProjectFiles 抽出，避免该函数越过 120 行护栏；Gcc 分支调用原函数不变。
+static void appendRuntimeSources(RenderCtx &c, QVector<Infra::TextFile> &files)
+{
+    const GenerationRequest &req = c.req;
+    const Domain::DeviceDescriptor *dev = c.dev;
+    const Domain::ICoreProfile *coreProfile = c.coreProfile;
+    const bool ac6Runtime = c.dialect == Domain::CompilerDialect::ArmClang
+                            || c.dialect == Domain::CompilerDialect::Clang;
+
+    files.append({QStringLiteral("src/startup.c"),
+                  ac6Runtime ? ProjectRenderer::startupSourcesAc6(c.vectors, dev->name, c.coreCpu)
+                             : ProjectRenderer::startupSources(c.vectors, dev->name, c.coreCpu)});
+
+    QString sysClockSrc = coreProfile->systemClockSource(c.runtimeHeader, req.hseHz, dev->name);
+    if (ac6Runtime) {
+        // AC6 的 VTOR 锚点绑定 scatter 执行区基址（符号地址即基址）：
+        // 单镜像=ER_IROM1；分区=activeImage 分区名。
+        const QString active = req.partitions.isEmpty()
+            ? QStringLiteral("ER_IROM1")
+            : Domain::PartitionLayoutValidator::regionName(req.partitions.activeImage);
+        sysClockSrc = ProjectRenderer::systemClockSourceAc6(sysClockSrc, active);
+    }
+    files.append({QStringLiteral("src/system_clock.c"), sysClockSrc});
+
+    files.append({QStringLiteral("src/syscalls.c"),
+                  ac6Runtime
+                      ? ProjectRenderer::syscallsSourceAc6(*coreProfile, c.runtimeHeader,
+                                                           req.printfUart, &c.res.warnings)
+                      : ProjectRenderer::syscallsSource(*coreProfile, c.runtimeHeader,
+                                                        req.printfUart, &c.res.warnings)});
+}
+
 // ---------------------------------------------------------------- 分相 5.9：工程文件清单组装（ld/startup/system_clock/main/CMakeLists/presets/README/分区文件）
 bool emitProjectFiles(RenderCtx &c, const QString &mainSrc)
 {
@@ -409,7 +508,6 @@ bool emitProjectFiles(RenderCtx &c, const QString &mainSrc)
     const Domain::ICoreProfile *coreProfile = c.coreProfile;
     TemplateSpec &spec = c.spec;
     const QString &projectName = c.projectName;
-    QVector<QString> &vectors = c.vectors;
     QStringList &defines = c.defines;
     QStringList &extraSources = c.extraSources;
     QStringList &extraIncludeDirs = c.extraIncludeDirs;
@@ -422,8 +520,6 @@ bool emitProjectFiles(RenderCtx &c, const QString &mainSrc)
     const QString &runtimeHeader = c.runtimeHeader;
     const QString &warnLevel = c.warnLevel;
     const int peripheralCount = c.peripheralCount;
-    const quint32 ramSizeOverride = c.ramSizeOverride;
-    const bool useRam2 = c.useRam2;
     const bool useNano = c.useNano;
     const bool useNosys = c.useNosys;
     const QString &coreCpu = c.coreCpu;
@@ -449,21 +545,21 @@ bool emitProjectFiles(RenderCtx &c, const QString &mainSrc)
             ProjectRenderer::multiTargetSpecs(req.partitions);
         QString ldError;
         // D2-L：循环里的 spec/ld 与外层引用（c.spec/c.ld）同名遮蔽——改名去歧义
+        const bool ac6Multi = c.dialect == Domain::CompilerDialect::ArmClang
+                              || c.dialect == Domain::CompilerDialect::Clang;
+        const QString tgtExt = ac6Multi ? QStringLiteral(".sct") : QStringLiteral(".ld");
         for (const auto &tgtSpec : specs) {
-            const QString tgtLd = Domain::LdScriptBuilder::buildForLayout(
-                *dev, layoutFor(tgtSpec.partitionName), &ldError, req.stackSize, req.heapSize,
-                ramSizeOverride, useRam2);
+            const QString tgtLd = targetLinkScript(c, layoutFor(tgtSpec.partitionName), &ldError);
             if (tgtLd.isEmpty()) {
                 res.message = Tr::tr("生成链接脚本失败：%1").arg(ldError);
                 return false;
             }
-            files.append({QStringLiteral("ld/") + tgtSpec.target + QStringLiteral(".ld"),
-                          tgtLd});
+            files.append({QStringLiteral("ld/") + tgtSpec.target + tgtExt, tgtLd});
         }
         mainPath = QStringLiteral("src/app/main.") + mainExt;
         cmakeLists = ProjectRenderer::cmakeListsMultiTargetSource(
             projectName, defines, extraIncludeDirs, bootExtraSources, extraSources, specs,
-            req.cpp, req.gccDir, vendorIncludeDirs);
+            req.cpp, req.gccDir, vendorIncludeDirs, c.dialect);
         // boot 的 main 单独落 src/boot/main.c（C++ 变体随 mainExt，M49）
         files.append({QStringLiteral("src/boot/main.") + mainExt,
                       ProjectRenderer::bootMainSource(runtimeHeader, req.cpp, family.key)});
@@ -476,33 +572,17 @@ bool emitProjectFiles(RenderCtx &c, const QString &mainSrc)
                                            req.partitions.activeImage);
         cmakeLists = ProjectRenderer::cmakeListsSource(projectName, defines, extraSources,
                                                        extraIncludeDirs, slotName, req.cpp,
-                                                       req.gccDir, vendorIncludeDirs);
+                                                       req.gccDir, vendorIncludeDirs, c.dialect);
     }
 
     // v2.74：startup 的核心异常段按内核出（M0+ 16 项布局与 M3/M4 不同，
     // 硬套会错位 3 个向量）——cpu 取自档案，M0 映射表在渲染器。
-    files.append({QStringLiteral("src/startup.c"),
-                  ProjectRenderer::startupSources(vectors, dev->name, coreCpu)});
-    files.append({QStringLiteral("src/system_clock.c"),
-                  coreProfile->systemClockSource(runtimeHeader, req.hseHz, dev->name)});
-    files.append({QStringLiteral("src/syscalls.c"),
-                  ProjectRenderer::syscallsSource(*coreProfile, runtimeHeader, req.printfUart,
-                                                  &res.warnings)});
+    // 阶段五 T5.1：AC6 走 armlib __main 方言；Gcc 走既有函数（逐字节零回归）。
+    appendRuntimeSources(c, files);
     files.append({mainPath, mainSrc});
     files.append({QStringLiteral("CMakeLists.txt"), cmakeLists});
-    // 阶段四 T4.4：按工具链 profile 方言写 preset 开关串。Gcc（默认/未知）走
-    // 既有 MCU_CPU/MCU_FPU 路径，逐字节零回归；AC6/IAR 才写方言字段。
-    Domain::PresetDialectFlags dialectFlags;
-    const QString profileId = req.toolchainProfileId.isEmpty()
-                                  ? req.toolchainReport.profileId
-                                  : req.toolchainProfileId;
-    const Domain::CompilerDialect dialect = Domain::dialectOf(profileId);
-    if (dialect != Domain::CompilerDialect::Gcc) {
-        const Domain::ToolchainProfile tp = dialect == Domain::CompilerDialect::ArmClang
-                                                ? Domain::ToolchainProfile::ac6Arm()
-                                                : Domain::ToolchainProfile::iarArm();
-        dialectFlags = Domain::presetFlagsFor(tp, coreProfile->processor(), dialect);
-    }
+    // 阶段四 T4.4：按方言写 preset 开关串（helper 内 Gcc 空结构 → 逐字节零回归）。
+    const Domain::PresetDialectFlags dialectFlags = presetDialectFlagsFor(c);
     files.append({QStringLiteral("CMakePresets.json"),
                   ProjectRenderer::presetsSource(projectName, presetReq, coreCpu,
                                                  coreProfile->processor(), useNano, useNosys,
@@ -593,7 +673,10 @@ void buildMetadata(RenderCtx &c)
     root[QStringLiteral("device")] = deviceObj;
     root[QStringLiteral("template")] = spec.id;
     QJsonObject tool;
-    tool[QStringLiteral("kind")] = QStringLiteral("gcc");
+    // 阶段五 T5.1：kind 跟随方言（Gcc 仍是 gcc，零回归）。
+    const QString toolKind = toolKindFor(c.dialect);
+    tool[QStringLiteral("kind")] = toolKind;
+    tool[QStringLiteral("dialect")] = toolKind;
     tool[QStringLiteral("profile")] = tcProfile.id;
     tool[QStringLiteral("version")] = tcReport.compilerVersion;
     tool[QStringLiteral("gccDir")] = ProjectRenderer::toSlash(req.gccDir);
@@ -612,12 +695,13 @@ void buildMetadata(RenderCtx &c)
     // M70-④ / v2.66：多 target 无单一 script——留档给第一个 boot target 的 ld
     //（1 boot → boot.ld；2 boot → boot_a.ld，与 ld/ 下产物一致，各 target 由
     // CMakeLists 的 target_link_options 各挂各的）
-    QString archiveBootLd = QStringLiteral("boot.ld");
+    const QString ldExt = ldExtFor(c.dialect);
+    QString archiveBootLd = QStringLiteral("boot") + ldExt;
     if (multiTarget) {
         const auto specs = ProjectRenderer::multiTargetSpecs(req.partitions);
         for (const auto &s : specs) {
             if (s.isBoot) {
-                archiveBootLd = s.target + QStringLiteral(".ld");
+                archiveBootLd = s.target + ldExt;
                 break;
             }
         }

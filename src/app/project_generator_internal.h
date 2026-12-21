@@ -30,6 +30,9 @@
 #include "pack/pack_archive.h"
 #include "toolchain_probe.h"
 #include "toolchain_profile.h"
+#include "compiler_dialect.h"   // 阶段五 T5.1：dialect 字段
+#include "scatter_script_builder.h"  // 阶段五 T5.1：AC6 scatter + armasm 符号
+#include "arm_toolchain_file.h"      // 阶段五 T5.1：AC6 工具链文件渲染
 
 #include <QDateTime>
 #include <QDir>
@@ -77,6 +80,10 @@ struct RenderCtx
     bool useRam2 = false;
     QString ld;
     QString ldName;
+    // 阶段五 T5.1：工具链方言（从 toolchainProfileId 推导）。Gcc 走既有 .ld 路径，
+    // 非 Gcc 走 scatter/.sct + armasm 符号 + armlib retarget。
+    Domain::CompilerDialect dialect = Domain::CompilerDialect::Gcc;
+    QString toolchainProfileId;   // 归一化后的 profile id（空 = gcc-arm）
     Domain::ToolchainProfile tcProfile;
     const Infra::ToolchainReport *tcReport = nullptr;
     bool useNano = true;

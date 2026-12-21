@@ -19,6 +19,11 @@ add_library(mcupack_domain STATIC
   domain/header_irqs.cpp
   domain/ld_script_builder.h
   domain/ld_script_builder.cpp
+  # 阶段五 T5.1：AC6/armlink 方言（scatter 链接脚本 + armasm 符号 + 工具链文件渲染）
+  domain/scatter_script_builder.h
+  domain/scatter_script_builder.cpp
+  domain/arm_toolchain_file.h
+  domain/arm_toolchain_file.cpp
   domain/partitions.h
   domain/partitions.cpp
   # Trae 需求⑦：单 App → Boot+双 App 结构升级的纯规则（分类/校验/迁移计划）
@@ -301,12 +306,14 @@ add_library(mcupack_app STATIC
   app/project_generator_internal.h   # v2.112：RenderCtx + 21 分相声明，主/assets/plan 三 TU 共享
   app/project_generator.cpp
   app/project_generator_assets.cpp
+  app/project_generator_assets_toolchain.cpp
   app/project_generator_plan.cpp
   app/project_generator_patch_v2196.cpp
   # v2.31：生成器拆分 —— 渲染（纯文本，可断言）与编排分开
   # v2.107 M2：渲染再按产物拆文件（骨架/main 家族/分区/构建系统）
   app/project_renderer.h
   app/project_renderer.cpp
+  app/project_renderer_ac6.cpp
   app/project_renderer_mains.cpp
   app/project_renderer_mains_util.h
   # v2.186：SPL main 按家族 API 风格三分支

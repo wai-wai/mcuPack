@@ -39,13 +39,26 @@ QString cStringLiteral(const QString &raw);
 // 同上，写进 CMakePresets.json 的值用 JSON 转义
 QString jsonEscape(const QString &raw);
 
-// 启动文件：向量表按 IRQn 序对齐设备头（SVD 只是兜底），系统异常 16 项固定
+// 启动文件：向量表按 IRQn 序对齐设备头（SVD 只是兜底），系统异常 16 项固定。
+// Gcc 走自建 copy/zero table + __libc_init_array（逐字节零回归）；
+// AC6 走 armlib 的 __main（自动完成 .data/.bss），不引用 GNU 链接脚本的 copy/zero 符号。
 QString startupSources(const QVector<QString> &vectors, const QString &device,
                        const QString &coreCpu);
+QString startupSourcesAc6(const QVector<QString> &vectors, const QString &device,
+                          const QString &coreCpu);
 
-// syscalls.c：newlib 通用骨架 + 档案给出的串口硬件代码块（mcupack_uart_baud / _write）
+// syscalls.c：Gcc 走 newlib 通用骨架（_write/_sbrk + sys/stat.h，逐字节零回归）；
+// AC6 走 armlib retarget（fputc，无 sys/stat.h 依赖）。
 QString syscallsSource(const Domain::ICoreProfile &profile, const QString &deviceHeader,
                        const QString &uartName, QStringList *warnings);
+QString syscallsSourceAc6(const Domain::ICoreProfile &profile, const QString &deviceHeader,
+                          const QString &uartName, QStringList *warnings);
+
+// 阶段五 T5.1：system_clock.c 的 VTOR 锚点声明按方言适配。
+// Gcc：ld 的绝对符号，保持原样；AC6：绑定 scatter 的 ROM 执行区基址符号，
+// 因为 armasm 的 DCD 存值再取地址会拿到 Flash 里的存储地址而非向量表基址。
+// activeRegion：AC6 scatter 里承载向量表的执行区名（单镜像 ER_IROM1，分区=分区名）。
+QString systemClockSourceAc6(const QString &systemClockSrc, const QString &activeRegion);
 
 // main.c：通用框架（printf / 延时 / 循环）+ 档案给出的 GPIO 点灯片段
 QString mainSource(const Domain::ICoreProfile &profile, const QString &deviceHeader,
@@ -147,7 +160,8 @@ QString cmakeListsSource(const QString &projectName, const QStringList &defines,
                          const QStringList &extraIncludeDirs = {},
                          const QString &slotName = {}, bool cpp = false,
                          const QString &gccDir = {},
-                         const QStringList &vendorIncludeDirs = {});
+                         const QStringList &vendorIncludeDirs = {},
+                         Domain::CompilerDialect dialect = Domain::CompilerDialect::Gcc);
 
 // M70-④ / v2.66 泛化：boot+app 单工程多 target（布局含 ≥1 BOOT 且 ≥1 App 时启用）。
 // 每 BOOT/App 分区一个可执行目标：boot 链 BOOT 分区（跳转样板 + 运行期表三件套），
@@ -188,7 +202,8 @@ QString cmakeListsMultiTargetSource(const QString &projectName, const QStringLis
                                     const QStringList &appExtraSources,
                                     const QVector<MultiTargetSpec> &targets, bool cpp = false,
                                     const QString &gccDir = {},
-                                    const QStringList &vendorIncludeDirs = {});
+                                    const QStringList &vendorIncludeDirs = {},
+                                    Domain::CompilerDialect dialect = Domain::CompilerDialect::Gcc);
 
 // preset 的内核开关（-mcpu/-mfpu/-mfloat-abi/-mthumb）来自档案的 ProcessorProfile，
 // 不再写死 cortex-m3（M58 / D27）。

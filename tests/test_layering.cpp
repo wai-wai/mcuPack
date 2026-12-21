@@ -3453,6 +3453,11 @@ void TestLayering::v287ErrorCodesWiredAtSites()
     {
         QString gen, env;
         readSrc(repo + QStringLiteral("/src/app/project_generator_assets.cpp"), &gen);
+        // T5.1：copyToolchainFile 拆到独立 TU（assets.cpp 越过 800 行护栏），
+        // 两个 TU 合并检查，E002 挂点语义不变。
+        QString genTail;
+        readSrc(repo + QStringLiteral("/src/app/project_generator_assets_toolchain.cpp"), &genTail);
+        gen += genTail;
         QVERIFY2(gen.contains(QStringLiteral("Domain::errorTag(QStringLiteral(\"MCU-E002\"))")),
                  "v2.87：生成器工具链文件缺失须挂 MCU-E002");
         readSrc(repo + QStringLiteral("/src/app/environment_check.cpp"), &env);

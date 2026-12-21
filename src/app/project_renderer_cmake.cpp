@@ -177,8 +177,10 @@ void appendIncludeDirLines(QStringList &out, const QStringList &dirs, const QStr
 QString cmakeListsSource(const QString &projectName, const QStringList &defines,
                          const QStringList &extraSources, const QStringList &extraIncludeDirs,
                          const QString &slotName, bool cpp, const QString &gccDir,
-                         const QStringList &vendorIncludeDirs)
+                         const QStringList &vendorIncludeDirs, Domain::CompilerDialect dialect)
 {
+    const bool ac6 = dialect == Domain::CompilerDialect::ArmClang
+                     || dialect == Domain::CompilerDialect::Clang;
     QStringList out;
     out << QStringLiteral("# 由 McuPack 生成，请勿手改（重新生成会覆盖）");
     out << QStringLiteral("cmake_minimum_required(VERSION 3.20)");
@@ -273,13 +275,23 @@ QString cmakeListsSource(const QString &projectName, const QStringList &defines,
     }
     out << QString();
     out << QStringLiteral("# 产物：elf / hex / bin + size（M43 的后处理最小版）");
-    out << QStringLiteral("add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD");
-    out << QStringLiteral("    COMMAND ${CMAKE_OBJCOPY} -O ihex $<TARGET_FILE:${PROJECT_NAME}>");
-    out << QStringLiteral("            ${CMAKE_CURRENT_BINARY_DIR}/${PROJECT_NAME}.hex");
-    out << QStringLiteral("    COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:${PROJECT_NAME}>");
-    out << QStringLiteral("            ${CMAKE_CURRENT_BINARY_DIR}/${PROJECT_NAME}.bin");
-    out << QStringLiteral("    COMMAND ${CMAKE_SIZE} $<TARGET_FILE:${PROJECT_NAME}>");
-    out << QStringLiteral("    COMMENT \"生成 hex/bin 并打印 size\")");
+    if (ac6) {
+        // AC6：armclang 无 objcopy，用 fromelf 产 hex/bin（--i32 / --bin）。
+        out << QStringLiteral("add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD");
+        out << QStringLiteral("    COMMAND ${MCU_FROMELF} --i32 $<TARGET_FILE:${PROJECT_NAME}>");
+        out << QStringLiteral("            --output ${CMAKE_CURRENT_BINARY_DIR}/${PROJECT_NAME}.hex");
+        out << QStringLiteral("    COMMAND ${MCU_FROMELF} --bin $<TARGET_FILE:${PROJECT_NAME}>");
+        out << QStringLiteral("            --output ${CMAKE_CURRENT_BINARY_DIR}/${PROJECT_NAME}.bin");
+        out << QStringLiteral("    COMMENT \"AC6 fromelf 生成 hex/bin\")");
+    } else {
+        out << QStringLiteral("add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD");
+        out << QStringLiteral("    COMMAND ${CMAKE_OBJCOPY} -O ihex $<TARGET_FILE:${PROJECT_NAME}>");
+        out << QStringLiteral("            ${CMAKE_CURRENT_BINARY_DIR}/${PROJECT_NAME}.hex");
+        out << QStringLiteral("    COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:${PROJECT_NAME}>");
+        out << QStringLiteral("            ${CMAKE_CURRENT_BINARY_DIR}/${PROJECT_NAME}.bin");
+        out << QStringLiteral("    COMMAND ${CMAKE_SIZE} $<TARGET_FILE:${PROJECT_NAME}>");
+        out << QStringLiteral("    COMMENT \"生成 hex/bin 并打印 size\")");
+    }
     // v2.124（M4-1）：用户 CMake 保护区——再生成时 mergePreservedRegions 会保留
     // 这两行之间的内容（如自定义 target / flag），区外内容由生成器权威覆盖。
     out << QString();
@@ -435,8 +447,11 @@ QString cmakeListsMultiTargetSource(const QString &projectName, const QStringLis
                                     const QStringList &appExtraSources,
                                     const QVector<MultiTargetSpec> &targets, bool cpp,
                                     const QString &gccDir,
-                                    const QStringList &vendorIncludeDirs)
+                                    const QStringList &vendorIncludeDirs,
+                                    Domain::CompilerDialect dialect)
 {
+    const bool ac6 = dialect == Domain::CompilerDialect::ArmClang
+                     || dialect == Domain::CompilerDialect::Clang;
     QStringList out;
     out << QStringLiteral("# 由 McuPack 生成，请勿手改（重新生成会覆盖）");
     out << QStringLiteral("# M70-④ 多 target：boot* = 引导（跳转样板 + 运行期表），");
@@ -525,8 +540,12 @@ QString cmakeListsMultiTargetSource(const QString &projectName, const QStringLis
                     .arg(t, projectName);
         else
             out << QStringLiteral("set_target_properties(%1 PROPERTIES SUFFIX \".elf\")").arg(t);
-        out << QStringLiteral("target_link_options(%1 PRIVATE -T \"${CMAKE_CURRENT_SOURCE_DIR}/ld/%1.ld\")")
-                .arg(t);
+        if (ac6)
+            out << QStringLiteral("target_link_options(%1 PRIVATE --scatter \"${CMAKE_CURRENT_SOURCE_DIR}/ld/%1.sct\")")
+                    .arg(t);
+        else
+            out << QStringLiteral("target_link_options(%1 PRIVATE -T \"${CMAKE_CURRENT_SOURCE_DIR}/ld/%1.ld\")")
+                    .arg(t);
         if (!spec.slotName.isEmpty() && isSafeCMakeDefine(spec.slotName)) {
             // CMake 的带引号宏惯用法（\\\" 进 CMake 字面量）：gcc 收到 -DNAME="值"，
             // 宏值带引号，main.c 里 "[" MCUPACK_SLOT_NAME "]" 才是合法字符串拼接
@@ -556,15 +575,24 @@ QString cmakeListsMultiTargetSource(const QString &projectName, const QStringLis
         }
         out << QStringLiteral("    )");
     }
-    out << QStringLiteral("    add_custom_command(TARGET ${t} POST_BUILD");
-    out << QStringLiteral("        COMMAND ${CMAKE_OBJCOPY} -O ihex $<TARGET_FILE:${t}>");
     // 基名用 TARGET_FILE_BASE_NAME（跟随 OUTPUT_NAME）：app_a 输出名=工程名（A1），
     // hex/bin 与 elf 同名；boot/app_b 保持自己的名字
-    out << QStringLiteral("                ${CMAKE_CURRENT_BINARY_DIR}/$<TARGET_FILE_BASE_NAME:${t}>.hex");
-    out << QStringLiteral("        COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:${t}>");
-    out << QStringLiteral("                ${CMAKE_CURRENT_BINARY_DIR}/$<TARGET_FILE_BASE_NAME:${t}>.bin");
-    out << QStringLiteral("        COMMAND ${CMAKE_SIZE} $<TARGET_FILE:${t}>");
-    out << QStringLiteral("        COMMENT \"生成 ${t} 的 hex/bin 并打印 size\")");
+    if (ac6) {
+        out << QStringLiteral("    add_custom_command(TARGET ${t} POST_BUILD");
+        out << QStringLiteral("        COMMAND ${MCU_FROMELF} --i32 $<TARGET_FILE:${t}>");
+        out << QStringLiteral("                --output ${CMAKE_CURRENT_BINARY_DIR}/$<TARGET_FILE_BASE_NAME:${t}>.hex");
+        out << QStringLiteral("        COMMAND ${MCU_FROMELF} --bin $<TARGET_FILE:${t}>");
+        out << QStringLiteral("                --output ${CMAKE_CURRENT_BINARY_DIR}/$<TARGET_FILE_BASE_NAME:${t}>.bin");
+        out << QStringLiteral("        COMMENT \"AC6 fromelf 生成 ${t} 的 hex/bin\")");
+    } else {
+        out << QStringLiteral("    add_custom_command(TARGET ${t} POST_BUILD");
+        out << QStringLiteral("        COMMAND ${CMAKE_OBJCOPY} -O ihex $<TARGET_FILE:${t}>");
+        out << QStringLiteral("                ${CMAKE_CURRENT_BINARY_DIR}/$<TARGET_FILE_BASE_NAME:${t}>.hex");
+        out << QStringLiteral("        COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:${t}>");
+        out << QStringLiteral("                ${CMAKE_CURRENT_BINARY_DIR}/$<TARGET_FILE_BASE_NAME:${t}>.bin");
+        out << QStringLiteral("        COMMAND ${CMAKE_SIZE} $<TARGET_FILE:${t}>");
+        out << QStringLiteral("        COMMENT \"生成 ${t} 的 hex/bin 并打印 size\")");
+    }
     out << QStringLiteral("endforeach()");
     // v2.124（M4-1）：与单 target 同款用户 CMake 保护区
     out << QString();

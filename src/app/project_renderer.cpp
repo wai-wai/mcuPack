@@ -189,6 +189,81 @@ CoreVectorLayout coreVectorLayoutFor(const QString &cpu, const QString &device)
 }
 } // namespace
 
+// 阶段五 T5.1：AC6 版 startup —— 与 Gcc 版共用弱符号/向量表布局，差异在复位流程：
+//   * 不声明/不遍历 __mcupack_copy_table/__mcupack_zero_table（armlib __main 自动做）；
+//   * 不调用 __libc_init_array / 不定义 _init/_fini（armlib 自带 C++ 构造入口）；
+//   * Reset_Handler 调 SystemInit 后跳 __main。
+// 栈符号 __StackTop 用 asm 标签绑定 scatter 的 ARM_LIB_STACK 栈顶（向量表首项）。
+QString startupSourcesAc6(const QVector<QString> &vectors, const QString &device,
+                          const QString &coreCpu)
+{
+    const CoreVectorLayout layout = coreVectorLayoutFor(coreCpu, device);
+    QStringList out;
+    out << QStringLiteral("/*");
+    out << QStringLiteral(" * startup.c —— 由 McuPack 生成（AC6/armlib 方言），请勿手改");
+    out << QStringLiteral(" * 器件：%1").arg(device);
+    out << QStringLiteral(" * 向量表来源：设备头 IRQn_Type 优先，SVD 兜底；内核 %1（%2 项核心段）")
+               .arg(coreCpu).arg(layout.table.size());
+    out << QStringLiteral(" * 复位流程：SystemInit → __main（armlib 自动初始化 .data/.bss 并进 main）");
+    out << QStringLiteral(" */");
+    out << QString();
+    out << QStringLiteral("#include <stdint.h>");
+    out << QStringLiteral("");
+    out << QStringLiteral("/* 栈顶直接绑定 armlib 的 scatter 符号（值为 RAM 栈顶地址），");
+    out << QStringLiteral(" * 不能用 DCD 存值再取地址——那样向量表首项会变成 Flash 里的存储地址。 */");
+    out << QStringLiteral("extern uint32_t __StackTop __asm(\"Image$$ARM_LIB_STACK$$ZI$$Limit\");");
+    out << QStringLiteral("/* VTOR 锚点由 system_clock.c 绑定 scatter 执行区基址 */");
+    out << QStringLiteral("extern uint32_t __MCUPACK_ACTIVE_BASE;");
+    out << QStringLiteral("");
+    out << QStringLiteral("extern void SystemInit(void);");
+    out << QStringLiteral("extern void __main(void);");
+    out << QStringLiteral("");
+    out << QStringLiteral("typedef void (*vector_t)(void);");
+    out << QStringLiteral("");
+    out << QStringLiteral("void Default_Handler(void);");
+    out << QStringLiteral("void Reset_Handler(void);");
+    out << QStringLiteral("");
+    for (const QString &h : layout.handlers) {
+        out << QStringLiteral("void %1(void) __attribute__((weak, alias(\"Default_Handler\")));")
+                   .arg(h);
+    }
+    for (const QString &v : vectors) {
+        if (v.isEmpty())
+            continue;
+        out << QStringLiteral("void %1_IRQHandler(void) __attribute__((weak, alias(\"Default_Handler\")));")
+                   .arg(sanitizeIdentifier(v));
+    }
+    out << QString();
+    out << QStringLiteral("__attribute__((section(\".isr_vector\"), used))");
+    out << QStringLiteral("const vector_t g_pfnVectors[] = {");
+    out << QStringLiteral("    (vector_t)&__StackTop,        /* 0x00 初始 MSP */");
+    out << QStringLiteral("    Reset_Handler,                /* 0x04 Reset */");
+    for (const QString &line : layout.table)
+        out << line;
+    for (const QString &v : vectors) {
+        if (v.isEmpty())
+            out << QStringLiteral("    Default_Handler,");
+        else
+            out << QStringLiteral("    %1_IRQHandler,").arg(sanitizeIdentifier(v));
+    }
+    out << QStringLiteral("};");
+    out << QString();
+    out << QStringLiteral("void Default_Handler(void)");
+    out << QStringLiteral("{");
+    out << QStringLiteral("    for (;;) {");
+    out << QStringLiteral("    }");
+    out << QStringLiteral("}");
+    out << QString();
+    out << QStringLiteral("void Reset_Handler(void)");
+    out << QStringLiteral("{");
+    out << QStringLiteral("    SystemInit();");
+    out << QStringLiteral("    __main();");
+    out << QStringLiteral("    for (;;) {");
+    out << QStringLiteral("    }");
+    out << QStringLiteral("}");
+    return out.join(kCrLf) + kCrLf;
+}
+
 QString startupSources(const QVector<QString> &vectors, const QString &device,
                        const QString &coreCpu)
 {
@@ -300,6 +375,8 @@ QString startupSources(const QVector<QString> &vectors, const QString &device,
 // syscalls.c：newlib 通用骨架（_read/_sbrk/_close/… 与函数外壳）由这里组装，
 // 碰硬件的两段函数体（mcupack_uart_baud / _write 发送循环）问档案要。
 // 档案不认识请求对象，渲染器不认识任何 RCC/USART 寄存器 —— 各守一层（M58）。
+// 阶段五 T5.1：AC6/armlib retarget 与 VTOR 方言适配拆到 project_renderer_ac6.cpp，
+// 本文件保留 Gcc/newlib 路径（逐字节零回归）。
 QString syscallsSource(const Domain::ICoreProfile &profile, const QString &deviceHeader,
                        const QString &uartName, QStringList *warnings)
 {

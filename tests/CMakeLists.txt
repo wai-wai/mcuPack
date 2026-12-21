@@ -118,6 +118,11 @@ add_executable(test_compiler_dialect test_compiler_dialect.cpp)
 target_link_libraries(test_compiler_dialect PRIVATE mcupack_domain Qt6::Test Qt6::Core)
 add_test(NAME compiler_dialect COMMAND test_compiler_dialect)
 
+# 阶段五 T5.1：AC6 裸机工程方言（scatter/armasm 符号/工具链文件 + startup/syscalls 分支 + Gcc 零回归）。
+add_executable(test_ac6_project test_ac6_project.cpp)
+target_link_libraries(test_ac6_project PRIVATE mcupack_app mcupack_domain Qt6::Test Qt6::Core)
+add_test(NAME ac6_project COMMAND test_ac6_project)
+
 # 阶段四 T4.5：引脚冲突检测纯函数（端口归一 + 两类冲突 + 幂等/无效边界），离线断言。
 add_executable(test_pin_conflict test_pin_conflict.cpp)
 target_link_libraries(test_pin_conflict PRIVATE mcupack_domain Qt6::Test Qt6::Core)
