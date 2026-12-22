@@ -112,8 +112,11 @@ PackManagerDialog::PackManagerDialog(App::SettingsStore &settings, QWidget *pare
     m_table->verticalHeader()->setVisible(false);
 
     m_toggleBtn = new QPushButton(tr("禁用"));
+    m_toggleBtn->setObjectName(QStringLiteral("packManagerToggle"));
     m_removeBtn = new QPushButton(tr("删除此版本…"));
+    m_removeBtn->setObjectName(QStringLiteral("packManagerRemove"));
     m_openBtn = new QPushButton(tr("打开目录"));
+    m_openBtn->setObjectName(QStringLiteral("packManagerOpen"));
     m_refreshBtn = new QPushButton(tr("刷新"));
     m_hint = new QLabel;
     m_hint->setWordWrap(true);
@@ -135,19 +138,18 @@ PackManagerDialog::PackManagerDialog(App::SettingsStore &settings, QWidget *pare
     connect(m_removeBtn, &QPushButton::clicked, this, &PackManagerDialog::removeVersion);
     connect(m_openBtn, &QPushButton::clicked, this, &PackManagerDialog::openPackDir);
     connect(m_refreshBtn, &QPushButton::clicked, this, &PackManagerDialog::refreshTable);
-    connect(m_table, &QTableWidget::itemSelectionChanged, this, [this] {
-        const QString dir = selectedPackDir();
-        if (dir.isEmpty())
-            return;
-        const bool disabled = QFile::exists(QDir(dir).filePath(kDisabledMarker));
-        m_toggleBtn->setText(disabled ? tr("启用") : tr("禁用"));
-    });
+    connect(m_table, &QTableWidget::itemSelectionChanged, this,
+            &PackManagerDialog::syncActionButtons);
 
     refreshTable();
 }
 
 void PackManagerDialog::refreshTable()
 {
+    // 刷新（禁用/删除后）按路径恢复选中：重建 cell item 会清掉选中态，
+    // 不恢复的话用户点一次「禁用」后三个按钮立刻全灰，得重新点行才能继续。
+    const QString selectedBefore = selectedPackDir();
+
     // 登记簿读 + 磁盘枚举 + 解析计数一并与登记簿对账（孤儿记录在状态列点名）
     QString regError;
     const auto records = App::InstalledPacks::load(m_packsRoot, &regError);
@@ -189,9 +191,32 @@ void PackManagerDialog::refreshTable()
                            "芯片列表里，文件保留在磁盘上，随时可再启用。")
                             .arg(rows.size()).arg(disabledCount));
     }
-    m_toggleBtn->setEnabled(false);
-    m_removeBtn->setEnabled(false);
-    m_openBtn->setEnabled(false);
+    // 按路径恢复选中（版本可能被删，找不到就保持无选中）
+    if (!selectedBefore.isEmpty()) {
+        for (int i = 0; i < m_table->rowCount(); ++i) {
+            const QTableWidgetItem *item = m_table->item(i, 0);
+            if (item && item->data(Qt::UserRole).toString() == selectedBefore) {
+                m_table->selectRow(i);
+                break;
+            }
+        }
+    }
+    syncActionButtons();
+}
+
+void PackManagerDialog::syncActionButtons()
+{
+    // 选中版本才允许操作；刷新表格后按当前选中态恢复（F1：原来此处只禁用不启用，
+    // 三个按钮永久不可点）。切换选中时也同步「禁用/启用」文案。
+    const QString dir = selectedPackDir();
+    const bool hasSelection = !dir.isEmpty();
+    m_toggleBtn->setEnabled(hasSelection);
+    m_removeBtn->setEnabled(hasSelection);
+    m_openBtn->setEnabled(hasSelection);
+    if (!hasSelection)
+        return;
+    const bool disabled = QFile::exists(QDir(dir).filePath(kDisabledMarker));
+    m_toggleBtn->setText(disabled ? tr("启用") : tr("禁用"));
 }
 
 QString PackManagerDialog::selectedPackDir() const

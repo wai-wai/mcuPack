@@ -39,6 +39,8 @@ private slots:
 private:
     // 当前选中行在磁盘上的版本目录；未选中返回空
     QString selectedPackDir() const;
+    // 选中态驱动三个操作按钮的启用与「禁用/启用」文案（刷新表格与选中变化时同步）
+    void syncActionButtons();
 
     App::SettingsStore &m_settings;
     QString m_packsRoot;

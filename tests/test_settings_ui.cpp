@@ -15,6 +15,7 @@
 // 也验证 PathsTab 的"探测填充"：真建临时目录树（sdk/gcc-12.3/bin/arm-none-eabi-gcc.exe
 // + sdk/cmsis/Include/core_cm3.h + packs/），真调 refreshDerivedFields() 看它填不填。
 
+#include "pack_manager_dialog.h"
 #include "settings_page/mcupack_settings_widget.h"
 #include "settings_page/settings_tabs.h"
 #include "settings_scratch.h"
@@ -29,7 +30,9 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
+#include <QPushButton>
 #include <QSpinBox>
+#include <QTableWidget>
 #include <QTemporaryDir>
 #include <QVBoxLayout>
 #include <QtTest>
@@ -38,6 +41,7 @@ using McuPack::App::ScratchSettingsStore;
 using McuPack::App::SettingsStore;
 using McuPack::Internal::McuPackSettingsWidget;
 using McuPack::Internal::PathsTab;
+using McuPack::Ui::PackManagerDialog;
 
 namespace {
 
@@ -81,6 +85,7 @@ private slots:
     void revertDropsEdits();
     void derivedFieldsFillOnlyEmptyOnes();
     void uiThemeAdaptsToPalette();   // v2.166：M41-① 语义色按亮/暗主题自适应
+    void packManagerButtonsFollowSelection();   // F1：选中版本才可操作，刷新后按选中态恢复
 };
 
 // v2.166（M41-①，§6.6.25）：语义状态色按 IDE 亮/暗主题自适应——
@@ -227,6 +232,57 @@ void TestSettingsUi::derivedFieldsFillOnlyEmptyOnes()
     gccDir->setText(QStringLiteral("D:/my/own/gcc"));
     tab.refreshDerivedFields();
     QCOMPARE(gccDir->text(), QStringLiteral("D:/my/own/gcc"));
+}
+
+// F1（2026-12-22 审核）：Pack 管理器的禁用/删除/打开目录三按钮必须随选中态启用。
+// 原实现只在 refreshTable() 末尾 setEnabled(false)，无任何启用路径 —— 三按钮永久不可点。
+// 这里真建 offscreen 控件树：造一个 <root>/<vendor>/<pack>/<version>/ 目录，选中前后断言。
+void TestSettingsUi::packManagerButtonsFollowSelection()
+{
+    QTemporaryDir root;
+    QVERIFY(root.isValid());
+    const QString versionDir = QDir(root.path()).filePath(
+        QStringLiteral("Vendor/Vendor.Pack/1.0.0"));
+    QVERIFY(QDir().mkpath(versionDir));
+
+    ScratchSettingsStore scratch;
+    auto opt = scratch.store().env().read();
+    opt.packRoots = { QDir(root.path()).absolutePath() };
+    scratch.store().env().write(opt);
+
+    PackManagerDialog dlg(scratch.store());
+    auto *table = dlg.findChild<QTableWidget *>();
+    auto *toggle = dlg.findChild<QPushButton *>(QStringLiteral("packManagerToggle"));
+    auto *remove = dlg.findChild<QPushButton *>(QStringLiteral("packManagerRemove"));
+    auto *open = dlg.findChild<QPushButton *>(QStringLiteral("packManagerOpen"));
+    QVERIFY(table && toggle && remove && open);
+    QCOMPARE(table->rowCount(), 1);
+
+    // 初始无选中：三按钮禁用
+    QVERIFY(!toggle->isEnabled());
+    QVERIFY(!remove->isEnabled());
+    QVERIFY(!open->isEnabled());
+
+    // 选中版本：三按钮立即启用，文案按 marker 状态为「禁用」
+    table->selectRow(0);
+    QVERIFY(toggle->isEnabled());
+    QVERIFY(remove->isEnabled());
+    QVERIFY(open->isEnabled());
+    QCOMPARE(toggle->text(), QStringLiteral("禁用"));
+
+    // 放禁用 marker 后刷新：选中态保持，按钮仍可点且文案翻转为「启用」
+    QFile marker(QDir(versionDir).filePath(QStringLiteral(".mcupack-disabled")));
+    QVERIFY(marker.open(QIODevice::WriteOnly));
+    marker.close();
+    QMetaObject::invokeMethod(&dlg, "refreshTable", Qt::DirectConnection);
+    QVERIFY(toggle->isEnabled());
+    QCOMPARE(toggle->text(), QStringLiteral("启用"));
+
+    // 反向防呆：取消选中立即禁用
+    table->clearSelection();
+    QVERIFY(!toggle->isEnabled());
+    QVERIFY(!remove->isEnabled());
+    QVERIFY(!open->isEnabled());
 }
 
 int main(int argc, char *argv[])

@@ -140,6 +140,7 @@ private slots:
     void statusLineShowsConnectionAndErrors();
     void displayModeRemembered();
     void timestampPrefixAndMemory();
+    void autoScrollRemembered();   // F2：自动滚动勾选落档并重建回填
     void unplugKeepsErrorAndDisconnectInStatus();
     void muteWindowDropsGarbledHead();
     void renderTextLineEscapesBadBytes();
@@ -410,6 +411,28 @@ void TestSerialPane::timestampPrefixAndMemory()
     SerialPaneWidget pane(&link, &scratch.store().serial());
     auto *stamp = pane.findChild<QCheckBox *>(QStringLiteral("timestampCheck"));
     QVERIFY(stamp->isChecked());
+}
+
+// F2（2026-12-22 审核）：自动滚动勾选必须落档并重建回填。
+// 原实现只在构造时从设置回填，改了不写回 —— 会话内生效、重启丢失。
+void TestSerialPane::autoScrollRemembered()
+{
+    ScratchSettingsStore scratch;
+    FakeLink link;
+    QVERIFY(scratch.store().serial().read().autoScroll);   // 默认开
+
+    {
+        SerialPaneWidget pane(&link, &scratch.store().serial());
+        auto *scroll = pane.findChild<QCheckBox *>(QStringLiteral("autoScrollCheck"));
+        QVERIFY(scroll && scroll->isChecked());
+        scroll->setChecked(false);
+        QCOMPARE(scratch.store().serial().read().autoScroll, false);
+    }
+
+    // 重建回填：勾选态恢复为关闭
+    SerialPaneWidget pane(&link, &scratch.store().serial());
+    auto *scroll = pane.findChild<QCheckBox *>(QStringLiteral("autoScrollCheck"));
+    QVERIFY(scroll && !scroll->isChecked());
 }
 
 // 拔出探测的状态行（§6.6.12 定盘 5）：errorOccurred 后紧接 close → stateChanged(false)，

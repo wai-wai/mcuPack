@@ -83,6 +83,7 @@ SerialPaneWidget::SerialPaneWidget(Infra::ISerialLink *link, App::SerialSettings
     m_connectButton->setObjectName(QStringLiteral("connectButton"));
     m_clearButton = new QPushButton(tr("清屏"), this);
     m_autoScroll = new QCheckBox(tr("自动滚动"), this);
+    m_autoScroll->setObjectName(QStringLiteral("autoScrollCheck"));
     m_autoScroll->setChecked(true);
     m_timestamp = new QCheckBox(tr("时间戳"), this);
     m_timestamp->setObjectName(QStringLiteral("timestampCheck"));
@@ -200,6 +201,14 @@ SerialPaneWidget::SerialPaneWidget(Infra::ISerialLink *link, App::SerialSettings
         if (m_settings) {
             App::SerialOptions opt = m_settings->read();
             opt.showTimestamp = on;
+            m_settings->write(opt);
+        }
+    });
+    // 自动滚动同样落档（F2）：原来只从设置回填、改了不写回，重启丢失用户选择
+    connect(m_autoScroll, &QCheckBox::toggled, this, [this](bool on) {
+        if (m_settings) {
+            App::SerialOptions opt = m_settings->read();
+            opt.autoScroll = on;
             m_settings->write(opt);
         }
     });
