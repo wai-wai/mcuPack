@@ -33,6 +33,54 @@ void appendM3PriorityMacros(QVector<FreeRtosMacro> &out)
 
 } // namespace
 
+QString freertosCoreToString(FreeRtosCore core)
+{
+    switch (core) {
+    case FreeRtosCore::CM0:
+        return QStringLiteral("CM0");
+    case FreeRtosCore::CM3:
+        return QStringLiteral("CM3");
+    case FreeRtosCore::CM4F:
+        return QStringLiteral("CM4F");
+    }
+    return QString();
+}
+
+bool freertosCoreFromString(const QString &text, FreeRtosCore &out)
+{
+    if (text == QStringLiteral("CM0")) { out = FreeRtosCore::CM0; return true; }
+    if (text == QStringLiteral("CM3")) { out = FreeRtosCore::CM3; return true; }
+    if (text == QStringLiteral("CM4F")) { out = FreeRtosCore::CM4F; return true; }
+    return false;
+}
+
+QString freertosHeapToString(FreeRtosHeap heap)
+{
+    switch (heap) {
+    case FreeRtosHeap::Heap1:
+        return QStringLiteral("Heap1");
+    case FreeRtosHeap::Heap2:
+        return QStringLiteral("Heap2");
+    case FreeRtosHeap::Heap3:
+        return QStringLiteral("Heap3");
+    case FreeRtosHeap::Heap4:
+        return QStringLiteral("Heap4");
+    case FreeRtosHeap::Heap5:
+        return QStringLiteral("Heap5");
+    }
+    return QString();
+}
+
+bool freertosHeapFromString(const QString &text, FreeRtosHeap &out)
+{
+    if (text == QStringLiteral("Heap1")) { out = FreeRtosHeap::Heap1; return true; }
+    if (text == QStringLiteral("Heap2")) { out = FreeRtosHeap::Heap2; return true; }
+    if (text == QStringLiteral("Heap3")) { out = FreeRtosHeap::Heap3; return true; }
+    if (text == QStringLiteral("Heap4")) { out = FreeRtosHeap::Heap4; return true; }
+    if (text == QStringLiteral("Heap5")) { out = FreeRtosHeap::Heap5; return true; }
+    return false;
+}
+
 QStringList freertosCoreSourceNames()
 {
     return QStringList{
@@ -114,29 +162,58 @@ bool validateFreeRtosSpec(const FreeRtosComponentSpec &spec, QString &error)
     return true;
 }
 
-// 生成配置宏表：公共宏 + 按内核差异的优先级宏。
+// 生成配置宏表：与真编译夹具 tests/data/freertos_min/FreeRTOSConfig.h 等价的完整集。
+// FreeRTOS.h 对一批 config 宏强制 #error（缺一个就编不过），所以这里全量产出；
+// 用户 spec 覆盖时钟/堆/优先级/栈/开关/内核/heap，其余用已验证的默认值。
 QVector<FreeRtosMacro> buildConfigMacros(const FreeRtosComponentSpec &spec)
 {
     QVector<FreeRtosMacro> out;
-    out.reserve(16);
-    out.append(macro(QStringLiteral("configUSE_PREEMPTION"),
-                     spec.usePreemption ? QStringLiteral("1") : QStringLiteral("0")));
-    out.append(macro(QStringLiteral("configCPU_CLOCK_HZ"),
-                     QString::number(spec.cpuClockHz)));
-    out.append(macro(QStringLiteral("configTICK_RATE_HZ"),
-                     QString::number(spec.tickRateHz)));
-    out.append(macro(QStringLiteral("configMAX_PRIORITIES"),
-                     QString::number(spec.maxPriorities)));
-    out.append(macro(QStringLiteral("configMINIMAL_STACK_SIZE"),
-                     QString::number(spec.minimalStackSize)));
-    out.append(macro(QStringLiteral("configTOTAL_HEAP_SIZE"),
-                     QString::number(spec.totalHeapSize)));
-    out.append(macro(QStringLiteral("configSUPPORT_STATIC_ALLOCATION"),
-                     spec.supportStatic ? QStringLiteral("1") : QStringLiteral("0")));
-    out.append(macro(QStringLiteral("configSUPPORT_DYNAMIC_ALLOCATION"),
-                     spec.supportDynamic ? QStringLiteral("1") : QStringLiteral("0")));
-    // CM0 是 32 位 tick；CM3/CM4F 默认同样 32 位。统一写 0（16 位会缩短 tick 计数）。
-    out.append(macro(QStringLiteral("configUSE_16_BIT_TICKS"), QStringLiteral("0")));
+    out.reserve(40);
+    const auto add = [&out](const QString &name, const QString &value) {
+        out.append(macro(name, value));
+    };
+    // ---- 用户规格覆盖项 ----
+    add(QStringLiteral("configUSE_PREEMPTION"), spec.usePreemption ? QStringLiteral("1") : QStringLiteral("0"));
+    add(QStringLiteral("configCPU_CLOCK_HZ"), QString::number(spec.cpuClockHz));
+    add(QStringLiteral("configTICK_RATE_HZ"), QString::number(spec.tickRateHz));
+    add(QStringLiteral("configMAX_PRIORITIES"), QString::number(spec.maxPriorities));
+    add(QStringLiteral("configMINIMAL_STACK_SIZE"), QString::number(spec.minimalStackSize));
+    add(QStringLiteral("configTOTAL_HEAP_SIZE"), QString::number(spec.totalHeapSize));
+    add(QStringLiteral("configSUPPORT_STATIC_ALLOCATION"), spec.supportStatic ? QStringLiteral("1") : QStringLiteral("0"));
+    add(QStringLiteral("configSUPPORT_DYNAMIC_ALLOCATION"), spec.supportDynamic ? QStringLiteral("1") : QStringLiteral("0"));
+    // ---- 固定默认（真编译夹具验证过）----
+    add(QStringLiteral("configUSE_TIME_SLICING"), QStringLiteral("1"));
+    add(QStringLiteral("configUSE_PORT_OPTIMISED_TASK_SELECTION"), QStringLiteral("0"));
+    add(QStringLiteral("configUSE_TICKLESS_IDLE"), QStringLiteral("0"));
+    add(QStringLiteral("configMAX_TASK_NAME_LEN"), QStringLiteral("16"));
+    add(QStringLiteral("configUSE_16_BIT_TICKS"), QStringLiteral("0"));
+    add(QStringLiteral("configIDLE_SHOULD_YIELD"), QStringLiteral("1"));
+    add(QStringLiteral("configUSE_TASK_NOTIFICATIONS"), QStringLiteral("1"));
+    add(QStringLiteral("configUSE_MUTEXES"), QStringLiteral("1"));
+    add(QStringLiteral("configUSE_RECURSIVE_MUTEXES"), QStringLiteral("1"));
+    add(QStringLiteral("configUSE_COUNTING_SEMAPHORES"), QStringLiteral("1"));
+    add(QStringLiteral("configUSE_QUEUE_SETS"), QStringLiteral("0"));
+    add(QStringLiteral("configQUEUE_REGISTRY_SIZE"), QStringLiteral("0"));
+    add(QStringLiteral("configUSE_MALLOC_FAILED_HOOK"), QStringLiteral("0"));
+    add(QStringLiteral("configCHECK_FOR_STACK_OVERFLOW"), QStringLiteral("0"));
+    add(QStringLiteral("configUSE_IDLE_HOOK"), QStringLiteral("0"));
+    add(QStringLiteral("configUSE_TICK_HOOK"), QStringLiteral("0"));
+    add(QStringLiteral("configUSE_TRACE_FACILITY"), QStringLiteral("0"));
+    add(QStringLiteral("configUSE_STATS_FORMATTING_FUNCTIONS"), QStringLiteral("0"));
+    add(QStringLiteral("configUSE_CO_ROUTINES"), QStringLiteral("0"));
+    add(QStringLiteral("configMAX_CO_ROUTINE_PRIORITIES"), QStringLiteral("2"));
+    add(QStringLiteral("configUSE_TIMERS"), QStringLiteral("1"));
+    add(QStringLiteral("configTIMER_TASK_PRIORITY"), QStringLiteral("2"));
+    add(QStringLiteral("configTIMER_QUEUE_LENGTH"), QStringLiteral("5"));
+    add(QStringLiteral("configTIMER_TASK_STACK_DEPTH"), QStringLiteral("128"));
+    add(QStringLiteral("configASSERT(x)"), QStringLiteral("do { if (!(x)) { for (;;) {} } } while (0)"));
+    add(QStringLiteral("INCLUDE_vTaskDelay"), QStringLiteral("1"));
+    add(QStringLiteral("INCLUDE_vTaskDelete"), QStringLiteral("1"));
+    add(QStringLiteral("INCLUDE_xTaskGetSchedulerState"), QStringLiteral("1"));
+    // ---- 向量重映射：port.c 的 vPort*Handler → 启动文件 CMSIS 标准名 ----
+    add(QStringLiteral("vPortSVCHandler"), QStringLiteral("SVC_Handler"));
+    add(QStringLiteral("xPortPendSVHandler"), QStringLiteral("PendSV_Handler"));
+    add(QStringLiteral("xPortSysTickHandler"), QStringLiteral("SysTick_Handler"));
     if (spec.core != FreeRtosCore::CM0)
         appendM3PriorityMacros(out);
     return out;

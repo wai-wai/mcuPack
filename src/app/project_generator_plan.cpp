@@ -645,6 +645,41 @@ McuProjectDebug metadataDebugFromRequest(const GenerationRequest &req)
     return dbgData;
 }
 
+// FreeRTOS 集成（阶段三）：freertos 段 JSON 构造。抽 helper 把 buildMetadata 压回
+// 120 行护栏。core/heap 用 domain 层字符串映射（与 parse/CLI/向导单一来源）。
+QJsonObject buildFreertosJson(const GenerationRequest &req)
+{
+    const Domain::FreeRtosComponentSpec &fs = req.freertosSpec;
+    QJsonObject frt;
+    frt[QStringLiteral("enabled")] = true;
+    frt[QStringLiteral("core")] = Domain::freertosCoreToString(fs.core);
+    frt[QStringLiteral("heap")] = Domain::freertosHeapToString(fs.heap);
+    frt[QStringLiteral("cpuClockHz")] = static_cast<double>(fs.cpuClockHz);
+    frt[QStringLiteral("tickRateHz")] = static_cast<double>(fs.tickRateHz);
+    frt[QStringLiteral("totalHeapSize")] = static_cast<double>(fs.totalHeapSize);
+    frt[QStringLiteral("maxPriorities")] = static_cast<double>(fs.maxPriorities);
+    frt[QStringLiteral("minimalStackSize")] = static_cast<double>(fs.minimalStackSize);
+    frt[QStringLiteral("usePreemption")] = fs.usePreemption;
+    frt[QStringLiteral("supportStatic")] = fs.supportStatic;
+    frt[QStringLiteral("supportDynamic")] = fs.supportDynamic;
+    return frt;
+}
+
+// 多 target 时取第一个 boot target 的 ld 名（留档用）。抽 helper 压 buildMetadata 行数。
+QString resolveArchiveBootLd(Domain::CompilerDialect dialect, bool multiTarget,
+                             const Domain::PartitionLayout &partitions)
+{
+    const QString ldExt = ldExtFor(dialect);
+    if (!multiTarget)
+        return QStringLiteral("boot") + ldExt;
+    const auto specs = ProjectRenderer::multiTargetSpecs(partitions);
+    for (const auto &s : specs) {
+        if (s.isBoot)
+            return s.target + ldExt;
+    }
+    return QStringLiteral("boot") + ldExt;
+}
+
 // ---------------------------------------------------------------- 分相 8：工程元数据 mcu_project.json（重新生成/Run 配置的事实来源）
 void buildMetadata(RenderCtx &c)
 {
@@ -713,23 +748,10 @@ void buildMetadata(RenderCtx &c)
     tool[QStringLiteral("capabilities")] = QJsonArray::fromStringList(tcReport.capabilities);
     root[QStringLiteral("toolchain")] = tool;
     QJsonObject ldObj;
-    // M70-④ / v2.66：多 target 无单一 script——留档给第一个 boot target 的 ld
-    //（1 boot → boot.ld；2 boot → boot_a.ld，与 ld/ 下产物一致，各 target 由
-    // CMakeLists 的 target_link_options 各挂各的）
-    const QString ldExt = ldExtFor(c.dialect);
-    QString archiveBootLd = QStringLiteral("boot") + ldExt;
-    if (multiTarget) {
-        const auto specs = ProjectRenderer::multiTargetSpecs(req.partitions);
-        for (const auto &s : specs) {
-            if (s.isBoot) {
-                archiveBootLd = s.target + ldExt;
-                break;
-            }
-        }
-    }
-    ldObj[QStringLiteral("script")] = QStringLiteral("ld/%1").arg(multiTarget
-                                                                      ? archiveBootLd
-                                                                      : ldName);
+    // M70-④ / v2.66：多 target 留档给第一个 boot target 的 ld（resolveArchiveBootLd 同款口径）
+    ldObj[QStringLiteral("script")] = QStringLiteral("ld/%1")
+                                          .arg(multiTarget ? resolveArchiveBootLd(c.dialect, true, req.partitions)
+                                                           : ldName);
     ldObj[QStringLiteral("stackSize")] = static_cast<double>(req.stackSize);
     ldObj[QStringLiteral("heapSize")] = static_cast<double>(req.heapSize);
     // v2.48 M64-④⑤ 落档；v2.124 起 McuProject::parse 已回读这两键，
@@ -760,6 +782,10 @@ void buildMetadata(RenderCtx &c)
     root[QStringLiteral("userDefines")] = QJsonArray::fromStringList(safeUserDefines);
     root[QStringLiteral("userIncludeDirs")] = QJsonArray::fromStringList(safeUserIncludeDirs);
     root[QStringLiteral("extraLinkFlags")] = QJsonArray::fromStringList(req.extraLinkFlags);
+
+    // FreeRTOS 集成（阶段三）：仅在启用时落段——默认关闭的老工程/调用方字节不变。
+    if (req.freertosEnabled)
+        root[QStringLiteral("freertos")] = buildFreertosJson(req);
 
     const QString json = QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Indented))
                              .replace(QLatin1String("\n"), ProjectRenderer::crlf());

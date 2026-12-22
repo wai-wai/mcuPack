@@ -8,6 +8,8 @@
 
 #include "template_catalog.h"
 
+#include "freertos_component.h"
+
 #include <QWizardPage>
 
 class QCheckBox;
@@ -27,6 +29,14 @@ struct BoardPreset;   // v2.127（M4-3）板级预设，完整定义在 board_pr
 namespace McuPack::Ui {
 
 using App::TemplateKind;
+
+// P3 页 FreeRTOS 选择：启停 + 规格。一个 getter 返回，避免 TemplatePage 公有方法
+// 超过 12 个护栏（noGodClasses）。
+struct FreertosSelection
+{
+    bool enabled = false;
+    Domain::FreeRtosComponentSpec spec;
+};
 
 class TemplatePage : public QWizardPage
 {
@@ -49,6 +59,9 @@ public:
 
     // v2.46-B 外设导入：勾选且当前模板有的 key 列表（外设目录的 key）
     QStringList selectedPeripherals() const;
+
+    // FreeRTOS 集成（阶段三）：启用开关 + 规格（默认关闭，零回归）。
+    FreertosSelection freertosSelection() const;
 
     bool isComplete() const override;
 
@@ -75,6 +88,14 @@ private:
 
     QGroupBox *m_periphBox = nullptr;    // 仅 SPL/LL/HAL 显示（REG 直写无库可导）
     QGridLayout *m_periphGrid = nullptr;
+
+    // FreeRTOS 集成（阶段三）：五个控件都带 objectName，offscreen 测试按名找（防 F1/F2 断链）
+    QGroupBox *m_freertosBox = nullptr;
+    QCheckBox *m_freertosEnabled = nullptr;
+    QComboBox *m_freertosCore = nullptr;
+    QComboBox *m_freertosHeap = nullptr;
+    QSpinBox *m_freertosClock = nullptr;   // MHz
+    QSpinBox *m_freertosHeapKb = nullptr;  // KB
     // v2.186：全选/反选（只作用当前模板可见的勾选框）
     QPushButton *m_selectAllPeriph = nullptr;
     QPushButton *m_invertPeriph = nullptr;

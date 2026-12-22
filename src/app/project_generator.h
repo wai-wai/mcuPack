@@ -11,6 +11,8 @@
 
 #include "template_catalog.h"
 
+#include "freertos_component.h"
+
 #include "fs/file_writer.h"
 #include "partitions.h"
 #include "toolchain_probe.h"
@@ -121,6 +123,14 @@ struct GenerationRequest
     // 非空时链接脚本改用 buildForLayout，并额外产出 src/partitions.h。
     // 校验规则见 PartitionLayoutValidator：生成时先校验，不合法直接拒绝。
     Domain::PartitionLayout partitions;
+
+    // ---- FreeRTOS 集成（阶段三全链路）----
+    // 默认关闭：老工程/老调用方零回归（不写 freertos 段、不拷资产、不改 CMakeLists）。
+    // 开启时 spec 生效（内核/heap/时钟/堆/优先级/特性），freertosDir 是本机受控资产根
+    //（tools/sdk/freertos，像 cubeDir 一样由调用方传，不硬编码仓库路径、不落 JSON）。
+    bool freertosEnabled = false;
+    Domain::FreeRtosComponentSpec freertosSpec;
+    QString freertosDir;
 };
 
 struct GenerationResult

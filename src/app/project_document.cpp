@@ -127,6 +127,10 @@ BackfillOutcome backfillRequestFromProject(const McuProject &project,
     req.userDefines = project.userDefines;
     req.userIncludeDirs = project.userIncludeDirs;
     req.extraLinkFlags = project.extraLinkFlags;
+    // FreeRTOS 集成（阶段三）：spec 与开关从 JSON 回填；资产根本机环境补。
+    req.freertosEnabled = project.freertosEnabled;
+    req.freertosSpec = project.freertosSpec;
+    req.freertosDir = env.freertosDir;
     req.warnLevel = project.warnLevel.isEmpty()
                         ? QStringLiteral("all")
                         : project.warnLevel;

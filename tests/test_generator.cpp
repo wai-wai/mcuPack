@@ -1812,6 +1812,98 @@ void GeneratorTests::v2124BackfillRoundTrip()
     QVERIFY(!invalid.error.isEmpty());
 }
 
+// FreeRTOS 集成（阶段三）：数据层接线——freertos 段落档/读回/回填闭环。
+// 默认关闭的老工程 JSON 不含 freertos 段（零回归）。
+void GeneratorTests::freertosConfigRoundTrips()
+{
+    const QString pack = f1Pack();
+    QVERIFY2(QFileInfo::exists(pack), qPrintable(QStringLiteral("夹具缺失：") + pack));
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    App::GenerationRequest req;
+    req.packPath = pack;
+    req.deviceName = QStringLiteral("STM32F103ZET6");
+    req.outputDir = dir.path();
+    req.projectName = QStringLiteral("frt_data");
+    req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+    req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+    req.cmsisIncludeDir = cmsisInclude();
+    req.freertosEnabled = true;
+    req.freertosDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/freertos");
+    req.freertosSpec.core = Domain::FreeRtosCore::CM4F;
+    req.freertosSpec.heap = Domain::FreeRtosHeap::Heap5;
+    req.freertosSpec.cpuClockHz = 168000000u;
+    req.freertosSpec.tickRateHz = 500u;
+    req.freertosSpec.totalHeapSize = 40960u;
+    req.freertosSpec.maxPriorities = 7u;
+    req.freertosSpec.minimalStackSize = 256u;
+    req.freertosSpec.usePreemption = false;
+    req.freertosSpec.supportStatic = false;
+
+    const App::GenerationResult gen = App::ProjectGenerator::generate(req);
+    QVERIFY2(gen.ok, qPrintable(gen.message));
+
+    // 资产分相：核心源/port/heap/配置头落到 src/freertos/，且进 CMakeLists。
+    QVERIFY(QFileInfo::exists(dir.path() + QStringLiteral("/src/freertos/tasks.c")));
+    QVERIFY(QFileInfo::exists(dir.path() + QStringLiteral("/src/freertos/portable/GCC/ARM_CM4F/port.c")));
+    QVERIFY(QFileInfo::exists(dir.path() + QStringLiteral("/src/freertos/portable/GCC/ARM_CM4F/portmacro.h")));
+    QVERIFY(QFileInfo::exists(dir.path() + QStringLiteral("/src/freertos/portable/MemMang/heap_5.c")));
+    QVERIFY(QFileInfo::exists(dir.path() + QStringLiteral("/src/freertos/include/FreeRTOSConfig.h")));
+    QFile ch(dir.path() + QStringLiteral("/CMakeLists.txt"));
+    QVERIFY(ch.open(QIODevice::ReadOnly));
+    const QByteArray cmakeText = ch.readAll();
+    QVERIFY(cmakeText.contains("src/freertos/tasks.c"));
+    QVERIFY(cmakeText.contains("src/freertos/portable/GCC/ARM_CM4F/port.c"));
+    QVERIFY(cmakeText.contains("src/freertos/include"));
+
+    // 落档：JSON 有 freertos 段且值与 spec 一致（core/heap 用字符串）
+    const QString jsonPath = dir.path() + QStringLiteral("/mcupack/mcu_project.json");
+    QFile jf(jsonPath);
+    QVERIFY(jf.open(QIODevice::ReadOnly));
+    const QJsonDocument jd = QJsonDocument::fromJson(jf.readAll());
+    const QJsonObject frt = jd.object().value(QStringLiteral("freertos")).toObject();
+    QVERIFY(!frt.isEmpty());
+    QCOMPARE(frt.value(QStringLiteral("enabled")).toBool(), true);
+    QCOMPARE(frt.value(QStringLiteral("core")).toString(), QStringLiteral("CM4F"));
+    QCOMPARE(frt.value(QStringLiteral("heap")).toString(), QStringLiteral("Heap5"));
+    QCOMPARE(frt.value(QStringLiteral("cpuClockHz")).toInt(), 168000000);
+    QCOMPARE(frt.value(QStringLiteral("tickRateHz")).toInt(), 500);
+    QCOMPARE(frt.value(QStringLiteral("usePreemption")).toBool(), false);
+
+    // 读回 + 回填
+    const App::McuProject project = App::McuProject::read(jsonPath);
+    QVERIFY2(project.valid, qPrintable(project.error));
+    QVERIFY(project.freertosEnabled);
+    QCOMPARE(project.freertosSpec.core, Domain::FreeRtosCore::CM4F);
+    QCOMPARE(project.freertosSpec.heap, Domain::FreeRtosHeap::Heap5);
+    QCOMPARE(project.freertosSpec.cpuClockHz, 168000000u);
+
+    App::RegenerationEnvironment env;
+    env.freertosDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/freertos");
+    const App::BackfillOutcome back = App::backfillRequestFromProject(project, env);
+    QVERIFY2(back.ok, qPrintable(back.error));
+    QVERIFY(back.request.freertosEnabled);
+    QCOMPARE(back.request.freertosSpec.core, Domain::FreeRtosCore::CM4F);
+    QCOMPARE(back.request.freertosSpec.heap, Domain::FreeRtosHeap::Heap5);
+    QCOMPARE(back.request.freertosSpec.totalHeapSize, 40960u);
+    QCOMPARE(back.request.freertosDir, env.freertosDir);
+
+    // 默认关闭：老口径 JSON 不含 freertos 段。
+    QTemporaryDir dir2;
+    QVERIFY(dir2.isValid());
+    App::GenerationRequest plain = req;
+    plain.outputDir = dir2.path();
+    plain.projectName = QStringLiteral("no_frt");
+    plain.freertosEnabled = false;
+    const App::GenerationResult gen2 = App::ProjectGenerator::generate(plain);
+    QVERIFY2(gen2.ok, qPrintable(gen2.message));
+    QFile jf2(dir2.path() + QStringLiteral("/mcupack/mcu_project.json"));
+    QVERIFY(jf2.open(QIODevice::ReadOnly));
+    const QJsonObject root2 = QJsonDocument::fromJson(jf2.readAll()).object();
+    QVERIFY(!root2.contains(QStringLiteral("freertos")));
+}
+
 // v2.125（M4-1）：再生成三段式——手改的 USER CODE 区与用户代码文件都不被覆盖。
 // v2.127（M4-3）：板级预设数据表 —— key 唯一、按家族过滤、取值口径有人盯
 // （BluePill PC13 低有效 USART1；NUCLEO PA5 高有效 USART2）。写错口径就是

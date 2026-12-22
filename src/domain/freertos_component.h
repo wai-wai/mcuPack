@@ -76,6 +76,13 @@ struct FreeRtosComponentPlan
 // 受控资产的核心源文件名（7 个，相对资产根）。按固定顺序，供 UI/测试复用。
 QStringList freertosCoreSourceNames();
 
+// 内核 ↔ 字符串（JSON 落档 / CLI 参数 / 向导取值的单一来源）。
+// 非法/未知返回 false，out 不变。
+QString freertosCoreToString(FreeRtosCore core);
+bool freertosCoreFromString(const QString &text, FreeRtosCore &out);
+QString freertosHeapToString(FreeRtosHeap heap);
+bool freertosHeapFromString(const QString &text, FreeRtosHeap &out);
+
 // 内核 → GCC port 相对目录（如 "portable/GCC/ARM_CM3"）。
 // 非法内核返回空串。
 QString freertosPortDir(FreeRtosCore core);

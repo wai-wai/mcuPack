@@ -318,6 +318,7 @@ add_library(mcupack_app STATIC
   app/project_generator_internal.h   # v2.112：RenderCtx + 21 分相声明，主/assets/plan 三 TU 共享
   app/project_generator.cpp
   app/project_generator_assets.cpp
+  app/project_generator_freertos.cpp
   app/project_generator_assets_toolchain.cpp
   app/project_generator_plan.cpp
   app/project_generator_patch_v2196.cpp

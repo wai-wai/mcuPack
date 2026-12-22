@@ -122,6 +122,7 @@ bool collectLlSources(RenderCtx &c, const CubeDirs &cube);
 bool collectHalSources(RenderCtx &c, const CubeDirs &cube);
 bool collectCubeAssets(RenderCtx &c);
 bool collectVendorAssets(RenderCtx &c);
+bool collectFreeRtosAssets(RenderCtx &c);   // FreeRTOS 集成阶段三：启用时拷受控资产+配置头
 void classifyTargets(RenderCtx &c);
 void planPartitionExtras(RenderCtx &c);
 void appendPartitionRuntimeFiles(RenderCtx &c, QVector<Infra::TextFile> &files);

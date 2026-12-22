@@ -94,6 +94,18 @@ int main(int argc, char **argv)
     quint32 ramSizeOverride = 0;
     bool useRam2 = false;
     QStringList extraLinkFlags;
+    // FreeRTOS 集成（阶段三）：--freertos <core>:<heap>:<cpuClockHz>:<heapSize>[:<tickRateHz>:<maxPrio>:<stackWords>]
+    // core=CM0|CM3|CM4F，heap=Heap1..Heap5；后三项可选（默认 1000/32/128）。
+    // 资产根用 --freertos-dir（默认 tools/sdk/freertos，从仓库根推）。
+    bool freertosEnabled = false;
+    QString freertosCore = QStringLiteral("CM3");
+    QString freertosHeap = QStringLiteral("Heap4");
+    quint32 freertosClock = 0;
+    quint32 freertosHeapSize = 0;
+    quint32 freertosTick = 1000;
+    quint32 freertosPrio = 32;
+    quint32 freertosStack = 128;
+    QString freertosDir;
 
     for (int i = 1; i < args.size(); ++i) {
         const QString a = args.at(i);
@@ -210,6 +222,35 @@ int main(int argc, char **argv)
             partitions << p;
         } else if (a == QLatin1String("--active-image"))
             activeImage = next();
+        else if (a == QLatin1String("--freertos")) {
+            // <core>:<heap>:<cpuClockHz>:<heapSize>[:<tick>:<prio>:<stack>]
+            const QStringList f = next().split(QLatin1Char(':'), Qt::KeepEmptyParts);
+            if (f.size() < 4 || f.size() > 7) {
+                std::fprintf(stderr, "[ERR] --freertos 需要 core:heap:clock:heapSize[:tick:prio:stack]（4~7 段）\n");
+                return 2;
+            }
+            bool cok = true, hok = true, tok = true, sok = true;
+            freertosCore = f.at(0);
+            freertosHeap = f.at(1);
+            freertosClock = parseSize(f.at(2), &cok);
+            freertosHeapSize = parseSize(f.at(3), &hok);
+            if (f.size() >= 5) freertosTick = parseSize(f.at(4), &tok);
+            if (f.size() >= 6) freertosPrio = parseSize(f.at(5), &tok);
+            if (f.size() >= 7) freertosStack = parseSize(f.at(6), &sok);
+            if (!cok || !hok || !tok || !sok || freertosClock == 0 || freertosHeapSize == 0) {
+                std::fprintf(stderr, "[ERR] --freertos 字段非法（clock/heapSize 须 >0，tick/prio/stack 须合法）\n");
+                return 2;
+            }
+            McuPack::Domain::FreeRtosCore coreEnum;
+            McuPack::Domain::FreeRtosHeap heapEnum;
+            if (!McuPack::Domain::freertosCoreFromString(freertosCore, coreEnum)
+                || !McuPack::Domain::freertosHeapFromString(freertosHeap, heapEnum)) {
+                std::fprintf(stderr, "[ERR] --freertos core 仅 CM0/CM3/CM4F，heap 仅 Heap1..Heap5\n");
+                return 2;
+            }
+            freertosEnabled = true;
+        } else if (a == QLatin1String("--freertos-dir"))
+            freertosDir = next();
         else if (a == QLatin1String("--led-active-low")) {
             ledActiveLow = true;
             seenActiveLow = true;
@@ -303,6 +344,8 @@ int main(int argc, char **argv)
                      "                     [--opt-debug -O0] [--opt-release -Os] [--ninja <exe>]\n"
                      "                     [--partition 名:boot|app|param:start:size ...]\n"
                      "                     [--active-image 名]（分区时必填，须为 boot/app 分区）\n"
+                     "                     [--freertos CM0|CM3|CM4F:Heap1..5:clock:heapSize"
+                     "[:tick:prio:stack]] [--freertos-dir <资产根>]\n"
                      "      mcupack_gen --regenerate --out <已有工程目录> [--diff] "
                      "（--diff 只预览不落盘；--force 旧语义不变）\n"
                      "      mcupack_gen --list-templates\n");
@@ -388,6 +431,21 @@ int main(int argc, char **argv)
     req.ramSizeOverride = ramSizeOverride;
     req.useRam2 = useRam2;
     req.extraLinkFlags = extraLinkFlags;
+
+    // FreeRTOS 集成（阶段三）：--freertos 启用时组装 spec；资产根缺省从仓库根推。
+    req.freertosEnabled = freertosEnabled;
+    if (freertosEnabled) {
+        McuPack::Domain::freertosCoreFromString(freertosCore, req.freertosSpec.core);
+        McuPack::Domain::freertosHeapFromString(freertosHeap, req.freertosSpec.heap);
+        req.freertosSpec.cpuClockHz = freertosClock;
+        req.freertosSpec.totalHeapSize = freertosHeapSize;
+        req.freertosSpec.tickRateHz = freertosTick;
+        req.freertosSpec.maxPriorities = freertosPrio;
+        req.freertosSpec.minimalStackSize = freertosStack;
+        req.freertosDir = freertosDir.isEmpty()
+                              ? QDir(toolsRoot).filePath(QStringLiteral("sdk/freertos"))
+                              : freertosDir;
+    }
 
     // A9：CLI 允许同步探测（命令行本来就在等），但必须显式做——生成器已变成纯消费者。
     // 阶段五 T5.1：非 Gcc 方言跳过 GCC specs 探测（nano/nosys 是 newlib 概念，AC6 不用），

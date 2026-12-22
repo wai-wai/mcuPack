@@ -62,6 +62,7 @@ private slots:
     void configMacroValues();
     void cm0HasNoSyscallPriorityMacro();
     void cm3AndCm4fHaveSyscallPriorityMacro();
+    void vectorHandlersRemappedToCmsisNames();
     void renderDefines();
     void rejectsInvalidSpecs_data();
     void rejectsInvalidSpecs();
@@ -169,6 +170,25 @@ void TestFreertosComponent::cm3AndCm4fHaveSyscallPriorityMacro()
         QString v;
         QVERIFY(findMacro(p, QStringLiteral("configPRIO_BITS"), v));
         QCOMPARE(v, QStringLiteral("4"));
+    }
+}
+
+void TestFreertosComponent::vectorHandlersRemappedToCmsisNames()
+{
+    // 三内核 port.c 定义的 vPort*Handler 必须重映射到生成工程 startup.c 用的
+    // CMSIS 标准名，否则调度器接管不了 SVC/PendSV/SysTick（真编译会缺符号）。
+    for (FreeRtosCore core : {FreeRtosCore::CM0, FreeRtosCore::CM3, FreeRtosCore::CM4F}) {
+        FreeRtosComponentSpec s = validSpec();
+        s.core = core;
+        const FreeRtosComponentPlan p = planFreeRtosComponent(s);
+        QVERIFY(p.valid);
+        QString v;
+        QVERIFY(findMacro(p, QStringLiteral("vPortSVCHandler"), v));
+        QCOMPARE(v, QStringLiteral("SVC_Handler"));
+        QVERIFY(findMacro(p, QStringLiteral("xPortPendSVHandler"), v));
+        QCOMPARE(v, QStringLiteral("PendSV_Handler"));
+        QVERIFY(findMacro(p, QStringLiteral("xPortSysTickHandler"), v));
+        QCOMPARE(v, QStringLiteral("SysTick_Handler"));
     }
 }
 

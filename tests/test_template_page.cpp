@@ -11,6 +11,7 @@
 
 #include <QCheckBox>
 #include <QComboBox>
+#include <QGroupBox>
 #include <QSpinBox>
 #include <QtTest>
 
@@ -26,6 +27,7 @@ private slots:
     void selectingPresetFillsControls();
     void customSelectionKeepsHandFilledValues();
     void familySwitchDropsGonePresetsOnly();
+    void freertosControlsWireToGetters();
 
 private:
     static QComboBox *presetCombo(McuPack::Ui::TemplatePage &page)
@@ -33,6 +35,38 @@ private:
         return page.findChild<QComboBox *>(QStringLiteral("mcupackBoardPresetCombo"));
     }
 };
+
+void TestTemplatePage::freertosControlsWireToGetters()
+{
+    // FreeRTOS 集成（阶段三）：真控件按 objectName 找，改值后 getter 必须反映——
+    // 这是 F1/F2 接线断链的高发区，必须 offscreen 实测。
+    ScratchSettingsStore scratch;
+    McuPack::Ui::TemplatePage page(scratch.store());
+    QGroupBox *box = page.findChild<QGroupBox *>(QStringLiteral("mcupackFreertosBox"));
+    QComboBox *core = page.findChild<QComboBox *>(QStringLiteral("mcupackFreertosCore"));
+    QComboBox *heap = page.findChild<QComboBox *>(QStringLiteral("mcupackFreertosHeap"));
+    QSpinBox *clock = page.findChild<QSpinBox *>(QStringLiteral("mcupackFreertosClock"));
+    QSpinBox *heapKb = page.findChild<QSpinBox *>(QStringLiteral("mcupackFreertosHeapKb"));
+    QVERIFY2(box && core && heap && clock && heapKb, "FreeRTOS 控件 objectName 丢失或没建出来");
+    QVERIFY2(!page.freertosSelection().enabled, "默认应关闭（零回归）");
+    QCOMPARE(core->count(), 3);
+    QCOMPARE(heap->count(), 5);
+
+    box->setChecked(true);
+    core->setCurrentIndex(core->findData(int(McuPack::Domain::FreeRtosCore::CM4F)));
+    heap->setCurrentIndex(heap->findData(int(McuPack::Domain::FreeRtosHeap::Heap5)));
+    clock->setValue(168);
+    heapKb->setValue(32);
+
+    const McuPack::Ui::FreertosSelection sel = page.freertosSelection();
+    QVERIFY(sel.enabled);
+    const McuPack::Domain::FreeRtosComponentSpec spec = sel.spec;
+    QCOMPARE(spec.core, McuPack::Domain::FreeRtosCore::CM4F);
+    QCOMPARE(spec.heap, McuPack::Domain::FreeRtosHeap::Heap5);
+    QCOMPARE(spec.cpuClockHz, 168000000u);
+    QCOMPARE(spec.totalHeapSize, 32768u);
+    QCOMPARE(spec.tickRateHz, 1000u);   // UI 不暴露，用组件默认
+}
 
 void TestTemplatePage::presetComboPopulatedByFamily()
 {

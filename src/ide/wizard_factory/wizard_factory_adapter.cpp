@@ -184,6 +184,11 @@ Utils::Result<Core::GeneratedFiles> WizardFactoryAdapter::generateFiles(const QW
     req.ledPin = templatePage->ledPin();
     req.ledActiveLow = templatePage->ledActiveLow();
     req.selectedPeripherals = templatePage->selectedPeripherals();   // v2.46-B
+    // FreeRTOS 集成（阶段三）：P3 页勾选即把官方内核编进工程；资产根由环境提供。
+    const McuPack::Ui::FreertosSelection frt = templatePage->freertosSelection();
+    req.freertosEnabled = frt.enabled;
+    req.freertosSpec = frt.spec;
+    req.freertosDir = m_settings->env().toolsRoot() + QStringLiteral("/sdk/freertos");
 
     // 分区：空布局 = 单镜像（现状）；非法布局在分区页就被拦下，这里拿到即合法。
     req.partitions = partitionPage->partitionLayout();

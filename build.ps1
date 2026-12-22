@@ -569,6 +569,18 @@ if ($Test) {
             & $FrBlock -ScriptDir $FrHere
             if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $null) { throw "FreeRTOS 真编译失败（退出码 $LASTEXITCODE）" }
         }
+
+        # FreeRTOS 集成全链路真编译门（阶段三）：CLI --freertos 生成完整工程 →
+        # cmake → arm-none-eabi-gcc，验证受控资产拷贝 + 配置宏 + 向量重映射端到端可用。
+        $FgScript = Join-Path $SrcDir 'tests\data\freertos_min\gen_build.ps1'
+        if (Test-Path -LiteralPath $FgScript) {
+            $FgBlock = [ScriptBlock]::Create([IO.File]::ReadAllText($FgScript, [Text.Encoding]::UTF8))
+            $FgHere = Split-Path -Parent $FgScript
+            $env:MCUPACK_TOOLS_ROOT = Join-Path $SrcDir 'tools'
+            Write-Host '[test] FreeRTOS 集成全链路真编译 [CLI 生成→cmake]。' -ForegroundColor Cyan
+            & $FgBlock -ScriptDir $FgHere
+            if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $null) { throw "FreeRTOS 集成全链路真编译失败（退出码 $LASTEXITCODE）" }
+        }
     }
 
     # 主机桩仿真：临时生成一份工程，跑 main.c（点灯/波特率）与 system_clock.c（两条超时分支）

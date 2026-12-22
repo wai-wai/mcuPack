@@ -192,6 +192,38 @@ TemplatePage::TemplatePage(App::SettingsStore &settings, QWidget *parent)
                 cb->setChecked(!cb->isChecked());
     });
 
+    // ---- FreeRTOS 集成（阶段三）：默认关闭，零回归 ----
+    m_freertosBox = new QGroupBox(tr("FreeRTOS（把官方内核编进生成的工程）"), this);
+    m_freertosBox->setObjectName(QStringLiteral("mcupackFreertosBox"));
+    m_freertosBox->setCheckable(true);
+    m_freertosBox->setChecked(false);
+    auto *frtForm = new QFormLayout(m_freertosBox);
+    m_freertosCore = new QComboBox(m_freertosBox);
+    m_freertosCore->setObjectName(QStringLiteral("mcupackFreertosCore"));
+    for (Domain::FreeRtosCore core : {Domain::FreeRtosCore::CM0, Domain::FreeRtosCore::CM3,
+                                      Domain::FreeRtosCore::CM4F})
+        m_freertosCore->addItem(Domain::freertosCoreToString(core), int(core));
+    m_freertosHeap = new QComboBox(m_freertosBox);
+    m_freertosHeap->setObjectName(QStringLiteral("mcupackFreertosHeap"));
+    for (Domain::FreeRtosHeap h : {Domain::FreeRtosHeap::Heap1, Domain::FreeRtosHeap::Heap2,
+                                   Domain::FreeRtosHeap::Heap3, Domain::FreeRtosHeap::Heap4,
+                                   Domain::FreeRtosHeap::Heap5})
+        m_freertosHeap->addItem(Domain::freertosHeapToString(h), int(h));
+    m_freertosClock = new QSpinBox(m_freertosBox);
+    m_freertosClock->setObjectName(QStringLiteral("mcupackFreertosClock"));
+    m_freertosClock->setRange(1, 1000);
+    m_freertosClock->setValue(72);   // MHz，对齐 F103 默认
+    m_freertosClock->setSuffix(tr(" MHz"));
+    m_freertosHeapKb = new QSpinBox(m_freertosBox);
+    m_freertosHeapKb->setObjectName(QStringLiteral("mcupackFreertosHeapKb"));
+    m_freertosHeapKb->setRange(1, 1024);
+    m_freertosHeapKb->setValue(10);  // KB
+    m_freertosHeapKb->setSuffix(tr(" KB"));
+    frtForm->addRow(tr("内核："), m_freertosCore);
+    frtForm->addRow(tr("heap 策略："), m_freertosHeap);
+    frtForm->addRow(tr("CPU 时钟："), m_freertosClock);
+    frtForm->addRow(tr("堆大小："), m_freertosHeapKb);
+
     QFormLayout *form = new QFormLayout;
     form->addRow(tr("板级预设："), m_boardPreset);
     form->addRow(tr("HSE："), hseRow);
@@ -212,6 +244,7 @@ TemplatePage::TemplatePage(App::SettingsStore &settings, QWidget *parent)
     QVBoxLayout *root = new QVBoxLayout(this);
     root->addWidget(kindBox);
     root->addLayout(form);
+    root->addWidget(m_freertosBox);
     root->addWidget(m_periphBox);
     root->addWidget(m_state);
     root->addStretch(1);
@@ -381,6 +414,18 @@ int TemplatePage::ledPin() const
 bool TemplatePage::ledActiveLow() const
 {
     return m_ledLow->isChecked();
+}
+
+FreertosSelection TemplatePage::freertosSelection() const
+{
+    FreertosSelection out;
+    out.enabled = m_freertosBox->isChecked();
+    out.spec.core = Domain::FreeRtosCore(m_freertosCore->currentData().toInt());
+    out.spec.heap = Domain::FreeRtosHeap(m_freertosHeap->currentData().toInt());
+    out.spec.cpuClockHz = quint32(m_freertosClock->value()) * 1000000u;
+    out.spec.totalHeapSize = quint32(m_freertosHeapKb->value()) * 1024u;
+    // tick/prio/stack 用组件计划默认（1000/32/128），UI 不暴露第二套配置口。
+    return out;
 }
 
 QStringList TemplatePage::selectedPeripherals() const

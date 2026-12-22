@@ -121,6 +121,43 @@ QString resolveProjectName(const QJsonObject &root, const QString &fallbackName,
     return derived;
 }
 
+// FreeRTOS 集成（阶段三）：freertos 段落档回读。缺段 = 未启用（老工程零回归）；
+// 段在但 core/heap 字符串非法 → 保持默认 spec 且 enabled=false（人话不阻塞 parse，
+// 真正合法性由生成器 planFreeRtosComponent 校验）。抽 helper 把 parse 压回 120 行护栏。
+void parseFreertosSection(McuProject &p, const QJsonObject &frt)
+{
+    if (frt.isEmpty())
+        return;
+    Domain::FreeRtosComponentSpec spec;
+    Domain::FreeRtosCore core;
+    Domain::FreeRtosHeap heap;
+    if (!Domain::freertosCoreFromString(frt.value(QStringLiteral("core")).toString(), core)
+        || !Domain::freertosHeapFromString(frt.value(QStringLiteral("heap")).toString(), heap))
+        return;
+    spec.core = core;
+    spec.heap = heap;
+    spec.cpuClockHz = frt.value(QStringLiteral("cpuClockHz")).toInt(0);
+    spec.tickRateHz = frt.value(QStringLiteral("tickRateHz")).toInt(1000);
+    spec.totalHeapSize = frt.value(QStringLiteral("totalHeapSize")).toInt(0);
+    spec.maxPriorities = frt.value(QStringLiteral("maxPriorities")).toInt(32);
+    spec.minimalStackSize = frt.value(QStringLiteral("minimalStackSize")).toInt(128);
+    spec.usePreemption = frt.value(QStringLiteral("usePreemption")).toBool(true);
+    spec.supportStatic = frt.value(QStringLiteral("supportStatic")).toBool(true);
+    spec.supportDynamic = frt.value(QStringLiteral("supportDynamic")).toBool(true);
+    p.freertosSpec = spec;
+    p.freertosEnabled = frt.value(QStringLiteral("enabled")).toBool(false);
+}
+
+// parse 尾部字段读取合并（把 parse() 压回 120 行护栏）。
+void parseTailFields(McuProject &p, const QJsonObject &root)
+{
+    p.selectedPeripherals = readStringListField(root, QStringLiteral("peripherals"));
+    p.userDefines = readStringListField(root, QStringLiteral("userDefines"));
+    p.userIncludeDirs = readStringListField(root, QStringLiteral("userIncludeDirs"));
+    p.extraLinkFlags = readStringListField(root, QStringLiteral("extraLinkFlags"));
+    parseFreertosSection(p, root.value(QStringLiteral("freertos")).toObject());
+}
+
 } // namespace
 
 U32FieldResult readU32Field(const QJsonObject &object, const U32FieldSpec &spec,
@@ -308,11 +345,8 @@ McuProject McuProject::parse(const QByteArray &json, const QString &fallbackName
     // v2.22 之前生成的工程没有 debug 段：保留结构体默认值，不报错
     parseDebugSection(p, root.value(QStringLiteral("debug")).toObject());
 
-    // v2.124（M4-1）：写端落盘的四个生成参数回读（口径见 readStringListField）
-    p.selectedPeripherals = readStringListField(root, QStringLiteral("peripherals"));
-    p.userDefines = readStringListField(root, QStringLiteral("userDefines"));
-    p.userIncludeDirs = readStringListField(root, QStringLiteral("userIncludeDirs"));
-    p.extraLinkFlags = readStringListField(root, QStringLiteral("extraLinkFlags"));
+    // v2.124（M4-1）四个生成参数 + FreeRTOS 段落回读（口径见 readStringListField）
+    parseTailFields(p, root);
 
     p.valid = true;
     return p;

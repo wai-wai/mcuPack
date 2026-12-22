@@ -355,6 +355,8 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
     mergeDefinesAndWarnLevel(c);
     if (!collectVendorAssets(c))
         return res;
+    if (!collectFreeRtosAssets(c))
+        return res;
     classifyTargets(c);
     const QString mainSrc = buildMainSource(c);
     planPartitionExtras(c);
