@@ -596,9 +596,10 @@ if ($Test) {
         }
 
         # LVGL 集成全链路真编译门：CLI --lvgl 生成完整工程 → cmake → arm-none-eabi-gcc。
-        # REG 与 SPL 两套模板 × 8.3.11(V8)/9.5.0(V9) 两档：验证全量资产拷贝、
+        # REG/SPL×8.3.11(V8)/9.5.0(V9) 四门 + HAL/8.3.11 + LL/9.5.0（共用助手
+        # 的 LL/HAL 模板互补覆盖）+ LVGL+FreeRTOS 组合门：验证全量资产拷贝、
         # 精简 lv_conf.h（64K RAM 适配）、按档渲染桩驱动、main.c 真调用
-        # lvgl_port_init（否则 --gc-sections 裁空）端到端可用。
+        # lvgl_port_init（否则 --gc-sections 裁空）、两组件共存端到端可用。
         $LgScript = Join-Path $SrcDir 'tests\data\lvgl_min\gen_build.ps1'
         if (Test-Path -LiteralPath $LgScript) {
             $LgBlock = [ScriptBlock]::Create([IO.File]::ReadAllText($LgScript, [Text.Encoding]::UTF8))
@@ -616,6 +617,17 @@ if ($Test) {
             Write-Host '[test] LVGL 集成全链路真编译 [SPL 模板 9.5.0 V9 档 CLI 生成→cmake]。' -ForegroundColor Cyan
             & $LgBlock -ScriptDir $LgHere -Version '9.5.0' -Template 'spl'
             if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $null) { throw "LVGL SPL/9.5.0 全链路真编译失败（退出码 $LASTEXITCODE）" }
+            # LL/HAL 模板共用 appendMainBody 助手：各取一版互补覆盖（真实 Cube 资产）。
+            Write-Host '[test] LVGL 集成全链路真编译 [HAL 模板 8.3.11 CLI 生成→cmake]。' -ForegroundColor Cyan
+            & $LgBlock -ScriptDir $LgHere -Version '8.3.11' -Template 'hal'
+            if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $null) { throw "LVGL HAL/8.3.11 全链路真编译失败（退出码 $LASTEXITCODE）" }
+            Write-Host '[test] LVGL 集成全链路真编译 [LL 模板 9.5.0 V9 档 CLI 生成→cmake]。' -ForegroundColor Cyan
+            & $LgBlock -ScriptDir $LgHere -Version '9.5.0' -Template 'll'
+            if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $null) { throw "LVGL LL/9.5.0 全链路真编译失败（退出码 $LASTEXITCODE）" }
+            # 组合：LVGL + FreeRTOS 两组件同时启用，验证资产共存与真编译不冲突。
+            Write-Host '[test] LVGL+FreeRTOS 组合真编译 [8.3.11 + CM3/Heap4 CLI 生成→cmake]。' -ForegroundColor Cyan
+            & $LgBlock -ScriptDir $LgHere -Version '8.3.11' -Template 'reg' -WithRt
+            if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $null) { throw "LVGL+FreeRTOS 组合真编译失败（退出码 $LASTEXITCODE）" }
         }
     }
 

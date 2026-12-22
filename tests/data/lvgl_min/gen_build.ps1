@@ -4,7 +4,7 @@
 # real cross-compile it. Verifies collected assets + minimal lv_conf.h
 # (64K RAM fit) + rendered port driver link end-to-end.
 # Pure ASCII messages (PowerShell 5.1 reads UTF-8 scripts as GBK otherwise).
-param([string]$ScriptDir = '', [string]$Version = '8.3.11', [string]$Template = 'reg')
+param([string]$ScriptDir = '', [string]$Version = '8.3.11', [string]$Template = 'reg', [switch]$WithRt)
 $ErrorActionPreference = 'Stop'
 if (-not $ScriptDir) { $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path }
 $repo = (Resolve-Path (Join-Path $ScriptDir '..\..\..')).Path
@@ -23,14 +23,16 @@ if (-not (Test-Path -LiteralPath $pack)) { throw "Missing pack for $Template tem
 $gcc = Join-Path $repo 'tools\sdk\gcc-12.3'
 $tchain = Join-Path $repo 'cmake\arm-none-eabi.cmake'
 $cmsis = Join-Path $repo 'tools\sdk\cmsis\Include'
-$out = Join-Path $env:TEMP ('mcupack-lvgl-gen-' + $Version + '-' + $Template)
+$out = Join-Path $env:TEMP ('mcupack-lvgl-gen-' + $Version + '-' + $Template + $(if ($WithRt) { '-rtos' } else { '' }))
 $isV9 = ($Version -eq '9.5.0')
 if (Test-Path -LiteralPath $out) { Remove-Item -LiteralPath $out -Recurse -Force }
 
-Write-Host "[lvgl-gen] CLI generate LVGL $Version / $Template (64x64/16bit) ..." -ForegroundColor Cyan
+$rtArg = @()
+if ($WithRt) { $rtArg = @('--freertos', 'CM3:Heap4:72000000:2048') }
+Write-Host "[lvgl-gen] CLI generate LVGL $Version / $Template (64x64/16bit) rtos=$WithRt ..." -ForegroundColor Cyan
 & $gen $pack --device STM32F103ZET6 --out $out --template $Template --gcc $gcc `
     --toolchain $tchain --cmsis $cmsis --hse 8000000 --force `
-    --lvgl "${Version}:64:64:16:1" 2>&1 | Out-String -Width 200 | Write-Host
+    @rtArg --lvgl "${Version}:64:64:16:1" 2>&1 | Out-String -Width 200 | Write-Host
 if ($LASTEXITCODE -ne 0) { throw "CLI generate failed: $LASTEXITCODE" }
 
 # All four templates share the port wiring: main.c must call lvgl_port_init,
@@ -67,6 +69,20 @@ if ($isV9) {
 $srcCount = (Get-ChildItem (Join-Path $out 'src\lvgl\src') -Recurse -Filter '*.c').Count
 if ($srcCount -lt $minSources) { throw "LVGL source assets incomplete: $srcCount" }
 Write-Host "[lvgl-gen] $Version assets present: $srcCount sources + lv_conf.h + port" -ForegroundColor Green
+
+# Combo mode: both components must coexist in the generated project.
+if ($WithRt) {
+    $frtDir = Join-Path $out 'src\freertos'
+    if (-not (Test-Path -LiteralPath $frtDir)) { throw 'Combo project missing src/freertos' }
+    $frtCfg = Join-Path $frtDir 'include\FreeRTOSConfig.h'
+    if (-not (Test-Path -LiteralPath $frtCfg)) { throw 'Combo project missing FreeRTOSConfig.h' }
+    if (-not ((Get-Content -LiteralPath $frtCfg -Raw) -match 'configUSE_PREEMPTION')) {
+        throw 'Combo FreeRTOSConfig.h is not rendered'
+    }
+    $frtSrc = (Get-ChildItem $frtDir -Recurse -Filter '*.c').Count
+    if ($frtSrc -lt 8) { throw "Combo FreeRTOS sources incomplete: $frtSrc" }
+    Write-Host "[lvgl-gen] combo assets present: LVGL $srcCount + FreeRTOS $frtSrc sources" -ForegroundColor Green
+}
 
 $cmake = 'D:\Qt\Tools\CMake_64\bin\cmake.exe'
 Push-Location $out

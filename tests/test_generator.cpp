@@ -2076,6 +2076,80 @@ void GeneratorTests::lvglV95RoundTrips()
     QCOMPARE(back.request.lvglSpec.version, QStringLiteral("9.5.0"));
 }
 
+// 组合场景：LVGL 与 FreeRTOS 同时启用——两套资产/JSON 段/main 接线共存，
+// 互不覆盖。两组件各自的分相收集顺序执行（freertos 先、lvgl 后）。
+void GeneratorTests::lvglWithRtCoexist()
+{
+    const QString pack = f1Pack();
+    QVERIFY2(QFileInfo::exists(pack), qPrintable(QStringLiteral("夹具缺失：") + pack));
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    App::GenerationRequest req;
+    req.packPath = pack;
+    req.deviceName = QStringLiteral("STM32F103ZET6");
+    req.outputDir = dir.path();
+    req.projectName = QStringLiteral("lvgl_rt");
+    req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+    req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+    req.cmsisIncludeDir = cmsisInclude();
+    req.freertosEnabled = true;
+    req.freertosDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/freertos");
+    req.freertosSpec.core = Domain::FreeRtosCore::CM3;
+    req.freertosSpec.heap = Domain::FreeRtosHeap::Heap4;
+    req.freertosSpec.cpuClockHz = 72000000u;
+    req.freertosSpec.totalHeapSize = 20480u;
+    req.lvglEnabled = true;
+    req.lvglDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/lvgl");
+    req.lvglSpec.version = QStringLiteral("8.3.11");
+    req.lvglSpec.horRes = 64;
+    req.lvglSpec.verRes = 64;
+    req.lvglSpec.colorDepth = 16;
+
+    const App::GenerationResult gen = App::ProjectGenerator::generate(req);
+    QVERIFY2(gen.ok, qPrintable(gen.message));
+
+    // 两套资产同时落地，互不覆盖。
+    QVERIFY(QFileInfo::exists(dir.path() + QStringLiteral("/src/freertos/tasks.c")));
+    QVERIFY(QFileInfo::exists(dir.path() + QStringLiteral("/src/freertos/include/FreeRTOSConfig.h")));
+    QVERIFY(QFileInfo::exists(dir.path() + QStringLiteral("/src/lvgl/lvgl.h")));
+    QVERIFY(QFileInfo::exists(dir.path() + QStringLiteral("/src/lvgl/lvgl_port.c")));
+
+    QFile ch(dir.path() + QStringLiteral("/CMakeLists.txt"));
+    QVERIFY(ch.open(QIODevice::ReadOnly));
+    const QByteArray cmakeText = ch.readAll();
+    QVERIFY(cmakeText.contains("src/freertos/tasks.c"));
+    QVERIFY(cmakeText.contains("src/lvgl/src/core/lv_obj.c"));
+
+    // main 同时有 LVGL 桩初始化调用。
+    QFile mf(dir.path() + QStringLiteral("/src/user/main.c"));
+    QVERIFY(mf.open(QIODevice::ReadOnly));
+    const QByteArray mainText = mf.readAll();
+    QVERIFY(mainText.contains("extern void lvgl_port_init(void);"));
+    QVERIFY(mainText.contains("lvgl_port_init();"));
+
+    // 落档：JSON 双段都在。
+    const QString jsonPath = dir.path() + QStringLiteral("/mcupack/mcu_project.json");
+    QFile jf(jsonPath);
+    QVERIFY(jf.open(QIODevice::ReadOnly));
+    const QJsonObject root = QJsonDocument::fromJson(jf.readAll()).object();
+    QVERIFY(root.contains(QStringLiteral("freertos")));
+    QVERIFY(root.contains(QStringLiteral("lvgl")));
+
+    // 读回 + 回填：两个 enabled 都还原。
+    const App::McuProject project = App::McuProject::read(jsonPath);
+    QVERIFY2(project.valid, qPrintable(project.error));
+    QVERIFY(project.freertosEnabled);
+    QVERIFY(project.lvglEnabled);
+    App::RegenerationEnvironment env;
+    env.freertosDir = req.freertosDir;
+    env.lvglDir = req.lvglDir;
+    const App::BackfillOutcome back = App::backfillRequestFromProject(project, env);
+    QVERIFY2(back.ok, qPrintable(back.error));
+    QVERIFY(back.request.freertosEnabled);
+    QVERIFY(back.request.lvglEnabled);
+}
+
 // v2.125（M4-1）：再生成三段式——手改的 USER CODE 区与用户代码文件都不被覆盖。
 // v2.127（M4-3）：板级预设数据表 —— key 唯一、按家族过滤、取值口径有人盯
 // （BluePill PC13 低有效 USART1；NUCLEO PA5 高有效 USART2）。写错口径就是
