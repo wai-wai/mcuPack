@@ -585,14 +585,18 @@ if ($Test) {
 
         # FreeRTOS 集成全链路真编译门（阶段三）：CLI --freertos 生成完整工程 →
         # cmake → arm-none-eabi-gcc，验证受控资产拷贝 + 配置宏 + 向量重映射端到端可用。
+        # 三内核 GCC port 全覆盖：CM3(F103ZE)/CM0(SWM181xC)/CM4F(F407VE，hard-float)，
+        # 并断言 ELF 真含 port tick 符号与对应 CPU/FPU 编译选项。
         $FgScript = Join-Path $SrcDir 'tests\data\freertos_min\gen_build.ps1'
         if (Test-Path -LiteralPath $FgScript) {
             $FgBlock = [ScriptBlock]::Create([IO.File]::ReadAllText($FgScript, [Text.Encoding]::UTF8))
             $FgHere = Split-Path -Parent $FgScript
             $env:MCUPACK_TOOLS_ROOT = Join-Path $SrcDir 'tools'
-            Write-Host '[test] FreeRTOS 集成全链路真编译 [CLI 生成→cmake]。' -ForegroundColor Cyan
-            & $FgBlock -ScriptDir $FgHere
-            if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $null) { throw "FreeRTOS 集成全链路真编译失败（退出码 $LASTEXITCODE）" }
+            foreach ($frtCore in @('CM3', 'CM0', 'CM4F')) {
+                Write-Host "[test] FreeRTOS 集成全链路真编译 [$frtCore CLI 生成→cmake]。" -ForegroundColor Cyan
+                & $FgBlock -ScriptDir $FgHere -Core $frtCore
+                if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $null) { throw "FreeRTOS $frtCore 全链路真编译失败（退出码 $LASTEXITCODE）" }
+            }
         }
 
         # LVGL 集成全链路真编译门：CLI --lvgl 生成完整工程 → cmake → arm-none-eabi-gcc。
