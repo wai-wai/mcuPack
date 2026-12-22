@@ -64,6 +64,7 @@ private slots:
     void cm3AndCm4fHaveSyscallPriorityMacro();
     void vectorHandlersRemappedToCmsisNames();
     void renderDefines();
+    void renderApplicationHooksOnlyWhenStatic();
     void rejectsInvalidSpecs_data();
     void rejectsInvalidSpecs();
     void invalidPlanHasNoPartialAssets();
@@ -203,6 +204,26 @@ void TestFreertosComponent::renderDefines()
     FreeRtosComponentSpec bad = validSpec();
     bad.cpuClockHz = 0;
     QVERIFY(renderFreeRtosConfig(planFreeRtosComponent(bad)).isEmpty());
+}
+
+void TestFreertosComponent::renderApplicationHooksOnlyWhenStatic()
+{
+    // 静态分配默认开：AC6/armlink 全量链接强依赖这两个弱钩子。
+    const QString text = renderFreeRtosApplicationHooks(planFreeRtosComponent(validSpec()));
+    QVERIFY(text.contains(QStringLiteral("__attribute__((weak)) void vApplicationGetIdleTaskMemory")));
+    QVERIFY(text.contains(QStringLiteral("__attribute__((weak)) void vApplicationGetTimerTaskMemory")));
+    QVERIFY(text.contains(QStringLiteral("configMINIMAL_STACK_SIZE")));
+    QVERIFY(text.contains(QStringLiteral("configTIMER_TASK_STACK_DEPTH")));
+
+    // 关闭静态分配：不落文件（零回归）。
+    FreeRtosComponentSpec dyn = validSpec();
+    dyn.supportStatic = false;
+    QVERIFY(renderFreeRtosApplicationHooks(planFreeRtosComponent(dyn)).isEmpty());
+
+    // 非法规格：不产出半套钩子。
+    FreeRtosComponentSpec bad = validSpec();
+    bad.totalHeapSize = 0;
+    QVERIFY(renderFreeRtosApplicationHooks(planFreeRtosComponent(bad)).isEmpty());
 }
 
 void TestFreertosComponent::rejectsInvalidSpecs_data()

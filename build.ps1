@@ -601,6 +601,16 @@ if ($Test) {
                 & $FgBlock -ScriptDir $FgHere -Core $frtCore
                 if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $null) { throw "FreeRTOS $frtCore 全链路真编译失败（退出码 $LASTEXITCODE）" }
             }
+            # AC6 方言真 armclang/armlink 门：--profile ac6 + scatter(.sct) + fromelf
+            # 符号断言。本机无 AC6 时按环境跳过（不虚报），有则必须真编译通过。
+            $Ac6Root = Env-Or 'MCUPACK_AC6_DIR' 'C:\Keil_v5\ARM\ARMCLANG'
+            if (Test-Path -LiteralPath (Join-Path $Ac6Root 'bin\armclang.exe')) {
+                Write-Host '[test] FreeRTOS 集成全链路真编译 [AC6 CM3 armclang/armlink]。' -ForegroundColor Cyan
+                & $FgBlock -ScriptDir $FgHere -Core 'CM3' -Toolchain 'ac6'
+                if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $null) { throw "FreeRTOS AC6 CM3 全链路真编译失败（退出码 $LASTEXITCODE）" }
+            } else {
+                Write-Host '[test] 跳过 FreeRTOS AC6 真编译：本机无 armclang.exe' -ForegroundColor Yellow
+            }
         }
 
         # LVGL 集成全链路真编译门：CLI --lvgl 生成完整工程 → cmake → arm-none-eabi-gcc。

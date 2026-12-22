@@ -2179,6 +2179,8 @@ void GeneratorTests::lvglWithRtCoexist()
     // 两套资产同时落地，互不覆盖。
     QVERIFY(QFileInfo::exists(dir.path() + QStringLiteral("/src/freertos/tasks.c")));
     QVERIFY(QFileInfo::exists(dir.path() + QStringLiteral("/src/freertos/include/FreeRTOSConfig.h")));
+    // 静态分配默认开：弱默认钩子随 AC6/armlink 全量链接所需一并落盘并登记源表。
+    QVERIFY(QFileInfo::exists(dir.path() + QStringLiteral("/src/freertos/application_hooks.c")));
     QVERIFY(QFileInfo::exists(dir.path() + QStringLiteral("/src/lvgl/lvgl.h")));
     QVERIFY(QFileInfo::exists(dir.path() + QStringLiteral("/src/lvgl/lvgl_port.c")));
 
@@ -2186,6 +2188,7 @@ void GeneratorTests::lvglWithRtCoexist()
     QVERIFY(ch.open(QIODevice::ReadOnly));
     const QByteArray cmakeText = ch.readAll();
     QVERIFY(cmakeText.contains("src/freertos/tasks.c"));
+    QVERIFY(cmakeText.contains("src/freertos/application_hooks.c"));
     QVERIFY(cmakeText.contains("src/lvgl/src/core/lv_obj.c"));
 
     // main 同时有 LVGL 桩初始化调用。

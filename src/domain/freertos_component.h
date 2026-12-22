@@ -103,4 +103,11 @@ FreeRtosComponentPlan planFreeRtosComponent(const FreeRtosComponentSpec &spec);
 // 不写文件）。顺序与 configMacros 一致；每个宏一行 "#define NAME value"。
 QString renderFreeRtosConfig(const FreeRtosComponentPlan &plan);
 
+// 静态分配默认钩子（纯字符串拼接，不写文件）：configSUPPORT_STATIC_ALLOCATION=1 时
+// tasks.c/timers.c 强引用 vApplicationGetIdleTaskMemory / vApplicationGetTimerTaskMemory。
+// GCC 的 --gc-sections 在用户未调用内核 API 时会裁掉引用，但 AC6/armlink 全量链接会
+// 直接报 L6218E 未定义符号；用 __attribute__((weak)) 提供可覆盖的默认实现，用户可自定义。
+// 关闭静态分配时返回空串（不落文件，零回归）。
+QString renderFreeRtosApplicationHooks(const FreeRtosComponentPlan &plan);
+
 } // namespace McuPack::Domain

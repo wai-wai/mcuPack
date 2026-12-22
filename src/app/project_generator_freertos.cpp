@@ -87,6 +87,13 @@ bool collectFreeRtosAssets(RenderCtx &c)
     c.vendorFiles.append({QStringLiteral("src/freertos/include/FreeRTOSConfig.h"),
                           Domain::renderFreeRtosConfig(plan)});
 
+    // 静态分配开启时的弱默认钩子：AC6/armlink 全量链接需要，用户可自定义覆盖。
+    const QString hooks = Domain::renderFreeRtosApplicationHooks(plan);
+    if (!hooks.isEmpty()) {
+        c.vendorFiles.append({QStringLiteral("src/freertos/application_hooks.c"), hooks});
+        c.extraSources << QStringLiteral("src/freertos/application_hooks.c");
+    }
+
     // include 目录进 SYSTEM PRIVATE（厂商头推演警告不淹没用户代码）。
     c.vendorIncludeDirs << QStringLiteral("src/freertos/include");
     c.vendorIncludeDirs << (QStringLiteral("src/freertos/") + plan.portDir);

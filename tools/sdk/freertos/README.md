@@ -23,6 +23,14 @@
 未纳入：CMSIS_RTOS / CMSIS_RTOS_V2 适配层（本项目生成器直接产出 FreeRTOS 原生 API，不走 CMSIS-RTOS 包装）、
 IAR/Keil/RVDS 其它 port（生成器多方言接线是后续切片，届时再按需纳入）。
 
+### AC6（armclang / armlink）方言说明
+
+本机参考样本 `参考/app_nongji/FreeRTOS/portable/RVDS/` 为 **FreeRTOS V9.0.0 / ARMCC5（RVDS）**
+移植层，使用 `__forceinline` 与 ARMCC5 `__asm { ... }` 块语法，AC6 6.16 的 LLVM 前端与
+armclang 无法直接编译；同时其内核版本与本目录 V10.3.1 核心源码不一致。因此本目录**不纳入**
+RVDS V9 port，AC6 方言复用官方 `portable/GCC/ARM_CM0|CM3|CM4F`（armclang 兼容 GNU 内联汇编
+与 CMSIS 内建函数，已由真 armclang/armlink 门实测）。IAR / AC6 专用汇编移植层仍属后续切片。
+
 ## 目录约定
 
 - 本目录是**只读受控资产**：生成器集成时从这里拷贝源码/头到目标工程，不修改本目录内容。
