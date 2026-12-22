@@ -2006,6 +2006,76 @@ void GeneratorTests::lvglConfigRoundTrips()
     QVERIFY(!main2.readAll().contains("lvgl_port_init"));
 }
 
+// LVGL 9.5.0（V9 能力档）：版本表 assetSubdir 指向 v9.5.0 子目录，顶层头清单
+// 比 8.x 多两个，桩驱动与精简配置走 9.x API；数据层 round-trip 与 8.x 同链路。
+void GeneratorTests::lvglV95RoundTrips()
+{
+    const QString pack = f1Pack();
+    QVERIFY2(QFileInfo::exists(pack), qPrintable(QStringLiteral("夹具缺失：") + pack));
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    App::GenerationRequest req;
+    req.packPath = pack;
+    req.deviceName = QStringLiteral("STM32F103ZET6");
+    req.outputDir = dir.path();
+    req.projectName = QStringLiteral("lvgl_v95");
+    req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+    req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+    req.cmsisIncludeDir = cmsisInclude();
+    req.lvglEnabled = true;
+    req.lvglDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/lvgl");
+    req.lvglSpec.version = QStringLiteral("9.5.0");
+    req.lvglSpec.horRes = 128;
+    req.lvglSpec.verRes = 64;
+    req.lvglSpec.colorDepth = 16;
+    req.lvglSpec.useDefaultTheme = false;
+
+    const App::GenerationResult gen = App::ProjectGenerator::generate(req);
+    QVERIFY2(gen.ok, qPrintable(gen.message));
+    const QString root = dir.path() + QStringLiteral("/src/lvgl");
+    QVERIFY(QFileInfo::exists(root + QStringLiteral("/lvgl.h")));
+    QVERIFY(QFileInfo::exists(root + QStringLiteral("/lvgl_private.h")));
+    QVERIFY(QFileInfo::exists(root + QStringLiteral("/lv_version.h")));
+    QVERIFY(QFileInfo::exists(root + QStringLiteral("/src/display/lv_display.c")));
+    QVERIFY(QFileInfo::exists(root + QStringLiteral("/src/drivers/display/st7735/lv_st7735.c")));
+
+    QFile port(root + QStringLiteral("/lvgl_port.c"));
+    QVERIFY(port.open(QIODevice::ReadOnly));
+    const QByteArray portText = port.readAll();
+    QVERIFY(portText.contains("lv_display_create"));
+    QVERIFY(portText.contains("lv_display_set_flush_cb"));
+    QVERIFY(!portText.contains("lv_disp_drv_register"));
+
+    QFile conf(root + QStringLiteral("/lv_conf.h"));
+    QVERIFY(conf.open(QIODevice::ReadOnly));
+    const QByteArray confText = conf.readAll();
+    QVERIFY(confText.contains("#define LV_USE_BUTTON 0"));
+    QVERIFY(confText.contains("#define LV_USE_THEME_DEFAULT 0"));
+    QVERIFY(confText.contains("#define LV_MEM_SIZE (12 * 1024U)"));
+
+    QFile ch(dir.path() + QStringLiteral("/CMakeLists.txt"));
+    QVERIFY(ch.open(QIODevice::ReadOnly));
+    QVERIFY(ch.readAll().contains("src/lvgl/src/display/lv_display.c"));
+
+    QFile mainF(dir.path() + QStringLiteral("/src/user/main.c"));
+    QVERIFY(mainF.open(QIODevice::ReadOnly));
+    QVERIFY(mainF.readAll().contains("lvgl_port_init();"));
+
+    const QString jsonPath = dir.path() + QStringLiteral("/mcupack/mcu_project.json");
+    const App::McuProject project = App::McuProject::read(jsonPath);
+    QVERIFY2(project.valid, qPrintable(project.error));
+    QVERIFY(project.lvglEnabled);
+    QCOMPARE(project.lvglSpec.version, QStringLiteral("9.5.0"));
+    QCOMPARE(project.lvglSpec.horRes, quint16(128));
+    App::RegenerationEnvironment env;
+    env.lvglDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/lvgl");
+    const App::BackfillOutcome back = App::backfillRequestFromProject(project, env);
+    QVERIFY2(back.ok, qPrintable(back.error));
+    QVERIFY(back.request.lvglEnabled);
+    QCOMPARE(back.request.lvglSpec.version, QStringLiteral("9.5.0"));
+}
+
 // v2.125（M4-1）：再生成三段式——手改的 USER CODE 区与用户代码文件都不被覆盖。
 // v2.127（M4-3）：板级预设数据表 —— key 唯一、按家族过滤、取值口径有人盯
 // （BluePill PC13 低有效 USART1；NUCLEO PA5 高有效 USART2）。写错口径就是

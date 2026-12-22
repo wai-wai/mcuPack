@@ -392,7 +392,7 @@ int main(int argc, char **argv)
                      "                     [--active-image 名]（分区时必填，须为 boot/app 分区）\n"
                      "                     [--freertos CM0|CM3|CM4F:Heap1..5:clock:heapSize"
                      "[:tick:prio:stack]] [--freertos-dir <资产根>]\n"
-                     "                     [--lvgl 8.3.11:horRes:verRes:colorDepth[:theme01]]"
+                     "                     [--lvgl 8.3.11|9.5.0:horRes:verRes:colorDepth[:theme01]]"
                      " [--lvgl-dir <资产根>]\n"
                      "      mcupack_gen --regenerate --out <已有工程目录> [--diff] "
                      "（--diff 只预览不落盘；--force 旧语义不变）\n"

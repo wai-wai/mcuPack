@@ -124,9 +124,12 @@ bool collectLvglAssets(RenderCtx &c)
     if (!visitHeaders(srcRoot))
         return false;
 
-    // 顶层聚合头 lvgl.h：引擎 include "lvgl.h"，必须落在 src/lvgl/ 根。
-    if (!copyLvglAsset(c, assetRoot, QStringLiteral("lvgl.h"), false))
-        return false;
+    // 顶层聚合头：8.x 只有 lvgl.h；9.x 还要 lvgl_private.h / lv_version.h
+    // （lvgl.h 会 include 它们）。清单来自兼容层的版本表，不在这里写死版本。
+    for (const QString &header : plan.topLevelHeaders) {
+        if (!copyLvglAsset(c, assetRoot, header, false))
+            return false;
+    }
 
     // 精简配置头（数据驱动渲染）：放 src/lvgl/lv_conf.h，靠 __has_include 找到，
     // 不走 pack 的 lv_conf_cmsis.h，避免 RTE 桩与全量 widget 超 RAM。

@@ -4,7 +4,7 @@
 # real cross-compile it. Verifies collected assets + minimal lv_conf.h
 # (64K RAM fit) + rendered port driver link end-to-end.
 # Pure ASCII messages (PowerShell 5.1 reads UTF-8 scripts as GBK otherwise).
-param([string]$ScriptDir = '')
+param([string]$ScriptDir = '', [string]$Version = '8.3.11')
 $ErrorActionPreference = 'Stop'
 if (-not $ScriptDir) { $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path }
 $repo = (Resolve-Path (Join-Path $ScriptDir '..\..\..')).Path
@@ -17,13 +17,14 @@ $pack = Join-Path $repo 'tests\data\packs\mini-f1.pack'
 $gcc = Join-Path $repo 'tools\sdk\gcc-12.3'
 $tchain = Join-Path $repo 'cmake\arm-none-eabi.cmake'
 $cmsis = Join-Path $repo 'tools\sdk\cmsis\Include'
-$out = Join-Path $env:TEMP 'mcupack-lvgl-gen'
+$out = Join-Path $env:TEMP ('mcupack-lvgl-gen-' + $Version)
+$isV9 = ($Version -eq '9.5.0')
 if (Test-Path -LiteralPath $out) { Remove-Item -LiteralPath $out -Recurse -Force }
 
-Write-Host '[lvgl-gen] CLI generate LVGL 8.3.11 (64x64/16bit) ...' -ForegroundColor Cyan
+Write-Host "[lvgl-gen] CLI generate LVGL $Version (64x64/16bit) ..." -ForegroundColor Cyan
 & $gen $pack --device STM32F103ZET6 --out $out --template reg --gcc $gcc `
     --toolchain $tchain --cmsis $cmsis --hse 8000000 --force `
-    --lvgl 8.3.11:64:64:16:1 2>&1 | Out-String -Width 200 | Write-Host
+    --lvgl "${Version}:64:64:16:1" 2>&1 | Out-String -Width 200 | Write-Host
 if ($LASTEXITCODE -ne 0) { throw "CLI generate failed: $LASTEXITCODE" }
 
 $cfg = Join-Path $out 'src\lvgl\lv_conf.h'
@@ -32,9 +33,26 @@ $agg = Join-Path $out 'src\lvgl\lvgl.h'
 if (-not (Test-Path -LiteralPath $cfg)) { throw 'Generated project missing lv_conf.h' }
 if (-not (Test-Path -LiteralPath $port)) { throw 'Generated project missing lvgl_port.c' }
 if (-not (Test-Path -LiteralPath $agg)) { throw 'Generated project missing lvgl.h' }
+$minSources = 180
+if ($isV9) {
+    $minSources = 400
+    foreach ($h in @('lvgl_private.h', 'lv_version.h')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $out ('src\lvgl\' + $h)))) {
+            throw "Generated project missing V9 top-level header: $h"
+        }
+    }
+    if (-not ((Get-Content -LiteralPath $port -Raw) -match 'lv_display_create')) {
+        throw 'V9 port driver does not use display_create API'
+    }
+    if (-not ((Get-Content -LiteralPath $cfg -Raw) -match 'LV_USE_BUTTON 0')) {
+        throw 'V9 conf does not use renamed widget macros'
+    }
+} elseif (-not ((Get-Content -LiteralPath $port -Raw) -match 'lv_disp_drv_register')) {
+    throw 'V8 port driver does not use legacy display API'
+}
 $srcCount = (Get-ChildItem (Join-Path $out 'src\lvgl\src') -Recurse -Filter '*.c').Count
-if ($srcCount -lt 180) { throw "LVGL source assets incomplete: $srcCount" }
-Write-Host "[lvgl-gen] assets present: $srcCount sources + lv_conf.h + port" -ForegroundColor Green
+if ($srcCount -lt $minSources) { throw "LVGL source assets incomplete: $srcCount" }
+Write-Host "[lvgl-gen] $Version assets present: $srcCount sources + lv_conf.h + port" -ForegroundColor Green
 
 $cmake = 'D:\Qt\Tools\CMake_64\bin\cmake.exe'
 Push-Location $out

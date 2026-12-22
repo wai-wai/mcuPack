@@ -596,15 +596,19 @@ if ($Test) {
         }
 
         # LVGL 集成全链路真编译门：CLI --lvgl 生成完整工程 → cmake → arm-none-eabi-gcc。
-        # 验证全量资产拷贝 + 精简 lv_conf.h（64K RAM 适配）+ 桩驱动渲染端到端可用。
+        # 验证 8.3.11(V8) 与 9.5.0(V9) 全量资产拷贝 + 精简 lv_conf.h（64K RAM 适配）
+        # + 按档渲染桩驱动端到端可用。
         $LgScript = Join-Path $SrcDir 'tests\data\lvgl_min\gen_build.ps1'
         if (Test-Path -LiteralPath $LgScript) {
             $LgBlock = [ScriptBlock]::Create([IO.File]::ReadAllText($LgScript, [Text.Encoding]::UTF8))
             $LgHere = Split-Path -Parent $LgScript
             $env:MCUPACK_TOOLS_ROOT = Join-Path $SrcDir 'tools'
-            Write-Host '[test] LVGL 集成全链路真编译 [CLI 生成→cmake]。' -ForegroundColor Cyan
-            & $LgBlock -ScriptDir $LgHere
-            if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $null) { throw "LVGL 集成全链路真编译失败（退出码 $LASTEXITCODE）" }
+            Write-Host '[test] LVGL 集成全链路真编译 [8.3.11 CLI 生成→cmake]。' -ForegroundColor Cyan
+            & $LgBlock -ScriptDir $LgHere -Version '8.3.11'
+            if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $null) { throw "LVGL 8.3.11 全链路真编译失败（退出码 $LASTEXITCODE）" }
+            Write-Host '[test] LVGL 集成全链路真编译 [9.5.0 V9 档 CLI 生成→cmake]。' -ForegroundColor Cyan
+            & $LgBlock -ScriptDir $LgHere -Version '9.5.0'
+            if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $null) { throw "LVGL 9.5.0 全链路真编译失败（退出码 $LASTEXITCODE）" }
         }
     }
 

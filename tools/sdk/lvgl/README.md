@@ -5,12 +5,13 @@
 
 ## 版本与溯源
 
-- 版本：**LVGL v8.3.11**（2023-12-05 发布）
-- 来源：官方 CMSIS-Pack `LVGL.lvgl.8.3.11.pack`
-  （仓库内原件：`tools/LVGL.lvgl.8.3.11.pack`；上游 URL 见下方 pdsc）
-- 上游：`https://github.com/lvgl/lvgl`，tag `v8.3.11`
-- pack 发布 URL：`https://github.com/lvgl/lvgl/raw/v8.3.11/env_support/cmsis-pack/LVGL.lvgl.8.3.11.pack`
-- 原始 pdsc 随包保留在 `LVGL.lvgl.pdsc`（含 `<component>` 组件定义与完整文件清单，供溯源核对）
+- 版本：**LVGL v8.3.11**（根目录，2023-12-05 发布）与 **LVGL v9.5.0**（`v9.5.0/`
+  子目录）。两版各自保留官方 LICENSE 与 pdsc，按版本表 `assetSubdir` 隔离。
+- 来源：官方 CMSIS-Pack `LVGL.lvgl.8.3.11.pack` / `LVGL.lvgl.9.5.0.pack`
+  （仓库内原件：`tools/LVGL.lvgl.*.pack`；上游 URL 见下方 pdsc）
+- 上游：`https://github.com/lvgl/lvgl`，tag `v8.3.11` / `v9.5.0`
+- pack 发布 URL：`https://github.com/lvgl/lvgl/raw/<tag>/env_support/cmsis-pack/LVGL.lvgl.<tag>.pack`
+- 原始 pdsc 随包保留在各自目录的 `LVGL.lvgl.pdsc`（含 `<component>` 组件定义与完整文件清单，供溯源核对）
 
 ## 许可证
 
@@ -28,9 +29,16 @@
 | `LVGL.lvgl.pdsc` | 官方组件描述文件（溯源 + `<component>` 清单） |
 | `LICENCE.txt` | 官方 MIT 许可证原文 |
 
-## 为什么选 8.3.11
+## 9.5.0 子目录
 
-- 用户指定；与 8.4.0 / 9.5.0 同在仓库 `tools/` 备查。
+`v9.5.0/` 是 9.5.0 官方 pack 的全量源码（464 个 `.c` + 574 个 `.h`），
+顶层额外带 `lvgl_private.h`（`src/lvgl_private.h` 会引用）与 `lv_version.h`
+（聚合头会引用）。详见该目录自带的 `README.md`。9.x 的显示驱动 API 与配置宏
+与 8.x 断裂，由 `domain/lvgl_component` 的 API 能力档 + 版本表吸收。
+
+## 为什么选 8.3.11 作为默认
+
+- 用户指定；8.3.11 保留根目录作为默认，9.5.0 通过版本/档位显式选择。
 - 已实测：GCC 12.3.1 / Cortex-M3 下 192 个源全编译通过、链接成 ELF（约 216 KB），
   离线闭环可行（见 `tests/data/lvgl_min` 真编译门）。
 

@@ -3,10 +3,10 @@
 //
 // LVGL 组件计划 / 版本兼容层离线用例：
 //   - 版本表：支持版本（资产就绪）与已知版本（含预留）区分；新增版本只加表项。
-//   - 能力档映射：8.3.11→V8 档（需 RTE 桩），预留 9.5.0→V9 档。
+//   - 能力档映射：8.3.11→V8 档（根目录），9.5.0→V9 档（v9.5.0 子目录）。
 //   - 桩驱动渲染：V8 用 disp_drv/draw_buf/flush_ready(drv)；V9 用
 //     display_create/set_buffers/set_flush_cb/flush_ready(disp)，第三参 px_map。
-//   - 校验拒绝非法规格（零分辨率/非法色深/未知版本/资产未就绪版本），不虚报半套计划。
+//   - 校验拒绝非法规格（零分辨率/非法色深/未知版本），不虚报半套计划。
 // 全部纯 domain 函数，不依赖生成器/IO/真机。
 
 #include "lvgl_component.h"
@@ -35,9 +35,10 @@ class TestLvglComponent : public QObject
 
 private slots:
     void supportedVersionsOnlyReadyAssets();
-    void knownVersionsIncludeReserved();
+    void knownVersionsIncludeBoth();
     void v8311VersionInfo();
-    void reservedV95VersionInfo();
+    void v95VersionInfo();
+    void v95PlanUsesV9AssetsAndConf();
     void defaultSpecValidPlan();
     void v8PortUsesLegacyApi();
     void v9PortUsesNewApi();
@@ -49,21 +50,21 @@ private slots:
     void renderPortIsDataDriven();
     void planCarriesMinimalConf();
     void renderConfIsDataDriven();
+    void v95ConfUsesRenamedMacros();
 };
 
 void TestLvglComponent::supportedVersionsOnlyReadyAssets()
 {
     const QStringList supported = lvglSupportedVersions();
     QVERIFY(supported.contains(QStringLiteral("8.3.11")));
-    // 9.5.0 资产未纳入，不应出现在可选列表
-    QVERIFY(!supported.contains(QStringLiteral("9.5.0")));
+    QVERIFY(supported.contains(QStringLiteral("9.5.0")));   // 资产已纳入，UI/CLI 可选
 }
 
-void TestLvglComponent::knownVersionsIncludeReserved()
+void TestLvglComponent::knownVersionsIncludeBoth()
 {
     const QStringList known = lvglKnownVersions();
     QVERIFY(known.contains(QStringLiteral("8.3.11")));
-    QVERIFY(known.contains(QStringLiteral("9.5.0")));   // 预留版本仍可见于诊断
+    QVERIFY(known.contains(QStringLiteral("9.5.0")));
 }
 
 void TestLvglComponent::v8311VersionInfo()
@@ -76,12 +77,31 @@ void TestLvglComponent::v8311VersionInfo()
     QVERIFY(info.displayApi.contains(QStringLiteral("disp_drv")));
 }
 
-void TestLvglComponent::reservedV95VersionInfo()
+void TestLvglComponent::v95VersionInfo()
 {
     const LvglVersionInfo info = lvglVersionInfo(QStringLiteral("9.5.0"));
-    QVERIFY(!info.assetReady);   // 未纳入资产，不虚报为已支持
+    QVERIFY(info.assetReady);
     QCOMPARE(info.apiLevel, LvglApiLevel::V9);
+    QCOMPARE(info.confStrategy, LvglConfStrategy::PackCmsisNoRte);
     QCOMPARE(info.assetSubdir, QStringLiteral("v9.5.0"));
+    QVERIFY(info.displayApi.contains(QStringLiteral("display_create")));
+}
+
+void TestLvglComponent::v95PlanUsesV9AssetsAndConf()
+{
+    LvglComponentSpec spec = validSpec();
+    spec.version = QStringLiteral("9.5.0");
+    const LvglComponentPlan p = planLvglComponent(spec);
+    QVERIFY2(p.valid, qPrintable(p.error));
+    QCOMPARE(p.version, QStringLiteral("9.5.0"));
+    QCOMPARE(p.apiLevel, LvglApiLevel::V9);
+    QCOMPARE(p.assetSubdir, QStringLiteral("v9.5.0"));
+    const QStringList expectedHeaders = {QStringLiteral("lvgl.h"),
+                                         QStringLiteral("lvgl_private.h"),
+                                         QStringLiteral("lv_version.h")};
+    QCOMPARE(p.topLevelHeaders, expectedHeaders);
+    QVERIFY(p.portSource.contains(QStringLiteral("lv_display_create")));
+    QVERIFY(p.confHeaderSource.contains(QStringLiteral("#define LV_MEM_SIZE (12 * 1024U)")));
 }
 
 void TestLvglComponent::defaultSpecValidPlan()
@@ -94,6 +114,7 @@ void TestLvglComponent::defaultSpecValidPlan()
     QCOMPARE(p.confHeaderName, QStringLiteral("lv_conf.h"));
     QVERIFY(!p.needsRteStub);   // 精简配置走 __has_include("lv_conf.h")，不碰 pack 的 RTE 配置头
     QCOMPARE(p.sourceDirs, QStringList{QStringLiteral("src")});
+    QCOMPARE(p.topLevelHeaders, QStringList{QStringLiteral("lvgl.h")});
     QVERIFY(p.portSource.contains(QStringLiteral("lv_disp_drv_register")));
     QVERIFY(p.confHeaderSource.contains(QStringLiteral("#define LV_COLOR_DEPTH 16")));
 }
@@ -161,8 +182,8 @@ void TestLvglComponent::rejectsInvalidSpecs_data()
     QTest::newRow("bad-depth") << badDepth << QStringLiteral("颜色深度");
     LvglComponentSpec unknown = validSpec(); unknown.version = QStringLiteral("7.11.0");
     QTest::newRow("unknown-version") << unknown << QStringLiteral("未知");
-    LvglComponentSpec notReady = validSpec(); notReady.version = QStringLiteral("9.5.0");
-    QTest::newRow("asset-not-ready") << notReady << QStringLiteral("尚未纳入");
+    LvglComponentSpec future = validSpec(); future.version = QStringLiteral("9.4.0");
+    QTest::newRow("unknown-minor") << future << QStringLiteral("未知");
 }
 
 void TestLvglComponent::rejectsInvalidSpecs()
@@ -221,6 +242,24 @@ void TestLvglComponent::renderConfIsDataDriven()
     QVERIFY(conf.contains(QStringLiteral("#define LV_USE_THEME_DEFAULT 0")));
     // 两种 pack 策略共用精简配置渲染
     QCOMPARE(renderLvglConf(LvglConfStrategy::PackCmsisNoRte, spec), conf);
+}
+
+void TestLvglComponent::v95ConfUsesRenamedMacros()
+{
+    LvglComponentSpec spec = validSpec();
+    spec.colorDepth = 32;
+    spec.useDefaultTheme = false;
+    const QString conf = renderLvglConf(LvglConfStrategy::PackCmsisNoRte, spec,
+                                        LvglApiLevel::V9);
+    QVERIFY(conf.contains(QStringLiteral("#define LV_COLOR_DEPTH 32")));
+    QVERIFY(conf.contains(QStringLiteral("#define LV_USE_THEME_DEFAULT 0")));
+    QVERIFY(conf.contains(QStringLiteral("#define LV_USE_BUTTON 0")));
+    QVERIFY(conf.contains(QStringLiteral("#define LV_USE_IMAGE 0")));
+    QVERIFY(conf.contains(QStringLiteral("#define LV_USE_WINDOWS 0")));
+    QVERIFY(conf.contains(QStringLiteral("#define LV_USE_SYSMON 0")));
+    // 8.x 默认档仍是旧宏名，互不污染。
+    QVERIFY(renderLvglConf(LvglConfStrategy::PackCmsisWithRte, spec)
+                .contains(QStringLiteral("#define LV_USE_WIN 0")));
 }
 
 QTEST_MAIN(TestLvglComponent)

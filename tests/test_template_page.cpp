@@ -83,8 +83,9 @@ void TestTemplatePage::lvglControlsWireToGetters()
     QCheckBox *theme = page.findChild<QCheckBox *>(QStringLiteral("mcupackLvglTheme"));
     QVERIFY2(box && ver && hor && vres && depth && theme, "LVGL 控件 objectName 丢失或没建出来");
     QVERIFY2(!page.componentSelection().lvgl.enabled, "默认应关闭（零回归）");
-    QVERIFY2(ver->count() >= 1, "版本下拉应由受支持版本填充");
+    QVERIFY2(ver->count() >= 2, "版本下拉应由两个受支持版本填充");
     QCOMPARE(ver->itemData(0).toString(), QStringLiteral("8.3.11"));
+    QCOMPARE(ver->itemData(1).toString(), QStringLiteral("9.5.0"));
 
     box->setChecked(true);
     hor->setValue(320);
@@ -99,6 +100,10 @@ void TestTemplatePage::lvglControlsWireToGetters()
     QCOMPARE(sel.spec.verRes, quint16(240));
     QCOMPARE(sel.spec.colorDepth, 32u);
     QVERIFY(!sel.spec.useDefaultTheme);
+
+    // 切到 9.5.0：V9 档也在下拉里，且 getter 真跟随选项（接线不能只认第一项）。
+    ver->setCurrentIndex(1);
+    QCOMPARE(page.componentSelection().lvgl.spec.version, QStringLiteral("9.5.0"));
 }
 
 void TestTemplatePage::presetComboPopulatedByFamily()

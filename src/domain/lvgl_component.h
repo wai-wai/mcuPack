@@ -20,9 +20,9 @@
 // 新增版本只需在版本表里加一行（版本字符串 → 能力档 + 资产目录 + 配置策略），
 // 不改核心渲染逻辑（§5.4 规则 7 数据驱动）。
 //
-// 资产依据：tools/sdk/lvgl（LVGL v8.3.11 官方 pack 全量源码，含 LICENSE 与 pdsc）。
-// 9.x 资产尚未纳入受控目录，版本表预留 V9_5 条目（assetDir 存在性由调用方/生成器
-// 检查，本层不碰文件系统），后续纳入 pack 即启用，不虚报为已支持。
+// 资产依据：tools/sdk/lvgl（8.3.11 在根目录）与 tools/sdk/lvgl/v9.5.0（9.5.0
+// 官方 pack 全量源码，各含 LICENSE 与 pdsc）。两版同表管理、按 assetSubdir 隔离；
+// 本层不碰文件系统，资产存在性由生成器/门禁保证。
 
 #pragma once
 
@@ -74,6 +74,7 @@ struct LvglComponentPlan
     LvglConfStrategy confStrategy = LvglConfStrategy::PackCmsisWithRte;
     QString assetSubdir;                // 资产子目录（相对 tools/sdk/lvgl）
     QStringList sourceDirs;             // 需递归编译的源目录（相对资产根）
+    QStringList topLevelHeaders;        // 顶层聚合头（8.x 只有 lvgl.h；9.x 另需私有头/版本头）
     QString confHeaderName;             // 配置头文件名（如 lv_conf_cmsis.h）
     bool needsRteStub = false;          // 是否需生成空 RTE_Components.h
     QString confHeaderSource;           // 渲染出的精简 lv_conf.h 内容（数据驱动，控制 bss）
@@ -108,11 +109,12 @@ LvglComponentPlan planLvglComponent(const LvglComponentSpec &spec);
 // lv_display_create + set_buffers + set_flush_cb。新增档在此加分支。
 QString renderLvglPort(LvglApiLevel level, const LvglComponentSpec &spec);
 
-// 按配置策略渲染精简 lv_conf.h 内容（纯字符串拼接，不写文件）。
-// 动机：pack 默认配置全量 widget 的 bss 约 75K，超 F103 的 64K RAM，
-// 生成的工程链接失败。精简配置只保留 label + 默认主题、关掉其余 widget/字体，
-// 实测全量 192 源在 64K RAM 下链接成功（bss 58.5K）。
-// 新增版本若配置头机制不同，在此按策略加分支。
-QString renderLvglConf(LvglConfStrategy strategy, const LvglComponentSpec &spec);
+// 按 API 能力档 + 配置策略渲染精简 lv_conf.h 内容（纯字符串拼接，不写文件）。
+// 动机：pack 默认配置全量 widget 的 bss 超 F103 的 64K RAM，生成的工程链接失败。
+// 精简配置只保留 label + 默认主题、关掉其余 widget/字体；8.x 与 9.x 的配置宏名
+// 不同（9.x 用 LV_USE_BUTTON/LV_USE_IMAGE/LV_USE_WINDOWS/LV_USE_SYSMON），按档渲染。
+// level 默认 V8 保持既有调用方兼容；新增版本若配置头机制不同，在此加分支。
+QString renderLvglConf(LvglConfStrategy strategy, const LvglComponentSpec &spec,
+                       LvglApiLevel level = LvglApiLevel::V8);
 
 } // namespace McuPack::Domain
