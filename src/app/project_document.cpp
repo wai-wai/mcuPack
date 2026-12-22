@@ -131,6 +131,10 @@ BackfillOutcome backfillRequestFromProject(const McuProject &project,
     req.freertosEnabled = project.freertosEnabled;
     req.freertosSpec = project.freertosSpec;
     req.freertosDir = env.freertosDir;
+    // LVGL 集成（全链路）：spec 与开关从 JSON 回填；资产根本机环境补。
+    req.lvglEnabled = project.lvglEnabled;
+    req.lvglSpec = project.lvglSpec;
+    req.lvglDir = env.lvglDir;
     req.warnLevel = project.warnLevel.isEmpty()
                         ? QStringLiteral("all")
                         : project.warnLevel;

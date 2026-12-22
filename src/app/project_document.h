@@ -31,6 +31,7 @@ struct RegenerationEnvironment
     QString cmsisIncludeDir; // CMSIS 头目录
     QString cubeDir;         // Cube 资产根（LL/HAL 用，空 = 缺失）
     QString freertosDir;     // FreeRTOS 受控资产根（启用时必填，空 = 缺失）
+    QString lvglDir;         // LVGL 受控资产根（启用时必填，空 = 缺失）
     QString ninjaPath;       // 空 = 让 CMake 从 PATH 找
     Infra::ToolchainReport toolchainReport;
     bool toolchainProbed = false;

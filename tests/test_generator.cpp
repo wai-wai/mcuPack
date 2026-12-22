@@ -1904,6 +1904,108 @@ void GeneratorTests::freertosConfigRoundTrips()
     QVERIFY(!root2.contains(QStringLiteral("freertos")));
 }
 
+// LVGL 集成（全链路）：数据层接线——lvgl 段落档/读回/回填闭环 + 资产收集。
+// 默认关闭的老工程 JSON 不含 lvgl 段（零回归）。
+void GeneratorTests::lvglConfigRoundTrips()
+{
+    const QString pack = f1Pack();
+    QVERIFY2(QFileInfo::exists(pack), qPrintable(QStringLiteral("夹具缺失：") + pack));
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    App::GenerationRequest req;
+    req.packPath = pack;
+    req.deviceName = QStringLiteral("STM32F103ZET6");
+    req.outputDir = dir.path();
+    req.projectName = QStringLiteral("lvgl_data");
+    req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+    req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+    req.cmsisIncludeDir = cmsisInclude();
+    req.lvglEnabled = true;
+    req.lvglDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/lvgl");
+    req.lvglSpec.version = QStringLiteral("8.3.11");
+    req.lvglSpec.horRes = 320;
+    req.lvglSpec.verRes = 240;
+    req.lvglSpec.colorDepth = 16;
+    req.lvglSpec.useDefaultTheme = true;
+
+    const App::GenerationResult gen = App::ProjectGenerator::generate(req);
+    QVERIFY2(gen.ok, qPrintable(gen.message));
+
+    // 资产分相：全量 src + 顶层聚合头 + 精简配置 + 桩驱动落到 src/lvgl/，进 CMakeLists。
+    QVERIFY(QFileInfo::exists(dir.path() + QStringLiteral("/src/lvgl/lvgl.h")));
+    QVERIFY(QFileInfo::exists(dir.path() + QStringLiteral("/src/lvgl/src/core/lv_obj.c")));
+    QVERIFY(QFileInfo::exists(dir.path() + QStringLiteral("/src/lvgl/lv_conf.h")));
+    QVERIFY(QFileInfo::exists(dir.path() + QStringLiteral("/src/lvgl/lvgl_port.c")));
+    const int srcCount = QDir(dir.path() + QStringLiteral("/src/lvgl/src"))
+                             .entryList({"*.c"}, QDir::Files, QDir::Name).size();
+    QVERIFY2(srcCount == 0, "顶层不应有 .c（全在子目录）");
+    QFile ch(dir.path() + QStringLiteral("/CMakeLists.txt"));
+    QVERIFY(ch.open(QIODevice::ReadOnly));
+    const QByteArray cmakeText = ch.readAll();
+    QVERIFY(cmakeText.contains("src/lvgl/src/core/lv_obj.c"));
+    QVERIFY(cmakeText.contains("src/lvgl/lvgl_port.c"));
+    QVERIFY(cmakeText.contains("src/lvgl"));   // include 目录
+
+    // 精简配置回读：关掉大 widget，避免 64K RAM 溢出。
+    QFile conf(dir.path() + QStringLiteral("/src/lvgl/lv_conf.h"));
+    QVERIFY(conf.open(QIODevice::ReadOnly));
+    const QByteArray confText = conf.readAll();
+    QVERIFY(confText.contains("#define LV_USE_LABEL 1"));
+    QVERIFY(confText.contains("#define LV_USE_WIN 0"));
+    QVERIFY(confText.contains("#define LV_COLOR_DEPTH 16"));
+
+    // main.c 真调用桩驱动（否则 --gc-sections 把 LVGL 全裁掉，集成是死代码）。
+    QFile mainF(dir.path() + QStringLiteral("/src/user/main.c"));
+    QVERIFY(mainF.open(QIODevice::ReadOnly));
+    const QByteArray mainText = mainF.readAll();
+    QVERIFY(mainText.contains("extern void lvgl_port_init(void);"));
+    QVERIFY(mainText.contains("lvgl_port_init();"));
+
+    // 落档：JSON 有 lvgl 段且值与 spec 一致。
+    const QString jsonPath = dir.path() + QStringLiteral("/mcupack/mcu_project.json");
+    QFile jf(jsonPath);
+    QVERIFY(jf.open(QIODevice::ReadOnly));
+    const QJsonObject lv = QJsonDocument::fromJson(jf.readAll()).object()
+                               .value(QStringLiteral("lvgl")).toObject();
+    QVERIFY(!lv.isEmpty());
+    QCOMPARE(lv.value(QStringLiteral("enabled")).toBool(), true);
+    QCOMPARE(lv.value(QStringLiteral("version")).toString(), QStringLiteral("8.3.11"));
+    QCOMPARE(lv.value(QStringLiteral("horRes")).toInt(), 320);
+    QCOMPARE(lv.value(QStringLiteral("verRes")).toInt(), 240);
+    QCOMPARE(lv.value(QStringLiteral("colorDepth")).toInt(), 16);
+
+    // 读回 + 回填。
+    const App::McuProject project = App::McuProject::read(jsonPath);
+    QVERIFY2(project.valid, qPrintable(project.error));
+    QVERIFY(project.lvglEnabled);
+    QCOMPARE(project.lvglSpec.version, QStringLiteral("8.3.11"));
+    QCOMPARE(project.lvglSpec.horRes, quint16(320));
+    App::RegenerationEnvironment env;
+    env.lvglDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/lvgl");
+    const App::BackfillOutcome back = App::backfillRequestFromProject(project, env);
+    QVERIFY2(back.ok, qPrintable(back.error));
+    QVERIFY(back.request.lvglEnabled);
+    QCOMPARE(back.request.lvglSpec.verRes, quint16(240));
+    QCOMPARE(back.request.lvglDir, env.lvglDir);
+
+    // 默认关闭：老口径 JSON 不含 lvgl 段。
+    QTemporaryDir dir2;
+    QVERIFY(dir2.isValid());
+    App::GenerationRequest plain = req;
+    plain.outputDir = dir2.path();
+    plain.projectName = QStringLiteral("no_lvgl");
+    plain.lvglEnabled = false;
+    const App::GenerationResult gen2 = App::ProjectGenerator::generate(plain);
+    QVERIFY2(gen2.ok, qPrintable(gen2.message));
+    QFile jf2(dir2.path() + QStringLiteral("/mcupack/mcu_project.json"));
+    QVERIFY(jf2.open(QIODevice::ReadOnly));
+    QVERIFY(!QJsonDocument::fromJson(jf2.readAll()).object().contains(QStringLiteral("lvgl")));
+    QFile main2(dir2.path() + QStringLiteral("/src/user/main.c"));
+    QVERIFY(main2.open(QIODevice::ReadOnly));
+    QVERIFY(!main2.readAll().contains("lvgl_port_init"));
+}
+
 // v2.125（M4-1）：再生成三段式——手改的 USER CODE 区与用户代码文件都不被覆盖。
 // v2.127（M4-3）：板级预设数据表 —— key 唯一、按家族过滤、取值口径有人盯
 // （BluePill PC13 低有效 USART1；NUCLEO PA5 高有效 USART2）。写错口径就是

@@ -252,11 +252,20 @@ QString mainSource(const Domain::ICoreProfile &profile, const QString &deviceHea
     // v2.124（M4-1）：用户全局区（自定义变量/函数原型），再生成时保留
     out << userCodeBeginLine(QStringLiteral("//"), QStringLiteral("UserGlobals"));
     out << userCodeEndLine(QStringLiteral("//"), QStringLiteral("UserGlobals"));
+    // LVGL 全链路：勾选时声明桩驱动初始化（链接器据此把 LVGL 源链进 ELF，
+    // 否则 --gc-sections 会把没被调用的库全部裁掉）。
+    if (req.lvglEnabled) {
+        out << QString();
+        out << QStringLiteral("extern void lvgl_port_init(void);");
+    }
     out << QString();
     out << QStringLiteral("int main(void)");
     out << QStringLiteral("{");
     out << QStringLiteral("    SystemClock_Config();");
     out << QStringLiteral("    mcupack_uart_baud(115200u);");
+    if (req.lvglEnabled) {
+        out << QStringLiteral("    lvgl_port_init();   /* LVGL 桩显示初始化（无电路板，flush_cb 写内存帧缓冲） */");
+    }
     out << QString();
     // 审核问题 10：器件名作 %s 实参（转义过）传给 printf，不进格式串——
     // 名字里的 % 会改变格式语义，读出栈上随机值。

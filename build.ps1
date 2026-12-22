@@ -594,6 +594,18 @@ if ($Test) {
             & $FgBlock -ScriptDir $FgHere
             if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $null) { throw "FreeRTOS 集成全链路真编译失败（退出码 $LASTEXITCODE）" }
         }
+
+        # LVGL 集成全链路真编译门：CLI --lvgl 生成完整工程 → cmake → arm-none-eabi-gcc。
+        # 验证全量资产拷贝 + 精简 lv_conf.h（64K RAM 适配）+ 桩驱动渲染端到端可用。
+        $LgScript = Join-Path $SrcDir 'tests\data\lvgl_min\gen_build.ps1'
+        if (Test-Path -LiteralPath $LgScript) {
+            $LgBlock = [ScriptBlock]::Create([IO.File]::ReadAllText($LgScript, [Text.Encoding]::UTF8))
+            $LgHere = Split-Path -Parent $LgScript
+            $env:MCUPACK_TOOLS_ROOT = Join-Path $SrcDir 'tools'
+            Write-Host '[test] LVGL 集成全链路真编译 [CLI 生成→cmake]。' -ForegroundColor Cyan
+            & $LgBlock -ScriptDir $LgHere
+            if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $null) { throw "LVGL 集成全链路真编译失败（退出码 $LASTEXITCODE）" }
+        }
     }
 
     # 主机桩仿真：临时生成一份工程，跑 main.c（点灯/波特率）与 system_clock.c（两条超时分支）

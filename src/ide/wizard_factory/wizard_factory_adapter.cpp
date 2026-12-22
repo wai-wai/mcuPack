@@ -185,10 +185,14 @@ Utils::Result<Core::GeneratedFiles> WizardFactoryAdapter::generateFiles(const QW
     req.ledActiveLow = templatePage->ledActiveLow();
     req.selectedPeripherals = templatePage->selectedPeripherals();   // v2.46-B
     // FreeRTOS 集成（阶段三）：P3 页勾选即把官方内核编进工程；资产根由环境提供。
-    const McuPack::Ui::FreertosSelection frt = templatePage->freertosSelection();
-    req.freertosEnabled = frt.enabled;
-    req.freertosSpec = frt.spec;
+    const McuPack::Ui::ComponentSelection comps = templatePage->componentSelection();
+    req.freertosEnabled = comps.freertos.enabled;
+    req.freertosSpec = comps.freertos.spec;
     req.freertosDir = m_settings->env().toolsRoot() + QStringLiteral("/sdk/freertos");
+    // LVGL 全链路：P3 页勾选即把官方图形库编进工程；资产根由环境提供。
+    req.lvglEnabled = comps.lvgl.enabled;
+    req.lvglSpec = comps.lvgl.spec;
+    req.lvglDir = m_settings->env().toolsRoot() + QStringLiteral("/sdk/lvgl");
 
     // 分区：空布局 = 单镜像（现状）；非法布局在分区页就被拦下，这里拿到即合法。
     req.partitions = partitionPage->partitionLayout();

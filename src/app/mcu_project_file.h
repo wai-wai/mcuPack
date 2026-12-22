@@ -8,6 +8,7 @@
 #pragma once
 
 #include "freertos_component.h"
+#include "lvgl_component.h"
 
 #include <QJsonObject>
 #include <QSet>
@@ -112,6 +113,10 @@ struct McuProject
     // FreeRTOS 集成（阶段三）：freertos 段落档。缺段 = 未启用（老工程零回归）。
     bool freertosEnabled = false;
     Domain::FreeRtosComponentSpec freertosSpec;
+
+    // LVGL 集成（全链路）：lvgl 段落档。缺段 = 未启用（老工程零回归）。
+    bool lvglEnabled = false;
+    Domain::LvglComponentSpec lvglSpec;
 
     McuProjectDebug debug;
 

@@ -148,6 +148,24 @@ void parseFreertosSection(McuProject &p, const QJsonObject &frt)
     p.freertosEnabled = frt.value(QStringLiteral("enabled")).toBool(false);
 }
 
+// LVGL 集成（全链路）：lvgl 段落档回读。缺段 = 未启用；版本字符串非法时保持
+// 默认 spec 且 enabled=false（人话不阻塞 parse，合法性由生成器 planLvglComponent 校验）。
+void parseLvglSection(McuProject &p, const QJsonObject &lv)
+{
+    if (lv.isEmpty())
+        return;
+    Domain::LvglComponentSpec spec;
+    spec.version = lv.value(QStringLiteral("version")).toString();
+    if (!Domain::lvglKnownVersions().contains(spec.version))
+        return;
+    spec.horRes = quint16(lv.value(QStringLiteral("horRes")).toInt(64));
+    spec.verRes = quint16(lv.value(QStringLiteral("verRes")).toInt(64));
+    spec.colorDepth = quint32(lv.value(QStringLiteral("colorDepth")).toInt(16));
+    spec.useDefaultTheme = lv.value(QStringLiteral("useDefaultTheme")).toBool(true);
+    p.lvglSpec = spec;
+    p.lvglEnabled = lv.value(QStringLiteral("enabled")).toBool(false);
+}
+
 // parse 尾部字段读取合并（把 parse() 压回 120 行护栏）。
 void parseTailFields(McuProject &p, const QJsonObject &root)
 {
@@ -156,6 +174,7 @@ void parseTailFields(McuProject &p, const QJsonObject &root)
     p.userIncludeDirs = readStringListField(root, QStringLiteral("userIncludeDirs"));
     p.extraLinkFlags = readStringListField(root, QStringLiteral("extraLinkFlags"));
     parseFreertosSection(p, root.value(QStringLiteral("freertos")).toObject());
+    parseLvglSection(p, root.value(QStringLiteral("lvgl")).toObject());
 }
 
 } // namespace

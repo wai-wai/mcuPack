@@ -224,6 +224,37 @@ TemplatePage::TemplatePage(App::SettingsStore &settings, QWidget *parent)
     frtForm->addRow(tr("CPU 时钟："), m_freertosClock);
     frtForm->addRow(tr("堆大小："), m_freertosHeapKb);
 
+    // ---- LVGL 集成（全链路）：默认关闭，零回归 ----
+    m_lvglBox = new QGroupBox(tr("LVGL（把官方图形库编进生成的工程）"), this);
+    m_lvglBox->setObjectName(QStringLiteral("mcupackLvglBox"));
+    m_lvglBox->setCheckable(true);
+    m_lvglBox->setChecked(false);
+    auto *lvForm = new QFormLayout(m_lvglBox);
+    m_lvglVersion = new QComboBox(m_lvglBox);
+    m_lvglVersion->setObjectName(QStringLiteral("mcupackLvglVersion"));
+    for (const QString &v : Domain::lvglSupportedVersions())
+        m_lvglVersion->addItem(v, v);
+    m_lvglHorRes = new QSpinBox(m_lvglBox);
+    m_lvglHorRes->setObjectName(QStringLiteral("mcupackLvglHorRes"));
+    m_lvglHorRes->setRange(1, 4096);
+    m_lvglHorRes->setValue(64);
+    m_lvglVerRes = new QSpinBox(m_lvglBox);
+    m_lvglVerRes->setObjectName(QStringLiteral("mcupackLvglVerRes"));
+    m_lvglVerRes->setRange(1, 4096);
+    m_lvglVerRes->setValue(64);
+    m_lvglColorDepth = new QSpinBox(m_lvglBox);
+    m_lvglColorDepth->setObjectName(QStringLiteral("mcupackLvglColorDepth"));
+    m_lvglColorDepth->setRange(1, 32);
+    m_lvglColorDepth->setValue(16);
+    m_lvglTheme = new QCheckBox(tr("默认主题"), m_lvglBox);
+    m_lvglTheme->setObjectName(QStringLiteral("mcupackLvglTheme"));
+    m_lvglTheme->setChecked(true);
+    lvForm->addRow(tr("版本："), m_lvglVersion);
+    lvForm->addRow(tr("水平分辨率："), m_lvglHorRes);
+    lvForm->addRow(tr("垂直分辨率："), m_lvglVerRes);
+    lvForm->addRow(tr("颜色深度："), m_lvglColorDepth);
+    lvForm->addRow(QString(), m_lvglTheme);
+
     QFormLayout *form = new QFormLayout;
     form->addRow(tr("板级预设："), m_boardPreset);
     form->addRow(tr("HSE："), hseRow);
@@ -245,6 +276,7 @@ TemplatePage::TemplatePage(App::SettingsStore &settings, QWidget *parent)
     root->addWidget(kindBox);
     root->addLayout(form);
     root->addWidget(m_freertosBox);
+    root->addWidget(m_lvglBox);
     root->addWidget(m_periphBox);
     root->addWidget(m_state);
     root->addStretch(1);
@@ -416,15 +448,21 @@ bool TemplatePage::ledActiveLow() const
     return m_ledLow->isChecked();
 }
 
-FreertosSelection TemplatePage::freertosSelection() const
+ComponentSelection TemplatePage::componentSelection() const
 {
-    FreertosSelection out;
-    out.enabled = m_freertosBox->isChecked();
-    out.spec.core = Domain::FreeRtosCore(m_freertosCore->currentData().toInt());
-    out.spec.heap = Domain::FreeRtosHeap(m_freertosHeap->currentData().toInt());
-    out.spec.cpuClockHz = quint32(m_freertosClock->value()) * 1000000u;
-    out.spec.totalHeapSize = quint32(m_freertosHeapKb->value()) * 1024u;
+    ComponentSelection out;
+    out.freertos.enabled = m_freertosBox->isChecked();
+    out.freertos.spec.core = Domain::FreeRtosCore(m_freertosCore->currentData().toInt());
+    out.freertos.spec.heap = Domain::FreeRtosHeap(m_freertosHeap->currentData().toInt());
+    out.freertos.spec.cpuClockHz = quint32(m_freertosClock->value()) * 1000000u;
+    out.freertos.spec.totalHeapSize = quint32(m_freertosHeapKb->value()) * 1024u;
     // tick/prio/stack 用组件计划默认（1000/32/128），UI 不暴露第二套配置口。
+    out.lvgl.enabled = m_lvglBox->isChecked();
+    out.lvgl.spec.version = m_lvglVersion->currentData().toString();
+    out.lvgl.spec.horRes = quint16(m_lvglHorRes->value());
+    out.lvgl.spec.verRes = quint16(m_lvglVerRes->value());
+    out.lvgl.spec.colorDepth = quint32(m_lvglColorDepth->value());
+    out.lvgl.spec.useDefaultTheme = m_lvglTheme->isChecked();
     return out;
 }
 

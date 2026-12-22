@@ -322,6 +322,7 @@ add_library(mcupack_app STATIC
   app/project_generator.cpp
   app/project_generator_assets.cpp
   app/project_generator_freertos.cpp
+  app/project_generator_components.cpp
   app/project_generator_assets_toolchain.cpp
   app/project_generator_plan.cpp
   app/project_generator_patch_v2196.cpp

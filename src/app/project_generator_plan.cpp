@@ -786,6 +786,9 @@ void buildMetadata(RenderCtx &c)
     // FreeRTOS 集成（阶段三）：仅在启用时落段——默认关闭的老工程/调用方字节不变。
     if (req.freertosEnabled)
         root[QStringLiteral("freertos")] = buildFreertosJson(req);
+    // LVGL 集成（全链路）：仅启用时落段，默认关闭零回归。
+    if (req.lvglEnabled)
+        root[QStringLiteral("lvgl")] = buildLvglJson(req);
 
     const QString json = QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Indented))
                              .replace(QLatin1String("\n"), ProjectRenderer::crlf());

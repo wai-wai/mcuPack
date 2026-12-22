@@ -357,6 +357,8 @@ ProjectGenerator::RenderedProject ProjectGenerator::render(const GenerationReque
         return res;
     if (!collectFreeRtosAssets(c))
         return res;
+    if (!collectLvglAssets(c))
+        return res;
     classifyTargets(c);
     const QString mainSrc = buildMainSource(c);
     planPartitionExtras(c);

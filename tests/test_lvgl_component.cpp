@@ -47,6 +47,8 @@ private slots:
     void rejectsInvalidSpecs();
     void invalidPlanHasNoPartialAssets();
     void renderPortIsDataDriven();
+    void planCarriesMinimalConf();
+    void renderConfIsDataDriven();
 };
 
 void TestLvglComponent::supportedVersionsOnlyReadyAssets()
@@ -89,10 +91,11 @@ void TestLvglComponent::defaultSpecValidPlan()
     QVERIFY(p.error.isEmpty());
     QCOMPARE(p.version, QStringLiteral("8.3.11"));
     QCOMPARE(p.apiLevel, LvglApiLevel::V8);
-    QCOMPARE(p.confHeaderName, QStringLiteral("lv_conf_cmsis.h"));
-    QVERIFY(p.needsRteStub);   // 8.3.11 配置头无条件 include RTE_Components.h
+    QCOMPARE(p.confHeaderName, QStringLiteral("lv_conf.h"));
+    QVERIFY(!p.needsRteStub);   // 精简配置走 __has_include("lv_conf.h")，不碰 pack 的 RTE 配置头
     QCOMPARE(p.sourceDirs, QStringList{QStringLiteral("src")});
     QVERIFY(p.portSource.contains(QStringLiteral("lv_disp_drv_register")));
+    QVERIFY(p.confHeaderSource.contains(QStringLiteral("#define LV_COLOR_DEPTH 16")));
 }
 
 void TestLvglComponent::v8PortUsesLegacyApi()
@@ -194,6 +197,30 @@ void TestLvglComponent::renderPortIsDataDriven()
     QVERIFY(v8.contains(QStringLiteral("320 * 240")));   // 分辨率来自规格
     QVERIFY(v9.contains(QStringLiteral("320, 240")));
     QVERIFY(v9.contains(QStringLiteral("(32 / 8)")));    // 色深来自规格
+}
+
+void TestLvglComponent::planCarriesMinimalConf()
+{
+    const LvglComponentPlan p = planLvglComponent(validSpec());
+    QVERIFY(p.valid);
+    // 精简配置关掉 pack 默认开启的大 widget（bss 75K→58.5K，适配 64K RAM）。
+    QVERIFY(p.confHeaderSource.contains(QStringLiteral("#define LV_USE_LABEL 1")));
+    QVERIFY(p.confHeaderSource.contains(QStringLiteral("#define LV_USE_WIN 0")));
+    QVERIFY(p.confHeaderSource.contains(QStringLiteral("#define LV_USE_LIST 0")));
+    QVERIFY(p.confHeaderSource.contains(QStringLiteral("#define LV_IMG_CACHE_DEF_SIZE 0")));
+    QVERIFY(p.confHeaderSource.contains(QStringLiteral("MCU_LV_CONF_H")));
+}
+
+void TestLvglComponent::renderConfIsDataDriven()
+{
+    LvglComponentSpec spec = validSpec();
+    spec.colorDepth = 32;
+    spec.useDefaultTheme = false;
+    const QString conf = renderLvglConf(LvglConfStrategy::PackCmsisWithRte, spec);
+    QVERIFY(conf.contains(QStringLiteral("#define LV_COLOR_DEPTH 32")));
+    QVERIFY(conf.contains(QStringLiteral("#define LV_USE_THEME_DEFAULT 0")));
+    // 两种 pack 策略共用精简配置渲染
+    QCOMPARE(renderLvglConf(LvglConfStrategy::PackCmsisNoRte, spec), conf);
 }
 
 QTEST_MAIN(TestLvglComponent)

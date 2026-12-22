@@ -106,6 +106,15 @@ int main(int argc, char **argv)
     quint32 freertosPrio = 32;
     quint32 freertosStack = 128;
     QString freertosDir;
+    // LVGL 全链路：--lvgl <version>:<horRes>:<verRes>:<colorDepth>[:0|1 主题]
+    // 资产根用 --lvgl-dir（默认 tools/sdk/lvgl，从仓库根推）。
+    bool lvglEnabled = false;
+    QString lvglVersion = QStringLiteral("8.3.11");
+    quint32 lvglHorRes = 64;
+    quint32 lvglVerRes = 64;
+    quint32 lvglColorDepth = 16;
+    bool lvglTheme = true;
+    QString lvglDir;
 
     for (int i = 1; i < args.size(); ++i) {
         const QString a = args.at(i);
@@ -251,6 +260,37 @@ int main(int argc, char **argv)
             freertosEnabled = true;
         } else if (a == QLatin1String("--freertos-dir"))
             freertosDir = next();
+        else if (a == QLatin1String("--lvgl")) {
+            // <version>:<horRes>:<verRes>:<colorDepth>[:theme01]
+            const QStringList f = next().split(QLatin1Char(':'), Qt::KeepEmptyParts);
+            if (f.size() < 4 || f.size() > 5) {
+                std::fprintf(stderr, "[ERR] --lvgl 需要 version:horRes:verRes:colorDepth[:theme01]（4~5 段）\n");
+                return 2;
+            }
+            bool rok = true, hok = true, cok = true, tok = true;
+            lvglVersion = f.at(0);
+            lvglHorRes = parseSize(f.at(1), &rok);
+            lvglVerRes = parseSize(f.at(2), &hok);
+            lvglColorDepth = parseSize(f.at(3), &cok);
+            if (f.size() >= 5) {
+                if (f.at(4) == QLatin1String("0")) lvglTheme = false;
+                else if (f.at(4) == QLatin1String("1")) lvglTheme = true;
+                else tok = false;
+            }
+            if (!rok || !hok || !cok || !tok || lvglHorRes == 0 || lvglVerRes == 0
+                || (lvglColorDepth != 1 && lvglColorDepth != 8
+                    && lvglColorDepth != 16 && lvglColorDepth != 32)) {
+                std::fprintf(stderr, "[ERR] --lvgl 字段非法（分辨率须 >0，色深须 1/8/16/32，theme 须 0/1）\n");
+                return 2;
+            }
+            if (!McuPack::Domain::lvglKnownVersions().contains(lvglVersion)) {
+                std::fprintf(stderr, "[ERR] --lvgl 版本非法（已知：%s）\n",
+                             qPrintable(McuPack::Domain::lvglKnownVersions().join(QLatin1String(","))));
+                return 2;
+            }
+            lvglEnabled = true;
+        } else if (a == QLatin1String("--lvgl-dir"))
+            lvglDir = next();
         else if (a == QLatin1String("--led-active-low")) {
             ledActiveLow = true;
             seenActiveLow = true;
@@ -285,6 +325,12 @@ int main(int argc, char **argv)
         env.toolchainFile = toolchain;
         env.cmsisIncludeDir = cmsis;
         env.cubeDir = cube;
+        env.freertosDir = freertosDir.isEmpty()
+                              ? QDir(toolsRoot).filePath(QStringLiteral("sdk/freertos"))
+                              : freertosDir;
+        env.lvglDir = lvglDir.isEmpty()
+                          ? QDir(toolsRoot).filePath(QStringLiteral("sdk/lvgl"))
+                          : lvglDir;
         env.ninjaPath = ninja;
         const App::RegenerationFacts facts = App::readRegenerationFacts(out, env);
         if (!facts.ok) {
@@ -346,6 +392,8 @@ int main(int argc, char **argv)
                      "                     [--active-image 名]（分区时必填，须为 boot/app 分区）\n"
                      "                     [--freertos CM0|CM3|CM4F:Heap1..5:clock:heapSize"
                      "[:tick:prio:stack]] [--freertos-dir <资产根>]\n"
+                     "                     [--lvgl 8.3.11:horRes:verRes:colorDepth[:theme01]]"
+                     " [--lvgl-dir <资产根>]\n"
                      "      mcupack_gen --regenerate --out <已有工程目录> [--diff] "
                      "（--diff 只预览不落盘；--force 旧语义不变）\n"
                      "      mcupack_gen --list-templates\n");
@@ -445,6 +493,18 @@ int main(int argc, char **argv)
         req.freertosDir = freertosDir.isEmpty()
                               ? QDir(toolsRoot).filePath(QStringLiteral("sdk/freertos"))
                               : freertosDir;
+    }
+    // LVGL 全链路：--lvgl 启用时组装 spec；资产根缺省从仓库根推。
+    req.lvglEnabled = lvglEnabled;
+    if (lvglEnabled) {
+        req.lvglSpec.version = lvglVersion;
+        req.lvglSpec.horRes = quint16(lvglHorRes);
+        req.lvglSpec.verRes = quint16(lvglVerRes);
+        req.lvglSpec.colorDepth = lvglColorDepth;
+        req.lvglSpec.useDefaultTheme = lvglTheme;
+        req.lvglDir = lvglDir.isEmpty()
+                          ? QDir(toolsRoot).filePath(QStringLiteral("sdk/lvgl"))
+                          : lvglDir;
     }
 
     // A9：CLI 允许同步探测（命令行本来就在等），但必须显式做——生成器已变成纯消费者。

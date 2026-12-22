@@ -118,6 +118,69 @@ QStringList sourceDirsFor(LvglApiLevel level)
     return QStringList{ QStringLiteral("src") };
 }
 
+// 精简配置头：关掉 pack 默认启用的绝大多数 widget/字体/监控，只保留
+// label + 指定主题。实测（8.3.11 全量 192 源 / CM3 / 64K RAM）：
+// pack 默认 bss 约 75K 链接失败，本配置 bss 58.5K 链接成功。
+// 数据驱动：颜色深度、默认字体来自 spec，不改死具体工程取值。
+QString renderMinimalConf(const LvglComponentSpec &spec)
+{
+    return QStringLiteral(
+        "/* McuPack 生成：LVGL 精简配置（只留 label + 默认主题，控制 bss < 64K RAM）。 */\n"
+        "#ifndef MCU_LV_CONF_H\n"
+        "#define MCU_LV_CONF_H\n"
+        "#define LV_CONF_H   /* 告诉 lv_conf_internal.h 配置头已成功加载，消 pragma 警告 */\n"
+        "#define LV_COLOR_DEPTH %1\n"
+        "#define LV_COLOR_16_SWAP 0\n"
+        "#define LV_USE_LOG 0\n"
+        "#define LV_USE_PERF_MONITOR 0\n"
+        "#define LV_USE_MEM_MONITOR 0\n"
+        "#define LV_IMG_CACHE_DEF_SIZE 0\n"
+        "#define LV_USE_USER_DATA 0\n"
+        "#define LV_TICK_CUSTOM 0\n"
+        "#define LV_FONT_MONTSERRAT_14 1\n"
+        "#define LV_FONT_DEFAULT &lv_font_montserrat_14\n"
+        "#define LV_USE_FONT_COMPRESSED 0\n"
+        "#define LV_USE_FONT_SUBPX 0\n"
+        "#define LV_USE_LABEL 1\n"
+        "#define LV_USE_ARC 0\n"
+        "#define LV_USE_BAR 0\n"
+        "#define LV_USE_BTN 0\n"
+        "#define LV_USE_BTNMATRIX 0\n"
+        "#define LV_USE_CALENDAR 0\n"
+        "#define LV_USE_CANVAS 0\n"
+        "#define LV_USE_CHECKBOX 0\n"
+        "#define LV_USE_CHART 0\n"
+        "#define LV_USE_DROPDOWN 0\n"
+        "#define LV_USE_IMG 0\n"
+        "#define LV_USE_IMGBTN 0\n"
+        "#define LV_USE_KEYBOARD 0\n"
+        "#define LV_USE_LED 0\n"
+        "#define LV_USE_LINE 0\n"
+        "#define LV_USE_LIST 0\n"
+        "#define LV_USE_MENU 0\n"
+        "#define LV_USE_METER 0\n"
+        "#define LV_USE_MSGBOX 0\n"
+        "#define LV_USE_ROLLER 0\n"
+        "#define LV_USE_SLIDER 0\n"
+        "#define LV_USE_SPAN 0\n"
+        "#define LV_USE_SPINBOX 0\n"
+        "#define LV_USE_SPINNER 0\n"
+        "#define LV_USE_SWITCH 0\n"
+        "#define LV_USE_TEXTAREA 0\n"
+        "#define LV_USE_TABLE 0\n"
+        "#define LV_USE_TABVIEW 0\n"
+        "#define LV_USE_TILEVIEW 0\n"
+        "#define LV_USE_WIN 0\n"
+        "#define LV_USE_THEME_DEFAULT %2\n"
+        "#define LV_USE_THEME_BASIC 0\n"
+        "#define LV_USE_THEME_MONO 0\n"
+        "#define LV_USE_GROUP 0\n"
+        "#define LV_USE_ANIMIMG 0\n"
+        "#endif /* MCU_LV_CONF_H */\n"
+    ).arg(spec.colorDepth)
+     .arg(spec.useDefaultTheme ? QStringLiteral("1") : QStringLiteral("0"));
+}
+
 } // namespace
 
 QStringList lvglSupportedVersions()
@@ -221,8 +284,11 @@ LvglComponentPlan planLvglComponent(const LvglComponentSpec &spec)
     plan.confStrategy = row->confStrategy;
     plan.assetSubdir = QString::fromLatin1(row->assetSubdir);
     plan.sourceDirs = sourceDirsFor(row->apiLevel);
-    plan.confHeaderName = QStringLiteral("lv_conf_cmsis.h");
-    plan.needsRteStub = (row->confStrategy == LvglConfStrategy::PackCmsisWithRte);
+    // 精简配置写成 lv_conf.h 放 include 路径，靠 __has_include 找到（不走 pack 的
+    // lv_conf_cmsis.h），故无需 RTE 桩。confStrategy 保留供后续版本按需切换。
+    plan.confHeaderName = QStringLiteral("lv_conf.h");
+    plan.needsRteStub = false;
+    plan.confHeaderSource = renderLvglConf(row->confStrategy, spec);
     plan.portSource = renderLvglPort(row->apiLevel, spec);
     return plan;
 }
@@ -234,6 +300,17 @@ QString renderLvglPort(LvglApiLevel level, const LvglComponentSpec &spec)
         return renderV8Port(spec);
     case LvglApiLevel::V9:
         return renderV9Port(spec);
+    }
+    return QString();
+}
+
+QString renderLvglConf(LvglConfStrategy strategy, const LvglComponentSpec &spec)
+{
+    switch (strategy) {
+    case LvglConfStrategy::PackCmsisWithRte:
+    case LvglConfStrategy::PackCmsisNoRte:
+        // 两种 pack 配置策略都用精简配置覆盖（pack 默认 bss 超真实芯片 RAM）。
+        return renderMinimalConf(spec);
     }
     return QString();
 }

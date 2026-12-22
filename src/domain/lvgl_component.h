@@ -76,6 +76,7 @@ struct LvglComponentPlan
     QStringList sourceDirs;             // 需递归编译的源目录（相对资产根）
     QString confHeaderName;             // 配置头文件名（如 lv_conf_cmsis.h）
     bool needsRteStub = false;          // 是否需生成空 RTE_Components.h
+    QString confHeaderSource;           // 渲染出的精简 lv_conf.h 内容（数据驱动，控制 bss）
     QString portSource;                 // 渲染出的桩驱动 C 代码（含显示初始化）
 };
 
@@ -106,5 +107,12 @@ LvglComponentPlan planLvglComponent(const LvglComponentSpec &spec);
 // 8.x 档产出 lv_disp_drv_t + draw_buf + drv_register；9.x 档产出
 // lv_display_create + set_buffers + set_flush_cb。新增档在此加分支。
 QString renderLvglPort(LvglApiLevel level, const LvglComponentSpec &spec);
+
+// 按配置策略渲染精简 lv_conf.h 内容（纯字符串拼接，不写文件）。
+// 动机：pack 默认配置全量 widget 的 bss 约 75K，超 F103 的 64K RAM，
+// 生成的工程链接失败。精简配置只保留 label + 默认主题、关掉其余 widget/字体，
+// 实测全量 192 源在 64K RAM 下链接成功（bss 58.5K）。
+// 新增版本若配置头机制不同，在此按策略加分支。
+QString renderLvglConf(LvglConfStrategy strategy, const LvglComponentSpec &spec);
 
 } // namespace McuPack::Domain

@@ -123,6 +123,8 @@ bool collectHalSources(RenderCtx &c, const CubeDirs &cube);
 bool collectCubeAssets(RenderCtx &c);
 bool collectVendorAssets(RenderCtx &c);
 bool collectFreeRtosAssets(RenderCtx &c);   // FreeRTOS 集成阶段三：启用时拷受控资产+配置头
+bool collectLvglAssets(RenderCtx &c);       // LVGL 全链路：启用时拷全量资产+精简配置+桩驱动
+QJsonObject buildLvglJson(const GenerationRequest &req);  // LVGL 全链路：lvgl 段 JSON 构造
 void classifyTargets(RenderCtx &c);
 void planPartitionExtras(RenderCtx &c);
 void appendPartitionRuntimeFiles(RenderCtx &c, QVector<Infra::TextFile> &files);

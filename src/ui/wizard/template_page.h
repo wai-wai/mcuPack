@@ -9,6 +9,7 @@
 #include "template_catalog.h"
 
 #include "freertos_component.h"
+#include "lvgl_component.h"
 
 #include <QWizardPage>
 
@@ -30,12 +31,24 @@ namespace McuPack::Ui {
 
 using App::TemplateKind;
 
-// P3 页 FreeRTOS 选择：启停 + 规格。一个 getter 返回，避免 TemplatePage 公有方法
-// 超过 12 个护栏（noGodClasses）。
+// P3 页组件选择：FreeRTOS + LVGL 两组启停与规格。一个 getter 返回，避免
+// TemplatePage 公有方法超过 12 个护栏（noGodClasses）。
 struct FreertosSelection
 {
     bool enabled = false;
     Domain::FreeRtosComponentSpec spec;
+};
+
+struct LvglSelection
+{
+    bool enabled = false;
+    Domain::LvglComponentSpec spec;
+};
+
+struct ComponentSelection
+{
+    FreertosSelection freertos;
+    LvglSelection lvgl;
 };
 
 class TemplatePage : public QWizardPage
@@ -60,8 +73,8 @@ public:
     // v2.46-B 外设导入：勾选且当前模板有的 key 列表（外设目录的 key）
     QStringList selectedPeripherals() const;
 
-    // FreeRTOS 集成（阶段三）：启用开关 + 规格（默认关闭，零回归）。
-    FreertosSelection freertosSelection() const;
+    // 组件选择（FreeRTOS + LVGL）：一个 getter 聚合，守 12 公有方法护栏。
+    ComponentSelection componentSelection() const;
 
     bool isComplete() const override;
 
@@ -96,6 +109,14 @@ private:
     QComboBox *m_freertosHeap = nullptr;
     QSpinBox *m_freertosClock = nullptr;   // MHz
     QSpinBox *m_freertosHeapKb = nullptr;  // KB
+
+    // LVGL 全链路：四个控件都带 objectName，offscreen 测试按名找（防 F1/F2 断链）
+    QGroupBox *m_lvglBox = nullptr;
+    QComboBox *m_lvglVersion = nullptr;
+    QSpinBox *m_lvglHorRes = nullptr;
+    QSpinBox *m_lvglVerRes = nullptr;
+    QSpinBox *m_lvglColorDepth = nullptr;
+    QCheckBox *m_lvglTheme = nullptr;
     // v2.186：全选/反选（只作用当前模板可见的勾选框）
     QPushButton *m_selectAllPeriph = nullptr;
     QPushButton *m_invertPeriph = nullptr;

@@ -12,6 +12,7 @@
 #include "template_catalog.h"
 
 #include "freertos_component.h"
+#include "lvgl_component.h"
 
 #include "fs/file_writer.h"
 #include "partitions.h"
@@ -131,6 +132,14 @@ struct GenerationRequest
     bool freertosEnabled = false;
     Domain::FreeRtosComponentSpec freertosSpec;
     QString freertosDir;
+
+    // ---- LVGL 集成（全链路线）----
+    // 默认关闭：老工程/老调用方零回归（不写 lvgl 段、不拷资产、不改 CMakeLists）。
+    // 开启时 spec 生效（版本/分辨率/色深/主题），lvglDir 是本机受控资产根
+    //（tools/sdk/lvgl，像 cubeDir 一样由调用方传，不硬编码仓库路径、不落 JSON）。
+    bool lvglEnabled = false;
+    Domain::LvglComponentSpec lvglSpec;
+    QString lvglDir;
 };
 
 struct GenerationResult

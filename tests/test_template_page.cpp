@@ -28,6 +28,7 @@ private slots:
     void customSelectionKeepsHandFilledValues();
     void familySwitchDropsGonePresetsOnly();
     void freertosControlsWireToGetters();
+    void lvglControlsWireToGetters();
 
 private:
     static QComboBox *presetCombo(McuPack::Ui::TemplatePage &page)
@@ -48,7 +49,7 @@ void TestTemplatePage::freertosControlsWireToGetters()
     QSpinBox *clock = page.findChild<QSpinBox *>(QStringLiteral("mcupackFreertosClock"));
     QSpinBox *heapKb = page.findChild<QSpinBox *>(QStringLiteral("mcupackFreertosHeapKb"));
     QVERIFY2(box && core && heap && clock && heapKb, "FreeRTOS 控件 objectName 丢失或没建出来");
-    QVERIFY2(!page.freertosSelection().enabled, "默认应关闭（零回归）");
+    QVERIFY2(!page.componentSelection().freertos.enabled, "默认应关闭（零回归）");
     QCOMPARE(core->count(), 3);
     QCOMPARE(heap->count(), 5);
 
@@ -58,7 +59,7 @@ void TestTemplatePage::freertosControlsWireToGetters()
     clock->setValue(168);
     heapKb->setValue(32);
 
-    const McuPack::Ui::FreertosSelection sel = page.freertosSelection();
+    const McuPack::Ui::FreertosSelection sel = page.componentSelection().freertos;
     QVERIFY(sel.enabled);
     const McuPack::Domain::FreeRtosComponentSpec spec = sel.spec;
     QCOMPARE(spec.core, McuPack::Domain::FreeRtosCore::CM4F);
@@ -66,6 +67,38 @@ void TestTemplatePage::freertosControlsWireToGetters()
     QCOMPARE(spec.cpuClockHz, 168000000u);
     QCOMPARE(spec.totalHeapSize, 32768u);
     QCOMPARE(spec.tickRateHz, 1000u);   // UI 不暴露，用组件默认
+}
+
+void TestTemplatePage::lvglControlsWireToGetters()
+{
+    // LVGL 全链路：真控件按 objectName 找，改值后 getter 必须反映——
+    // F1/F2 接线断链高发区，offscreen 实测。
+    ScratchSettingsStore scratch;
+    McuPack::Ui::TemplatePage page(scratch.store());
+    QGroupBox *box = page.findChild<QGroupBox *>(QStringLiteral("mcupackLvglBox"));
+    QComboBox *ver = page.findChild<QComboBox *>(QStringLiteral("mcupackLvglVersion"));
+    QSpinBox *hor = page.findChild<QSpinBox *>(QStringLiteral("mcupackLvglHorRes"));
+    QSpinBox *vres = page.findChild<QSpinBox *>(QStringLiteral("mcupackLvglVerRes"));
+    QSpinBox *depth = page.findChild<QSpinBox *>(QStringLiteral("mcupackLvglColorDepth"));
+    QCheckBox *theme = page.findChild<QCheckBox *>(QStringLiteral("mcupackLvglTheme"));
+    QVERIFY2(box && ver && hor && vres && depth && theme, "LVGL 控件 objectName 丢失或没建出来");
+    QVERIFY2(!page.componentSelection().lvgl.enabled, "默认应关闭（零回归）");
+    QVERIFY2(ver->count() >= 1, "版本下拉应由受支持版本填充");
+    QCOMPARE(ver->itemData(0).toString(), QStringLiteral("8.3.11"));
+
+    box->setChecked(true);
+    hor->setValue(320);
+    vres->setValue(240);
+    depth->setValue(32);
+    theme->setChecked(false);
+
+    const McuPack::Ui::LvglSelection sel = page.componentSelection().lvgl;
+    QVERIFY(sel.enabled);
+    QCOMPARE(sel.spec.version, QStringLiteral("8.3.11"));
+    QCOMPARE(sel.spec.horRes, quint16(320));
+    QCOMPARE(sel.spec.verRes, quint16(240));
+    QCOMPARE(sel.spec.colorDepth, 32u);
+    QVERIFY(!sel.spec.useDefaultTheme);
 }
 
 void TestTemplatePage::presetComboPopulatedByFamily()
