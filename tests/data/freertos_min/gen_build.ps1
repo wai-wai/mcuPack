@@ -7,8 +7,11 @@ param([string]$ScriptDir = '', [string]$Core = 'CM3')
 $ErrorActionPreference = 'Stop'
 if (-not $ScriptDir) { $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path }
 $repo = (Resolve-Path (Join-Path $ScriptDir '..\..\..')).Path
-$build = Join-Path $repo 'build'
-$env:PATH = (Join-Path $build 'src') + ';D:\Qt\6.11.3\msvc2022_64\bin;D:\Qt\Tools\Ninja;' + $env:PATH
+# Inherit the caller's build/Qt root (v20 vs v21); standalone defaults to v20.
+if ($env:MCUPACK_BUILD) { $build = $env:MCUPACK_BUILD } else { $build = Join-Path $repo 'build' }
+if ($env:MCUPACK_QT_ROOT) { $qtBin = Join-Path $env:MCUPACK_QT_ROOT 'bin' }
+else { $qtBin = 'D:\Qt\6.11.3\msvc2022_64\bin' }
+$env:PATH = (Join-Path $build 'src') + ';' + $qtBin + ';D:\Qt\Tools\Ninja;' + $env:PATH
 $env:MCUPACK_TOOLS_ROOT = Join-Path $repo 'tools'
 $gen = Join-Path $build 'src\mcupack_gen.exe'
 $gcc = Join-Path $repo 'tools\sdk\gcc-12.3'

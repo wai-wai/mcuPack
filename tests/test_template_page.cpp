@@ -83,9 +83,10 @@ void TestTemplatePage::lvglControlsWireToGetters()
     QCheckBox *theme = page.findChild<QCheckBox *>(QStringLiteral("mcupackLvglTheme"));
     QVERIFY2(box && ver && hor && vres && depth && theme, "LVGL 控件 objectName 丢失或没建出来");
     QVERIFY2(!page.componentSelection().lvgl.enabled, "默认应关闭（零回归）");
-    QVERIFY2(ver->count() >= 2, "版本下拉应由两个受支持版本填充");
+    QVERIFY2(ver->count() >= 3, "版本下拉应由三个受支持版本填充");
     QCOMPARE(ver->itemData(0).toString(), QStringLiteral("8.3.11"));
-    QCOMPARE(ver->itemData(1).toString(), QStringLiteral("9.5.0"));
+    QCOMPARE(ver->itemData(1).toString(), QStringLiteral("8.4.0"));
+    QCOMPARE(ver->itemData(2).toString(), QStringLiteral("9.5.0"));
 
     box->setChecked(true);
     hor->setValue(320);
@@ -101,8 +102,15 @@ void TestTemplatePage::lvglControlsWireToGetters()
     QCOMPARE(sel.spec.colorDepth, 32u);
     QVERIFY(!sel.spec.useDefaultTheme);
 
+    // 按 itemData 定位，不写死下拉索引：新增版本时旧用例不误报。
+    const int i840 = ver->findData(QStringLiteral("8.4.0"));
+    QVERIFY(i840 >= 0);
+    ver->setCurrentIndex(i840);
+    QCOMPARE(page.componentSelection().lvgl.spec.version, QStringLiteral("8.4.0"));
     // 切到 9.5.0：V9 档也在下拉里，且 getter 真跟随选项（接线不能只认第一项）。
-    ver->setCurrentIndex(1);
+    const int i950 = ver->findData(QStringLiteral("9.5.0"));
+    QVERIFY(i950 >= 0);
+    ver->setCurrentIndex(i950);
     QCOMPARE(page.componentSelection().lvgl.spec.version, QStringLiteral("9.5.0"));
 }
 

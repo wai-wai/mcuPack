@@ -3,7 +3,8 @@
 //
 // LVGL 组件计划 / 版本兼容层离线用例：
 //   - 版本表：支持版本（资产就绪）与已知版本（含预留）区分；新增版本只加表项。
-//   - 能力档映射：8.3.11→V8 档（根目录），9.5.0→V9 档（v9.5.0 子目录）。
+//   - 能力档映射：8.3.11→V8 档（根目录），8.4.0→V8 档（v8.4.0 子目录），
+//     9.5.0→V9 档（v9.5.0 子目录）。
 //   - 桩驱动渲染：V8 用 disp_drv/draw_buf/flush_ready(drv)；V9 用
 //     display_create/set_buffers/set_flush_cb/flush_ready(disp)，第三参 px_map。
 //   - 校验拒绝非法规格（零分辨率/非法色深/未知版本），不虚报半套计划。
@@ -35,8 +36,10 @@ class TestLvglComponent : public QObject
 
 private slots:
     void supportedVersionsOnlyReadyAssets();
-    void knownVersionsIncludeBoth();
+    void knownVersionsIncludeAll();
     void v8311VersionInfo();
+    void v840VersionInfo();
+    void v840PlanReusesV8Renderer();
     void v95VersionInfo();
     void v95PlanUsesV9AssetsAndConf();
     void defaultSpecValidPlan();
@@ -57,13 +60,15 @@ void TestLvglComponent::supportedVersionsOnlyReadyAssets()
 {
     const QStringList supported = lvglSupportedVersions();
     QVERIFY(supported.contains(QStringLiteral("8.3.11")));
+    QVERIFY(supported.contains(QStringLiteral("8.4.0")));   // 资产已纳入，UI/CLI 可选
     QVERIFY(supported.contains(QStringLiteral("9.5.0")));   // 资产已纳入，UI/CLI 可选
 }
 
-void TestLvglComponent::knownVersionsIncludeBoth()
+void TestLvglComponent::knownVersionsIncludeAll()
 {
     const QStringList known = lvglKnownVersions();
     QVERIFY(known.contains(QStringLiteral("8.3.11")));
+    QVERIFY(known.contains(QStringLiteral("8.4.0")));
     QVERIFY(known.contains(QStringLiteral("9.5.0")));
 }
 
@@ -75,6 +80,33 @@ void TestLvglComponent::v8311VersionInfo()
     QCOMPARE(info.confStrategy, LvglConfStrategy::PackCmsisWithRte);
     QVERIFY(info.assetSubdir.isEmpty());   // 8.3.11 在资产根目录
     QVERIFY(info.displayApi.contains(QStringLiteral("disp_drv")));
+}
+
+void TestLvglComponent::v840VersionInfo()
+{
+    const LvglVersionInfo info = lvglVersionInfo(QStringLiteral("8.4.0"));
+    QVERIFY(info.assetReady);
+    QCOMPARE(info.apiLevel, LvglApiLevel::V8);
+    QCOMPARE(info.confStrategy, LvglConfStrategy::PackCmsisNoRte);
+    QCOMPARE(info.assetSubdir, QStringLiteral("v8.4.0"));
+    QVERIFY(info.displayApi.contains(QStringLiteral("disp_drv")));
+}
+
+void TestLvglComponent::v840PlanReusesV8Renderer()
+{
+    LvglComponentSpec spec = validSpec();
+    spec.version = QStringLiteral("8.4.0");
+    const LvglComponentPlan p = planLvglComponent(spec);
+    QVERIFY2(p.valid, qPrintable(p.error));
+    QCOMPARE(p.version, QStringLiteral("8.4.0"));
+    QCOMPARE(p.apiLevel, LvglApiLevel::V8);
+    QCOMPARE(p.confStrategy, LvglConfStrategy::PackCmsisNoRte);
+    QCOMPARE(p.assetSubdir, QStringLiteral("v8.4.0"));
+    QCOMPARE(p.topLevelHeaders, QStringList{QStringLiteral("lvgl.h")});
+    // 同 V8 档共用桩驱动与精简配置渲染，不因新增小版本改动核心逻辑。
+    const LvglComponentPlan base = planLvglComponent(validSpec());
+    QCOMPARE(p.portSource, base.portSource);
+    QCOMPARE(p.confHeaderSource, base.confHeaderSource);
 }
 
 void TestLvglComponent::v95VersionInfo()

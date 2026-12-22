@@ -8,10 +8,13 @@ param([string]$ScriptDir = '', [string]$Version = '8.3.11', [string]$Template = 
 $ErrorActionPreference = 'Stop'
 if (-not $ScriptDir) { $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path }
 $repo = (Resolve-Path (Join-Path $ScriptDir '..\..\..')).Path
-$build = Join-Path $repo 'build'
+# Inherit the caller's build/Qt root (v20 vs v21); standalone defaults to v20.
+if ($env:MCUPACK_BUILD) { $build = $env:MCUPACK_BUILD } else { $build = Join-Path $repo 'build' }
+if ($env:MCUPACK_QT_ROOT) { $qtBin = Join-Path $env:MCUPACK_QT_ROOT 'bin' }
+else { $qtBin = 'D:\Qt\6.11.3\msvc2022_64\bin' }
 # Standalone run (without build.ps1): default tools root, avoid ./sdk/lvgl.
 if (-not $env:MCUPACK_TOOLS_ROOT) { $env:MCUPACK_TOOLS_ROOT = Join-Path $repo 'tools' }
-$env:PATH = (Join-Path $build 'src') + ';D:\Qt\6.11.3\msvc2022_64\bin;D:\Qt\Tools\Ninja;' + $env:PATH
+$env:PATH = (Join-Path $build 'src') + ';' + $qtBin + ';D:\Qt\Tools\Ninja;' + $env:PATH
 $gen = Join-Path $build 'src\mcupack_gen.exe'
 # SPL needs official StdPeriph_Driver; mini fixture lacks it (see generator rejection test).
 if ($Template -eq 'reg') {

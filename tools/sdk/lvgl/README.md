@@ -5,11 +5,12 @@
 
 ## 版本与溯源
 
-- 版本：**LVGL v8.3.11**（根目录，2023-12-05 发布）与 **LVGL v9.5.0**（`v9.5.0/`
-  子目录）。两版各自保留官方 LICENSE 与 pdsc，按版本表 `assetSubdir` 隔离。
-- 来源：官方 CMSIS-Pack `LVGL.lvgl.8.3.11.pack` / `LVGL.lvgl.9.5.0.pack`
-  （仓库内原件：`tools/LVGL.lvgl.*.pack`；上游 URL 见下方 pdsc）
-- 上游：`https://github.com/lvgl/lvgl`，tag `v8.3.11` / `v9.5.0`
+- 版本：**LVGL v8.3.11**（根目录，2023-12-05 发布）、**LVGL v8.4.0**（`v8.4.0/`
+  子目录）与 **LVGL v9.5.0**（`v9.5.0/` 子目录）。三版各自保留官方 LICENSE 与
+  pdsc，按版本表 `assetSubdir` 隔离。
+- 来源：官方 CMSIS-Pack `LVGL.lvgl.8.3.11.pack` / `LVGL.lvgl.8.4.0.pack` /
+  `LVGL.lvgl.9.5.0.pack`（仓库内原件：`tools/LVGL.lvgl.*.pack`；上游 URL 见下方 pdsc）
+- 上游：`https://github.com/lvgl/lvgl`，tag `v8.3.11` / `v8.4.0` / `v9.5.0`
 - pack 发布 URL：`https://github.com/lvgl/lvgl/raw/<tag>/env_support/cmsis-pack/LVGL.lvgl.<tag>.pack`
 - 原始 pdsc 随包保留在各自目录的 `LVGL.lvgl.pdsc`（含 `<component>` 组件定义与完整文件清单，供溯源核对）
 
@@ -28,6 +29,12 @@
 | `RTE_Components.h` | 空桩头：裸机 GCC 无 RTE 时满足 `lv_conf_cmsis.h` 的 include；无实际定义 |
 | `LVGL.lvgl.pdsc` | 官方组件描述文件（溯源 + `<component>` 清单） |
 | `LICENCE.txt` | 官方 MIT 许可证原文 |
+
+## 8.4.0 子目录
+
+`v8.4.0/` 是 8.4.0 官方 pack 的全量源码（192 个 `.c` + 163 个 `.h`），与
+8.3.11 同属 `V8` API 能力档，仅 `lv_conf_cmsis.h` 改为 `#ifdef _RTE_` 条件包含
+（`PackCmsisNoRte`）。版本表只加一行表项即纳入，详见该目录 `README.md`。
 
 ## 9.5.0 子目录
 

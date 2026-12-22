@@ -25,6 +25,10 @@ const VersionRow kVersions[] = {
     // 当前受控资产：8.3.11（pack 全量，根目录，配置头需 RTE 桩）。
     { "8.3.11", LvglApiLevel::V8, LvglConfStrategy::PackCmsisWithRte,
       "", "disp_drv + draw_buf + flush_ready(drv)", true },
+    // 8.4.0：同 V8 API 档，lv_conf_cmsis.h 改条件包含（不需 RTE 桩）；
+    // 仅加本行即纳入，验证"新增版本只加一行表项"的兼容层设计。
+    { "8.4.0", LvglApiLevel::V8, LvglConfStrategy::PackCmsisNoRte,
+      "v8.4.0", "disp_drv + draw_buf + flush_ready(drv)", true },
     // 9.x：受控资产已纳入 tools/sdk/lvgl/v9.5.0（独立子目录，不覆盖 8.x）。
     // 9.5.0 pack 的 lv_conf_cmsis.h 用 #if defined(_RTE_) 包裹，裸机不需 RTE 桩。
     { "9.5.0", LvglApiLevel::V9, LvglConfStrategy::PackCmsisNoRte,

@@ -20,9 +20,9 @@
 // 新增版本只需在版本表里加一行（版本字符串 → 能力档 + 资产目录 + 配置策略），
 // 不改核心渲染逻辑（§5.4 规则 7 数据驱动）。
 //
-// 资产依据：tools/sdk/lvgl（8.3.11 在根目录）与 tools/sdk/lvgl/v9.5.0（9.5.0
-// 官方 pack 全量源码，各含 LICENSE 与 pdsc）。两版同表管理、按 assetSubdir 隔离；
-// 本层不碰文件系统，资产存在性由生成器/门禁保证。
+// 资产依据：tools/sdk/lvgl（8.3.11 在根目录）与 tools/sdk/lvgl/v8.4.0、
+// tools/sdk/lvgl/v9.5.0（各版官方 pack 全量源码，各含 LICENSE 与 pdsc）。
+// 多版同表管理、按 assetSubdir 隔离；本层不碰文件系统，资产存在性由生成器/门禁保证。
 
 #pragma once
 
@@ -49,7 +49,7 @@ struct LvglVersionInfo
 {
     LvglApiLevel apiLevel = LvglApiLevel::V8;
     LvglConfStrategy confStrategy = LvglConfStrategy::PackCmsisWithRte;
-    QString assetSubdir;    // 相对 tools/sdk/lvgl 的版本资产子目录，空=根目录（当前 8.3.11）
+    QString assetSubdir;    // 相对 tools/sdk/lvgl 的版本资产子目录，空=根目录（默认 8.3.11）
     QString displayApi;     // 人类可读的显示 API 摘要（UI/诊断用）
     bool assetReady = false; // 受控资产是否已纳入（未纳入的版本不出现在可选列表）
 };

@@ -68,6 +68,10 @@ $QtcRoot  = Env-Or 'MCUPACK_QTC_ROOT' 'D:\Qt\qtcreator-20.0.2'
 $QtRoot   = Env-Or 'MCUPACK_QT_ROOT'  'D:\Qt\6.11.3\msvc2022_64'
 $CMake    = Env-Or 'MCUPACK_CMAKE'    'D:\Qt\Tools\CMake_64\bin\cmake.exe'
 $Ninja    = Env-Or 'MCUPACK_NINJA'    'D:\Qt\Tools\Ninja\ninja.exe'
+# 子门禁脚本（FreeRTOS/LVGL 全链路）按当前构建目录与 Qt 根选 CLI，避免 v21
+# 误用 v20 的 build\src\mcupack_gen.exe 与 Qt 6.11.3 DLL。
+$env:MCUPACK_BUILD = $BuildDir
+$env:MCUPACK_QT_ROOT = $QtRoot
 # ---------------------------------------------------------------------------
 
 foreach ($p in @($VcVars, $CmdExe, $CMake, $Ninja, "$SdkBin\rc.exe", "$SdkBin\mt.exe")) {
@@ -600,8 +604,9 @@ if ($Test) {
         }
 
         # LVGL 集成全链路真编译门：CLI --lvgl 生成完整工程 → cmake → arm-none-eabi-gcc。
-        # REG/SPL×8.3.11(V8)/9.5.0(V9) 四门 + HAL/8.3.11 + LL/9.5.0（共用助手
-        # 的 LL/HAL 模板互补覆盖）+ LVGL+FreeRTOS 组合门：验证全量资产拷贝、
+        # REG/SPL×8.3.11(V8)/9.5.0(V9) 四门 + REG/8.4.0（V8 档新增版本只加
+        # 表项验证）+ HAL/8.3.11 + LL/9.5.0（共用助手的 LL/HAL 模板互补覆盖）
+        # + LVGL+FreeRTOS 组合门：验证全量资产拷贝、
         # 精简 lv_conf.h（64K RAM 适配）、按档渲染桩驱动、main.c 真调用
         # lvgl_port_init（否则 --gc-sections 裁空）、两组件共存端到端可用。
         $LgScript = Join-Path $SrcDir 'tests\data\lvgl_min\gen_build.ps1'
@@ -612,6 +617,9 @@ if ($Test) {
             Write-Host '[test] LVGL 集成全链路真编译 [8.3.11 CLI 生成→cmake]。' -ForegroundColor Cyan
             & $LgBlock -ScriptDir $LgHere -Version '8.3.11'
             if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $null) { throw "LVGL 8.3.11 全链路真编译失败（退出码 $LASTEXITCODE）" }
+            Write-Host '[test] LVGL 集成全链路真编译 [8.4.0 V8 档新增版本 CLI 生成→cmake]。' -ForegroundColor Cyan
+            & $LgBlock -ScriptDir $LgHere -Version '8.4.0'
+            if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $null) { throw "LVGL 8.4.0 全链路真编译失败（退出码 $LASTEXITCODE）" }
             Write-Host '[test] LVGL 集成全链路真编译 [9.5.0 V9 档 CLI 生成→cmake]。' -ForegroundColor Cyan
             & $LgBlock -ScriptDir $LgHere -Version '9.5.0'
             if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $null) { throw "LVGL 9.5.0 全链路真编译失败（退出码 $LASTEXITCODE）" }

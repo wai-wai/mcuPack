@@ -40,6 +40,7 @@ private slots:
     void freertosConfigRoundTrips();  // FreeRTOS 集成：freertos 段落档/读回/回填
     void lvglConfigRoundTrips();      // LVGL 集成：lvgl 段落档/读回/回填 + 资产收集
     void lvglV95RoundTrips();         // LVGL 9.5.0：V9 资产/配置/桩驱动 + 数据层闭环
+    void lvglV840RoundTrips();        // LVGL 8.4.0：V8 档新增版本只加表项 + 数据层闭环
     void lvglWithRtCoexist();         // 组合：LVGL+FreeRTOS 双组件资产/JSON/main 共存
     void v2125RegeneratePreservesUserCodeAndProtectedRegion();
     void v2134RegenerateSkipsUpToDateWrites();   // v2.134：内容一致不进 writes（不 touch mtime）

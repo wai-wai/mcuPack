@@ -2076,6 +2076,73 @@ void GeneratorTests::lvglV95RoundTrips()
     QCOMPARE(back.request.lvglSpec.version, QStringLiteral("9.5.0"));
 }
 
+// 8.4.0 纳入验证：同 V8 档新增版本只加版本表一行，资产/配置/桩驱动/JSON 全链路通。
+void GeneratorTests::lvglV840RoundTrips()
+{
+    const QString pack = f1Pack();
+    QVERIFY2(QFileInfo::exists(pack), qPrintable(QStringLiteral("夹具缺失：") + pack));
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    App::GenerationRequest req;
+    req.packPath = pack;
+    req.deviceName = QStringLiteral("STM32F103ZET6");
+    req.outputDir = dir.path();
+    req.projectName = QStringLiteral("lvgl_v840");
+    req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+    req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+    req.cmsisIncludeDir = cmsisInclude();
+    req.lvglEnabled = true;
+    req.lvglDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/lvgl");
+    req.lvglSpec.version = QStringLiteral("8.4.0");
+    req.lvglSpec.horRes = 128;
+    req.lvglSpec.verRes = 64;
+    req.lvglSpec.colorDepth = 16;
+    req.lvglSpec.useDefaultTheme = true;
+
+    const App::GenerationResult gen = App::ProjectGenerator::generate(req);
+    QVERIFY2(gen.ok, qPrintable(gen.message));
+    const QString root = dir.path() + QStringLiteral("/src/lvgl");
+    QVERIFY(QFileInfo::exists(root + QStringLiteral("/lvgl.h")));
+    QVERIFY(QFileInfo::exists(root + QStringLiteral("/src/core/lv_obj.c")));
+    QVERIFY(QFileInfo::exists(root + QStringLiteral("/src/hal/lv_hal_disp.c")));
+    QVERIFY(!QFileInfo::exists(root + QStringLiteral("/RTE_Components.h")));
+    QVERIFY(!QFileInfo::exists(root + QStringLiteral("/lvgl_private.h")));
+
+    QFile port(root + QStringLiteral("/lvgl_port.c"));
+    QVERIFY(port.open(QIODevice::ReadOnly));
+    const QByteArray portText = port.readAll();
+    QVERIFY(portText.contains("lv_disp_drv_register"));
+    QVERIFY(!portText.contains("lv_display_create"));
+
+    QFile conf(root + QStringLiteral("/lv_conf.h"));
+    QVERIFY(conf.open(QIODevice::ReadOnly));
+    const QByteArray confText = conf.readAll();
+    QVERIFY(confText.contains("#define LV_USE_LABEL 1"));
+    QVERIFY(confText.contains("#define LV_USE_WIN 0"));
+
+    QFile ch(dir.path() + QStringLiteral("/CMakeLists.txt"));
+    QVERIFY(ch.open(QIODevice::ReadOnly));
+    QVERIFY(ch.readAll().contains("src/lvgl/src/core/lv_obj.c"));
+
+    QFile mainF(dir.path() + QStringLiteral("/src/user/main.c"));
+    QVERIFY(mainF.open(QIODevice::ReadOnly));
+    QVERIFY(mainF.readAll().contains("lvgl_port_init();"));
+
+    const QString jsonPath = dir.path() + QStringLiteral("/mcupack/mcu_project.json");
+    const App::McuProject project = App::McuProject::read(jsonPath);
+    QVERIFY2(project.valid, qPrintable(project.error));
+    QVERIFY(project.lvglEnabled);
+    QCOMPARE(project.lvglSpec.version, QStringLiteral("8.4.0"));
+    QCOMPARE(project.lvglSpec.horRes, quint16(128));
+    App::RegenerationEnvironment env;
+    env.lvglDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/lvgl");
+    const App::BackfillOutcome back = App::backfillRequestFromProject(project, env);
+    QVERIFY2(back.ok, qPrintable(back.error));
+    QVERIFY(back.request.lvglEnabled);
+    QCOMPARE(back.request.lvglSpec.version, QStringLiteral("8.4.0"));
+}
+
 // 组合场景：LVGL 与 FreeRTOS 同时启用——两套资产/JSON 段/main 接线共存，
 // 互不覆盖。两组件各自的分相收集顺序执行（freertos 先、lvgl 后）。
 void GeneratorTests::lvglWithRtCoexist()
