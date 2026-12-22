@@ -555,6 +555,20 @@ if ($Test) {
             if (-not (Test-Path -LiteralPath $RsElf)) { throw "release-size 真编译未产出 elf" }
             Write-Host ('[test] 真编译 OK [release-size]  C/CXX FLAGS 均为 -Os 无 -O3  ' + [math]::Round((Get-Item -LiteralPath $RsElf).Length / 1KB, 1) + ' KB') -ForegroundColor Green
         }
+
+        # FreeRTOS 最小工程真编译门（集成地基）：验证 tools\sdk\freertos 受控资产 +
+        # GCC ARM_CM3 port + heap_4 + 配置生成路径可真编译链接。资产缺失则跳过。
+        # 用 ScriptBlock 读 UTF-8 执行（build.ps1 中文注释多，避免执行策略/编码坑）。
+        $FrScript = Join-Path $SrcDir 'tests\data\freertos_min\build.ps1'
+        if (-not (Test-Path -LiteralPath $FrScript)) {
+            Write-Host '[test] 跳过 FreeRTOS 真编译：缺 freertos_min\build.ps1' -ForegroundColor Yellow
+        } else {
+            $FrBlock = [ScriptBlock]::Create([IO.File]::ReadAllText($FrScript, [Text.Encoding]::UTF8))
+            $FrHere = Split-Path -Parent $FrScript
+            Write-Host '[test] FreeRTOS 真编译 [CM3+heap_4]：受控资产 → arm-none-eabi-gcc ...' -ForegroundColor Cyan
+            & $FrBlock -ScriptDir $FrHere
+            if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $null) { throw "FreeRTOS 真编译失败（退出码 $LASTEXITCODE）" }
+        }
     }
 
     # 主机桩仿真：临时生成一份工程，跑 main.c（点灯/波特率）与 system_clock.c（两条超时分支）

@@ -17,6 +17,11 @@ build-t.log
 !/tools/sdk
 /tools/sdk/*
 !/tools/sdk/qt-serialport
+# FreeRTOS 受控资产（集成地基，1.3M 源码 + GCC port，纳入版本控制）
+!/tools/sdk/freertos
+
+# FreeRTOS 最小工程真编译产物
+/tests/data/freertos_min/build/
 
 # 分析转储（临时证据，不入库）
 /baremetal_exports.txt
