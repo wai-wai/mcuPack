@@ -118,6 +118,11 @@ add_executable(test_rtos_thread_decode test_rtos_thread_decode.cpp)
 target_link_libraries(test_rtos_thread_decode PRIVATE mcupack_domain Qt6::Test Qt6::Core)
 add_test(NAME rtos_thread_decode COMMAND test_rtos_thread_decode)
 
+# D1 调试深度延伸：Live Watch 变量值解码 + 两帧差分，录制字节流离线断言。
+add_executable(test_livewatch_decode test_livewatch_decode.cpp)
+target_link_libraries(test_livewatch_decode PRIVATE mcupack_domain Qt6::Test Qt6::Core)
+add_test(NAME livewatch_decode COMMAND test_livewatch_decode)
+
 # 阶段四 T4.1：编译器方言策略（Gcc 零回归 + AC6/Clang target + IAR 映射），离线断言。
 add_executable(test_compiler_dialect test_compiler_dialect.cpp)
 target_link_libraries(test_compiler_dialect PRIVATE mcupack_domain Qt6::Test Qt6::Core)
@@ -292,7 +297,7 @@ if (MSVC)
                test_partition_upgrade test_file_ops test_upgrade_project
                test_build_upgrade_artifacts test_project_layout_record test_serial_pane
                test_template_page test_profile_coverage test_trace_decode test_rtt_link
-               test_rtos_thread_decode
+               test_rtos_thread_decode test_livewatch_decode
                test_compiler_dialect test_toolchain_profile test_toolchain_probe
                test_pin_conflict test_clock_tree
                test_pin_clock_config)
