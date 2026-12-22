@@ -33,11 +33,32 @@ inline QString uartComment(const Domain::UartPlan &plan)
     return QStringLiteral("TX=P%1%2 / RX=P%1%3").arg(letter).arg(plan.txPin).arg(plan.rxPin);
 }
 
+// LVGL 桩驱动接线（四套模板共用）：
+//   - 声明放进 extern "C" 块，C++ 工程也能链到 C 侧 lvgl_port.c；
+//   - 调用放在 main 最前段（时钟/串口/HAL 初始化之后、用户区之前），既保证
+//     --gc-sections 不裁掉 LVGL 源，又不踩 USER CODE 区。
+// 与 REG 模板同一口径；默认关闭时一个字都不多写（老工程零回归）。
+inline void appendLvglExtern(QStringList &out, const GenerationRequest &req)
+{
+    if (!req.lvglEnabled)
+        return;
+    out << QStringLiteral("extern void lvgl_port_init(void);");
+}
+
+inline void appendLvglInit(QStringList &out, const GenerationRequest &req)
+{
+    if (!req.lvglEnabled)
+        return;
+    out << QStringLiteral("    lvgl_port_init();   /* LVGL 桩显示初始化（无电路板，flush_cb 写内存帧缓冲） */");
+}
+
 // main() 的公共段：printf ready / 降级提示 / led 初始化打印 / 循环。
 // loopLines 是循环体（各模板自己的 toggle + tick + 延时）。
 inline void appendMainBody(QStringList &out, const QString &device, bool hasLed, const QString &port,
-                    int pin, const QStringList &loopLines)
+                    int pin, const QStringList &loopLines, const GenerationRequest &req)
 {
+    // LVGL 必须在用户区之前接上：用户 USER CODE 里若调 lv 函数，驱动已就绪。
+    appendLvglInit(out, req);
     // 审核问题 10：器件名作 %s 实参（转义过）传给 printf，不进格式串
     out << QStringLiteral("    printf(\"\\r\\n[mcupack] %s ready, core %lu Hz\\r\\n\", \"%1\", (unsigned long)SystemCoreClock);")
                .arg(cStringLiteral(device));

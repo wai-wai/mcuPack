@@ -58,6 +58,7 @@ void splPrologue(QStringList &out, const GenerationRequest &req, const QString &
     out << QStringLiteral("extern uint32_t SystemCoreClock;");
     out << QStringLiteral("extern void SystemClock_Config(void);");
     out << QStringLiteral("extern volatile unsigned char g_mcupack_clock_failed;");
+    appendLvglExtern(out, req);
     if (assertHook)
         out << QStringLiteral("void assert_failed(uint8_t *file, uint32_t line);");
     externCEnd(out);
@@ -78,7 +79,7 @@ void splPrologue(QStringList &out, const GenerationRequest &req, const QString &
 }
 
 QString splTail(QStringList &out, const QString &device, bool uartOff, bool hasLed,
-                const QString &port, int pin)
+                const QString &port, int pin, const GenerationRequest &req)
 {
     out << commonDelayFn();
     out << QStringLiteral("int main(void)");
@@ -86,7 +87,7 @@ QString splTail(QStringList &out, const QString &device, bool uartOff, bool hasL
     out << QStringLiteral("    SystemClock_Config();");
     if (!uartOff)
         out << QStringLiteral("    uart_init();");
-    appendMainBody(out, device, hasLed, port, pin, delayLoopLines(hasLed));
+    appendMainBody(out, device, hasLed, port, pin, delayLoopLines(hasLed), req);
     return out.join(kCrLf) + kCrLf;
 }
 
@@ -171,7 +172,7 @@ QString splMainSourceWhxy(const Domain::ICoreProfile &profile, const QString &de
         out << QStringLiteral("}");
         out << QString();
     }
-    return splTail(out, device, uartOff, hasLed, port, pin);
+    return splTail(out, device, uartOff, hasLed, port, pin, req);
 }
 
 // 国民技术 N32G430（M4F，128MHz）：RCC_*_Peripheral_Clock_Enable /
@@ -245,7 +246,7 @@ QString splMainSourceNsing(const Domain::ICoreProfile &profile, const QString &d
         out << QStringLiteral("}");
         out << QString();
     }
-    return splTail(out, device, uartOff, hasLed, port, pin);
+    return splTail(out, device, uartOff, hasLed, port, pin, req);
 }
 
 } // namespace McuPack::App::ProjectRenderer

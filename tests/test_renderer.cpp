@@ -47,6 +47,7 @@ private slots:
     void v2196WhxyNsingSplMain();
     void llMainUsesLlApis();
     void halMainDefinesSysTickHandler();
+    void lvglWiringAcrossTemplates();    // LVGL 四模板接线：REG/SPL(含 CW32+N32)/LL/HAL + C++ 外部链接 + 默认零回归
     void regMainDelayFollowsCoreClock();
     void halConfTrimsModuleSwitches();
     void cmakeCarriesSlotDefine();
@@ -622,6 +623,77 @@ void TestRenderer::halMainDefinesSysTickHandler()
     QVERIFY(mainC.contains(QStringLiteral("GPIO_MODE_OUTPUT_PP")));
     QVERIFY(mainC.contains(QStringLiteral("#define LED_ON    GPIO_PIN_RESET")));
     QVERIFY(mainC.contains(QStringLiteral("HAL_Delay(200u);")));
+}
+
+// LVGL 桩驱动接线（四套模板）：REG 之外，SPL/LL/HAL 也必须把 lvgl_port_init
+// 落进 main，否则 --gc-sections 把 LVGL 全裁掉——工程能编但集成是死的。
+// 声明统一放 extern "C" 块：C++ 工程生成时才能链到 C 侧 lvgl_port.c。
+void TestRenderer::lvglWiringAcrossTemplates()
+{
+    const Domain::CM3F1Profile f1;
+    const Domain::CM0Cw32f030Profile cw;
+    const Domain::CM4N32g430Profile n32;
+
+    GenerationRequest on;
+    on.lvglEnabled = true;
+    on.ledPort = QStringLiteral("E");
+    on.ledPin = 5;
+    GenerationRequest off = on;
+    off.lvglEnabled = false;
+
+    const auto assertWired = [](const QString &mainC) {
+        const int decl = mainC.indexOf(QStringLiteral("extern void lvgl_port_init(void);"));
+        const int call = mainC.indexOf(QStringLiteral("    lvgl_port_init();"));
+        QVERIFY(decl > 0);
+        QVERIFY(call > decl);
+        // 调用必须早于 USER CODE 初始化区：用户区里可以放心调 lv_*。
+        const int userInit = mainC.indexOf(QStringLiteral("UserInit"));
+        if (userInit > 0)
+            QVERIFY(call < userInit);
+    };
+    const auto assertOff = [](const QString &mainC) {
+        QVERIFY(!mainC.contains(QStringLiteral("lvgl_port_init")));
+    };
+
+    assertWired(ProjectRenderer::mainSource(f1, QStringLiteral("stm32f10x.h"),
+                                            QStringLiteral("STM32F103ZE"), on));
+    assertWired(ProjectRenderer::splMainSource(f1, QStringLiteral("stm32f10x.h"),
+                                               QStringLiteral("STM32F103ZE"), on,
+                                               familyTraitsFor(QStringLiteral("f1"))));
+    assertWired(ProjectRenderer::llMainSource(f1, QStringLiteral("stm32f1xx.h"),
+                                              QStringLiteral("STM32F103ZE"), on));
+    assertWired(ProjectRenderer::halMainSource(f1, QStringLiteral("stm32f1xx.h"),
+                                               QStringLiteral("STM32F103ZE"), on));
+    // v2.196 的 SPL 两家族走独立 TU 的 splTail：共用 helper 不能漏掉它们。
+    assertWired(ProjectRenderer::splMainSource(cw, QStringLiteral("cw32f030.h"),
+                                               QStringLiteral("CW32F030C8"), on,
+                                               familyTraitsFor(QStringLiteral("CW32F030C8"))));
+    assertWired(ProjectRenderer::splMainSource(n32, QStringLiteral("n32g430.h"),
+                                               QStringLiteral("N32G430C8L7"), on,
+                                               familyTraitsFor(QStringLiteral("N32G430C8L7"))));
+
+    // 默认关闭：四套模板都不多写一个字（老工程零回归）。
+    assertOff(ProjectRenderer::mainSource(f1, QStringLiteral("stm32f10x.h"),
+                                          QStringLiteral("STM32F103ZE"), off));
+    assertOff(ProjectRenderer::splMainSource(f1, QStringLiteral("stm32f10x.h"),
+                                             QStringLiteral("STM32F103ZE"), off,
+                                             familyTraitsFor(QStringLiteral("f1"))));
+    assertOff(ProjectRenderer::llMainSource(f1, QStringLiteral("stm32f1xx.h"),
+                                            QStringLiteral("STM32F103ZE"), off));
+    assertOff(ProjectRenderer::halMainSource(f1, QStringLiteral("stm32f1xx.h"),
+                                             QStringLiteral("STM32F103ZE"), off));
+
+    // C++ 工程：声明必须落在 extern "C" 块内（块尾 #endif 紧随其后）。
+    GenerationRequest cpp = on;
+    cpp.cpp = true;
+    const QString cppMain = ProjectRenderer::splMainSource(
+        f1, QStringLiteral("stm32f10x.h"), QStringLiteral("STM32F103ZE"), cpp,
+        familyTraitsFor(QStringLiteral("f1")));
+    const int declCpp = cppMain.indexOf(QStringLiteral("extern void lvgl_port_init(void);"));
+    const int blockBegin = cppMain.indexOf(QStringLiteral("#ifdef __cplusplus"));
+    const int blockEnd = cppMain.indexOf(QStringLiteral("#ifdef __cplusplus"), blockBegin + 1);
+    QVERIFY(declCpp > blockBegin);
+    QVERIFY(declCpp < blockEnd);   // 位于 extern "C" 块内（块尾的 #ifdef 之前）
 }
 
 // 闪烁修复（v2.45）：delay 值必须随主频走（SystemCoreClock/32 ≈ 250 ms 半周期），

@@ -4,28 +4,42 @@
 # real cross-compile it. Verifies collected assets + minimal lv_conf.h
 # (64K RAM fit) + rendered port driver link end-to-end.
 # Pure ASCII messages (PowerShell 5.1 reads UTF-8 scripts as GBK otherwise).
-param([string]$ScriptDir = '', [string]$Version = '8.3.11')
+param([string]$ScriptDir = '', [string]$Version = '8.3.11', [string]$Template = 'reg')
 $ErrorActionPreference = 'Stop'
 if (-not $ScriptDir) { $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path }
 $repo = (Resolve-Path (Join-Path $ScriptDir '..\..\..')).Path
 $build = Join-Path $repo 'build'
-# 独立运行（不经 build.ps1）时补默认 tools 根，避免资产根解析成 ./sdk/lvgl。
+# Standalone run (without build.ps1): default tools root, avoid ./sdk/lvgl.
 if (-not $env:MCUPACK_TOOLS_ROOT) { $env:MCUPACK_TOOLS_ROOT = Join-Path $repo 'tools' }
 $env:PATH = (Join-Path $build 'src') + ';D:\Qt\6.11.3\msvc2022_64\bin;D:\Qt\Tools\Ninja;' + $env:PATH
 $gen = Join-Path $build 'src\mcupack_gen.exe'
-$pack = Join-Path $repo 'tests\data\packs\mini-f1.pack'
+# SPL needs official StdPeriph_Driver; mini fixture lacks it (see generator rejection test).
+if ($Template -eq 'reg') {
+    $pack = Join-Path $repo 'tests\data\packs\mini-f1.pack'
+} else {
+    $pack = Join-Path $repo 'tools\Keil.STM32F1xx_DFP.2.4.0.pack'
+}
+if (-not (Test-Path -LiteralPath $pack)) { throw "Missing pack for $Template template: $pack" }
 $gcc = Join-Path $repo 'tools\sdk\gcc-12.3'
 $tchain = Join-Path $repo 'cmake\arm-none-eabi.cmake'
 $cmsis = Join-Path $repo 'tools\sdk\cmsis\Include'
-$out = Join-Path $env:TEMP ('mcupack-lvgl-gen-' + $Version)
+$out = Join-Path $env:TEMP ('mcupack-lvgl-gen-' + $Version + '-' + $Template)
 $isV9 = ($Version -eq '9.5.0')
 if (Test-Path -LiteralPath $out) { Remove-Item -LiteralPath $out -Recurse -Force }
 
-Write-Host "[lvgl-gen] CLI generate LVGL $Version (64x64/16bit) ..." -ForegroundColor Cyan
-& $gen $pack --device STM32F103ZET6 --out $out --template reg --gcc $gcc `
+Write-Host "[lvgl-gen] CLI generate LVGL $Version / $Template (64x64/16bit) ..." -ForegroundColor Cyan
+& $gen $pack --device STM32F103ZET6 --out $out --template $Template --gcc $gcc `
     --toolchain $tchain --cmsis $cmsis --hse 8000000 --force `
     --lvgl "${Version}:64:64:16:1" 2>&1 | Out-String -Width 200 | Write-Host
 if ($LASTEXITCODE -ne 0) { throw "CLI generate failed: $LASTEXITCODE" }
+
+# All four templates share the port wiring: main.c must call lvgl_port_init,
+# otherwise --gc-sections strips LVGL (project builds but integration is dead).
+$mainC = Join-Path $out 'src\user\main.c'
+if (-not (Test-Path -LiteralPath $mainC)) { throw 'Generated project missing src/user/main.c' }
+$mainText = Get-Content -LiteralPath $mainC -Raw
+if ($mainText -notmatch 'lvgl_port_init\(\);') { throw "$Template main.c does not call lvgl_port_init" }
+if ($mainText -notmatch 'extern void lvgl_port_init\(void\);') { throw "$Template main.c lacks lvgl_port_init declaration" }
 
 $cfg = Join-Path $out 'src\lvgl\lv_conf.h'
 $port = Join-Path $out 'src\lvgl\lvgl_port.c'

@@ -102,6 +102,7 @@ QString splMainSourceSt(const Domain::ICoreProfile &profile, const QString &devi
     out << QStringLiteral("extern uint32_t SystemCoreClock;");
     out << QStringLiteral("extern void SystemClock_Config(void);");
     out << QStringLiteral("extern volatile unsigned char g_mcupack_clock_failed;");
+    appendLvglExtern(out, req);
     externCEnd(out);
     out << QString();
     if (hasLed) {
@@ -164,7 +165,7 @@ QString splMainSourceSt(const Domain::ICoreProfile &profile, const QString &devi
     out << QStringLiteral("    SystemClock_Config();");
     if (!uartOff)
         out << QStringLiteral("    uart_init();");
-    appendMainBody(out, device, hasLed, port, pin, delayLoopLines(hasLed));
+    appendMainBody(out, device, hasLed, port, pin, delayLoopLines(hasLed), req);
     return out.join(kCrLf) + kCrLf;
 }
 
@@ -207,6 +208,7 @@ QString splMainSourceGeehy(const Domain::ICoreProfile &profile, const QString &d
     out << QStringLiteral("extern uint32_t SystemCoreClock;");
     out << QStringLiteral("extern void SystemClock_Config(void);");
     out << QStringLiteral("extern volatile unsigned char g_mcupack_clock_failed;");
+    appendLvglExtern(out, req);
     externCEnd(out);
     out << QString();
     if (hasLed) {
@@ -274,7 +276,7 @@ QString splMainSourceGeehy(const Domain::ICoreProfile &profile, const QString &d
     out << QStringLiteral("    SystemClock_Config();");
     if (!uartOff)
         out << QStringLiteral("    uart_init();");
-    appendMainBody(out, device, hasLed, port, pin, delayLoopLines(hasLed));
+    appendMainBody(out, device, hasLed, port, pin, delayLoopLines(hasLed), req);
     return out.join(kCrLf) + kCrLf;
 }
 
@@ -318,6 +320,7 @@ QString splMainSourceGd(const Domain::ICoreProfile &profile, const QString &devi
     out << QStringLiteral("extern uint32_t SystemCoreClock;");
     out << QStringLiteral("extern void SystemClock_Config(void);");
     out << QStringLiteral("extern volatile unsigned char g_mcupack_clock_failed;");
+    appendLvglExtern(out, req);
     externCEnd(out);
     out << QString();
     if (hasLed) {
@@ -379,7 +382,7 @@ QString splMainSourceGd(const Domain::ICoreProfile &profile, const QString &devi
     out << QStringLiteral("    SystemClock_Config();");
     if (!uartOff)
         out << QStringLiteral("    uart_init();");
-    appendMainBody(out, device, hasLed, port, pin, delayLoopLines(hasLed));
+    appendMainBody(out, device, hasLed, port, pin, delayLoopLines(hasLed), req);
     return out.join(kCrLf) + kCrLf;
 }
 
@@ -421,6 +424,7 @@ QString splMainSourceGdLegacy(const Domain::ICoreProfile &profile, const QString
     out << QStringLiteral("extern uint32_t SystemCoreClock;");
     out << QStringLiteral("extern void SystemClock_Config(void);");
     out << QStringLiteral("extern volatile unsigned char g_mcupack_clock_failed;");
+    appendLvglExtern(out, req);
     externCEnd(out);
     out << QString();
     if (hasLed) {
@@ -477,7 +481,7 @@ QString splMainSourceGdLegacy(const Domain::ICoreProfile &profile, const QString
     out << QStringLiteral("    SystemClock_Config();");
     if (!uartOff)
         out << QStringLiteral("    uart_init();");
-    appendMainBody(out, device, hasLed, port, pin, delayLoopLines(hasLed));
+    appendMainBody(out, device, hasLed, port, pin, delayLoopLines(hasLed), req);
     return out.join(kCrLf) + kCrLf;
 }
 
@@ -517,6 +521,7 @@ QString splMainSourceAt(const Domain::ICoreProfile &profile, const QString &devi
     out << QStringLiteral("extern uint32_t SystemCoreClock;");
     out << QStringLiteral("extern void SystemClock_Config(void);");
     out << QStringLiteral("extern volatile unsigned char g_mcupack_clock_failed;");
+    appendLvglExtern(out, req);
     externCEnd(out);
     out << QString();
     if (hasLed) {
@@ -580,7 +585,7 @@ QString splMainSourceAt(const Domain::ICoreProfile &profile, const QString &devi
     out << QStringLiteral("    SystemClock_Config();");
     if (!uartOff)
         out << QStringLiteral("    uart_init();");
-    appendMainBody(out, device, hasLed, port, pin, delayLoopLines(hasLed));
+    appendMainBody(out, device, hasLed, port, pin, delayLoopLines(hasLed), req);
     return out.join(kCrLf) + kCrLf;
 }
 
