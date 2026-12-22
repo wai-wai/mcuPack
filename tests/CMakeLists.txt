@@ -123,6 +123,11 @@ add_executable(test_livewatch_decode test_livewatch_decode.cpp)
 target_link_libraries(test_livewatch_decode PRIVATE mcupack_domain Qt6::Test Qt6::Core)
 add_test(NAME livewatch_decode COMMAND test_livewatch_decode)
 
+# FreeRTOS 集成阶段二：组件计划纯函数，内核/heap/配置宏表离线断言。
+add_executable(test_freertos_component test_freertos_component.cpp)
+target_link_libraries(test_freertos_component PRIVATE mcupack_domain Qt6::Test Qt6::Core)
+add_test(NAME freertos_component COMMAND test_freertos_component)
+
 # 阶段四 T4.1：编译器方言策略（Gcc 零回归 + AC6/Clang target + IAR 映射），离线断言。
 add_executable(test_compiler_dialect test_compiler_dialect.cpp)
 target_link_libraries(test_compiler_dialect PRIVATE mcupack_domain Qt6::Test Qt6::Core)
@@ -297,7 +302,7 @@ if (MSVC)
                test_partition_upgrade test_file_ops test_upgrade_project
                test_build_upgrade_artifacts test_project_layout_record test_serial_pane
                test_template_page test_profile_coverage test_trace_decode test_rtt_link
-               test_rtos_thread_decode test_livewatch_decode
+               test_rtos_thread_decode test_livewatch_decode test_freertos_component
                test_compiler_dialect test_toolchain_profile test_toolchain_probe
                test_pin_conflict test_clock_tree
                test_pin_clock_config)

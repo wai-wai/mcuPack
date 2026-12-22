@@ -55,6 +55,9 @@ add_library(mcupack_domain STATIC
   # D1 调试深度延伸：Live Watch 变量值解码 + 两帧差分纯函数（不碰 IO/IDE）
   domain/livewatch_decode.h
   domain/livewatch_decode.cpp
+  # FreeRTOS 集成阶段二：组件计划纯函数（内核/heap/时钟堆→源码清单+配置宏表，不碰 IO/生成器）
+  domain/freertos_component.h
+  domain/freertos_component.cpp
   domain/toolchain_profile.h
   domain/toolchain_profile.cpp
   # 阶段四 T4.1：编译器方言策略（Gcc 零回归复用 cflags；IAR cpu/fpu 映射）
