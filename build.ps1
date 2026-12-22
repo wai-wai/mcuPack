@@ -570,6 +570,19 @@ if ($Test) {
             if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $null) { throw "FreeRTOS 真编译失败（退出码 $LASTEXITCODE）" }
         }
 
+        # LVGL 最小工程真编译门（集成地基）：验证 tools\sdk\lvgl v8.3.11 受控资产 +
+        # lv_conf_cmsis.h + RTE 桩 + 桩显示驱动全量 192 源可真编译链接。资产缺失则跳过。
+        $LvScript = Join-Path $SrcDir 'tests\data\lvgl_min\build.ps1'
+        if (-not (Test-Path -LiteralPath $LvScript)) {
+            Write-Host '[test] skip LVGL compile: missing lvgl_min\build.ps1' -ForegroundColor Yellow
+        } else {
+            $LvBlock = [ScriptBlock]::Create([IO.File]::ReadAllText($LvScript, [Text.Encoding]::UTF8))
+            $LvHere = Split-Path -Parent $LvScript
+            Write-Host '[test] LVGL compile [v8.3.11 full src]: controlled assets -> arm-none-eabi-gcc ...' -ForegroundColor Cyan
+            & $LvBlock -ScriptDir $LvHere
+            if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $null) { throw "LVGL compile failed (exit $LASTEXITCODE)" }
+        }
+
         # FreeRTOS 集成全链路真编译门（阶段三）：CLI --freertos 生成完整工程 →
         # cmake → arm-none-eabi-gcc，验证受控资产拷贝 + 配置宏 + 向量重映射端到端可用。
         $FgScript = Join-Path $SrcDir 'tests\data\freertos_min\gen_build.ps1'

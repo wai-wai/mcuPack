@@ -58,6 +58,9 @@ add_library(mcupack_domain STATIC
   # FreeRTOS 集成阶段二：组件计划纯函数（内核/heap/时钟堆→源码清单+配置宏表，不碰 IO/生成器）
   domain/freertos_component.h
   domain/freertos_component.cpp
+  # LVGL 集成：版本兼容层 + 组件计划（版本表→API 能力档+源目录+桩驱动代码，预留 9.x 扩展）
+  domain/lvgl_component.h
+  domain/lvgl_component.cpp
   domain/toolchain_profile.h
   domain/toolchain_profile.cpp
   # 阶段四 T4.1：编译器方言策略（Gcc 零回归复用 cflags；IAR cpu/fpu 映射）
