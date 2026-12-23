@@ -611,6 +611,16 @@ if ($Test) {
             } else {
                 Write-Host '[test] 跳过 FreeRTOS AC6 真编译：本机无 armclang.exe' -ForegroundColor Yellow
             }
+            # IAR 方言真 iccarm/iasmarm/ilinkarm 门：官方 portable/IAR/ARM_CMx
+            # （port.c + portasm.s）+ #pragma weak 钩子 + .icf + portasm.o 断言。
+            $IarRootForFr = Env-Or 'MCUPACK_IAR_DIR' 'C:\Program Files (x86)\IAR Systems\Embedded Workbench 8.2\arm'
+            if (Test-Path -LiteralPath (Join-Path $IarRootForFr 'bin\iccarm.exe')) {
+                Write-Host '[test] FreeRTOS 集成全链路真编译 [IAR CM3 iccarm/iasmarm/ilinkarm]。' -ForegroundColor Cyan
+                & $FgBlock -ScriptDir $FgHere -Core 'CM3' -Toolchain 'iar'
+                if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $null) { throw "FreeRTOS IAR CM3 全链路真编译失败（退出码 $LASTEXITCODE）" }
+            } else {
+                Write-Host '[test] 跳过 FreeRTOS IAR 真编译：本机无 iccarm.exe' -ForegroundColor Yellow
+            }
         }
 
         # IAR EWARM (iccarm/ilinkarm) 方言基础真编译门：42 组模板门此前全是 GCC，

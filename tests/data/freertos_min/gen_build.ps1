@@ -50,18 +50,26 @@ switch ($Core) {
     }
     default { throw "Unsupported FreeRTOS core: $Core (expected CM0/CM3/CM4F)" }
 }
-if ($Toolchain -notin @('gcc', 'ac6')) { throw "Unsupported toolchain: $Toolchain (expected gcc/ac6)" }
+if ($Toolchain -notin @('gcc', 'ac6', 'iar')) { throw "Unsupported toolchain: $Toolchain (expected gcc/ac6/iar)" }
 if (-not (Test-Path -LiteralPath $pack)) { throw "Missing device pack: $pack" }
+$iar = if ($env:MCUPACK_IAR_DIR) { $env:MCUPACK_IAR_DIR } else { 'C:\Program Files (x86)\IAR Systems\Embedded Workbench 8.2\arm' }
+if ($Toolchain -eq 'iar' -and -not (Test-Path -LiteralPath (Join-Path $iar 'bin\iccarm.exe'))) {
+    Write-Host "[freertos-gen] SKIP: no iccarm at $iar" -ForegroundColor Yellow
+    $global:LASTEXITCODE = 0
+    return
+}
 $out = Join-Path $env:TEMP ('mcupack-freertos-gen-' + $Core + '-' + $Toolchain)
 if (Test-Path -LiteralPath $out) { Remove-Item -LiteralPath $out -Recurse -Force }
 
 $GenArgs = @($pack, '--device', $device, '--out', $out, '--template', 'reg',
-    '--toolchain', $tchain, '--cmsis', $cmsis, '--hse', '8000000', '--force',
+    '--cmsis', $cmsis, '--hse', '8000000', '--force',
     '--freertos', "${Core}:Heap4:${clock}:${heap}")
-if ($Toolchain -eq 'ac6') {
-    $GenArgs += @('--profile', 'ac6')
+if ($Toolchain -eq 'iar') {
+    $GenArgs += @('--profile', 'iar', '--gcc', $iar)
+} elseif ($Toolchain -eq 'ac6') {
+    $GenArgs += @('--toolchain', $tchain, '--profile', 'ac6')
 } else {
-    $GenArgs += @('--gcc', $gcc)
+    $GenArgs += @('--toolchain', $tchain, '--gcc', $gcc)
 }
 Write-Host "[freertos-gen] CLI generate ${Core}:Heap4 ($Toolchain / $device @ $clock Hz) ..." -ForegroundColor Cyan
 & $gen @GenArgs 2>&1 | Out-String -Width 200 | Write-Host
@@ -72,11 +80,23 @@ if (-not (Test-Path -LiteralPath $cfg)) { throw 'Generated project missing FreeR
 $cfgText = [IO.File]::ReadAllText($cfg)
 if ($cfgText -notmatch 'vPortSVCHandler\s+SVC_Handler') { throw 'Vector remap missing in FreeRTOSConfig.h' }
 if ($cfgText -notmatch 'xPortPendSVHandler\s+PendSV_Handler') { throw 'PendSV remap missing in FreeRTOSConfig.h' }
-$portSrc = Join-Path $out ('src\freertos\portable\GCC\' + $portDir + '\port.c')
-if (-not (Test-Path -LiteralPath $portSrc)) { throw "Generated project missing $portDir port.c" }
+$portFamily = if ($Toolchain -eq 'iar') { 'IAR' } else { 'GCC' }
+$portSrc = Join-Path $out ('src\freertos\portable\' + $portFamily + '\' + $portDir + '\port.c')
+if (-not (Test-Path -LiteralPath $portSrc)) { throw "Generated project missing $portFamily/$portDir port.c" }
 $hooks = Join-Path $out 'src\freertos\application_hooks.c'
 if (-not (Test-Path -LiteralPath $hooks)) { throw 'Generated project missing static-allocation application_hooks.c' }
-Write-Host "[freertos-gen] $Core port + vector remap + weak hooks present" -ForegroundColor Green
+$hooksText = [IO.File]::ReadAllText($hooks)
+$cmakeListsText = [IO.File]::ReadAllText((Join-Path $out 'CMakeLists.txt'))
+if ($Toolchain -eq 'iar') {
+    $asmSrc = Join-Path $out ('src\freertos\portable\IAR\' + $portDir + '\portasm.s')
+    if (-not (Test-Path -LiteralPath $asmSrc)) { throw "Generated project missing IAR/$portDir portasm.s" }
+    if ($cmakeListsText -notmatch 'portasm\.s') { throw 'IAR CMakeLists missing portasm.s' }
+    if ($hooksText -notmatch '#pragma weak vApplicationGetIdleTaskMemory') { throw 'IAR hooks missing #pragma weak' }
+    if ($hooksText -match '__attribute__\(\(weak\)\)') { throw 'IAR hooks must not use GNU weak attribute' }
+} else {
+    if ($hooksText -notmatch '__attribute__\(\(weak\)\)') { throw 'GCC/AC6 hooks missing GNU weak attribute' }
+}
+Write-Host "[freertos-gen] $Core $portFamily port + vector remap + weak hooks present" -ForegroundColor Green
 
 $cmake = 'D:\Qt\Tools\CMake_64\bin\cmake.exe'
 $CfgArgs = @('--preset', 'debug')
@@ -84,6 +104,8 @@ if ($Toolchain -eq 'ac6') {
     $ac6 = if ($env:MCUPACK_AC6_DIR) { $env:MCUPACK_AC6_DIR } else { 'C:\Keil_v5\ARM\ARMCLANG' }
     if (-not (Test-Path -LiteralPath (Join-Path $ac6 'bin\armclang.exe'))) { throw "Missing AC6 armclang: $ac6" }
     $CfgArgs += @(('-DMCU_AC6_DIR=' + $ac6), '-Wno-dev')
+} elseif ($Toolchain -eq 'iar') {
+    $CfgArgs += @('-Wno-dev')
 }
 Push-Location $out
 $SavedEap = $ErrorActionPreference
@@ -110,9 +132,27 @@ if ($Core -eq 'CM4F' -and $cacheText -notmatch 'MCU_FPU:[A-Z]+=fpv4-sp-d16') { t
 if ($Toolchain -eq 'ac6') {
     if ($cacheText -notmatch 'MCU_DIALECT:[A-Z]+=ARM Compiler 6 \(armclang\)') { throw 'AC6 dialect mismatch in CMakeCache' }
     if ($cacheText -notmatch 'MCU_LD_SCRIPT:[A-Z]+=.*\.sct') { throw 'AC6 scatter script missing in CMakeCache' }
+} elseif ($Toolchain -eq 'iar') {
+    if ($cacheText -notmatch 'MCU_DIALECT:[A-Z]+=IAR EWARM \(iccarm\)') { throw 'IAR dialect mismatch in CMakeCache' }
+    if ($cacheText -notmatch 'MCU_LD_SCRIPT:[A-Z]+=.*\.icf') { throw 'IAR .icf link script missing in CMakeCache' }
 }
 $elf = Get-ChildItem -LiteralPath (Join-Path $out 'build\debug') -Filter '*.elf' | Select-Object -First 1
 if (-not $elf) { throw 'No ELF produced' }
+if ($Toolchain -eq 'iar') {
+    foreach ($ext in @('hex', 'bin')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $out ('build\debug\' + $elf.BaseName + '.' + $ext)))) {
+            throw "IAR build missing $ext artifact"
+        }
+    }
+    $objDir = Join-Path $out ('build\debug\CMakeFiles\' + $elf.BaseName + '.dir')
+    foreach ($obj in @('src\freertos\tasks.o', 'src\freertos\application_hooks.o',
+                       ('src\freertos\portable\IAR\' + $portDir + '\port.o'),
+                       ('src\freertos\portable\IAR\' + $portDir + '\portasm.o'))) {
+        if (-not (Test-Path -LiteralPath (Join-Path $objDir $obj))) { throw "IAR build missing compiled object: $obj" }
+    }
+    Write-Host "[freertos-gen] REAL IAR CROSS-COMPILE OK [${Core}: iccarm/iasmarm/ilinkarm + .icf + portasm.o]" -ForegroundColor Green
+    return
+}
 if ($Toolchain -eq 'ac6') {
     $ac6 = if ($env:MCUPACK_AC6_DIR) { $env:MCUPACK_AC6_DIR } else { 'C:\Keil_v5\ARM\ARMCLANG' }
     $symbols = & (Join-Path $ac6 'bin\fromelf.exe') --text -s $elf.FullName 2>&1 | Out-String

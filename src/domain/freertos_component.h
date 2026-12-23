@@ -5,10 +5,11 @@
 // 产出"要拷贝哪些源码、port 选哪个、include 目录、FreeRTOSConfig.h 宏表"的
 // 计划。纯函数：只吃规格 + 输出清单，不碰 IO/IDE/生成器，不实际拷贝或写文件。
 //
-// 资产依据：tools/sdk/freertos（FreeRTOS Kernel V10.3.1，STM32CubeF1 V1.8.7
-// 内置官方源码）。核心 7 源、GCC port（ARM_CM0/CM3/CM4F）、MemMang heap1~5
-// 的文件名与相对路径均与受控资产逐字对齐；计划产出的清单可交给生成器层
-// collectFreeRtosAssets 拷贝，本层不负责拷贝。
+// 资产依据：tools/sdk/freertos（FreeRTOS Kernel V10.3.1，核心与 GCC port 来自
+// STM32CubeF1 V1.8.7，IAR port 来自官方 FreeRTOS-Kernel V10.3.1-kernel-only）。
+// 核心 7 源、GCC/IAR port（ARM_CM0/CM3/CM4F）、MemMang heap1~5 的文件名与相对路径
+// 均与受控资产逐字对齐；计划产出的清单可交给生成器层 collectFreeRtosAssets 拷贝，
+// 本层不负责拷贝。
 //
 // 数据驱动纪律（§5.4 规则 7）：内核/heap/时钟/堆/优先级/特性开关全由调用方
 // 以 FreeRtosComponentSpec 传入，逻辑不写死某具体工程的取值。
@@ -17,6 +18,8 @@
 // 计划按内核产出对应宏表，避免把 CM3 配置套到 CM0 上。
 
 #pragma once
+
+#include "compiler_dialect.h"
 
 #include <QPair>
 #include <QString>
@@ -66,10 +69,10 @@ struct FreeRtosComponentPlan
     bool valid = false;                 // 规格合法且清单齐全
     QString error;                      // 非法时的人话提示，合法时为空
     QStringList coreSources;            // 顶层 7 个核心 .c
-    QString portDir;                    // 如 "portable/GCC/ARM_CM3"
-    QStringList portSources;            // port 目录内的 .c（当前为 port.c）
+    QString portDir;                    // 如 "portable/GCC/ARM_CM3" / "portable/IAR/ARM_CM3"
+    QStringList portSources;            // GCC: port.c；IAR: port.c + portasm.s
     QString heapSource;                 // 如 "portable/MemMang/heap_4.c"
-    QStringList includeDirs;            // 如 "include" + "portable/GCC/ARM_CM3"
+    QStringList includeDirs;            // 如 "include" + plan.portDir
     QVector<FreeRtosMacro> configMacros; // FreeRTOSConfig.h 宏表
 };
 
@@ -83,9 +86,9 @@ bool freertosCoreFromString(const QString &text, FreeRtosCore &out);
 QString freertosHeapToString(FreeRtosHeap heap);
 bool freertosHeapFromString(const QString &text, FreeRtosHeap &out);
 
-// 内核 → GCC port 相对目录（如 "portable/GCC/ARM_CM3"）。
-// 非法内核返回空串。
-QString freertosPortDir(FreeRtosCore core);
+// 内核 + 方言 → port 相对目录（GCC/AC6: "portable/GCC/ARM_CM3"，
+// IAR: "portable/IAR/ARM_CM3"）。非法内核返回空串。
+QString freertosPortDir(FreeRtosCore core, CompilerDialect dialect = CompilerDialect::Gcc);
 
 // heap 策略 → MemMang 源相对路径（如 "portable/MemMang/heap_4.c"）。
 // 非法 heap 返回空串。
@@ -95,9 +98,11 @@ QString freertosHeapSource(FreeRtosHeap heap);
 // 返回 false 时 error 给人话提示（§9.5 不虚报）。
 bool validateFreeRtosSpec(const FreeRtosComponentSpec &spec, QString &error);
 
-// 制定组件计划：先校验，再按内核/heap 选源与 port，最后生成配置宏表。
+// 制定组件计划：先校验，再按内核/heap/方言选源与 port，最后生成配置宏表。
+// IAR 方言选官方 portable/IAR/ARM_CMx（含 portasm.s）；其余方言仍用 GCC port（AC6 复用）。
 // 任何非法项返回 valid=false + error，清单为空，不产出半套计划。
-FreeRtosComponentPlan planFreeRtosComponent(const FreeRtosComponentSpec &spec);
+FreeRtosComponentPlan planFreeRtosComponent(const FreeRtosComponentSpec &spec,
+                                            CompilerDialect dialect = CompilerDialect::Gcc);
 
 // 把计划的配置宏表渲染成 FreeRTOSConfig.h 的 #define 片段（纯字符串拼接，
 // 不写文件）。顺序与 configMacros 一致；每个宏一行 "#define NAME value"。
@@ -107,7 +112,9 @@ QString renderFreeRtosConfig(const FreeRtosComponentPlan &plan);
 // tasks.c/timers.c 强引用 vApplicationGetIdleTaskMemory / vApplicationGetTimerTaskMemory。
 // GCC 的 --gc-sections 在用户未调用内核 API 时会裁掉引用，但 AC6/armlink 全量链接会
 // 直接报 L6218E 未定义符号；用 __attribute__((weak)) 提供可覆盖的默认实现，用户可自定义。
+// IAR 方言下 iccarm 不识别该属性且开 --require_prototypes，改用函数原型 + #pragma weak。
 // 关闭静态分配时返回空串（不落文件，零回归）。
-QString renderFreeRtosApplicationHooks(const FreeRtosComponentPlan &plan);
+QString renderFreeRtosApplicationHooks(const FreeRtosComponentPlan &plan,
+                                       CompilerDialect dialect = CompilerDialect::Gcc);
 
 } // namespace McuPack::Domain

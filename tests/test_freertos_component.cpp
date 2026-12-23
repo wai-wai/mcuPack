@@ -58,6 +58,7 @@ private slots:
     void defaultSpecProducesValidPlan();
     void coreSourceNamesMatchAssets();
     void portDirPerCore();
+    void iarPortPerCoreAndDialect();
     void heapSourcePerStrategy();
     void configMacroValues();
     void cm0HasNoSyscallPriorityMacro();
@@ -65,6 +66,7 @@ private slots:
     void vectorHandlersRemappedToCmsisNames();
     void renderDefines();
     void renderApplicationHooksOnlyWhenStatic();
+    void renderIarApplicationHooks();
     void rejectsInvalidSpecs_data();
     void rejectsInvalidSpecs();
     void invalidPlanHasNoPartialAssets();
@@ -101,6 +103,31 @@ void TestFreertosComponent::portDirPerCore()
     QCOMPARE(freertosPortDir(FreeRtosCore::CM3), QStringLiteral("portable/GCC/ARM_CM3"));
     QCOMPARE(freertosPortDir(FreeRtosCore::CM4F), QStringLiteral("portable/GCC/ARM_CM4F"));
     QVERIFY(freertosPortDir(static_cast<FreeRtosCore>(99)).isEmpty());
+}
+
+void TestFreertosComponent::iarPortPerCoreAndDialect()
+{
+    // IAR 方言：官方 portable/IAR/ARM_CMx，port.c + portasm.s（iasmarm 汇编）。
+    QCOMPARE(freertosPortDir(FreeRtosCore::CM0, CompilerDialect::Iar),
+             QStringLiteral("portable/IAR/ARM_CM0"));
+    QCOMPARE(freertosPortDir(FreeRtosCore::CM3, CompilerDialect::Iar),
+             QStringLiteral("portable/IAR/ARM_CM3"));
+    QCOMPARE(freertosPortDir(FreeRtosCore::CM4F, CompilerDialect::Iar),
+             QStringLiteral("portable/IAR/ARM_CM4F"));
+    const FreeRtosComponentPlan iar = planFreeRtosComponent(validSpec(), CompilerDialect::Iar);
+    QVERIFY(iar.valid);
+    QCOMPARE(iar.portDir, QStringLiteral("portable/IAR/ARM_CM3"));
+    QCOMPARE(iar.portSources, QStringList({QStringLiteral("port.c"), QStringLiteral("portasm.s")}));
+    QCOMPARE(iar.includeDirs, QStringList({QStringLiteral("include"),
+                                           QStringLiteral("portable/IAR/ARM_CM3")}));
+    QVERIFY(hasMacro(iar, QStringLiteral("configMAX_SYSCALL_INTERRUPT_PRIORITY")));
+
+    // AC6/Clang 复用官方 GCC port（零回归）。
+    for (CompilerDialect d : {CompilerDialect::Gcc, CompilerDialect::ArmClang, CompilerDialect::Clang}) {
+        const FreeRtosComponentPlan p = planFreeRtosComponent(validSpec(), d);
+        QCOMPARE(p.portDir, QStringLiteral("portable/GCC/ARM_CM3"));
+        QCOMPARE(p.portSources, QStringList{QStringLiteral("port.c")});
+    }
 }
 
 void TestFreertosComponent::heapSourcePerStrategy()
@@ -224,6 +251,26 @@ void TestFreertosComponent::renderApplicationHooksOnlyWhenStatic()
     FreeRtosComponentSpec bad = validSpec();
     bad.totalHeapSize = 0;
     QVERIFY(renderFreeRtosApplicationHooks(planFreeRtosComponent(bad)).isEmpty());
+}
+
+void TestFreertosComponent::renderIarApplicationHooks()
+{
+    // iccarm 不识别 __attribute__((weak)) 且开 --require_prototypes：
+    // IAR 钩子须带函数原型 + #pragma weak，且不含 GNU 属性。
+    const QString text = renderFreeRtosApplicationHooks(
+        planFreeRtosComponent(validSpec(), CompilerDialect::Iar), CompilerDialect::Iar);
+    QVERIFY(text.contains(QStringLiteral("void vApplicationGetIdleTaskMemory(StaticTask_t **, StackType_t **, uint32_t *);")));
+    QVERIFY(text.contains(QStringLiteral("void vApplicationGetTimerTaskMemory(StaticTask_t **, StackType_t **, uint32_t *);")));
+    QVERIFY(text.contains(QStringLiteral("#pragma weak vApplicationGetIdleTaskMemory")));
+    QVERIFY(text.contains(QStringLiteral("#pragma weak vApplicationGetTimerTaskMemory")));
+    QVERIFY(!text.contains(QStringLiteral("__attribute__((weak))")));
+    QVERIFY(text.contains(QStringLiteral("configMINIMAL_STACK_SIZE")));
+    QVERIFY(text.contains(QStringLiteral("configTIMER_TASK_STACK_DEPTH")));
+
+    FreeRtosComponentSpec dyn = validSpec();
+    dyn.supportStatic = false;
+    QVERIFY(renderFreeRtosApplicationHooks(planFreeRtosComponent(dyn, CompilerDialect::Iar),
+                                           CompilerDialect::Iar).isEmpty());
 }
 
 void TestFreertosComponent::rejectsInvalidSpecs_data()

@@ -2223,6 +2223,60 @@ void GeneratorTests::lvglWithRtCoexist()
     QVERIFY(back.request.lvglEnabled);
 }
 
+// IAR 方言：FreeRTOS 走官方 portable/IAR/ARM_CMx（含 portasm.s），弱钩子改 #pragma weak。
+void GeneratorTests::freertosIarPortAndHooks()
+{
+    const QString pack = f1Pack();
+    QVERIFY2(QFileInfo::exists(pack), qPrintable(QStringLiteral("夹具缺失：") + pack));
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    App::GenerationRequest req;
+    req.packPath = pack;
+    req.deviceName = QStringLiteral("STM32F103ZET6");
+    req.outputDir = dir.path();
+    req.projectName = QStringLiteral("frt_iar");
+    req.toolchainProfileId = QStringLiteral("iar");
+    req.gccDir = QStringLiteral("C:/IAR EWARM/arm");
+    req.cmsisIncludeDir = cmsisInclude();
+    req.freertosEnabled = true;
+    req.freertosDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/freertos");
+    req.freertosSpec.core = Domain::FreeRtosCore::CM3;
+    req.freertosSpec.heap = Domain::FreeRtosHeap::Heap4;
+    req.freertosSpec.cpuClockHz = 72000000u;
+    req.freertosSpec.totalHeapSize = 10240u;
+
+    const App::GenerationResult gen = App::ProjectGenerator::generate(req);
+    QVERIFY2(gen.ok, qPrintable(gen.message));
+
+    const QString portPath = dir.path() + QStringLiteral("/src/freertos/portable/IAR/ARM_CM3/");
+    QVERIFY(QFileInfo::exists(portPath + QStringLiteral("port.c")));
+    QVERIFY(QFileInfo::exists(portPath + QStringLiteral("portasm.s")));
+    QVERIFY(QFileInfo::exists(portPath + QStringLiteral("portmacro.h")));
+    QVERIFY(!QFileInfo::exists(dir.path() + QStringLiteral("/src/freertos/portable/GCC")));
+
+    QFile ch(dir.path() + QStringLiteral("/CMakeLists.txt"));
+    QVERIFY(ch.open(QIODevice::ReadOnly));
+    const QByteArray cmakeText = ch.readAll();
+    QVERIFY(cmakeText.contains("src/freertos/portable/IAR/ARM_CM3/port.c"));
+    QVERIFY(cmakeText.contains("src/freertos/portable/IAR/ARM_CM3/portasm.s"));
+    QVERIFY(!cmakeText.contains("portable/GCC/ARM_CM3"));
+    QVERIFY(cmakeText.contains("src/freertos/application_hooks.c"));
+
+    QFile hh(dir.path() + QStringLiteral("/src/freertos/application_hooks.c"));
+    QVERIFY(hh.open(QIODevice::ReadOnly));
+    const QByteArray hooksText = hh.readAll();
+    QVERIFY(hooksText.contains("#pragma weak vApplicationGetIdleTaskMemory"));
+    QVERIFY(hooksText.contains("void vApplicationGetIdleTaskMemory(StaticTask_t **"));
+    QVERIFY(!hooksText.contains("__attribute__((weak))"));
+
+    const QStringList icfs = QDir(dir.path() + QStringLiteral("/ld"))
+                                 .entryList({QStringLiteral("*.icf")}, QDir::Files, QDir::Name);
+    QVERIFY2(!icfs.isEmpty(), "IAR project missing .icf link script");
+    QFile icf(dir.path() + QStringLiteral("/ld/") + icfs.first());
+    QVERIFY(icf.open(QIODevice::ReadOnly));
+    QVERIFY(icf.readAll().contains("CSTACK"));
+}
+
 // v2.125（M4-1）：再生成三段式——手改的 USER CODE 区与用户代码文件都不被覆盖。
 // v2.127（M4-3）：板级预设数据表 —— key 唯一、按家族过滤、取值口径有人盯
 // （BluePill PC13 低有效 USART1；NUCLEO PA5 高有效 USART2）。写错口径就是

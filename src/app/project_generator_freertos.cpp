@@ -42,8 +42,9 @@ bool collectFreeRtosAssets(RenderCtx &c)
     if (!req.freertosEnabled)
         return true;   // 默认关闭：老工程/调用方零回归
 
-    // 规格校验走组件计划纯函数（单一来源），非法直接给人话，不静默降级。
-    const Domain::FreeRtosComponentPlan plan = Domain::planFreeRtosComponent(req.freertosSpec);
+    // 规格校验走组件计划纯函数（单一来源），非法直接给人话，不静默降级；
+    // 按目标方言选 port（IAR 走 portable/IAR/ARM_CMx + portasm.s，AC6 复用 GCC port）。
+    const Domain::FreeRtosComponentPlan plan = Domain::planFreeRtosComponent(req.freertosSpec, c.dialect);
     if (!plan.valid) {
         c.res.message = Tr::tr("FreeRTOS 配置非法：%1").arg(plan.error);
         return false;
@@ -87,8 +88,8 @@ bool collectFreeRtosAssets(RenderCtx &c)
     c.vendorFiles.append({QStringLiteral("src/freertos/include/FreeRTOSConfig.h"),
                           Domain::renderFreeRtosConfig(plan)});
 
-    // 静态分配开启时的弱默认钩子：AC6/armlink 全量链接需要，用户可自定义覆盖。
-    const QString hooks = Domain::renderFreeRtosApplicationHooks(plan);
+    // 静态分配开启时的弱默认钩子：AC6/armlink 与 IAR/ilinkarm 全量链接需要，用户可自定义覆盖。
+    const QString hooks = Domain::renderFreeRtosApplicationHooks(plan, c.dialect);
     if (!hooks.isEmpty()) {
         c.vendorFiles.append({QStringLiteral("src/freertos/application_hooks.c"), hooks});
         c.extraSources << QStringLiteral("src/freertos/application_hooks.c");
