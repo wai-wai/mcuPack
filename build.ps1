@@ -601,6 +601,12 @@ if ($Test) {
                 & $FgBlock -ScriptDir $FgHere -Core $frtCore
                 if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $null) { throw "FreeRTOS $frtCore 全链路真编译失败（退出码 $LASTEXITCODE）" }
             }
+            # HAL 模板 + FreeRTOS 冲突组合门：HAL main.c 自带 SysTick_Handler，
+            # 与 FreeRTOS port 重映射后的向量同名；修复后 HAL 1ms 时基由弱
+            # vApplicationTickHook 桥接 HAL_IncTick，真链接断言零重复定义。
+            Write-Host '[test] FreeRTOS 集成全链路真编译 [HAL+CM3 SysTick 桥接门]。' -ForegroundColor Cyan
+            & $FgBlock -ScriptDir $FgHere -Core 'CM3' -Template 'hal'
+            if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $null) { throw "FreeRTOS HAL+CM3 桥接门失败（退出码 $LASTEXITCODE）" }
             # AC6 方言真 armclang/armlink 门：--profile ac6 + scatter(.sct) + fromelf
             # 符号断言；复用官方 GCC port（CM0/CM3/CM4F 全覆盖，与 GCC/IAR 对称成
             # 三方言 x 三内核 = 9 门矩阵）。本机无 AC6 时按环境跳过（不虚报）。
@@ -624,6 +630,9 @@ if ($Test) {
                     & $FgBlock -ScriptDir $FgHere -Core $iarCore -Toolchain 'iar'
                     if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $null) { throw "FreeRTOS IAR $iarCore 全链路真编译失败（退出码 $LASTEXITCODE）" }
                 }
+                Write-Host '[test] FreeRTOS 集成全链路真编译 [IAR HAL+CM3 SysTick 桥接门]。' -ForegroundColor Cyan
+                & $FgBlock -ScriptDir $FgHere -Core 'CM3' -Template 'hal' -Toolchain 'iar'
+                if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $null) { throw "FreeRTOS IAR HAL+CM3 桥接门失败（退出码 $LASTEXITCODE）" }
             } else {
                 Write-Host '[test] 跳过 FreeRTOS IAR 真编译：本机无 iccarm.exe' -ForegroundColor Yellow
             }
@@ -694,6 +703,12 @@ if ($Test) {
                     Write-Host "[test] LVGL 集成全链路真编译 [IAR iccarm/ilinkarm $lgVer CLI 生成→cmake]。" -ForegroundColor Cyan
                     & $LgBlock -ScriptDir $LgHere -Version $lgVer -Toolchain 'iar'
                     if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $null) { throw "LVGL IAR $lgVer 全链路真编译失败（退出码 $LASTEXITCODE）" }
+                }
+                # IAR 组合门：LVGL 8.3.11(V8) / 9.5.0(V9) + FreeRTOS CM3/Heap4 共存。
+                foreach ($lgVer in @('8.3.11', '9.5.0')) {
+                    Write-Host "[test] LVGL+FreeRTOS 组合真编译 [IAR $lgVer + CM3/Heap4 CLI 生成→cmake]。" -ForegroundColor Cyan
+                    & $LgBlock -ScriptDir $LgHere -Version $lgVer -Toolchain 'iar' -WithRt
+                    if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $null) { throw "LVGL+FreeRTOS IAR $lgVer 组合真编译失败（退出码 $LASTEXITCODE）" }
                 }
             }
         }

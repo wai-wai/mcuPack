@@ -57,6 +57,9 @@ struct FreeRtosComponentSpec
     bool usePreemption = true;      // configUSE_PREEMPTION
     bool supportStatic = true;      // configSUPPORT_STATIC_ALLOCATION
     bool supportDynamic = true;     // configSUPPORT_DYNAMIC_ALLOCATION
+    // HAL 模板与 FreeRTOS 组合：SysTick 向量归 FreeRTOS port，HAL 的 1ms 时基
+    // 由弱 vApplicationTickHook() 桥接 HAL_IncTick()，避免 SysTick_Handler 重复定义。
+    bool halTickBridge = false;     // configUSE_TICK_HOOK（仅 HAL 模板开启）
 };
 
 // 配置宏表项：<宏名, 宏值文本>。值文本是可直接放进 #define 的表达式，

@@ -3,7 +3,7 @@
 # FreeRTOS integration gate: generate a full project via CLI (--freertos), then
 # real cross-compile it. Verifies collected assets + vector remapping link.
 # Pure ASCII messages (PowerShell 5.1 reads UTF-8 scripts as GBK otherwise).
-param([string]$ScriptDir = '', [string]$Core = 'CM3', [string]$Toolchain = 'gcc')
+param([string]$ScriptDir = '', [string]$Core = 'CM3', [string]$Toolchain = 'gcc', [string]$Template = 'reg')
 $ErrorActionPreference = 'Stop'
 if (-not $ScriptDir) { $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path }
 $repo = (Resolve-Path (Join-Path $ScriptDir '..\..\..')).Path
@@ -22,7 +22,13 @@ $cmsis = Join-Path $repo 'tools\sdk\cmsis\Include'
 # from the existing 42-group real cross-compile gates (CM0/CM3/CM4F).
 switch ($Core) {
     'CM3' {
-        $pack = Join-Path $repo 'tests\data\packs\mini-f1.pack'
+        if ($Template -eq 'hal') {
+            $pack = Join-Path $repo 'tools\Keil.STM32F1xx_DFP.2.4.0.pack'
+            $cube = Join-Path $repo 'tools\sdk\cube'
+            if (-not (Test-Path -LiteralPath $cube)) { throw "Missing STM32Cube assets: $cube" }
+        } else {
+            $pack = Join-Path $repo 'tests\data\packs\mini-f1.pack'
+        }
         $device = 'STM32F103ZET6'
         $clock = '72000000'
         $heap = '10240'
@@ -58,12 +64,14 @@ if ($Toolchain -eq 'iar' -and -not (Test-Path -LiteralPath (Join-Path $iar 'bin\
     $global:LASTEXITCODE = 0
     return
 }
-$out = Join-Path $env:TEMP ('mcupack-freertos-gen-' + $Core + '-' + $Toolchain)
+$out = Join-Path $env:TEMP ('mcupack-freertos-gen-' + $Core + '-' + $Toolchain +
+    $(if ($Template -ne 'reg') { '-' + $Template } else { '' }))
 if (Test-Path -LiteralPath $out) { Remove-Item -LiteralPath $out -Recurse -Force }
 
-$GenArgs = @($pack, '--device', $device, '--out', $out, '--template', 'reg',
+$GenArgs = @($pack, '--device', $device, '--out', $out, '--template', $Template,
     '--cmsis', $cmsis, '--hse', '8000000', '--force',
     '--freertos', "${Core}:Heap4:${clock}:${heap}")
+if ($Template -eq 'hal') { $GenArgs += @('--cube', $cube) }
 if ($Toolchain -eq 'iar') {
     $GenArgs += @('--profile', 'iar', '--gcc', $iar)
 } elseif ($Toolchain -eq 'ac6') {
@@ -97,6 +105,22 @@ if ($Toolchain -eq 'iar') {
     if ($hooksText -notmatch '__attribute__\(\(weak\)\)') { throw 'GCC/AC6 hooks missing GNU weak attribute' }
 }
 Write-Host "[freertos-gen] $Core $portFamily port + vector remap + weak hooks present" -ForegroundColor Green
+if ($Template -eq 'hal') {
+    $mainC = [IO.File]::ReadAllText((Join-Path $out 'src\user\main.c'))
+    if ($mainC -match 'void SysTick_Handler\(void\)') {
+        throw 'HAL+FreeRTOS main.c must not redefine SysTick_Handler (owned by FreeRTOS port)'
+    }
+    if ($mainC -notmatch 'void vApplicationTickHook\(void\)') {
+        throw 'HAL+FreeRTOS main.c missing vApplicationTickHook -> HAL_IncTick bridge'
+    }
+    if ($cfgText -notmatch 'configUSE_TICK_HOOK\s+1') {
+        throw 'HAL+FreeRTOS configUSE_TICK_HOOK not enabled'
+    }
+    if ($hooksText -notmatch 'vApplicationTickHook') {
+        throw 'HAL+FreeRTOS weak default vApplicationTickHook missing'
+    }
+    Write-Host '[freertos-gen] HAL tick bridge assertion OK' -ForegroundColor Green
+}
 
 $cmake = 'D:\Qt\Tools\CMake_64\bin\cmake.exe'
 $CfgArgs = @('--preset', 'debug')

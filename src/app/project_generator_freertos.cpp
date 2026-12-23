@@ -44,7 +44,12 @@ bool collectFreeRtosAssets(RenderCtx &c)
 
     // 规格校验走组件计划纯函数（单一来源），非法直接给人话，不静默降级；
     // 按目标方言选 port（IAR 走 portable/IAR/ARM_CMx + portasm.s，AC6 复用 GCC port）。
-    const Domain::FreeRtosComponentPlan plan = Domain::planFreeRtosComponent(req.freertosSpec, c.dialect);
+    // HAL 模板的 main.c 自带 SysTick_Handler，与 FreeRTOS port 重映射后的同名向量
+    // 冲突；仅 HAL 组合时开启 tick hook 桥接，HAL_IncTick 移入强 vApplicationTickHook。
+    Domain::FreeRtosComponentSpec frtSpec = req.freertosSpec;
+    if (req.kind == TemplateKind::Hal)
+        frtSpec.halTickBridge = true;
+    const Domain::FreeRtosComponentPlan plan = Domain::planFreeRtosComponent(frtSpec, c.dialect);
     if (!plan.valid) {
         c.res.message = Tr::tr("FreeRTOS 配置非法：%1").arg(plan.error);
         return false;

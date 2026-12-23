@@ -200,7 +200,7 @@ QVector<FreeRtosMacro> buildConfigMacros(const FreeRtosComponentSpec &spec)
     add(QStringLiteral("configUSE_MALLOC_FAILED_HOOK"), QStringLiteral("0"));
     add(QStringLiteral("configCHECK_FOR_STACK_OVERFLOW"), QStringLiteral("0"));
     add(QStringLiteral("configUSE_IDLE_HOOK"), QStringLiteral("0"));
-    add(QStringLiteral("configUSE_TICK_HOOK"), QStringLiteral("0"));
+    add(QStringLiteral("configUSE_TICK_HOOK"), spec.halTickBridge ? QStringLiteral("1") : QStringLiteral("0"));
     add(QStringLiteral("configUSE_TRACE_FACILITY"), QStringLiteral("0"));
     add(QStringLiteral("configUSE_STATS_FORMATTING_FUNCTIONS"), QStringLiteral("0"));
     add(QStringLiteral("configUSE_CO_ROUTINES"), QStringLiteral("0"));
@@ -268,8 +268,29 @@ QString renderFreeRtosApplicationHooks(const FreeRtosComponentPlan &plan,
             break;
         }
     }
+    bool tickHookEnabled = false;
+    for (const FreeRtosMacro &m : plan.configMacros) {
+        if (m.first == QStringLiteral("configUSE_TICK_HOOK")) {
+            tickHookEnabled = (m.second == QStringLiteral("1"));
+            break;
+        }
+    }
+    // HAL 模板组合时 SysTick 归 FreeRTOS port；HAL_IncTick 由 main.c 的强
+    // vApplicationTickHook 接管，这里提供弱空实现供其它模板/用户零改动链接。
+    const QString iarTickHook = tickHookEnabled
+        ? QStringLiteral("\n#if ( configUSE_TICK_HOOK == 1 )\n"
+                         "void vApplicationTickHook(void);\n"
+                         "#pragma weak vApplicationTickHook\n"
+                         "void vApplicationTickHook(void) {}\n"
+                         "#endif /* configUSE_TICK_HOOK */\n")
+        : QString();
+    const QString gnuTickHook = tickHookEnabled
+        ? QStringLiteral("\n#if ( configUSE_TICK_HOOK == 1 )\n"
+                         "__attribute__((weak)) void vApplicationTickHook(void) {}\n"
+                         "#endif /* configUSE_TICK_HOOK */\n")
+        : QString();
     if (!staticAllocation)
-        return QString();
+        return (dialect == CompilerDialect::Iar) ? iarTickHook : gnuTickHook;
 
     // IAR：iccarm 不识别 __attribute__((weak)) 且开 --require_prototypes，
     // 用函数原型 + #pragma weak（已由真 iccarm/ilinkarm 门验证）。
@@ -309,7 +330,7 @@ QString renderFreeRtosApplicationHooks(const FreeRtosComponentPlan &plan,
             "    *ppxTimerTaskStackBuffer = uxTimerTaskStack;\n"
             "    *pulTimerTaskStackSize = configTIMER_TASK_STACK_DEPTH;\n"
             "}\n"
-            "#endif /* configUSE_TIMERS */\n");
+            "#endif /* configUSE_TIMERS */\n") + iarTickHook;
     }
 
     // 数据驱动：栈深度直接引用 FreeRTOSConfig.h 的宏，不写死具体数值。
@@ -345,7 +366,7 @@ QString renderFreeRtosApplicationHooks(const FreeRtosComponentPlan &plan,
         "    *ppxTimerTaskStackBuffer = uxTimerTaskStack;\n"
         "    *pulTimerTaskStackSize = configTIMER_TASK_STACK_DEPTH;\n"
         "}\n"
-        "#endif /* configUSE_TIMERS */\n");
+        "#endif /* configUSE_TIMERS */\n") + gnuTickHook;
 }
 
 } // namespace McuPack::Domain

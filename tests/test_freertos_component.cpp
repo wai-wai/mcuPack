@@ -67,6 +67,7 @@ private slots:
     void renderDefines();
     void renderApplicationHooksOnlyWhenStatic();
     void renderIarApplicationHooks();
+    void halTickBridgeEnablesWeakTickHook();
     void rejectsInvalidSpecs_data();
     void rejectsInvalidSpecs();
     void invalidPlanHasNoPartialAssets();
@@ -271,6 +272,39 @@ void TestFreertosComponent::renderIarApplicationHooks()
     dyn.supportStatic = false;
     QVERIFY(renderFreeRtosApplicationHooks(planFreeRtosComponent(dyn, CompilerDialect::Iar),
                                            CompilerDialect::Iar).isEmpty());
+}
+
+void TestFreertosComponent::halTickBridgeEnablesWeakTickHook()
+{
+    // 默认关闭 tick hook（夹具口径零回归）。
+    QString val;
+    QVERIFY(findMacro(planFreeRtosComponent(validSpec()),
+                      QStringLiteral("configUSE_TICK_HOOK"), val));
+    QCOMPARE(val, QStringLiteral("0"));
+    QVERIFY(!renderFreeRtosApplicationHooks(planFreeRtosComponent(validSpec()))
+                 .contains(QStringLiteral("vApplicationTickHook")));
+
+    // HAL 模板组合打开桥接：开启 configUSE_TICK_HOOK 并产弱默认钩子，
+    // 供 main.c 的强 vApplicationTickHook 覆盖（GCC/AC6 与 IAR 两方言）。
+    FreeRtosComponentSpec hal = validSpec();
+    hal.halTickBridge = true;
+    const FreeRtosComponentPlan plan = planFreeRtosComponent(hal);
+    QVERIFY(findMacro(plan, QStringLiteral("configUSE_TICK_HOOK"), val));
+    QCOMPARE(val, QStringLiteral("1"));
+    const QString gnu = renderFreeRtosApplicationHooks(plan);
+    QVERIFY(gnu.contains(QStringLiteral("__attribute__((weak)) void vApplicationTickHook(void) {}")));
+
+    const FreeRtosComponentPlan iarPlan = planFreeRtosComponent(
+        hal, CompilerDialect::Iar);
+    const QString iar = renderFreeRtosApplicationHooks(iarPlan, CompilerDialect::Iar);
+    QVERIFY(iar.contains(QStringLiteral("void vApplicationTickHook(void);")));
+    QVERIFY(iar.contains(QStringLiteral("#pragma weak vApplicationTickHook")));
+    QVERIFY(!iar.contains(QStringLiteral("__attribute__((weak))")));
+
+    // 关闭静态分配时，tick hook 仍须保留（HAL 桥接与分配策略正交）。
+    hal.supportStatic = false;
+    QVERIFY(renderFreeRtosApplicationHooks(planFreeRtosComponent(hal))
+                .contains(QStringLiteral("vApplicationTickHook")));
 }
 
 void TestFreertosComponent::rejectsInvalidSpecs_data()

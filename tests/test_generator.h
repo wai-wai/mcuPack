@@ -39,6 +39,7 @@ private slots:
     void v2124BackfillRoundTrip();  // v2.124：M4-1 生成→解析→回填→再生成逐字节等价
     void freertosConfigRoundTrips();  // FreeRTOS 集成：freertos 段落档/读回/回填
     void freertosIarPortAndHooks();   // IAR 方言：官方 IAR port + portasm.s + #pragma weak 钩子
+    void halFreeRtosTickBridge();     // HAL+FreeRTOS：SysTick 让位 port，HAL_IncTick 走弱 tick hook
     void lvglConfigRoundTrips();      // LVGL 集成：lvgl 段落档/读回/回填 + 资产收集
     void lvglV95RoundTrips();         // LVGL 9.5.0：V9 资产/配置/桩驱动 + 数据层闭环
     void lvglV840RoundTrips();        // LVGL 8.4.0：V8 档新增版本只加表项 + 数据层闭环

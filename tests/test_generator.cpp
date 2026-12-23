@@ -2277,6 +2277,72 @@ void GeneratorTests::freertosIarPortAndHooks()
     QVERIFY(icf.readAll().contains("CSTACK"));
 }
 
+void GeneratorTests::halFreeRtosTickBridge()
+{
+    const QString pack = mcupackRepoRoot() + QStringLiteral("/tools/Keil.STM32F1xx_DFP.2.4.0.pack");
+    const QString cube = mcupackRepoRoot() + QStringLiteral("/tools/sdk/cube");
+    if (!QFileInfo::exists(pack) || !QFileInfo::exists(cube))
+        QSKIP("Missing F1 DFP pack or STM32Cube assets");
+
+    struct Variant
+    {
+        App::TemplateKind kind;
+        bool withFrt;
+    };
+    const QVector<Variant> variants = {
+        {App::TemplateKind::Hal, true},   // 冲突组合：SysTick 让位 port，HAL_IncTick 走 tick hook
+        {App::TemplateKind::Hal, false},  // 裸 HAL 零回归
+        {App::TemplateKind::Reg, true},   // 裸 REG+FreeRTOS 零回归
+    };
+    for (const Variant &v : variants) {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        App::GenerationRequest req;
+        req.packPath = pack;
+        req.deviceName = QStringLiteral("STM32F103ZE");
+        req.outputDir = dir.path();
+        req.kind = v.kind;
+        req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+        req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+        req.cmsisIncludeDir = cmsisInclude();
+        req.cubeDir = cube;
+        req.freertosEnabled = v.withFrt;
+        req.freertosDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/freertos");
+        req.freertosSpec.core = Domain::FreeRtosCore::CM3;
+        req.freertosSpec.heap = Domain::FreeRtosHeap::Heap4;
+        req.freertosSpec.cpuClockHz = 72000000u;
+        req.freertosSpec.totalHeapSize = 10240u;
+        const App::GenerationResult gen = App::ProjectGenerator::generate(req);
+        QVERIFY2(gen.ok, qPrintable(gen.message));
+
+        const QString mainC = readFile(dir.path() + QStringLiteral("/src/user/main.c"));
+        const bool hasSysTick = mainC.contains(QStringLiteral("void SysTick_Handler(void)"));
+        const bool hasTickHook = mainC.contains(QStringLiteral("void vApplicationTickHook(void)"));
+        if (v.kind == App::TemplateKind::Hal && v.withFrt) {
+            QVERIFY(!hasSysTick);
+            QVERIFY(hasTickHook);
+            QVERIFY(mainC.contains(QStringLiteral("HAL_IncTick();")));
+            const QString frtCfg = readFile(
+                dir.path() + QStringLiteral("/src/freertos/include/FreeRTOSConfig.h"));
+            QVERIFY(frtCfg.contains(QStringLiteral("#define configUSE_TICK_HOOK 1")));
+            const QString hooks = readFile(
+                dir.path() + QStringLiteral("/src/freertos/application_hooks.c"));
+            QVERIFY(hooks.contains(
+                QStringLiteral("__attribute__((weak)) void vApplicationTickHook(void) {}")));
+        } else {
+            QVERIFY(!hasTickHook);
+            if (v.kind == App::TemplateKind::Hal && !v.withFrt) {
+                QVERIFY(hasSysTick);   // 裸 HAL 自带 SysTick_Handler -> HAL_IncTick
+            } else {
+                QVERIFY(!hasSysTick);  // REG+FreeRTOS：SysTick 由 FreeRTOS port 提供
+                const QString frtCfg = readFile(
+                    dir.path() + QStringLiteral("/src/freertos/include/FreeRTOSConfig.h"));
+                QVERIFY(frtCfg.contains(QStringLiteral("#define configUSE_TICK_HOOK 0")));
+            }
+        }
+    }
+}
+
 // v2.125（M4-1）：再生成三段式——手改的 USER CODE 区与用户代码文件都不被覆盖。
 // v2.127（M4-3）：板级预设数据表 —— key 唯一、按家族过滤、取值口径有人盯
 // （BluePill PC13 低有效 USART1；NUCLEO PA5 高有效 USART2）。写错口径就是

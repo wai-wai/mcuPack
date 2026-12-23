@@ -545,12 +545,21 @@ QString halMainSource(const Domain::ICoreProfile &profile, const QString &device
     }
     if (!uartOff)
         appendHalUartInit(out, *plan, isF4);
-    out << QStringLiteral("/* HAL_InitTick 开了 SysTick 中断：不接 HAL_IncTick 的话 HAL_Delay 卡死 */");
-    out << QStringLiteral("void SysTick_Handler(void);   /* IAR --require_prototypes 要求定义前有原型 */");
-    out << QStringLiteral("void SysTick_Handler(void)");
-    out << QStringLiteral("{");
-    out << QStringLiteral("    HAL_IncTick();");
-    out << QStringLiteral("}");
+    if (req.freertosEnabled) {
+        out << QStringLiteral("/* FreeRTOS port 占用 SysTick_Handler：HAL 1ms 时基由 tick hook 桥接 */");
+        out << QStringLiteral("void vApplicationTickHook(void);   /* IAR --require_prototypes 要求定义前有原型 */");
+        out << QStringLiteral("void vApplicationTickHook(void)");
+        out << QStringLiteral("{");
+        out << QStringLiteral("    HAL_IncTick();");
+        out << QStringLiteral("}");
+    } else {
+        out << QStringLiteral("/* HAL_InitTick 开了 SysTick 中断：不接 HAL_IncTick 的话 HAL_Delay 卡死 */");
+        out << QStringLiteral("void SysTick_Handler(void);   /* IAR --require_prototypes 要求定义前有原型 */");
+        out << QStringLiteral("void SysTick_Handler(void)");
+        out << QStringLiteral("{");
+        out << QStringLiteral("    HAL_IncTick();");
+        out << QStringLiteral("}");
+    }
     out << QString();
     out << QStringLiteral("int main(void)");
     out << QStringLiteral("{");
