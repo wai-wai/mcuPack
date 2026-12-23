@@ -54,8 +54,9 @@ RVDS V9 port，AC6 方言复用官方 `portable/GCC/ARM_CM0|CM3|CM4F`（armclang
 
 ## 验证
 
-最小 FreeRTOS 工程真交叉编译见 `build.ps1` 的 FreeRTOS 五门（GCC CM0/CM3/CM4F
-+ AC6 CM3 + IAR CM3，CM3 + heap_4 + 72MHz），及 `.workbuddy/memory/2026-12-22.md` /
-`2026-12-23.md`：GCC 门断言 `arm-none-eabi-nm` ELF 符号，AC6 门断言
-`fromelf --text -s` 符号，IAR 门断言 `iccarm/iasmarm/ilinkarm` 三工具链产物
-（ELF/HEX/BIN + `portasm.o` + `.icf` + `#pragma weak` 钩子）。
+最小 FreeRTOS 工程真交叉编译见 `build.ps1` 的 FreeRTOS 九门（GCC / AC6 / IAR
+三方言 × CM0(SWM181xC) / CM3(F103ZE) / CM4F(F407VE) 三内核，heap_4），及
+`.workbuddy/memory/2026-12-22.md` / `2026-12-23.md`：GCC 门断言
+`arm-none-eabi-nm` ELF 符号，AC6 门断言 `fromelf --text -s` 符号与 `.sct` scatter，
+IAR 门断言 `iccarm/iasmarm/ilinkarm` 三工具链产物（ELF/HEX/BIN + `portasm.o`
++ `.icf` + `#pragma weak` 钩子）。

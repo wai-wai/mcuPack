@@ -602,12 +602,15 @@ if ($Test) {
                 if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $null) { throw "FreeRTOS $frtCore 全链路真编译失败（退出码 $LASTEXITCODE）" }
             }
             # AC6 方言真 armclang/armlink 门：--profile ac6 + scatter(.sct) + fromelf
-            # 符号断言。本机无 AC6 时按环境跳过（不虚报），有则必须真编译通过。
+            # 符号断言；复用官方 GCC port（CM0/CM3/CM4F 全覆盖，与 GCC/IAR 对称成
+            # 三方言 x 三内核 = 9 门矩阵）。本机无 AC6 时按环境跳过（不虚报）。
             $Ac6Root = Env-Or 'MCUPACK_AC6_DIR' 'C:\Keil_v5\ARM\ARMCLANG'
             if (Test-Path -LiteralPath (Join-Path $Ac6Root 'bin\armclang.exe')) {
-                Write-Host '[test] FreeRTOS 集成全链路真编译 [AC6 CM3 armclang/armlink]。' -ForegroundColor Cyan
-                & $FgBlock -ScriptDir $FgHere -Core 'CM3' -Toolchain 'ac6'
-                if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $null) { throw "FreeRTOS AC6 CM3 全链路真编译失败（退出码 $LASTEXITCODE）" }
+                foreach ($ac6Core in @('CM0', 'CM3', 'CM4F')) {
+                    Write-Host "[test] FreeRTOS 集成全链路真编译 [AC6 $ac6Core armclang/armlink]。" -ForegroundColor Cyan
+                    & $FgBlock -ScriptDir $FgHere -Core $ac6Core -Toolchain 'ac6'
+                    if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $null) { throw "FreeRTOS AC6 $ac6Core 全链路真编译失败（退出码 $LASTEXITCODE）" }
+                }
             } else {
                 Write-Host '[test] 跳过 FreeRTOS AC6 真编译：本机无 armclang.exe' -ForegroundColor Yellow
             }
