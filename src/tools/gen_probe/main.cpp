@@ -51,6 +51,7 @@ int main(int argc, char **argv)
     const QString cmakeDir = QDir(QCoreApplication::applicationDirPath())
                                  .filePath(QStringLiteral("../../cmake/arm-none-eabi.cmake"));
     QString gcc = QDir(toolsRoot).filePath(QStringLiteral("sdk/gcc-12.3"));
+    bool gccExplicit = false;
     QString toolchain = QFileInfo(cmakeDir).isFile()
                             ? cmakeDir
                             : QDir(toolsRoot).filePath(QStringLiteral("cmake/arm-none-eabi.cmake"));
@@ -126,8 +127,10 @@ int main(int argc, char **argv)
             out = next();
         else if (a == QLatin1String("--template"))
             tmpl = next();
-        else if (a == QLatin1String("--gcc"))
+        else if (a == QLatin1String("--gcc")) {
             gcc = next();
+            gccExplicit = true;
+        }
         else if (a == QLatin1String("--toolchain"))
             toolchain = next();
         else if (a == QLatin1String("--profile"))
@@ -398,6 +401,22 @@ int main(int argc, char **argv)
                      "（--diff 只预览不落盘；--force 旧语义不变）\n"
                      "      mcupack_gen --list-templates\n");
         return 2;
+    }
+
+    // AC6/IAR 方言下 --gcc 的缺省值指向 GCC 工具链，会污染 preset 注入的
+    // MCU_AC6_DIR / MCU_IAR_DIR，使生成工程开箱 configure 失败。仅当未显式
+    // 传 --gcc 时按方言切到对应工具链根（环境变量优先）；GCC 方言零回归。
+    if (!gccExplicit && !profileId.isEmpty()) {
+        if (profileId == QLatin1String("ac6") || profileId == QLatin1String("clang")) {
+            const QByteArray envDir = qgetenv("MCU_AC6_DIR");
+            gcc = envDir.isEmpty() ? QStringLiteral("C:/Keil_v5/ARM/ARMCLANG")
+                                   : QString::fromLocal8Bit(envDir);
+        } else if (profileId == QLatin1String("iar")) {
+            const QByteArray envDir = qgetenv("MCU_IAR_DIR");
+            gcc = envDir.isEmpty()
+                      ? QStringLiteral("C:/Program Files (x86)/IAR Systems/Embedded Workbench 8.2/arm")
+                      : QString::fromLocal8Bit(envDir);
+        }
     }
 
     App::GenerationRequest req;

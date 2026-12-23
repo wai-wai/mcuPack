@@ -24,7 +24,7 @@ if ($Template -eq 'reg') {
 }
 if (-not (Test-Path -LiteralPath $pack)) { throw "Missing pack for $Template template: $pack" }
 $cmsis = Join-Path $repo 'tools\sdk\cmsis\Include'
-$iarFlag = ''
+$suffix = ''
 if ($Toolchain -eq 'iar') {
     $gcc = if ($env:MCUPACK_IAR_DIR) { $env:MCUPACK_IAR_DIR } else { 'C:\Program Files (x86)\IAR Systems\Embedded Workbench 8.2\arm' }
     if (-not (Test-Path -LiteralPath (Join-Path $gcc 'bin\iccarm.exe'))) {
@@ -32,23 +32,32 @@ if ($Toolchain -eq 'iar') {
         $global:LASTEXITCODE = 0
         return
     }
-    $iarFlag = '-iar'
+    $suffix = '-iar'
+} elseif ($Toolchain -eq 'ac6') {
+    $gcc = if ($env:MCUPACK_AC6_DIR) { $env:MCUPACK_AC6_DIR } else { 'C:\Keil_v5\ARM\ARMCLANG' }
+    if (-not (Test-Path -LiteralPath (Join-Path $gcc 'bin\armclang.exe'))) {
+        Write-Host "[lvgl-gen] SKIP: no armclang at $gcc" -ForegroundColor Yellow
+        $global:LASTEXITCODE = 0
+        return
+    }
+    $suffix = '-ac6'
 } elseif ($Toolchain -eq 'gcc') {
     $gcc = Join-Path $repo 'tools\sdk\gcc-12.3'
 } else {
-    throw "Unsupported toolchain: $Toolchain (expected gcc|iar)"
+    throw "Unsupported toolchain: $Toolchain (expected gcc|ac6|iar)"
 }
 $tchain = Join-Path $repo 'cmake\arm-none-eabi.cmake'
-$out = Join-Path $env:TEMP ('mcupack-lvgl-gen-' + $Version + '-' + $Template + $iarFlag + $(if ($WithRt) { '-rtos' } else { '' }))
+$out = Join-Path $env:TEMP ('mcupack-lvgl-gen-' + $Version + '-' + $Template + $suffix + $(if ($WithRt) { '-rtos' } else { '' }))
 $isV9 = ($Version -eq '9.5.0')
 if (Test-Path -LiteralPath $out) { Remove-Item -LiteralPath $out -Recurse -Force }
 
 $rtArg = @()
 if ($WithRt) { $rtArg = @('--freertos', 'CM3:Heap4:72000000:2048') }
 $genArgs = @($pack, '--device', 'STM32F103ZET6', '--out', $out, '--template', $Template,
-    '--gcc', $gcc, '--cmsis', $cmsis, '--hse', '8000000', '--force')
-if ($Toolchain -eq 'gcc') { $genArgs += @('--toolchain', $tchain) }
-else { $genArgs += @('--profile', 'iar') }
+    '--cmsis', $cmsis, '--hse', '8000000', '--force')
+if ($Toolchain -eq 'gcc') { $genArgs += @('--toolchain', $tchain, '--gcc', $gcc) }
+elseif ($Toolchain -eq 'ac6') { $genArgs += @('--toolchain', $tchain, '--profile', 'ac6') }
+else { $genArgs += @('--profile', 'iar', '--gcc', $gcc) }
 $genArgs += $rtArg
 $genArgs += @('--lvgl', "${Version}:64:64:16:1")
 Write-Host "[lvgl-gen] CLI generate LVGL $Version / $Template / $Toolchain (64x64/16bit) rtos=$WithRt ..." -ForegroundColor Cyan
@@ -109,6 +118,7 @@ if ($WithRt) {
 }
 
 $cmake = 'D:\Qt\Tools\CMake_64\bin\cmake.exe'
+$CfgArgs = @('--preset', 'debug', '-Wno-dev')
 Push-Location $out
 $SavedEap = $ErrorActionPreference
 try {
@@ -116,14 +126,22 @@ try {
     # terminating errors; judge by exit code instead.
     $ErrorActionPreference = 'Continue'
     Write-Host "[lvgl-gen] cmake configure ($Toolchain) ..." -ForegroundColor Cyan
-    & $cmake --preset debug -Wno-dev 2>&1 | Out-String -Width 200 | Write-Host
+    & $cmake @CfgArgs 2>&1 | Out-String -Width 200 | Write-Host
     if ($LASTEXITCODE -ne 0) { throw "cmake configure failed: $LASTEXITCODE" }
     Write-Host '[lvgl-gen] cmake build ...' -ForegroundColor Cyan
     & $cmake --build --preset debug --parallel 2 2>&1 | Out-String -Width 200 | Write-Host
     if ($LASTEXITCODE -ne 0) { throw "cmake build failed: $LASTEXITCODE" }
 } finally { $ErrorActionPreference = $SavedEap; Pop-Location }
-if ($Toolchain -eq 'iar') {
-    $cache = Get-Content -LiteralPath (Join-Path $out 'build\debug\CMakeCache.txt') -Raw
+$cache = Get-Content -LiteralPath (Join-Path $out 'build\debug\CMakeCache.txt') -Raw
+if ($Toolchain -eq 'ac6') {
+    if ($cache -notmatch 'MCU_DIALECT:[A-Z]+=ARM Compiler 6 \(armclang\)') { throw 'AC6 dialect mismatch in CMakeCache' }
+    if ($cache -notmatch 'MCU_LD_SCRIPT:[A-Z]+=.*\.sct') { throw 'AC6 scatter script missing in CMakeCache' }
+    foreach ($ext in @('elf', 'hex', 'bin')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $out ('build\debug\stm32f103ze.' + $ext)))) {
+            throw "AC6 build missing $ext artifact"
+        }
+    }
+} elseif ($Toolchain -eq 'iar') {
     if ($cache -notmatch 'MCU_DIALECT:STRING=IAR EWARM \(iccarm\)') { throw 'IAR dialect mismatch in CMakeCache' }
     if ($cache -notmatch 'MCU_LD_SCRIPT:(STRING|UNINITIALIZED|FILEPATH)=.*\.icf') { throw 'IAR .icf link script missing in CMakeCache' }
     if (-not (Test-Path -LiteralPath (Join-Path $out 'build\debug\stm32f103ze.elf'))) { throw 'IAR build missing ELF' }

@@ -57,6 +57,14 @@
 原型；8.3.11（V8 档）与 9.5.0（V9 档）均已在真 `iccarm`/`ilinkarm` 下编译链接通过
 （见 `build.ps1` 的 IAR LVGL 门，64K RAM 适配）。
 
+## ARM Compiler 6 方言实测（armclang 6.16 / armlink）
+
+`--profile ac6` 生成时 CLI 自动把 `MCU_AC6_DIR` 注入 preset（未显式传 `--gcc` 时按
+方言取 `MCU_AC6_DIR` 环境变量或默认 AC6 根，不再误填 GCC 根），工程开箱即用无需
+外部 `-D`。8.3.11（V8 档）与 9.5.0（V9 档）的单组件与 FreeRTOS CM3/Heap4 组合
+共四门均在真 `armclang`/`armlink` + scatter(`.sct`) 下编译链接通过（64K RAM 适配，
+见 `build.ps1` 的 AC6 LVGL 门）。
+
 ## 与 FreeRTOS 受控资产的差异
 
 - LVGL 库整体性强：`extra/themes/default` 会引用全部 widget class，
