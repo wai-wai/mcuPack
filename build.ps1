@@ -612,12 +612,15 @@ if ($Test) {
                 Write-Host '[test] 跳过 FreeRTOS AC6 真编译：本机无 armclang.exe' -ForegroundColor Yellow
             }
             # IAR 方言真 iccarm/iasmarm/ilinkarm 门：官方 portable/IAR/ARM_CMx
-            # （port.c + portasm.s）+ #pragma weak 钩子 + .icf + portasm.o 断言。
+            # （port.c + portasm.s）+ #pragma weak 钩子 + .icf + portasm.o 断言；
+            # 三内核 CM0(SWM181xC)/CM3(F103ZE)/CM4F(F407VE) 全覆盖。
             $IarRootForFr = Env-Or 'MCUPACK_IAR_DIR' 'C:\Program Files (x86)\IAR Systems\Embedded Workbench 8.2\arm'
             if (Test-Path -LiteralPath (Join-Path $IarRootForFr 'bin\iccarm.exe')) {
-                Write-Host '[test] FreeRTOS 集成全链路真编译 [IAR CM3 iccarm/iasmarm/ilinkarm]。' -ForegroundColor Cyan
-                & $FgBlock -ScriptDir $FgHere -Core 'CM3' -Toolchain 'iar'
-                if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $null) { throw "FreeRTOS IAR CM3 全链路真编译失败（退出码 $LASTEXITCODE）" }
+                foreach ($iarCore in @('CM0', 'CM3', 'CM4F')) {
+                    Write-Host "[test] FreeRTOS 集成全链路真编译 [IAR $iarCore iccarm/iasmarm/ilinkarm]。" -ForegroundColor Cyan
+                    & $FgBlock -ScriptDir $FgHere -Core $iarCore -Toolchain 'iar'
+                    if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $null) { throw "FreeRTOS IAR $iarCore 全链路真编译失败（退出码 $LASTEXITCODE）" }
+                }
             } else {
                 Write-Host '[test] 跳过 FreeRTOS IAR 真编译：本机无 iccarm.exe' -ForegroundColor Yellow
             }

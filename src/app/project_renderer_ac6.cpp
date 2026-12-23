@@ -7,7 +7,6 @@
 
 #include "project_renderer.h"
 
-#include <QRegularExpression>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -77,27 +76,12 @@ QString syscallsSourceAc6(const Domain::ICoreProfile &profile,
     if (disabled) {
         out << QStringLiteral("    return ch;   /* printf 输出关闭 */");
     } else {
-        // 从档案的 writeBody 提取“状态寄存器名”与“数据寄存器名”，生成单字符 fputc。
-        // writeBody 形如 `while ((USART1->SR & USART_SR_TXE) == 0u)` / `USART1->DR = (uint8_t)ptr[i]`。
-        // 用寄存器名而非整段复用，避免把 `for(i<len)` 循环带进来（fputc 的 len 不存在）。
-        QString statusReg = QStringLiteral("%1->SR").arg(plan->name);
-        QString dataReg = QStringLiteral("%1->DR").arg(plan->name);
-        QString txFlag = QStringLiteral("USART_SR_TXE");
-        for (const QString &line : code.writeBody) {
-            QRegularExpression sr(QStringLiteral("(\\w+->SR)\\s*&\\s*(\\w+)"));
-            QRegularExpression dr(QStringLiteral("(\\w+->DR)\\s*="));
-            auto m = sr.match(line);
-            if (m.hasMatch()) {
-                statusReg = m.captured(1);
-                txFlag = m.captured(2);
-            }
-            m = dr.match(line);
-            if (m.hasMatch())
-                dataReg = m.captured(1);
-        }
-        out << QStringLiteral("    while ((%1 & %2) == 0u) {").arg(statusReg, txFlag);
-        out << QStringLiteral("    }");
-        out << QStringLiteral("    %1 = (uint8_t)ch;").arg(dataReg);
+        // 直接复用档案 writeBody：用一个单字节缓冲区冒充 _write 的 ptr/len，
+        // 不给任何 MCU 寄存器名留硬编码（SWM/GD32/ST 等家族一律通用）。
+        out << QStringLiteral("    const unsigned char txBuf[1] = { (unsigned char)ch };");
+        out << QStringLiteral("    const unsigned char *ptr = txBuf;");
+        out << QStringLiteral("    const int txLen = 1;");
+        out << ProjectRenderer::uartWriteLoopBody(code, QStringLiteral("txLen"));
         out << QStringLiteral("    return ch;");
     }
     out << QStringLiteral("}");

@@ -92,6 +92,7 @@ private slots:
     void startupAc6Cm3Vectors();
     void startupGccZeroRegression();
     void syscallsAc6UsesRetarget();
+    void syscallsAc6ReusesNonStProfileWriteBody();
     void syscallsGccZeroRegression();
     void systemClockAc6VtorBinding();
     void cmakeListsAc6Fromelf();
@@ -216,6 +217,25 @@ void TestAc6Project::syscallsAc6UsesRetarget()
     QVERIFY(!s.contains(QStringLiteral("sys/stat.h")));
     QVERIFY(!s.contains(QStringLiteral("_write")));
     QVERIFY(!s.contains(QStringLiteral("_sbrk")));
+}
+
+void TestAc6Project::syscallsAc6ReusesNonStProfileWriteBody()
+{
+    Domain::DeviceDescriptor dev;
+    dev.name = QStringLiteral("SWM181xC");
+    dev.compileHeader = QStringLiteral("CSL/SWM181/CMSIS/DeviceSupport/SWM181.h");
+    const Domain::ICoreProfile *profile = Domain::CoreProfileCatalog::forDevice(dev);
+    QVERIFY(profile != nullptr);
+    QStringList warnings;
+    const QString s = App::ProjectRenderer::syscallsSourceAc6(
+        *profile, QStringLiteral("SWM181.h"), QStringLiteral("UART0"), &warnings);
+    QVERIFY(s.contains(QStringLiteral("int fputc")));
+    QVERIFY(s.contains(QStringLiteral("const int txLen = 1;")));
+    QVERIFY(s.contains(QStringLiteral("UART0->CTRL & UART_CTRL_TXIDLE_Msk")));
+    QVERIFY(s.contains(QStringLiteral("UART0->DATA = (uint8_t)ptr[i]")));
+    QVERIFY(s.contains(QStringLiteral("i < txLen")));
+    QVERIFY(!s.contains(QStringLiteral("USART_SR_TXE")));
+    QVERIFY(!s.contains(QStringLiteral("->SR")));
 }
 
 void TestAc6Project::syscallsGccZeroRegression()

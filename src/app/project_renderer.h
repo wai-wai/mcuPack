@@ -60,6 +60,9 @@ QString syscallsSourceAc6(const Domain::ICoreProfile &profile, const QString &de
                           const QString &uartName, QStringList *warnings);
 QString syscallsSourceIar(const Domain::ICoreProfile &profile, const QString &deviceHeader,
                           const QString &uartName, QStringList *warnings);
+// 方言 retarget（AC6 fputc / IAR __write）复用档案 writeBody 的通用发送循环，
+// lenExpr 为方言入口里存放长度的 int 局部变量名；返回 CRLF 拼接的语句行。
+QString uartWriteLoopBody(const Domain::UartCode &code, const QString &lenExpr);
 // 阶段五 T5.2：IAR POST_BUILD 的 hex/bin 命令行（单/多 target 共用）。
 QStringList iarPostBuildLines(const QString &indent, const QString &targetExpr,
                               const QString &baseExpr);

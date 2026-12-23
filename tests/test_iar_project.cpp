@@ -89,11 +89,13 @@ private slots:
     void icfPartitionActiveBase();
     void iarToolchainUsesIarTools();
     void iarToolchainIcfNotObjcopy();
+    void iarToolchainForwardsAsmCpuFpu();
     void iarDialectDeclaresToolchainDirVar();
     void startupIarUsesPragmaWeakAndDlib();
     void startupIarCm3Vectors();
     void startupGccZeroRegression();
     void syscallsIarUsesWrite();
+    void syscallsIarReusesNonStProfileWriteBody();
     void syscallsGccZeroRegression();
     void systemClockIarAddsPrototypes();
     void cmakeListsIarIelftool();
@@ -165,6 +167,18 @@ void TestIarProject::iarToolchainIcfNotObjcopy()
     QVERIFY(t.contains(QStringLiteral("MCU_IAR_DIR")));
     QVERIFY(!t.contains(QStringLiteral("nano.specs")));
     QVERIFY(!t.contains(QStringLiteral("--dlib_config")));  // 链接器开关不含编译器开关
+}
+
+void TestIarProject::iarToolchainForwardsAsmCpuFpu()
+{
+    // iasmarm 不接受 --cpu=Cortex-M4 形式，也不自动继承 iccarm 的 CPU/FPU；
+    // 不转发则 CM4F portasm.s 的 VFP 指令报 Error[438]。
+    const QString t = Domain::ArmToolchainFile::renderIar();
+    QVERIFY(t.contains(QStringLiteral("--cpu=[^ ]+")));
+    QVERIFY(t.contains(QStringLiteral("--fpu=[^ ]+")));
+    QVERIFY(t.contains(QStringLiteral("string(REPLACE \"--cpu=\" \"--cpu \"")));
+    QVERIFY(t.contains(QStringLiteral("string(REPLACE \"--fpu=\" \"--fpu \"")));
+    QVERIFY(t.contains(QStringLiteral("CMAKE_ASM_FLAGS_INIT \"${MCU_IAR_ASM_CPU} ${MCU_IAR_ASM_FPU}\"")));
 }
 
 void TestIarProject::iarDialectDeclaresToolchainDirVar()
@@ -244,6 +258,27 @@ void TestIarProject::syscallsIarUsesWrite()
     QVERIFY(!s.contains(QStringLiteral("int _write")));  // newlib 签名，非 DLIB 的 __write
     QVERIFY(!s.contains(QStringLiteral("_sbrk")));
     QVERIFY(!s.contains(QStringLiteral("fputc")));
+}
+
+void TestIarProject::syscallsIarReusesNonStProfileWriteBody()
+{
+    // IAR CM0 FreeRTOS 真编译门暴露：旧实现用正则硬提取 `->SR & ...` / `->DR`，
+    // 对 SWM181（CTRL/TXIDLE_Msk + DATA）生成非法 C 代码。现直接复用档案 writeBody。
+    Domain::DeviceDescriptor dev;
+    dev.name = QStringLiteral("SWM181xC");
+    dev.compileHeader = QStringLiteral("CSL/SWM181/CMSIS/DeviceSupport/SWM181.h");
+    const Domain::ICoreProfile *profile = Domain::CoreProfileCatalog::forDevice(dev);
+    QVERIFY(profile != nullptr);
+    QStringList warnings;
+    const QString s = App::ProjectRenderer::syscallsSourceIar(
+        *profile, QStringLiteral("SWM181.h"), QStringLiteral("UART0"), &warnings);
+    QVERIFY(s.contains(QStringLiteral("__write(int handle")));
+    QVERIFY(s.contains(QStringLiteral("const int txLen = (int)len;")));
+    QVERIFY(s.contains(QStringLiteral("UART0->CTRL & UART_CTRL_TXIDLE_Msk")));
+    QVERIFY(s.contains(QStringLiteral("UART0->DATA = (uint8_t)ptr[i]")));
+    QVERIFY(s.contains(QStringLiteral("i < txLen")));
+    QVERIFY(!s.contains(QStringLiteral("USART_SR_TXE")));
+    QVERIFY(!s.contains(QStringLiteral("->SR")));
 }
 
 void TestIarProject::syscallsGccZeroRegression()

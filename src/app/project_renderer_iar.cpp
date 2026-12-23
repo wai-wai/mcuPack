@@ -143,27 +143,9 @@ QString syscallsSourceIar(const Domain::ICoreProfile &profile,
         out << QStringLiteral("    (void)ptr;");
         out << QStringLiteral("    return len;   /* printf 输出关闭 */");
     } else {
-        // 从档案 writeBody 提取状态/数据寄存器与 TX 标志，生成逐字符发送循环。
-        QString statusReg = QStringLiteral("%1->SR").arg(plan->name);
-        QString dataReg = QStringLiteral("%1->DR").arg(plan->name);
-        QString txFlag = QStringLiteral("USART_SR_TXE");
-        for (const QString &line : code.writeBody) {
-            QRegularExpression sr(QStringLiteral("(\\w+->SR)\\s*&\\s*(\\w+)"));
-            QRegularExpression dr(QStringLiteral("(\\w+->DR)\\s*="));
-            auto m = sr.match(line);
-            if (m.hasMatch()) {
-                statusReg = m.captured(1);
-                txFlag = m.captured(2);
-            }
-            m = dr.match(line);
-            if (m.hasMatch())
-                dataReg = m.captured(1);
-        }
-        out << QStringLiteral("    for (size_t i = 0; i < len; ++i) {");
-        out << QStringLiteral("        while ((%1 & %2) == 0u) {").arg(statusReg, txFlag);
-        out << QStringLiteral("        }");
-        out << QStringLiteral("        %1 = (uint8_t)ptr[i];").arg(dataReg);
-        out << QStringLiteral("    }");
+        // 直接复用档案 writeBody（与 GCC _write 同口径），不硬编码任何 MCU 寄存器名。
+        out << QStringLiteral("    const int txLen = (int)len;");
+        out << ProjectRenderer::uartWriteLoopBody(code, QStringLiteral("txLen"));
         out << QStringLiteral("    return len;");
     }
     out << QStringLiteral("}");
