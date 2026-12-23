@@ -617,6 +617,11 @@ if ($Test) {
                     & $FgBlock -ScriptDir $FgHere -Core $ac6Core -Toolchain 'ac6'
                     if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $null) { throw "FreeRTOS AC6 $ac6Core 全链路真编译失败（退出码 $LASTEXITCODE）" }
                 }
+                # HAL 模板 + FreeRTOS 在 AC6 armlink 全量链接下暴露基础集漏拷
+                # hal_flash_ex.c（FLASH_PageErase 定义）的 L6218E 缺陷，纳入自动门兜底。
+                Write-Host '[test] FreeRTOS 集成全链路真编译 [AC6 HAL+CM3 SysTick 桥接门]。' -ForegroundColor Cyan
+                & $FgBlock -ScriptDir $FgHere -Core 'CM3' -Template 'hal' -Toolchain 'ac6'
+                if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $null) { throw "FreeRTOS AC6 HAL+CM3 桥接门失败（退出码 $LASTEXITCODE）" }
             } else {
                 Write-Host '[test] 跳过 FreeRTOS AC6 真编译：本机无 armclang.exe' -ForegroundColor Yellow
             }

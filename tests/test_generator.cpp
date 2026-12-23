@@ -1043,6 +1043,9 @@ void GeneratorTests::generateSplLlHalProjects()
                     "LL_USART_SetBaudRate(USART1, clocks.PCLK2_Frequency, 115200u);")));
             } else {
                 QVERIFY(QFileInfo::exists(out + QStringLiteral("/src/hal/stm32f1xx_hal_uart.c")));
+                // hal_flash.c 的 extern FLASH_PageErase 定义在 hal_flash_ex.c，基础集必须成对。
+                QVERIFY(QFileInfo::exists(out + QStringLiteral("/src/hal/stm32f1xx_hal_flash.c")));
+                QVERIFY(QFileInfo::exists(out + QStringLiteral("/src/hal/stm32f1xx_hal_flash_ex.c")));
                 QVERIFY(QFileInfo::exists(out + QStringLiteral("/include/vendor/stm32f1xx_hal_conf.h")));
                 QVERIFY(QFileInfo::exists(out + QStringLiteral("/src/hal/mcu_presc_tables.c")));
                 QVERIFY(mainC.contains(QStringLiteral("void SysTick_Handler(void)")));
@@ -1241,6 +1244,8 @@ void GeneratorTests::generateF407Ve()
         QVERIFY(QFileInfo::exists(out + QStringLiteral("/include/vendor/stm32f407xx.h")));
         QVERIFY(QFileInfo::exists(out + QStringLiteral("/include/vendor/system_stm32f4xx.h")));
         QVERIFY(QFileInfo::exists(out + QStringLiteral("/src/hal/stm32f4xx_hal_uart.c")));
+        QVERIFY(QFileInfo::exists(out + QStringLiteral("/src/hal/stm32f4xx_hal_flash.c")));
+        QVERIFY(QFileInfo::exists(out + QStringLiteral("/src/hal/stm32f4xx_hal_flash_ex.c")));
         QVERIFY(QFileInfo::exists(out + QStringLiteral("/include/vendor/stm32f4xx_hal_conf.h")));
         QVERIFY(mainC.contains(QStringLiteral("gpio.Alternate = GPIO_AF7_USART1;")));
         QVERIFY(mainC.contains(QStringLiteral("HAL_UART_Init(&huart) != HAL_OK")));

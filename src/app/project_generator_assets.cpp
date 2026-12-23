@@ -352,7 +352,11 @@ bool collectHalSources(RenderCtx &c, const CubeDirs &cube)
                                 family.halPrefix + QStringLiteral("hal_uart.c"),
                                 family.halPrefix + QStringLiteral("hal_dma.c"),
                                 family.halPrefix + QStringLiteral("hal_cortex.c"),
-                                family.halPrefix + QStringLiteral("hal_flash.c")}) {
+                                // hal_flash.c 声明并调用 FLASH_PageErase（定义在 hal_flash_ex.c），
+                                // 属于基础硬依赖：GCC/IAR 可由死代码消除掩盖，AC6 armlink 全量链接
+                                // 会报 L6218E: Undefined symbol FLASH_PageErase，故必须随行。
+                                family.halPrefix + QStringLiteral("hal_flash.c"),
+                                family.halPrefix + QStringLiteral("hal_flash_ex.c")}) {
         if (!copyCubeSource(c, cube, QStringLiteral("Src"), name, QStringLiteral("src/hal")))
             return false;
     }

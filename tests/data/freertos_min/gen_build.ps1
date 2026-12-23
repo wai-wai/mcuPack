@@ -119,7 +119,13 @@ if ($Template -eq 'hal') {
     if ($hooksText -notmatch 'vApplicationTickHook') {
         throw 'HAL+FreeRTOS weak default vApplicationTickHook missing'
     }
-    Write-Host '[freertos-gen] HAL tick bridge assertion OK' -ForegroundColor Green
+    # hal_flash.c 的 extern FLASH_PageErase 定义在 hal_flash_ex.c；
+    # AC6 armlink 全量链接缺此 TU 会报 L6218E，必须随基础集一并拷贝。
+    $halFlashEx = Join-Path $out 'src\hal\stm32f1xx_hal_flash_ex.c'
+    if (-not (Test-Path -LiteralPath $halFlashEx)) {
+        throw 'HAL base set missing stm32f1xx_hal_flash_ex.c (FLASH_PageErase definition)'
+    }
+    Write-Host '[freertos-gen] HAL tick bridge + flash_ex hard-dependency assertion OK' -ForegroundColor Green
 }
 
 $cmake = 'D:\Qt\Tools\CMake_64\bin\cmake.exe'
