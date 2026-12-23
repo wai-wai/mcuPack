@@ -663,6 +663,25 @@ if ($Test) {
             }
         }
 
+        # AC6 (armclang/armlink) 方言基础真编译门：与 IAR 基础三门对称，
+        # 覆盖 REG/LL/HAL 三模板 + --profile ac6 不传 --gcc 的开箱即用 preset
+        # 注入（MCU_AC6_DIR）+ .sct scatter + fromelf 符号断言。
+        $Ac6Script = Join-Path $SrcDir 'tests\data\ac6_min\gen_build.ps1'
+        if (Test-Path -LiteralPath $Ac6Script) {
+            $Ac6Block = [ScriptBlock]::Create([IO.File]::ReadAllText($Ac6Script, [Text.Encoding]::UTF8))
+            $Ac6Here = Split-Path -Parent $Ac6Script
+            $Ac6BaseRoot = Env-Or 'MCUPACK_AC6_DIR' 'C:\Keil_v5\ARM\ARMCLANG'
+            if (Test-Path -LiteralPath (Join-Path $Ac6BaseRoot 'bin\armclang.exe')) {
+                foreach ($ac6Tpl in @('reg', 'll', 'hal')) {
+                    Write-Host "[test] AC6 方言真交叉编译 [$ac6Tpl armclang/armlink + .sct]。" -ForegroundColor Cyan
+                    & $Ac6Block -ScriptDir $Ac6Here -Template $ac6Tpl
+                    if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $null) { throw "AC6 $ac6Tpl 真交叉编译失败（退出码 $LASTEXITCODE）" }
+                }
+            } else {
+                Write-Host '[test] 跳过 AC6 方言真交叉编译：本机无 armclang.exe' -ForegroundColor Yellow
+            }
+        }
+
         # LVGL 集成全链路真编译门：CLI --lvgl 生成完整工程 → cmake → arm-none-eabi-gcc。
         # REG/SPL×8.3.11(V8)/9.5.0(V9) 四门 + REG/8.4.0（V8 档新增版本只加
         # 表项验证）+ HAL/8.3.11 + LL/9.5.0（共用助手的 LL/HAL 模板互补覆盖）
@@ -705,7 +724,7 @@ if ($Test) {
             # 外部 -D）、scatter(.sct) 与 64K RAM fit（armlink 全量链接）。
             $Ac6RootForLg = Env-Or 'MCUPACK_AC6_DIR' 'C:\Keil_v5\ARM\ARMCLANG'
             if (Test-Path -LiteralPath (Join-Path $Ac6RootForLg 'bin\armclang.exe')) {
-                foreach ($lgVer in @('8.3.11', '9.5.0')) {
+                foreach ($lgVer in @('8.3.11', '8.4.0', '9.5.0')) {
                     Write-Host "[test] LVGL 集成全链路真编译 [AC6 armclang/armlink $lgVer CLI 生成→cmake]。" -ForegroundColor Cyan
                     & $LgBlock -ScriptDir $LgHere -Version $lgVer -Toolchain 'ac6'
                     if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $null) { throw "LVGL AC6 $lgVer 全链路真编译失败（退出码 $LASTEXITCODE）" }
@@ -718,13 +737,13 @@ if ($Test) {
             # 验证 LV_CONF_INCLUDE_SIMPLE + lvgl_port_init 原型的 iccarm 兼容性。
             $IarRoot = Env-Or 'MCUPACK_IAR_DIR' 'C:\Program Files (x86)\IAR Systems\Embedded Workbench 8.2\arm'
             if (Test-Path -LiteralPath (Join-Path $IarRoot 'bin\iccarm.exe')) {
-                foreach ($lgVer in @('8.3.11', '9.5.0')) {
+                foreach ($lgVer in @('8.3.11', '8.4.0', '9.5.0')) {
                     Write-Host "[test] LVGL 集成全链路真编译 [IAR iccarm/ilinkarm $lgVer CLI 生成→cmake]。" -ForegroundColor Cyan
                     & $LgBlock -ScriptDir $LgHere -Version $lgVer -Toolchain 'iar'
                     if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $null) { throw "LVGL IAR $lgVer 全链路真编译失败（退出码 $LASTEXITCODE）" }
                 }
                 # IAR 组合门：LVGL 8.3.11(V8) / 9.5.0(V9) + FreeRTOS CM3/Heap4 共存。
-                foreach ($lgVer in @('8.3.11', '9.5.0')) {
+                foreach ($lgVer in @('8.3.11', '8.4.0', '9.5.0')) {
                     Write-Host "[test] LVGL+FreeRTOS 组合真编译 [IAR $lgVer + CM3/Heap4 CLI 生成→cmake]。" -ForegroundColor Cyan
                     & $LgBlock -ScriptDir $LgHere -Version $lgVer -Toolchain 'iar' -WithRt
                     if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $null) { throw "LVGL+FreeRTOS IAR $lgVer 组合真编译失败（退出码 $LASTEXITCODE）" }

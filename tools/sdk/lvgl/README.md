@@ -54,15 +54,17 @@
 `iccarm` 8.32 不提供 `__has_include`，且 `--require_prototypes` 要求函数定义前有原型。
 生成器因此显式注入 `LV_CONF_INCLUDE_SIMPLE`（让 `lv_conf_internal.h` 从 include 目录
 直接找精简 `lv_conf.h`），并在桩驱动 `lvgl_port.c` 顶部补 `void lvgl_port_init(void);`
-原型；8.3.11（V8 档）与 9.5.0（V9 档）均已在真 `iccarm`/`ilinkarm` 下编译链接通过
-（见 `build.ps1` 的 IAR LVGL 门，64K RAM 适配）。
+原型；8.3.11 / 8.4.0（V8 档）与 9.5.0（V9 档）的单组件与 FreeRTOS CM3/Heap4 组合
+共六门均已在真 `iccarm`/`ilinkarm` 下编译链接通过（见 `build.ps1` 的 IAR LVGL 门，
+64K RAM 适配）。8.4.0 的 `lv_conf_cmsis.h` 为 `#ifdef _RTE_` 条件包含
+（`PackCmsisNoRte`），跨方言零额外桩改动。
 
 ## ARM Compiler 6 方言实测（armclang 6.16 / armlink）
 
 `--profile ac6` 生成时 CLI 自动把 `MCU_AC6_DIR` 注入 preset（未显式传 `--gcc` 时按
 方言取 `MCU_AC6_DIR` 环境变量或默认 AC6 根，不再误填 GCC 根），工程开箱即用无需
-外部 `-D`。8.3.11（V8 档）与 9.5.0（V9 档）的单组件与 FreeRTOS CM3/Heap4 组合
-共四门均在真 `armclang`/`armlink` + scatter(`.sct`) 下编译链接通过（64K RAM 适配，
+外部 `-D`。8.3.11 / 8.4.0（V8 档）与 9.5.0（V9 档）的单组件与 FreeRTOS CM3/Heap4
+组合共六门均在真 `armclang`/`armlink` + scatter(`.sct`) 下编译链接通过（64K RAM 适配，
 见 `build.ps1` 的 AC6 LVGL 门）。
 
 ## 与 FreeRTOS 受控资产的差异
