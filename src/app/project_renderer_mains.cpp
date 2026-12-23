@@ -432,6 +432,50 @@ QString llMainSource(const Domain::ICoreProfile &profile, const QString &deviceH
     return out.join(kCrLf) + kCrLf;
 }
 
+// HAL 串口初始化（从 halMainSource 抽出，守 120 行函数护栏）。
+static void appendHalUartInit(QStringList &out, const Domain::UartPlan &plan, bool isF4)
+{
+    out << QStringLiteral("static void uart_init(void)");
+    out << QStringLiteral("{");
+    out << QStringLiteral("    GPIO_InitTypeDef gpio = {0};");
+    out << QStringLiteral("    UART_HandleTypeDef huart = {0};");
+    out << QStringLiteral("    /* %1 复用推挽（TX）；RX 上拉输入 */").arg(uartComment(plan));
+    out << QStringLiteral("    __HAL_RCC_%1_CLK_ENABLE();").arg(plan.port);
+    out << QStringLiteral("    __HAL_RCC_%1_CLK_ENABLE();").arg(plan.name);
+    out << QStringLiteral("    gpio.Pin = GPIO_PIN_%1;").arg(plan.txPin);
+    out << QStringLiteral("    gpio.Mode = GPIO_MODE_AF_PP;");
+    out << QStringLiteral("    gpio.Speed = GPIO_SPEED_FREQ_HIGH;");
+    if (isF4)
+        out << QStringLiteral("    gpio.Alternate = GPIO_AF7_%1;").arg(plan.name);
+    out << QStringLiteral("    HAL_GPIO_Init(%1, &gpio);").arg(plan.port);
+    out << QStringLiteral("    gpio.Pin = GPIO_PIN_%1;").arg(plan.rxPin);
+    if (isF4) {
+        // F4 的 RX 也走 AF 矩阵（INPUT 模式接不到 USART）
+        out << QStringLiteral("    gpio.Mode = GPIO_MODE_AF_PP;");
+        out << QStringLiteral("    gpio.Pull = GPIO_PULLUP;");
+        out << QStringLiteral("    gpio.Alternate = GPIO_AF7_%1;").arg(plan.name);
+    } else {
+        out << QStringLiteral("    gpio.Mode = GPIO_MODE_INPUT;");
+        out << QStringLiteral("    gpio.Pull = GPIO_PULLUP;");
+    }
+    out << QStringLiteral("    HAL_GPIO_Init(%1, &gpio);").arg(plan.port);
+    out << QStringLiteral("    /* HAL_UART_Init 按实际 PCLK 算 BRR，并回调 HAL_UART_MspInit */");
+    out << QStringLiteral("    huart.Instance = %1;").arg(plan.name);
+    out << QStringLiteral("    huart.Init.BaudRate = 115200u;");
+    out << QStringLiteral("    huart.Init.WordLength = UART_WORDLENGTH_8B;");
+    out << QStringLiteral("    huart.Init.StopBits = UART_STOPBITS_1;");
+    out << QStringLiteral("    huart.Init.Parity = UART_PARITY_NONE;");
+    out << QStringLiteral("    huart.Init.Mode = UART_MODE_TX_RX;");
+    out << QStringLiteral("    huart.Init.HwFlowCtl = UART_HWCONTROL_NONE;");
+    out << QStringLiteral("    huart.Init.OverSampling = UART_OVERSAMPLING_16;");
+    out << QStringLiteral("    if (HAL_UART_Init(&huart) != HAL_OK) {");
+    out << QStringLiteral("        /* 初始化失败不应静默继续：printf 会无声丢数据，停机便于 J-Link 定位 */");
+    out << QStringLiteral("        for (;;) {}");
+    out << QStringLiteral("    }");
+    out << QStringLiteral("}");
+    out << QString();
+}
+
 // HAL：句柄初始化 + MspInit 惯例。SysTick_Handler 在这里接 HAL_IncTick
 // （HAL_Init 开了 SysTick 中断，不接的话 HAL_Delay 直接卡死）。
 // 家族差异（M66）：F4 起 AF 矩阵，串口引脚要给 gpio.Alternate（USART1/2/3 = AF7）。
@@ -499,48 +543,10 @@ QString halMainSource(const Domain::ICoreProfile &profile, const QString &device
         out << QStringLiteral("}");
         out << QString();
     }
-    if (!uartOff) {
-        out << QStringLiteral("static void uart_init(void)");
-        out << QStringLiteral("{");
-        out << QStringLiteral("    GPIO_InitTypeDef gpio = {0};");
-        out << QStringLiteral("    UART_HandleTypeDef huart = {0};");
-        out << QStringLiteral("    /* %1 复用推挽（TX）；RX 上拉输入 */").arg(uartComment(*plan));
-        out << QStringLiteral("    __HAL_RCC_%1_CLK_ENABLE();").arg(plan->port);
-        out << QStringLiteral("    __HAL_RCC_%1_CLK_ENABLE();").arg(plan->name);
-        out << QStringLiteral("    gpio.Pin = GPIO_PIN_%1;").arg(plan->txPin);
-        out << QStringLiteral("    gpio.Mode = GPIO_MODE_AF_PP;");
-        out << QStringLiteral("    gpio.Speed = GPIO_SPEED_FREQ_HIGH;");
-        if (isF4)
-            out << QStringLiteral("    gpio.Alternate = GPIO_AF7_%1;").arg(plan->name);
-        out << QStringLiteral("    HAL_GPIO_Init(%1, &gpio);").arg(plan->port);
-        out << QStringLiteral("    gpio.Pin = GPIO_PIN_%1;").arg(plan->rxPin);
-        if (isF4) {
-            // F4 的 RX 也走 AF 矩阵（INPUT 模式接不到 USART）
-            out << QStringLiteral("    gpio.Mode = GPIO_MODE_AF_PP;");
-            out << QStringLiteral("    gpio.Pull = GPIO_PULLUP;");
-            out << QStringLiteral("    gpio.Alternate = GPIO_AF7_%1;").arg(plan->name);
-        } else {
-            out << QStringLiteral("    gpio.Mode = GPIO_MODE_INPUT;");
-            out << QStringLiteral("    gpio.Pull = GPIO_PULLUP;");
-        }
-        out << QStringLiteral("    HAL_GPIO_Init(%1, &gpio);").arg(plan->port);
-        out << QStringLiteral("    /* HAL_UART_Init 按实际 PCLK 算 BRR，并回调 HAL_UART_MspInit */");
-        out << QStringLiteral("    huart.Instance = %1;").arg(plan->name);
-        out << QStringLiteral("    huart.Init.BaudRate = 115200u;");
-        out << QStringLiteral("    huart.Init.WordLength = UART_WORDLENGTH_8B;");
-        out << QStringLiteral("    huart.Init.StopBits = UART_STOPBITS_1;");
-        out << QStringLiteral("    huart.Init.Parity = UART_PARITY_NONE;");
-        out << QStringLiteral("    huart.Init.Mode = UART_MODE_TX_RX;");
-        out << QStringLiteral("    huart.Init.HwFlowCtl = UART_HWCONTROL_NONE;");
-        out << QStringLiteral("    huart.Init.OverSampling = UART_OVERSAMPLING_16;");
-        out << QStringLiteral("    if (HAL_UART_Init(&huart) != HAL_OK) {");
-        out << QStringLiteral("        /* 初始化失败不应静默继续：printf 会无声丢数据，停机便于 J-Link 定位 */");
-        out << QStringLiteral("        for (;;) {}");
-        out << QStringLiteral("    }");
-        out << QStringLiteral("}");
-        out << QString();
-    }
+    if (!uartOff)
+        appendHalUartInit(out, *plan, isF4);
     out << QStringLiteral("/* HAL_InitTick 开了 SysTick 中断：不接 HAL_IncTick 的话 HAL_Delay 卡死 */");
+    out << QStringLiteral("void SysTick_Handler(void);   /* IAR --require_prototypes 要求定义前有原型 */");
     out << QStringLiteral("void SysTick_Handler(void)");
     out << QStringLiteral("{");
     out << QStringLiteral("    HAL_IncTick();");

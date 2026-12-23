@@ -144,7 +144,7 @@ void TestLvglComponent::defaultSpecValidPlan()
     QCOMPARE(p.version, QStringLiteral("8.3.11"));
     QCOMPARE(p.apiLevel, LvglApiLevel::V8);
     QCOMPARE(p.confHeaderName, QStringLiteral("lv_conf.h"));
-    QVERIFY(!p.needsRteStub);   // 精简配置走 __has_include("lv_conf.h")，不碰 pack 的 RTE 配置头
+    QVERIFY(!p.needsRteStub);   // 精简配置走显式 LV_CONF_INCLUDE_SIMPLE，不碰 pack 的 RTE 配置头
     QCOMPARE(p.sourceDirs, QStringList{QStringLiteral("src")});
     QCOMPARE(p.topLevelHeaders, QStringList{QStringLiteral("lvgl.h")});
     QVERIFY(p.portSource.contains(QStringLiteral("lv_disp_drv_register")));
@@ -158,6 +158,7 @@ void TestLvglComponent::v8PortUsesLegacyApi()
     QVERIFY(code.contains(QStringLiteral("lv_disp_drv_register")));
     QVERIFY(code.contains(QStringLiteral("lv_disp_flush_ready(drv)")));
     QVERIFY(code.contains(QStringLiteral("lv_color_t")));
+    QVERIFY(code.contains(QStringLiteral("void lvgl_port_init(void);"))); // IAR --require_prototypes
     // 不应出现 9.x 专有 API
     QVERIFY(!code.contains(QStringLiteral("lv_display_create")));
     QVERIFY(!code.contains(QStringLiteral("px_map")));
@@ -171,6 +172,7 @@ void TestLvglComponent::v9PortUsesNewApi()
     QVERIFY(code.contains(QStringLiteral("lv_display_set_flush_cb")));
     QVERIFY(code.contains(QStringLiteral("lv_display_flush_ready(disp)")));
     QVERIFY(code.contains(QStringLiteral("uint8_t *px_map")));
+    QVERIFY(code.contains(QStringLiteral("void lvgl_port_init(void);"))); // IAR --require_prototypes
     // 不应出现 8.x 专有 API
     QVERIFY(!code.contains(QStringLiteral("lv_disp_drv_register")));
     QVERIFY(!code.contains(QStringLiteral("lv_disp_draw_buf_init")));

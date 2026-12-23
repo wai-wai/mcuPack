@@ -131,8 +131,12 @@ bool collectLvglAssets(RenderCtx &c)
             return false;
     }
 
-    // 精简配置头（数据驱动渲染）：放 src/lvgl/lv_conf.h，靠 __has_include 找到，
+    // 精简配置头（数据驱动渲染）：放 src/lvgl/lv_conf.h，显式定义
+    // LV_CONF_INCLUDE_SIMPLE 让 lv_conf_internal.h 走 include 目录查找，
+    // 不依赖 __has_include（iccarm 8.32 无此内建，实测 LVGL 门会找不到配置头）。
     // 不走 pack 的 lv_conf_cmsis.h，避免 RTE 桩与全量 widget 超 RAM。
+    if (!c.defines.contains(QLatin1String("LV_CONF_INCLUDE_SIMPLE")))
+        c.defines << QStringLiteral("LV_CONF_INCLUDE_SIMPLE");
     c.vendorFiles.append({QStringLiteral("src/lvgl/") + plan.confHeaderName,
                           plan.confHeaderSource});
 

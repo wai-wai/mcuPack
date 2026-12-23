@@ -61,6 +61,8 @@ QString renderV8Port(const LvglComponentSpec &spec)
     return QStringLiteral(
         "#include \"lvgl.h\"\n"
         "\n"
+        "void lvgl_port_init(void);   /* IAR --require_prototypes 要求定义前有原型 */\n"
+        "\n"
         "static lv_color_t g_buf[%1 * %2];\n"
         "\n"
         "static void stub_flush(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *color_p)\n"
@@ -92,6 +94,8 @@ QString renderV9Port(const LvglComponentSpec &spec)
 {
     return QStringLiteral(
         "#include \"lvgl.h\"\n"
+        "\n"
+        "void lvgl_port_init(void);   /* IAR --require_prototypes 要求定义前有原型 */\n"
         "\n"
         "static uint8_t g_buf[%1 * %2 * (%3 / 8)];\n"
         "\n"

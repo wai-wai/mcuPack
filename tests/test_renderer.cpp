@@ -615,7 +615,8 @@ void TestRenderer::halMainDefinesSysTickHandler()
     const QString mainC = ProjectRenderer::halMainSource(
         profile, QStringLiteral("stm32f1xx.h"), QStringLiteral("STM32F103ZE"), req);
     // HAL_Init 开了 SysTick 中断：不接 HAL_IncTick 的话 HAL_Delay 卡死（§9 HAL 模板备注）
-    QVERIFY(mainC.contains(QStringLiteral("void SysTick_Handler(void)")));
+    QVERIFY(mainC.contains(QStringLiteral("void SysTick_Handler(void);")));  // IAR --require_prototypes
+    QVERIFY(mainC.contains(QStringLiteral("void SysTick_Handler(void)\r\n{")));
     QVERIFY(mainC.contains(QStringLiteral("HAL_IncTick();")));
     QVERIFY(mainC.contains(QStringLiteral("__HAL_RCC_USART1_CLK_ENABLE();")));
     QVERIFY(mainC.contains(QStringLiteral("HAL_UART_Init(&huart) != HAL_OK")));

@@ -49,6 +49,14 @@
 - 已实测：GCC 12.3.1 / Cortex-M3 下 192 个源全编译通过、链接成 ELF（约 216 KB），
   离线闭环可行（见 `tests/data/lvgl_min` 真编译门）。
 
+## IAR EWARM 方言实测（iccarm 8.32）
+
+`iccarm` 8.32 不提供 `__has_include`，且 `--require_prototypes` 要求函数定义前有原型。
+生成器因此显式注入 `LV_CONF_INCLUDE_SIMPLE`（让 `lv_conf_internal.h` 从 include 目录
+直接找精简 `lv_conf.h`），并在桩驱动 `lvgl_port.c` 顶部补 `void lvgl_port_init(void);`
+原型；8.3.11（V8 档）与 9.5.0（V9 档）均已在真 `iccarm`/`ilinkarm` 下编译链接通过
+（见 `build.ps1` 的 IAR LVGL 门，64K RAM 适配）。
+
 ## 与 FreeRTOS 受控资产的差异
 
 - LVGL 库整体性强：`extra/themes/default` 会引用全部 widget class，

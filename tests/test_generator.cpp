@@ -2113,6 +2113,7 @@ void GeneratorTests::lvglV840RoundTrips()
     QVERIFY(port.open(QIODevice::ReadOnly));
     const QByteArray portText = port.readAll();
     QVERIFY(portText.contains("lv_disp_drv_register"));
+    QVERIFY(portText.contains("void lvgl_port_init(void);"));   // IAR --require_prototypes
     QVERIFY(!portText.contains("lv_display_create"));
 
     QFile conf(root + QStringLiteral("/lv_conf.h"));
@@ -2123,7 +2124,9 @@ void GeneratorTests::lvglV840RoundTrips()
 
     QFile ch(dir.path() + QStringLiteral("/CMakeLists.txt"));
     QVERIFY(ch.open(QIODevice::ReadOnly));
-    QVERIFY(ch.readAll().contains("src/lvgl/src/core/lv_obj.c"));
+    const QByteArray cmakeText = ch.readAll();
+    QVERIFY(cmakeText.contains("src/lvgl/src/core/lv_obj.c"));
+    QVERIFY(cmakeText.contains("LV_CONF_INCLUDE_SIMPLE"));  // 不依赖 __has_include（IAR 8.32）
 
     QFile mainF(dir.path() + QStringLiteral("/src/user/main.c"));
     QVERIFY(mainF.open(QIODevice::ReadOnly));

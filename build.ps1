@@ -613,6 +613,26 @@ if ($Test) {
             }
         }
 
+        # IAR EWARM (iccarm/ilinkarm) 方言基础真编译门：42 组模板门此前全是 GCC，
+        # 本门验证 --profile iar 的 .icf / #pragma startup / cmsis_iccarm.h / DLIB
+        # 端到端真编译链接；本机无 iccarm 时跳过不虚报。
+        $IarScript = Join-Path $SrcDir 'tests\data\iar_min\gen_build.ps1'
+        if (Test-Path -LiteralPath $IarScript) {
+            $IarBlock = [ScriptBlock]::Create([IO.File]::ReadAllText($IarScript, [Text.Encoding]::UTF8))
+            $IarHere = Split-Path -Parent $IarScript
+            $IarRoot = Env-Or 'MCUPACK_IAR_DIR' 'C:\Program Files (x86)\IAR Systems\Embedded Workbench 8.2\arm'
+            if (Test-Path -LiteralPath (Join-Path $IarRoot 'bin\iccarm.exe')) {
+                $env:MCUPACK_IAR_DIR = $IarRoot
+                foreach ($iarTpl in @('reg', 'll', 'hal')) {
+                    Write-Host "[test] IAR 方言真交叉编译 [$iarTpl iccarm/ilinkarm + .icf]。" -ForegroundColor Cyan
+                    & $IarBlock -ScriptDir $IarHere -Template $iarTpl
+                    if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $null) { throw "IAR $iarTpl 真交叉编译失败（退出码 $LASTEXITCODE）" }
+                }
+            } else {
+                Write-Host '[test] 跳过 IAR 方言真交叉编译：本机无 iccarm.exe' -ForegroundColor Yellow
+            }
+        }
+
         # LVGL 集成全链路真编译门：CLI --lvgl 生成完整工程 → cmake → arm-none-eabi-gcc。
         # REG/SPL×8.3.11(V8)/9.5.0(V9) 四门 + REG/8.4.0（V8 档新增版本只加
         # 表项验证）+ HAL/8.3.11 + LL/9.5.0（共用助手的 LL/HAL 模板互补覆盖）
@@ -650,6 +670,16 @@ if ($Test) {
             Write-Host '[test] LVGL+FreeRTOS 组合真编译 [8.3.11 + CM3/Heap4 CLI 生成→cmake]。' -ForegroundColor Cyan
             & $LgBlock -ScriptDir $LgHere -Version '8.3.11' -Template 'reg' -WithRt
             if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $null) { throw "LVGL+FreeRTOS 组合真编译失败（退出码 $LASTEXITCODE）" }
+            # IAR 方言 LVGL 门：8.3.11(V8) 与 9.5.0(V9) 覆盖两档 API 与精简配置，
+            # 验证 LV_CONF_INCLUDE_SIMPLE + lvgl_port_init 原型的 iccarm 兼容性。
+            $IarRoot = Env-Or 'MCUPACK_IAR_DIR' 'C:\Program Files (x86)\IAR Systems\Embedded Workbench 8.2\arm'
+            if (Test-Path -LiteralPath (Join-Path $IarRoot 'bin\iccarm.exe')) {
+                foreach ($lgVer in @('8.3.11', '9.5.0')) {
+                    Write-Host "[test] LVGL 集成全链路真编译 [IAR iccarm/ilinkarm $lgVer CLI 生成→cmake]。" -ForegroundColor Cyan
+                    & $LgBlock -ScriptDir $LgHere -Version $lgVer -Toolchain 'iar'
+                    if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $null) { throw "LVGL IAR $lgVer 全链路真编译失败（退出码 $LASTEXITCODE）" }
+                }
+            }
         }
     }
 

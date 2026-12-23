@@ -23,6 +23,14 @@
 未纳入：CMSIS_RTOS / CMSIS_RTOS_V2 适配层（本项目生成器直接产出 FreeRTOS 原生 API，不走 CMSIS-RTOS 包装）、
 IAR/Keil/RVDS 其它 port（生成器多方言接线是后续切片，届时再按需纳入）。
 
+### IAR 方言边界
+
+本机 IAR EWARM 8.32（`iccarm`/`ilinkarm`）已由 `tests/data/iar_min` 门验证裸机
+REG/LL/HAL 模板与 LVGL 8.3.11/9.5.0 真编译链接，但**未纳入 IAR FreeRTOS port**：
+本目录仅有 `portable/GCC/ARM_CMx`，实测其 GNU 内联汇编在 `iccarm` 下报
+`Error[Og006]`；AC6 可复用 GCC port，IAR 不可。IAR 的 FreeRTOS 移植层
+（`portable/IAR/ARM_CMx`）需另取官方 V10.3.1 资产并补真编译门，不虚报。
+
 ### AC6（armclang / armlink）方言说明
 
 本机参考样本 `参考/app_nongji/FreeRTOS/portable/RVDS/` 为 **FreeRTOS V9.0.0 / ARMCC5（RVDS）**

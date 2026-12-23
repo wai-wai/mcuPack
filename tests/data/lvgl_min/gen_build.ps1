@@ -4,7 +4,7 @@
 # real cross-compile it. Verifies collected assets + minimal lv_conf.h
 # (64K RAM fit) + rendered port driver link end-to-end.
 # Pure ASCII messages (PowerShell 5.1 reads UTF-8 scripts as GBK otherwise).
-param([string]$ScriptDir = '', [string]$Version = '8.3.11', [string]$Template = 'reg', [switch]$WithRt)
+param([string]$ScriptDir = '', [string]$Version = '8.3.11', [string]$Template = 'reg', [switch]$WithRt, [string]$Toolchain = 'gcc')
 $ErrorActionPreference = 'Stop'
 if (-not $ScriptDir) { $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path }
 $repo = (Resolve-Path (Join-Path $ScriptDir '..\..\..')).Path
@@ -23,19 +23,36 @@ if ($Template -eq 'reg') {
     $pack = Join-Path $repo 'tools\Keil.STM32F1xx_DFP.2.4.0.pack'
 }
 if (-not (Test-Path -LiteralPath $pack)) { throw "Missing pack for $Template template: $pack" }
-$gcc = Join-Path $repo 'tools\sdk\gcc-12.3'
-$tchain = Join-Path $repo 'cmake\arm-none-eabi.cmake'
 $cmsis = Join-Path $repo 'tools\sdk\cmsis\Include'
-$out = Join-Path $env:TEMP ('mcupack-lvgl-gen-' + $Version + '-' + $Template + $(if ($WithRt) { '-rtos' } else { '' }))
+$iarFlag = ''
+if ($Toolchain -eq 'iar') {
+    $gcc = if ($env:MCUPACK_IAR_DIR) { $env:MCUPACK_IAR_DIR } else { 'C:\Program Files (x86)\IAR Systems\Embedded Workbench 8.2\arm' }
+    if (-not (Test-Path -LiteralPath (Join-Path $gcc 'bin\iccarm.exe'))) {
+        Write-Host "[lvgl-gen] SKIP: no iccarm at $gcc" -ForegroundColor Yellow
+        $global:LASTEXITCODE = 0
+        return
+    }
+    $iarFlag = '-iar'
+} elseif ($Toolchain -eq 'gcc') {
+    $gcc = Join-Path $repo 'tools\sdk\gcc-12.3'
+} else {
+    throw "Unsupported toolchain: $Toolchain (expected gcc|iar)"
+}
+$tchain = Join-Path $repo 'cmake\arm-none-eabi.cmake'
+$out = Join-Path $env:TEMP ('mcupack-lvgl-gen-' + $Version + '-' + $Template + $iarFlag + $(if ($WithRt) { '-rtos' } else { '' }))
 $isV9 = ($Version -eq '9.5.0')
 if (Test-Path -LiteralPath $out) { Remove-Item -LiteralPath $out -Recurse -Force }
 
 $rtArg = @()
 if ($WithRt) { $rtArg = @('--freertos', 'CM3:Heap4:72000000:2048') }
-Write-Host "[lvgl-gen] CLI generate LVGL $Version / $Template (64x64/16bit) rtos=$WithRt ..." -ForegroundColor Cyan
-& $gen $pack --device STM32F103ZET6 --out $out --template $Template --gcc $gcc `
-    --toolchain $tchain --cmsis $cmsis --hse 8000000 --force `
-    @rtArg --lvgl "${Version}:64:64:16:1" 2>&1 | Out-String -Width 200 | Write-Host
+$genArgs = @($pack, '--device', 'STM32F103ZET6', '--out', $out, '--template', $Template,
+    '--gcc', $gcc, '--cmsis', $cmsis, '--hse', '8000000', '--force')
+if ($Toolchain -eq 'gcc') { $genArgs += @('--toolchain', $tchain) }
+else { $genArgs += @('--profile', 'iar') }
+$genArgs += $rtArg
+$genArgs += @('--lvgl', "${Version}:64:64:16:1")
+Write-Host "[lvgl-gen] CLI generate LVGL $Version / $Template / $Toolchain (64x64/16bit) rtos=$WithRt ..." -ForegroundColor Cyan
+& $gen @genArgs 2>&1 | Out-String -Width 200 | Write-Host
 if ($LASTEXITCODE -ne 0) { throw "CLI generate failed: $LASTEXITCODE" }
 
 # All four templates share the port wiring: main.c must call lvgl_port_init,
@@ -69,6 +86,10 @@ if ($isV9) {
 } elseif (-not ((Get-Content -LiteralPath $port -Raw) -match 'lv_disp_drv_register')) {
     throw 'V8 port driver does not use legacy display API'
 }
+$portText = Get-Content -LiteralPath $port -Raw
+if ($portText -notmatch 'void lvgl_port_init\(void\);') { throw 'lvgl_port.c lacks lvgl_port_init prototype (IAR --require_prototypes)' }
+$cmakeLists = Get-Content -LiteralPath (Join-Path $out 'CMakeLists.txt') -Raw
+if ($cmakeLists -notmatch 'LV_CONF_INCLUDE_SIMPLE') { throw 'CMakeLists lacks LV_CONF_INCLUDE_SIMPLE (IAR has no __has_include)' }
 $srcCount = (Get-ChildItem (Join-Path $out 'src\lvgl\src') -Recurse -Filter '*.c').Count
 if ($srcCount -lt $minSources) { throw "LVGL source assets incomplete: $srcCount" }
 Write-Host "[lvgl-gen] $Version assets present: $srcCount sources + lv_conf.h + port" -ForegroundColor Green
@@ -89,12 +110,22 @@ if ($WithRt) {
 
 $cmake = 'D:\Qt\Tools\CMake_64\bin\cmake.exe'
 Push-Location $out
+$SavedEap = $ErrorActionPreference
 try {
-    Write-Host '[lvgl-gen] cmake configure ...' -ForegroundColor Cyan
-    & $cmake --preset debug 2>&1 | Out-String -Width 200 | Write-Host
+    # PS 5.1 ErrorActionPreference=Stop treats native stderr warnings as
+    # terminating errors; judge by exit code instead.
+    $ErrorActionPreference = 'Continue'
+    Write-Host "[lvgl-gen] cmake configure ($Toolchain) ..." -ForegroundColor Cyan
+    & $cmake --preset debug -Wno-dev 2>&1 | Out-String -Width 200 | Write-Host
     if ($LASTEXITCODE -ne 0) { throw "cmake configure failed: $LASTEXITCODE" }
     Write-Host '[lvgl-gen] cmake build ...' -ForegroundColor Cyan
     & $cmake --build --preset debug --parallel 2 2>&1 | Out-String -Width 200 | Write-Host
     if ($LASTEXITCODE -ne 0) { throw "cmake build failed: $LASTEXITCODE" }
-} finally { Pop-Location }
-Write-Host '[lvgl-gen] REAL CROSS-COMPILE OK (64K RAM fit)' -ForegroundColor Green
+} finally { $ErrorActionPreference = $SavedEap; Pop-Location }
+if ($Toolchain -eq 'iar') {
+    $cache = Get-Content -LiteralPath (Join-Path $out 'build\debug\CMakeCache.txt') -Raw
+    if ($cache -notmatch 'MCU_DIALECT:STRING=IAR EWARM \(iccarm\)') { throw 'IAR dialect mismatch in CMakeCache' }
+    if ($cache -notmatch 'MCU_LD_SCRIPT:(STRING|UNINITIALIZED|FILEPATH)=.*\.icf') { throw 'IAR .icf link script missing in CMakeCache' }
+    if (-not (Test-Path -LiteralPath (Join-Path $out 'build\debug\stm32f103ze.elf'))) { throw 'IAR build missing ELF' }
+}
+Write-Host "[lvgl-gen] REAL CROSS-COMPILE OK [$Toolchain, 64K RAM fit]" -ForegroundColor Green
