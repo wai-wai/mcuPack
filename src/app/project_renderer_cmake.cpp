@@ -552,7 +552,8 @@ QString cmakeListsMultiTargetSource(const QString &projectName, const QStringLis
             out << QStringLiteral("target_link_options(%1 PRIVATE --config \"${CMAKE_CURRENT_SOURCE_DIR}/ld/%1.icf\")")
                     .arg(t);
         else
-            out << QStringLiteral("target_link_options(%1 PRIVATE -T \"${CMAKE_CURRENT_SOURCE_DIR}/ld/%1.ld\")")
+            // A29：per-target map——默认 output.map 在多 target 并发链接时同名冲突（实测 Permission denied）
+            out << QStringLiteral("target_link_options(%1 PRIVATE -T \"${CMAKE_CURRENT_SOURCE_DIR}/ld/%1.ld\" -Wl,-Map=%1.map)")
                     .arg(t);
         if (!spec.slotName.isEmpty() && isSafeCMakeDefine(spec.slotName)) {
             // CMake 的带引号宏惯用法（\\\" 进 CMake 字面量）：gcc 收到 -DNAME="值"，

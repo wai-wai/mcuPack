@@ -706,6 +706,8 @@ if ($Test) {
         # H7 生成 APB1ENR/CSSON（应为 APB1LENR/CSSHSEON/PLL1-3）、
         # HC32F460 生成 RCC->*（应为 MSTP/CMU 自有体系）此前全部编不过；
         # HC32 用 0 基布局（DFP 的 IROM1 在 0x00000000）与 A 口 LED。
+        # A29：家族 x 方言矩阵补角——AC6/IAR × F7/H7/HC32F460 六门（探测全绿、
+        # 零新缺陷，佐证 A27 修复生成方言中立 C 源、方言差异只在链接层）。
         $MtScript = Join-Path $SrcDir 'tests\data\multi_target_dialects\gen_build.ps1'
         if (Test-Path -LiteralPath $MtScript) {
             $MtBlock = [ScriptBlock]::Create([IO.File]::ReadAllText($MtScript, [Text.Encoding]::UTF8))
@@ -724,7 +726,15 @@ if ($Test) {
                 @{ tc = 'gcc'; layout = 'bootapp'; dev = 'GD32F407ZG'; pack = $RealPackGd32f4Mt; elfs = 'boot,gd32f407zg' },
                 @{ tc = 'gcc'; layout = 'bootapp'; dev = 'STM32F746ZG'; pack = $RealPackF7Mt; elfs = 'boot,stm32f746zg' },
                 @{ tc = 'gcc'; layout = 'bootapp'; dev = 'STM32H743ZGTx'; pack = $RealPackH7Mt; elfs = 'boot,stm32h743zgtx' },
-                @{ tc = 'gcc'; layout = 'bootapp0'; dev = 'HC32F460JETA'; pack = $RealPackHc32Mt; elfs = 'boot,hc32f460jeta'; led = 'A5' }
+                @{ tc = 'gcc'; layout = 'bootapp0'; dev = 'HC32F460JETA'; pack = $RealPackHc32Mt; elfs = 'boot,hc32f460jeta'; led = 'A5' },
+                # A29：家族 x 方言矩阵补角——AC6/IAR 走同一方言中立 C 源 + per-target
+                # .sct/.icf，探测六组合全绿后纳门（无新生成缺陷，佐证 A27 修复层位）。
+                @{ tc = 'ac6'; layout = 'bootapp'; dev = 'STM32F746ZG'; pack = $RealPackF7Mt; elfs = 'boot,stm32f746zg' },
+                @{ tc = 'ac6'; layout = 'bootapp'; dev = 'STM32H743ZGTx'; pack = $RealPackH7Mt; elfs = 'boot,stm32h743zgtx' },
+                @{ tc = 'ac6'; layout = 'bootapp0'; dev = 'HC32F460JETA'; pack = $RealPackHc32Mt; elfs = 'boot,hc32f460jeta'; led = 'A5' },
+                @{ tc = 'iar'; layout = 'bootapp'; dev = 'STM32F746ZG'; pack = $RealPackF7Mt; elfs = 'boot,stm32f746zg' },
+                @{ tc = 'iar'; layout = 'bootapp'; dev = 'STM32H743ZGTx'; pack = $RealPackH7Mt; elfs = 'boot,stm32h743zgtx' },
+                @{ tc = 'iar'; layout = 'bootapp0'; dev = 'HC32F460JETA'; pack = $RealPackHc32Mt; elfs = 'boot,hc32f460jeta'; led = 'A5' }
             )
             foreach ($mt in $MtCases) {
                 $mtDev = if ($mt.dev) { $mt.dev } else { 'STM32F103ZET6' }

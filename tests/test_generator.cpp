@@ -662,6 +662,10 @@ void GeneratorTests::generateWithPartitionsEmitsHeaderAndLayoutLd()
     QVERIFY(cm.contains(QStringLiteral("add_executable(boot")));
     QVERIFY(cm.contains(QStringLiteral("add_executable(app_a")));
     QVERIFY(cm.contains(QStringLiteral("MCUPACK_SLOT_NAME=\\\"APP\\\"")));
+    // A29：多 target 并发链接不能共用默认 output.map（Windows 同名 map
+    // 共享冲突）——per-target -Wl,-Map=<target>.map 覆盖默认旗标
+    QVERIFY(cm.contains(QStringLiteral("-Wl,-Map=boot.map")));
+    QVERIFY(cm.contains(QStringLiteral("-Wl,-Map=app_a.map")));
 
     // app 主程序是常规骨架，boot 跳转样板另落 src/boot/main.c
     const QString mainC = readFile(tmp.path() + QStringLiteral("/src/app/main.c"));
