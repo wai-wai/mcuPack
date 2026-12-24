@@ -88,6 +88,28 @@ bool collectLvglAssets(RenderCtx &c)
         return false;
     }
 
+    // 帧缓冲 RAM 预估（2026-12-24 AC6/IAR 分区探测实锤：320x240x16 全帧缓冲
+    // ≈150KB 超 F103ZE 64K RAM，链接期才报 L6406E/section 溢出这类晦涩错误——
+    // 生成期直接给出可读原因与出路；告警不拦生成，保留超界实验的自由）。
+    // 字节数与 lvgl_port.c 的 g_buf 定义同源：V8 按 lv_color_t 取整字节，
+    // V9 按生成代码 g_buf[hor*ver*(depth/8)] 精确计。
+    const Domain::LvglComponentSpec &s = req.lvglSpec;
+    if (const Domain::MemoryRegion *ram = c.dev ? c.dev->dataMemory() : nullptr) {
+        const quint64 bytesPerPixel = plan.apiLevel == Domain::LvglApiLevel::V9
+                                          ? quint64(s.colorDepth / 8)
+                                          : quint64((s.colorDepth + 7) / 8);
+        const quint64 fbBytes = quint64(s.horRes) * quint64(s.verRes) * bytesPerPixel;
+        if (fbBytes > ram->size) {
+            c.res.warnings << Tr::tr("LVGL 帧缓冲 %1×%2×%3bpp 约 %4 字节，超过器件 %5 的 RAM 0x%6，链接必然溢出；请缩小分辨率/色深，或改用更大 RAM 器件/RAM 覆写腾空间")
+                                  .arg(s.horRes)
+                                  .arg(s.verRes)
+                                  .arg(s.colorDepth)
+                                  .arg(fbBytes)
+                                  .arg(c.dev->name)
+                                  .arg(ram->size, 8, 16, QLatin1Char('0'));
+        }
+    }
+
     // 资产根：版本子目录（预留 9.x 用 v9.5.0/），当前 8.3.11 在根目录。
     const QString assetRoot = plan.assetSubdir.isEmpty()
                                   ? req.lvglDir

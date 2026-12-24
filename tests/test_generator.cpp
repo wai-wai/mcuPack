@@ -1947,6 +1947,11 @@ void GeneratorTests::lvglConfigRoundTrips()
     const App::GenerationResult gen = App::ProjectGenerator::generate(req);
     QVERIFY2(gen.ok, qPrintable(gen.message));
 
+    // 2026-12-24：320x240x16 全帧缓冲 153,600B 超 F103ZE 64K RAM → 生成期直接
+    // 告警（链接期 L6406E 的可读前置），不拦生成。
+    QVERIFY2(gen.warnings.join(QLatin1Char('\n')).contains(QStringLiteral("帧缓冲")),
+             qPrintable(gen.warnings.join(QLatin1Char(';'))));
+
     // 资产分相：全量 src + 顶层聚合头 + 精简配置 + 桩驱动落到 src/lvgl/，进 CMakeLists。
     QVERIFY(QFileInfo::exists(dir.path() + QStringLiteral("/src/lvgl/lvgl.h")));
     QVERIFY(QFileInfo::exists(dir.path() + QStringLiteral("/src/lvgl/src/core/lv_obj.c")));
@@ -2048,6 +2053,8 @@ void GeneratorTests::lvglV95RoundTrips()
 
     const App::GenerationResult gen = App::ProjectGenerator::generate(req);
     QVERIFY2(gen.ok, qPrintable(gen.message));
+    // 128x64x16 = 16KB < 64K RAM：帧缓冲告警必须不出现（反向回归）。
+    QVERIFY(!gen.warnings.join(QLatin1Char('\n')).contains(QStringLiteral("帧缓冲")));
     const QString root = dir.path() + QStringLiteral("/src/lvgl");
     QVERIFY(QFileInfo::exists(root + QStringLiteral("/lvgl.h")));
     QVERIFY(QFileInfo::exists(root + QStringLiteral("/lvgl_private.h")));
