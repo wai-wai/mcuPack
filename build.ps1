@@ -697,6 +697,28 @@ if ($Test) {
             }
         }
 
+        # 分区多 target 跨方言真编译门（GCC 模板门之外）：
+        # AC6 .sct + IAR .icf 覆盖 Boot+App+Param / OTA 双 App / 双 BOOT 三布局，
+        # 并钉死 IAR --require_prototypes 对 partition_flash_f1.c 的原型要求。
+        $MtScript = Join-Path $SrcDir 'tests\data\multi_target_dialects\gen_build.ps1'
+        if (Test-Path -LiteralPath $MtScript) {
+            $MtBlock = [ScriptBlock]::Create([IO.File]::ReadAllText($MtScript, [Text.Encoding]::UTF8))
+            $MtHere = Split-Path -Parent $MtScript
+            $MtCases = @(
+                @{ tc = 'ac6'; layout = 'bootapp' },
+                @{ tc = 'iar'; layout = 'bootapp' },
+                @{ tc = 'iar'; layout = 'ota' },
+                @{ tc = 'iar'; layout = 'dualboot' }
+            )
+            foreach ($mt in $MtCases) {
+                Write-Host "[test] 分区多 target 真交叉编译 [$($mt.tc) / $($mt.layout)]。" -ForegroundColor Cyan
+                & $MtBlock -ScriptDir $MtHere -Toolchain $mt.tc -Layout $mt.layout
+                if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $null) {
+                    throw "分区多 target $($mt.tc)/$($mt.layout) 真交叉编译失败（退出码 $LASTEXITCODE）"
+                }
+            }
+        }
+
         # LVGL 集成全链路真编译门：CLI --lvgl 生成完整工程 → cmake → arm-none-eabi-gcc。
         # REG/SPL×8.3.11(V8)/9.5.0(V9) 四门 + REG/8.4.0（V8 档新增版本只加
         # 表项验证）+ HAL/8.3.11 + LL/9.5.0（共用助手的 LL/HAL 模板互补覆盖）

@@ -62,10 +62,11 @@ QString partitionsHeader(const Domain::PartitionLayout &layout)
     out << QStringLiteral("#define MCUPACK_PARTITION_KIND_BOOT  0u");
     out << QStringLiteral("#define MCUPACK_PARTITION_KIND_APP   1u");
     out << QStringLiteral("#define MCUPACK_PARTITION_KIND_PARAM 2u");
+    out << QStringLiteral("#define MCUPACK_PARTITION_NAME_LEN  24u  /* 分区名缓冲（16 字符上限 + NUL 余量） */");
     out << QString();
     out << QStringLiteral("typedef struct {");
     out << QStringLiteral("    uint32_t magic;        /* = MCUPACK_PARTITION_MAGIC */");
-    out << QStringLiteral("    char     name[24];     /* 分区名（大写，NUL 结尾） */");
+    out << QStringLiteral("    char     name[MCUPACK_PARTITION_NAME_LEN]; /* 分区名（大写，NUL 结尾） */");
     out << QStringLiteral("    uint32_t kind;         /* KIND_BOOT / KIND_APP / KIND_PARAM */");
     out << QStringLiteral("    uint32_t start;");
     out << QStringLiteral("    uint32_t size;");
@@ -119,7 +120,7 @@ QString partitionsHeader(const Domain::PartitionLayout &layout)
         out << QStringLiteral("    uint32_t magic;      /* = MCUPACK_RT_MAGIC */");
         out << QStringLiteral("    uint32_t version;    /* = MCUPACK_RT_VERSION */");
         out << QStringLiteral("    uint32_t seq;        /* 单调递增；比较用带符号差（防回绕） */");
-        out << QStringLiteral("    char     active[24]; /* 活动 App 分区名（大写，NUL 结尾） */");
+        out << QStringLiteral("    char     active[MCUPACK_PARTITION_NAME_LEN]; /* 活动 App 分区名（大写，NUL 结尾） */");
         out << QStringLiteral("    uint32_t attempts;   /* 未确认启动计数（M70-⑤）：boot 复位时 +1，");
         out << QStringLiteral("                          * App confirm 清零；到 MAX_ATTEMPTS 判死回退 */");
         out << QStringLiteral("    uint32_t crc;        /* CRC-32（反射 poly 0xEDB88320），覆盖前 40 字节 */");
@@ -280,15 +281,23 @@ QString bootMainSource(const QString &deviceHeader, bool cpp, const QString &fam
     out << QStringLiteral("    /* 取活动 App：运行期表指定的优先（M68-③，参数区双槽+CRC）；");
     out << QStringLiteral("     * 无表/名字不命中回落第一个 App（编译期事实） */");
     out << QStringLiteral("    const mcupack_partition_t *app = 0;");
-    out << QStringLiteral("    const char *wanted = 0;");
+    // 名称拷贝进函数作用域缓冲：不能让 wanted 指向下面局部 rt.active
+    //（rt 出作用域即悬垂，GCC -Wdangling-pointer 会告警）。
+    out << QStringLiteral("    char wanted[MCUPACK_PARTITION_NAME_LEN] = {0};");
     out << QStringLiteral("#ifdef MCUPACK_RT_BASE");
     out << QStringLiteral("    {");
     out << QStringLiteral("        mcupack_rt_record_t rt;");
-    out << QStringLiteral("        if (mcupack_rt_load(&rt) == 0)");
-    out << QStringLiteral("            wanted = rt.active;");
+    out << QStringLiteral("        if (mcupack_rt_load(&rt) == 0) {");
+    out << QStringLiteral("            for (uint32_t k = 0u; k < MCUPACK_PARTITION_NAME_LEN; ++k) {");
+    out << QStringLiteral("                wanted[k] = rt.active[k];");
+    out << QStringLiteral("                if (rt.active[k] == '\\0')");
+    out << QStringLiteral("                    break;");
+    out << QStringLiteral("            }");
+    out << QStringLiteral("            wanted[MCUPACK_PARTITION_NAME_LEN - 1u] = '\\0';");
+    out << QStringLiteral("        }");
     out << QStringLiteral("    }");
     out << QStringLiteral("#endif");
-    out << QStringLiteral("    if (wanted != 0) {");
+    out << QStringLiteral("    if (wanted[0] != '\\0') {");
     out << QStringLiteral("        for (uint32_t i = 0u; i < mcupack_partition_table.count; ++i) {");
     out << QStringLiteral("            const mcupack_partition_t *p = &mcupack_partition_table.entries[i];");
     out << QStringLiteral("            if (p->kind != MCUPACK_PARTITION_KIND_APP)");
@@ -591,6 +600,9 @@ QString partitionFlashF1Source(const QString &deviceHeader)
     out << QStringLiteral(" */");
     out << QStringLiteral("#include <stdint.h>");
     out << QStringLiteral("#include \"%1\"").arg(deviceHeader);
+    // IAR --require_prototypes：强符号覆盖的擦/写钩子必须在同一 TU 有原型，
+    // 否则 Error[Pa045]；partitions.h 是这两个原型的唯一声明来源。
+    out << QStringLiteral("#include \"partitions.h\"");
     out << QString();
     out << QStringLiteral("#if defined(STM32F10X_HD) || defined(STM32F10X_XL) || defined(STM32F10X_CL)");
     out << QStringLiteral("#define RT_PAGE_SIZE 2048u");

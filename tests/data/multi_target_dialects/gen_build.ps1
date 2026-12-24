@@ -1,0 +1,134 @@
+# Copyright (C) 2026 mcuPlugin project
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Partitioned multi-target dialect gate: Boot+App+Param, OTA dual-App and
+# dual-BOOT layouts across GCC (.ld), AC6 (.sct) and IAR (.icf).
+# Verifies per-target linker scripts, CMake targets, dual/multi elf/hex/bin,
+# and IAR --require_prototypes compliance of src/partition_flash_f1.c.
+# Pure ASCII messages (PowerShell 5.1 reads UTF-8 scripts as GBK otherwise).
+param([string]$ScriptDir = '', [string]$Toolchain = 'gcc', [string]$Layout = 'bootapp')
+$ErrorActionPreference = 'Stop'
+if (-not $ScriptDir) { $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path }
+$repo = (Resolve-Path (Join-Path $ScriptDir '..\..\..')).Path
+if ($env:MCUPACK_BUILD) { $build = $env:MCUPACK_BUILD } else { $build = Join-Path $repo 'build' }
+if ($env:MCUPACK_QT_ROOT) { $qtBin = Join-Path $env:MCUPACK_QT_ROOT 'bin' }
+else { $qtBin = 'D:\Qt\6.11.3\msvc2022_64\bin' }
+
+$ac6 = if ($env:MCUPACK_AC6_DIR) { $env:MCUPACK_AC6_DIR } else { 'C:\Keil_v5\ARM\ARMCLANG' }
+$iar = if ($env:MCUPACK_IAR_DIR) { $env:MCUPACK_IAR_DIR } else { 'C:\Program Files (x86)\IAR Systems\Embedded Workbench 8.2\arm' }
+$gcc = Join-Path $repo 'tools\sdk\gcc-12.3'
+if ($Toolchain -eq 'ac6') {
+    if (-not (Test-Path -LiteralPath (Join-Path $ac6 'bin\armclang.exe'))) {
+        Write-Host "[mt-dialect] SKIP: no armclang at $ac6" -ForegroundColor Yellow
+        $global:LASTEXITCODE = 0
+        return
+    }
+    $ldExt = '.sct'
+    $linkOpt = '--scatter'
+    $dialectRegex = 'ARM Compiler 6 \(armclang\)'
+} elseif ($Toolchain -eq 'iar') {
+    if (-not (Test-Path -LiteralPath (Join-Path $iar 'bin\iccarm.exe'))) {
+        Write-Host "[mt-dialect] SKIP: no iccarm at $iar" -ForegroundColor Yellow
+        $global:LASTEXITCODE = 0
+        return
+    }
+    $ldExt = '.icf'
+    $linkOpt = '--config'
+    $dialectRegex = 'IAR EWARM \(iccarm\)'
+} elseif ($Toolchain -eq 'gcc') {
+    if (-not (Test-Path -LiteralPath (Join-Path $gcc 'bin\arm-none-eabi-gcc.exe'))) {
+        Write-Host "[mt-dialect] SKIP: no arm-none-eabi-gcc at $gcc" -ForegroundColor Yellow
+        $global:LASTEXITCODE = 0
+        return
+    }
+    $ldExt = '.ld'
+    $linkOpt = '-T'
+    # GCC dialect does not write MCU_DIALECT into CMakeCache (zero-regression path).
+    $dialectRegex = ''
+} else {
+    throw "Unsupported toolchain: $Toolchain"
+}
+
+if ($Layout -eq 'bootapp') {
+    $parts = @('BOOT:boot:0x08000000:0x4000', 'APP:app:0x08004000:0x78000', 'PARAM:param:0x0807C000:0x4000')
+    $stems = @('boot', 'app_a')
+    $elfs = @('boot', 'stm32f103ze')
+    $bootElf = 'boot.elf'
+} elseif ($Layout -eq 'ota') {
+    $parts = @('BOOT:boot:0x08000000:0x4000', 'OTA_A:app:0x08004000:0x3C000',
+               'OTA_B:app:0x08040000:0x3C000', 'PARAM:param:0x0807C000:0x4000')
+    $stems = @('boot', 'app_a', 'app_b')
+    $elfs = @('boot', 'stm32f103ze', 'app_b')
+    $bootElf = 'boot.elf'
+} elseif ($Layout -eq 'dualboot') {
+    $parts = @('BOOT:boot:0x08000000:0x4000', 'APP_A:app:0x08004000:0x38000',
+               'BOOT2:boot:0x0803C000:0x4000', 'APP_B:app:0x08040000:0x38000',
+               'PARAM:param:0x0807C000:0x4000')
+    $stems = @('boot_a', 'boot_b', 'app_a', 'app_b')
+    $elfs = @('boot_a', 'boot_b', 'stm32f103ze', 'app_b')
+    $bootElf = 'boot_a.elf'
+} else {
+    throw "Unsupported layout: $Layout"
+}
+
+$env:PATH = (Join-Path $build 'src') + ';' + $qtBin + ';D:\Qt\Tools\Ninja;' + $env:PATH
+$gen = Join-Path $build 'src\mcupack_gen.exe'
+$pack = Join-Path $repo 'tests\data\packs\mini-f1.pack'
+if (-not (Test-Path -LiteralPath $pack)) { throw "Missing pack: $pack" }
+$cmsis = Join-Path $repo 'tools\sdk\cmsis\Include'
+$out = Join-Path $env:TEMP ('mcupack-mt-' + $Toolchain + '-' + $Layout)
+if (Test-Path -LiteralPath $out) { Remove-Item -LiteralPath $out -Recurse -Force }
+
+# AC6 intentionally omits --gcc: --profile ac6 must inject MCU_AC6_DIR in preset.
+$genArgs = @($pack, '--device', 'STM32F103ZET6', '--out', $out, '--template', 'reg',
+    '--profile', $Toolchain, '--cmsis', $cmsis, '--hse', '8000000',
+    '--led', 'E5', '--led-active-low', '--active-image', 'BOOT', '--force')
+foreach ($p in $parts) { $genArgs += @('--partition', $p) }
+if ($Toolchain -eq 'gcc') { $genArgs += @('--gcc', $gcc, '--toolchain', (Join-Path $repo 'cmake\arm-none-eabi.cmake')) }
+Write-Host "[mt-dialect] CLI generate [$Toolchain / $Layout] ..." -ForegroundColor Cyan
+& $gen @genArgs 2>&1 | Out-String -Width 200 | Write-Host
+if ($LASTEXITCODE -ne 0) { throw "CLI generate failed: $LASTEXITCODE" }
+
+# Per-target linker scripts and CMake targets.
+$cmakeLists = Get-Content -LiteralPath (Join-Path $out 'CMakeLists.txt') -Raw
+foreach ($stem in $stems) {
+    $script = Join-Path $out ('ld\' + $stem + $ldExt)
+    if (-not (Test-Path -LiteralPath $script)) { throw "Missing $stem$ldExt" }
+    if ($cmakeLists -notmatch 'add_executable\(' + [regex]::Escape($stem) + '\b') {
+        throw "CMakeLists missing target $stem"
+    }
+    if ($cmakeLists -notmatch [regex]::Escape($linkOpt) + '\s+"\$\{CMAKE_CURRENT_SOURCE_DIR\}/ld/' + [regex]::Escape($stem) + [regex]::Escape($ldExt)) {
+        throw "CMakeLists missing per-target $linkOpt for $stem$ldExt"
+    }
+}
+# IAR --require_prototypes: the F1 flash hook implementation must see prototypes.
+$flashSrc = Get-Content -LiteralPath (Join-Path $out 'src\partition_flash_f1.c') -Raw
+if ($flashSrc -notmatch '#include "partitions\.h"') {
+    throw 'partition_flash_f1.c missing partitions.h prototype include'
+}
+
+$cmake = 'D:\Qt\Tools\CMake_64\bin\cmake.exe'
+Push-Location $out
+$SavedEap = $ErrorActionPreference
+try {
+    $ErrorActionPreference = 'Continue'
+    & $cmake --preset debug -Wno-dev 2>&1 | Out-String -Width 200 | Write-Host
+    if ($LASTEXITCODE -ne 0) { throw "cmake configure failed: $LASTEXITCODE" }
+    & $cmake --build --preset debug --parallel 2 2>&1 | Out-String -Width 200 | Write-Host
+    if ($LASTEXITCODE -ne 0) { throw "cmake build failed: $LASTEXITCODE" }
+} finally { $ErrorActionPreference = $SavedEap; Pop-Location }
+
+$cache = Get-Content -LiteralPath (Join-Path $out 'build\debug\CMakeCache.txt') -Raw
+if ($dialectRegex -and $cache -notmatch $dialectRegex) { throw "Dialect mismatch in CMakeCache [$Toolchain]" }
+foreach ($base in $elfs) {
+    foreach ($ext in @('elf', 'hex', 'bin')) {
+        $p = Join-Path $out ('build\debug\' + $base + '.' + $ext)
+        if (-not (Test-Path -LiteralPath $p)) { throw "Missing artifact $base.$ext" }
+    }
+}
+if ($Toolchain -eq 'ac6') {
+    $symbols = & (Join-Path $ac6 'bin\fromelf.exe') --text -s (Join-Path $out ('build\debug\' + $bootElf)) 2>&1 | Out-String
+    if ($symbols -notmatch 'mcupack_partition_flash_erase' -or $symbols -notmatch 'mcupack_rt_load') {
+        throw 'AC6 boot ELF missing partition runtime symbols'
+    }
+}
+Write-Host "[mt-dialect] REAL CROSS-COMPILE OK [${Toolchain}/${Layout}: $($stems -join '+') + $ldExt + multi elf/hex/bin]" -ForegroundColor Green

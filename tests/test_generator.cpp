@@ -809,7 +809,9 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
         const QString mainC = readFile(tmp.path() + QStringLiteral("/src/boot/main.c"));
         QVERIFY(mainC.contains(QStringLiteral("#ifdef MCUPACK_RT_BASE")));
         QVERIFY(mainC.contains(QStringLiteral("mcupack_rt_load(&rt)")));
-        QVERIFY(mainC.contains(QStringLiteral("wanted = rt.active;")));
+        QVERIFY(mainC.contains(QStringLiteral("char wanted[MCUPACK_PARTITION_NAME_LEN] = {0};")));
+        QVERIFY(mainC.contains(QStringLiteral("wanted[k] = rt.active[k];")));
+        QVERIFY(!mainC.contains(QStringLiteral("wanted = rt.active;"))); // 禁止指向局部 rt 的悬垂指针
         QVERIFY(mainC.contains(QStringLiteral("if (app == 0)")));
 
         // M70-④ 多 target：三目标 CMakeLists + 三份 ld + preset 不挂全局 MCU_LD_SCRIPT
@@ -2479,6 +2481,10 @@ void GeneratorTests::bootAppParamMultiTargetAcrossDialects()
         QVERIFY(cm.contains(QStringLiteral("add_executable(app_a")));
         QVERIFY(QFileInfo::exists(dir.path() + QStringLiteral("/src/boot/main.c")));
         QVERIFY(QFileInfo::exists(dir.path() + QStringLiteral("/src/app/main.c")));
+        // IAR --require_prototypes：F1 Flash 驱动强符号覆盖擦/写钩子，
+        // 必须在同一 TU include partitions.h 看到原型（否则 Error[Pa045]）。
+        const QString flash = readFile(dir.path() + QStringLiteral("/src/partition_flash_f1.c"));
+        QVERIFY(flash.contains(QStringLiteral("#include \"partitions.h\"")));
         const QString json = readFile(dir.path() + QStringLiteral("/mcupack/mcu_project.json"));
         QVERIFY(json.contains(QStringLiteral("\"script\": \"ld/boot") + ext + QStringLiteral("\"")));
     }
