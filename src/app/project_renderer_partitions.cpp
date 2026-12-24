@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // v2.107 M2：从 project_renderer.cpp 拆出的分区相关渲染（纯函数）。
-// partitions.h 头/表、boot 跳转样板、运行期表 store、F1 内置 Flash 驱动（M68 系列）。
+// partitions.h 头/表、boot 跳转样板、运行期表 store（M68 系列）。
+// F1 内置 Flash 驱动渲染在 _partitions_flash.cpp（A28 拆出），
+// 计划文件组装在 _partitions_plan.cpp（A25 拆出）；
 // 其余渲染见 project_renderer.cpp / _mains.cpp / _cmake.cpp。
 
 
@@ -223,9 +225,10 @@ QString bootMainSource(const QString &deviceHeader, bool cpp, const QString &fam
     out << QString();
     out << QStringLiteral("/* M70-④⑨：跳转前把 boot 开过的一切收干净——app 必须拿到「复位等价」状态，");
     out << QStringLiteral(" * 否则外设时钟/中断使能残留会让 app 一开中断就炸。");
-    out << QStringLiteral(" * 寄存器名按家族组条件化（D16 + A26）：ST 式结构体（f1/f4 及");
-    out << QStringLiteral(" * F103 克隆系）走 RCC->；GD 宏式 RCU（gd32f4/gd32f10x）走 RCU_* 宏。");
-    out << QStringLiteral(" * F4/GD32F4 的完整时钟树复位仍待专项真机验证（PLLI2S/PLLSAI 等）。 */");
+    out << QStringLiteral(" * 寄存器名按家族组条件化（D16 + A26 + A27）：ST 式结构体（f1/f4/f7 及");
+    out << QStringLiteral(" * F103 克隆系）走 RCC->；H7 是 ST 变体（APB1L/H、CSSHSEON、PLL1/2/3）；");
+    out << QStringLiteral(" * GD 宏式 RCU（gd32f4/gd32f10x）走 RCU_* 宏；HC32F460 走 MSTP/CMU 自有体系。");
+    out << QStringLiteral(" * F4/F7/GD/H7/HC32 的完整时钟树复位仍待专项真机验证。 */");
     out << QStringLiteral("static void boot_deinit(void)");
     out << QStringLiteral("{");
     out << QStringLiteral("    /* 1. 停系统滴答：不停的话 SysTick 会打进 app 的启动早期 */");
@@ -255,13 +258,34 @@ QString bootMainSource(const QString &deviceHeader, bool cpp, const QString &fam
         } else {
             out << QStringLiteral("    RCU_AHBEN  = 0u;");
         }
+    } else if (familyKey == QLatin1String("hc32f460")) {
+        // A27：HC32 无 RCC 结构体，外设时钟门是 MSTP（PWC 域）的 FCG1/2/3。
+        // 注意 FCG0 挂着 SRAMH/SRAM12/SRAM3/SRAMRET 的 RAM 时钟门——清零会打死
+        // 正在跑的 CPU，FCG0 绝不能写（探测 A27 实证 hdsc 头 FCG0 位名）。
+        out << QStringLiteral("    M4_MSTP->FCG1 = 0u;");
+        out << QStringLiteral("    M4_MSTP->FCG2 = 0u;");
+        out << QStringLiteral("    M4_MSTP->FCG3 = 0u;");
+    } else if (familyKey == QLatin1String("h7")) {
+        // A27：H7 的 APB1 分 L/H 两半，APB3/APB4 独立成组，AHB 有 1-4 四条——
+        // 生成 RCC->APB1ENR/AHBENR 直接编不过（探测 A27 实证）。
+        out << QStringLiteral("    RCC->APB1LENR = 0u;");
+        out << QStringLiteral("    RCC->APB1HENR = 0u;");
+        out << QStringLiteral("    RCC->APB2ENR = 0u;");
+        out << QStringLiteral("    RCC->APB3ENR = 0u;");
+        out << QStringLiteral("    RCC->APB4ENR = 0u;");
+        out << QStringLiteral("    RCC->AHB1ENR = 0u;");
+        out << QStringLiteral("    RCC->AHB2ENR = 0u;");
+        out << QStringLiteral("    RCC->AHB3ENR = 0u;");
+        out << QStringLiteral("    RCC->AHB4ENR = 0u;");
     } else {
         out << QStringLiteral("    RCC->APB1ENR = 0u;");
         out << QStringLiteral("    RCC->APB2ENR = 0u;");
-        if (familyKey == QLatin1String("f4")) {
-            // D16：F4 没有 AHBENR（F1 才有），外设时钟分 AHB1/2/3 三条。
-            // 注意 F4 的时钟树复位（PLLI2S/PLLSAI 等）仍需专项真机验证，这里只纠正
-            // 「生成即编不过」的寄存器名——F4 分区工程此前会卡在 RCC->AHBENR 未定义。
+        if (familyKey == QLatin1String("f4")
+            || familyKey == QLatin1String("f7")) {
+            // D16：F4/F7 没有 AHBENR（F1 才有），外设时钟分 AHB1/2/3 三条。
+            // 注意 F4/F7 的时钟树复位（PLLI2S/PLLSAI 等）仍需专项真机验证，这里只纠正
+            // 「生成即编不过」的寄存器名——F7 分区工程此前会卡在 RCC->AHBENR 未定义
+            //（A27 探测实证：'RCC_TypeDef' has no member named 'AHBENR'）。
             out << QStringLiteral("    RCC->AHB1ENR = 0u;");
             out << QStringLiteral("    RCC->AHB2ENR = 0u;");
             out << QStringLiteral("    RCC->AHB3ENR = 0u;");
@@ -300,6 +324,38 @@ QString bootMainSource(const QString &deviceHeader, bool cpp, const QString &fam
         out << QStringLiteral("        ;");
         out << QStringLiteral("    while ((RCU_CTL & RCU_CTL_PLLSTB) != 0u)");
         out << QStringLiteral("        ;");
+    } else if (familyKey == QLatin1String("hc32f460")) {
+        // A27：HC32 的时钟控制挂在 SYSREG 组的 CMU_* 寄存器（无 RCC 结构体、
+        // 也无 HSI/HSE/PLL 那套位名）：HRC 即内部 16M（HRCCR.HRCSTP=0 为运行），
+        // CKSWR 写 0 切回 HRC 并等 CKSW[2:0] 落 0，再停主 PLL（MPLLOFF）与
+        // 外部晶振（XTALSTP）。HDSC 无 HSERDY/PLLRDY 式就绪位，切换完成以
+        // CKSW 回读为准；SCFGR 预分频等完整复位仍待真机专项。
+        out << QStringLiteral("    M4_SYSREG->CMU_HRCCR = 0u;");
+        out << QStringLiteral("    M4_SYSREG->CMU_CKSWR = 0u;");
+        out << QStringLiteral("    while ((M4_SYSREG->CMU_CKSWR & 0x07u) != 0u)");
+        out << QStringLiteral("        ;");
+        out << QStringLiteral("    M4_SYSREG->CMU_PLLCR |= 0x01u;");
+        out << QStringLiteral("    M4_SYSREG->CMU_XTALCR |= 0x01u;");
+    } else if (familyKey == QLatin1String("h7")) {
+        // A27：H7 位名自成一套——CSS 是 CSSHSEON（无 CSSON），主 PLL 是
+        // PLL1ON/PLL1RDY，另有 PLL2/PLL3 两条副 PLL 同停；生成 RCC_CR_CSSON
+        // 直接编不过（探测 A27 实证）。
+        out << QStringLiteral("    RCC->CR |= RCC_CR_HSION;");
+        out << QStringLiteral("    while ((RCC->CR & RCC_CR_HSIRDY) == 0u)");
+        out << QStringLiteral("        ;");
+        out << QStringLiteral("    RCC->CFGR = 0u;");
+        out << QStringLiteral("    while ((RCC->CFGR & RCC_CFGR_SWS) != 0u)");
+        out << QStringLiteral("        ;");
+        out << QStringLiteral("    RCC->CR &= (uint32_t)~(RCC_CR_HSEON | RCC_CR_CSSHSEON");
+        out << QStringLiteral("                                 | RCC_CR_PLL1ON | RCC_CR_PLL2ON | RCC_CR_PLL3ON);");
+        out << QStringLiteral("    while ((RCC->CR & RCC_CR_HSERDY) != 0u)");
+        out << QStringLiteral("        ;");
+        out << QStringLiteral("    while ((RCC->CR & RCC_CR_PLL1RDY) != 0u)");
+        out << QStringLiteral("        ;");
+        out << QStringLiteral("    while ((RCC->CR & RCC_CR_PLL2RDY) != 0u)");
+        out << QStringLiteral("        ;");
+        out << QStringLiteral("    while ((RCC->CR & RCC_CR_PLL3RDY) != 0u)");
+        out << QStringLiteral("        ;");
     } else {
         out << QStringLiteral("    RCC->CR |= RCC_CR_HSION;");
         out << QStringLiteral("    while ((RCC->CR & RCC_CR_HSIRDY) == 0u)");
@@ -315,12 +371,16 @@ QString bootMainSource(const QString &deviceHeader, bool cpp, const QString &fam
     }
     out << QString();
     out << QStringLiteral("    /* 5. Flash 等待周期回 0（HSI 8M 对应零等待），预取保持 */");
-    if (familyKey == QLatin1String("f4")) {
-        // D16 补遗：F4 位名是 LATENCY_0WS / PRFTEN（F1 是 LATENCY_0 / PRFTBE），
-        // 此前生成 F1 专属名导致 F4 分区工程 boot 目标编不过。
+    if (familyKey == QLatin1String("f4")
+        || familyKey == QLatin1String("f7")) {
+        // D16 补遗：F4/F7 位名是 LATENCY_0WS / PRFTEN（F1 是 LATENCY_0 / PRFTBE），
+        // 此前生成 F1 专属名导致 F4/F7 分区工程 boot 目标编不过。
         out << QStringLiteral("    FLASH->ACR = FLASH_ACR_LATENCY_0WS | FLASH_ACR_PRFTEN;");
     } else if (familyKey == QLatin1String("f1")) {
         out << QStringLiteral("    FLASH->ACR = FLASH_ACR_LATENCY_0 | FLASH_ACR_PRFTBE;");
+    } else if (familyKey == QLatin1String("h7")) {
+        // A27：H7 的 DFP 头只有 LATENCY_0WS，没有 PRFTEN 宏——生成 PRFTEN 编不过。
+        out << QStringLiteral("    FLASH->ACR = FLASH_ACR_LATENCY_0WS;");
     } else {
         // 其他家族 FLASH 等待周期位名各异（GD32 是 FMC_*、HDSC 是自有体系……），
         // 复位默认即 HSI 8M 零等待，不显式写 ACR，留给 app 的 SystemInit 配置。
@@ -639,116 +699,5 @@ QString partitionStoreSource()
     return out.join(kCrLf) + kCrLf;
 }
 
-// M68-③：F1 内置 Flash 驱动（src/partition_flash_f1.c，仅 F1 家族生成）——
-// 页擦 + 半字编程，强符号覆盖 partition_store.c 的 weak 钩子。
-// F1 页大小：高密度/互联/XL 2KB，其余 1KB（与 partitions.h 的 SLOT_SIZE 同条件，
-// 保证「擦一槽不伤邻槽」）。代码与参数区同 bank，擦写期间 CPU 被总线停住，
-// 轮询 BSY 的取指会在操作结束后恢复——ST 标准库同款写法。
-QString partitionFlashF1Source(const QString &deviceHeader)
-{
-    QStringList out;
-    out << QStringLiteral("/*");
-    out << QStringLiteral(" * partition_flash_f1.c —— 由 McuPack 生成，请勿手改（重新生成会覆盖）");
-    out << QStringLiteral(" * F1 内置 Flash 驱动（M68-③）：为 partition_store.c 的擦/写钩子供实现。");
-    out << QStringLiteral(" * 寄存器结构来自 CMSIS 器件头，位掩码这里自带（器件头不含外设位定义）。");
-    out << QStringLiteral(" */");
-    out << QStringLiteral("#include <stdint.h>");
-    out << QStringLiteral("#include \"%1\"").arg(deviceHeader);
-    // IAR --require_prototypes：强符号覆盖的擦/写钩子必须在同一 TU 有原型，
-    // 否则 Error[Pa045]；partitions.h 是这两个原型的唯一声明来源。
-    out << QStringLiteral("#include \"partitions.h\"");
-    out << QString();
-    out << QStringLiteral("#if defined(STM32F10X_HD) || defined(STM32F10X_XL) || defined(STM32F10X_CL)");
-    out << QStringLiteral("#define RT_PAGE_SIZE 2048u");
-    out << QStringLiteral("#else");
-    out << QStringLiteral("#define RT_PAGE_SIZE 1024u");
-    out << QStringLiteral("#endif");
-    out << QString();
-    out << QStringLiteral("#define RT_FLASH_CR_PG    (1u << 0)");
-    out << QStringLiteral("#define RT_FLASH_CR_PER   (1u << 1)");
-    out << QStringLiteral("#define RT_FLASH_CR_STRT  (1u << 6)");
-    out << QStringLiteral("#define RT_FLASH_CR_LOCK  (1u << 7)");
-    out << QStringLiteral("#define RT_FLASH_SR_BSY   (1u << 0)");
-    out << QStringLiteral("#define RT_FLASH_SR_PGERR (1u << 2)      /* 编程/校验错误 */");
-    out << QStringLiteral("#define RT_FLASH_SR_WRPRTERR (1u << 4) /* 写保护错误 */");
-    out << QString();
-    // A12：等 BSY 清后读 SR 错误位；出错时清标志并返回负值。
-    out << QStringLiteral("static int rt_wait_done(void)");
-    out << QStringLiteral("{");
-    out << QStringLiteral("    while (FLASH->SR & RT_FLASH_SR_BSY)");
-    out << QStringLiteral("        ;");
-    out << QStringLiteral("    const uint32_t sr = FLASH->SR;");
-    out << QStringLiteral("    if (sr & (RT_FLASH_SR_PGERR | RT_FLASH_SR_WRPRTERR)) {");
-    out << QStringLiteral("        /* 写 1 清标志（F1 SR 错误位 rc_w1） */");
-    out << QStringLiteral("        FLASH->SR = sr & (RT_FLASH_SR_PGERR | RT_FLASH_SR_WRPRTERR);");
-    out << QStringLiteral("        return -1;");
-    out << QStringLiteral("    }");
-    out << QStringLiteral("    return 0;");
-    out << QStringLiteral("}");
-    out << QString();
-    out << QStringLiteral("static void rt_unlock(void)");
-    out << QStringLiteral("{");
-    out << QStringLiteral("    while (FLASH->SR & RT_FLASH_SR_BSY)");
-    out << QStringLiteral("        ;");
-    out << QStringLiteral("    if (FLASH->CR & RT_FLASH_CR_LOCK) {");
-    out << QStringLiteral("        FLASH->KEYR = 0x45670123u;");
-    out << QStringLiteral("        FLASH->KEYR = 0xCDEF89ABu;");
-    out << QStringLiteral("    }");
-    out << QStringLiteral("}");
-    out << QString();
-    out << QStringLiteral("static void rt_lock(void)");
-    out << QStringLiteral("{");
-    out << QStringLiteral("    FLASH->CR |= RT_FLASH_CR_LOCK;");
-    out << QStringLiteral("}");
-    out << QString();
-    out << QStringLiteral("int mcupack_partition_flash_erase(uint32_t addr, uint32_t size)");
-    out << QStringLiteral("{");
-    out << QStringLiteral("    if (size == 0u)");
-    out << QStringLiteral("        return 0;");
-    out << QStringLiteral("    rt_unlock();");
-    out << QStringLiteral("    /* 擦掉覆盖 [addr, addr+size) 的所有页（页起点向下取整到页边界） */");
-    out << QStringLiteral("    const uint32_t last = addr + size - 1u;");
-    out << QStringLiteral("    for (uint32_t page = addr - (addr % RT_PAGE_SIZE); page <= last;");
-    out << QStringLiteral("         page += RT_PAGE_SIZE) {");
-    out << QStringLiteral("        FLASH->CR |= RT_FLASH_CR_PER;");
-    out << QStringLiteral("        FLASH->AR = page;");
-    out << QStringLiteral("        FLASH->CR |= RT_FLASH_CR_STRT;");
-    out << QStringLiteral("        const int rc = rt_wait_done();");
-    out << QStringLiteral("        FLASH->CR &= ~RT_FLASH_CR_PER;");
-    out << QStringLiteral("        if (rc != 0) {");
-    out << QStringLiteral("            rt_lock();");
-    out << QStringLiteral("            return rc;   /* A12：擦除失败不再假装成功 */");
-    out << QStringLiteral("        }");
-    out << QStringLiteral("    }");
-    out << QStringLiteral("    rt_lock();");
-    out << QStringLiteral("    return 0;");
-    out << QStringLiteral("}");
-    out << QString();
-    out << QStringLiteral("int mcupack_partition_flash_program(uint32_t addr, const uint8_t *data, uint32_t len)");
-    out << QStringLiteral("{");
-    out << QStringLiteral("    if (len == 0u)");
-    out << QStringLiteral("        return 0;");
-    out << QStringLiteral("    if (addr & 1u)");
-    out << QStringLiteral("        return -1;   /* F1 只能半字编程 */");
-    out << QStringLiteral("    rt_unlock();");
-    out << QStringLiteral("    FLASH->CR |= RT_FLASH_CR_PG;");
-    out << QStringLiteral("    for (uint32_t i = 0u; i < len; i += 2u) {");
-    out << QStringLiteral("        /* 尾部落单：高字节补 0xFF——对已擦区域写 1 是无操作，安全 */");
-    out << QStringLiteral("        const uint16_t half = (uint16_t)data[i]");
-    out << QStringLiteral("            | (uint16_t)((i + 1u < len) ? data[i + 1u] : 0xFFu) << 8;");
-    out << QStringLiteral("        *(volatile uint16_t *)(uintptr_t)(addr + i) = half;");
-    out << QStringLiteral("        const int rc = rt_wait_done();");
-    out << QStringLiteral("        if (rc != 0) {");
-    out << QStringLiteral("            FLASH->CR &= ~RT_FLASH_CR_PG;");
-    out << QStringLiteral("            rt_lock();");
-    out << QStringLiteral("            return rc;   /* A12：写保护/校验错不再假装成功 */");
-    out << QStringLiteral("        }");
-    out << QStringLiteral("    }");
-    out << QStringLiteral("    FLASH->CR &= ~RT_FLASH_CR_PG;");
-    out << QStringLiteral("    rt_lock();");
-    out << QStringLiteral("    return 0;");
-    out << QStringLiteral("}");
-    return out.join(kCrLf) + kCrLf;
-}
 
 } // namespace McuPack::App::ProjectRenderer

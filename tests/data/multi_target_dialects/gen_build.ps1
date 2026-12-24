@@ -6,7 +6,8 @@
 # and IAR --require_prototypes compliance of src/partition_flash_f1.c.
 # Pure ASCII messages (PowerShell 5.1 reads UTF-8 scripts as GBK otherwise).
 param([string]$ScriptDir = '', [string]$Toolchain = 'gcc', [string]$Layout = 'bootapp',
-      [string]$Device = 'STM32F103ZET6', [string]$Pack = '', [string]$ElfStems = '')
+      [string]$Device = 'STM32F103ZET6', [string]$Pack = '', [string]$ElfStems = '',
+      [string]$Led = 'E5')
 $ErrorActionPreference = 'Stop'
 if (-not $ScriptDir) { $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path }
 $repo = (Resolve-Path (Join-Path $ScriptDir '..\..\..')).Path
@@ -67,6 +68,13 @@ if ($Layout -eq 'bootapp') {
     $stems = @('boot_a', 'boot_b', 'app_a', 'app_b')
     $elfs = @('boot_a', 'boot_b', 'stm32f103ze', 'app_b')
     $bootElf = 'boot_a.elf'
+} elseif ($Layout -eq 'bootapp0') {
+    # A28: zero-based flash (HC32F460 DFP maps IROM1 at 0x00000000, bus alias).
+    $parts = @('BOOT:boot:0x00000000:0x8000', 'APP:app:0x00008000:0x68000',
+               'PARAM:param:0x00070000:0x8000')
+    $stems = @('boot', 'app_a')
+    $elfs = @('boot', 'app_a')
+    $bootElf = 'boot.elf'
 } else {
     throw "Unsupported layout: $Layout"
 }
@@ -86,7 +94,7 @@ if (Test-Path -LiteralPath $out) { Remove-Item -LiteralPath $out -Recurse -Force
 # AC6 intentionally omits --gcc: --profile ac6 must inject MCU_AC6_DIR in preset.
 $genArgs = @($pack, '--device', $Device, '--out', $out, '--template', 'reg',
     '--profile', $Toolchain, '--cmsis', $cmsis, '--hse', '8000000',
-    '--led', 'E5', '--led-active-low', '--active-image', 'BOOT', '--force')
+    '--led', $Led, '--led-active-low', '--active-image', 'BOOT', '--force')
 foreach ($p in $parts) { $genArgs += @('--partition', $p) }
 if ($Toolchain -eq 'gcc') { $genArgs += @('--gcc', $gcc, '--toolchain', (Join-Path $repo 'cmake\arm-none-eabi.cmake')) }
 Write-Host "[mt-dialect] CLI generate [$Toolchain / $Layout] ..." -ForegroundColor Cyan

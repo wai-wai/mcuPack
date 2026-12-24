@@ -937,7 +937,110 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
         QVERIFY(!bootMain.contains(QStringLiteral("FLASH_ACR")));
     }
 
-    // 没有 Param 分区：不出运行期表（类型/API/store 全无），boot 样板靠 ifdef 兜底
+    // A27：F7 与 F4 同布局（AHB1/2/3 + APB1/2，无 AHBENR）——boot main 必须
+    // 走 F4 同款分支，不能落进生成 RCC->AHBENR 的兜底（探测实证编不过）。
+    const QString f7pack = mcupackRepoRoot() + QStringLiteral("/tools/Keil.STM32F7xx_DFP.2.13.0.pack");
+    if (QFileInfo::exists(f7pack)) {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        App::GenerationRequest req;
+        req.packPath = f7pack;
+        req.deviceName = QStringLiteral("STM32F746ZG");
+        req.outputDir = tmp.path();
+        req.kind = App::TemplateKind::Reg;
+        req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+        req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+        // F7 要 core_cm7.h——tests/data/cmsis 夹具只有 cm3/cm4，用 SDK 全量头。
+        req.cmsisIncludeDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/cmsis/Include");
+        req.partitions.partitions = otaLayout;
+        req.partitions.activeImage = QStringLiteral("boot");
+
+        const App::GenerationResult res = App::ProjectGenerator::generate(req);
+        QVERIFY2(res.ok, qPrintable(res.message));
+
+        const QString bootMain = readFile(tmp.path() + QStringLiteral("/src/boot/main.c"));
+        QVERIFY(bootMain.contains(QStringLiteral("RCC->AHB1ENR = 0u;")));
+        QVERIFY(bootMain.contains(QStringLiteral("FLASH_ACR_LATENCY_0WS | FLASH_ACR_PRFTEN")));
+        QVERIFY(!bootMain.contains(QStringLiteral("RCC->AHBENR")));
+        QVERIFY(!bootMain.contains(QStringLiteral("FLASH_ACR_PRFTBE")));
+    }
+
+    // A27：H7 是 ST 变体——APB1 分 L/H、APB3/4 独立、AHB1-4、CSS 是 CSSHSEON、
+    // 主 PLL 是 PLL1ON/PLL1RDY（还有 PLL2/3 同停）、FLASH 无 PRFTEN。
+    const QString h7pack = mcupackRepoRoot() + QStringLiteral("/tools/Keil.STM32H7xx_DFP.2.4.0.pack");
+    if (QFileInfo::exists(h7pack)) {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        App::GenerationRequest req;
+        req.packPath = h7pack;
+        req.deviceName = QStringLiteral("STM32H743ZGTx");
+        req.outputDir = tmp.path();
+        req.kind = App::TemplateKind::Reg;
+        req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+        req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+        req.cmsisIncludeDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/cmsis/Include");
+        req.partitions.partitions = otaLayout;
+        req.partitions.activeImage = QStringLiteral("boot");
+
+        const App::GenerationResult res = App::ProjectGenerator::generate(req);
+        QVERIFY2(res.ok, qPrintable(res.message));
+
+        const QString bootMain = readFile(tmp.path() + QStringLiteral("/src/boot/main.c"));
+        QVERIFY(bootMain.contains(QStringLiteral("RCC->APB1LENR = 0u;")));
+        QVERIFY(bootMain.contains(QStringLiteral("RCC->APB1HENR = 0u;")));
+        QVERIFY(bootMain.contains(QStringLiteral("RCC->APB4ENR = 0u;")));
+        QVERIFY(bootMain.contains(QStringLiteral("RCC->AHB4ENR = 0u;")));
+        QVERIFY(bootMain.contains(QStringLiteral("RCC_CR_CSSHSEON")));
+        QVERIFY(bootMain.contains(QStringLiteral("RCC_CR_PLL1ON | RCC_CR_PLL2ON | RCC_CR_PLL3ON")));
+        QVERIFY(bootMain.contains(QStringLiteral("FLASH->ACR = FLASH_ACR_LATENCY_0WS;")));
+        QVERIFY(!bootMain.contains(QStringLiteral("RCC->APB1ENR = 0u;")));
+        QVERIFY(!bootMain.contains(QStringLiteral("RCC->AHBENR")));
+        QVERIFY(!bootMain.contains(QStringLiteral("RCC_CR_CSSON")));
+        QVERIFY(!bootMain.contains(QStringLiteral("FLASH_ACR_PRFTEN")));
+    }
+
+    // A27：HC32F460 走 HDSC 自有体系——外设时钟门是 MSTP 的 FCG1/2/3（FCG0
+    // 挂 SRAM 时钟门绝不能清），时钟树是 SYSREG 的 CMU_*；不能生成 RCC->*。
+    const QString hc32pack = mcupackRepoRoot() + QStringLiteral("/tools/HDSC.HC32F460.1.0.7.pack");
+    if (QFileInfo::exists(hc32pack)) {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        App::GenerationRequest req;
+        req.packPath = hc32pack;
+        req.deviceName = QStringLiteral("HC32F460JETA");
+        req.outputDir = tmp.path();
+        req.kind = App::TemplateKind::Reg;
+        req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+        req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+        req.cmsisIncludeDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/cmsis/Include");
+        // HDSC pack 的 IROM1 基址是 0x00000000（0 地址总线别名），分区布局按它给。
+        req.partitions.partitions = {
+            {QStringLiteral("boot"), Domain::PartitionKind::Boot, 0x00000000u, 0x8000u},
+            {QStringLiteral("app"), Domain::PartitionKind::App, 0x00008000u, 0x68000u},
+            {QStringLiteral("param"), Domain::PartitionKind::Param, 0x00070000u, 0x8000u}};
+        req.partitions.activeImage = QStringLiteral("boot");
+
+        const App::GenerationResult res = App::ProjectGenerator::generate(req);
+        QVERIFY2(res.ok, qPrintable(res.message));
+
+        bool hcSaveWarned = false;
+        for (const QString &w : res.warnings)
+            if (w.contains(QStringLiteral("暂无内置分区 Flash 驱动")))
+                hcSaveWarned = true;
+        QVERIFY2(hcSaveWarned, "HC32F460 分区工程缺 save 降级告警");
+
+        const QString bootMain = readFile(tmp.path() + QStringLiteral("/src/boot/main.c"));
+        QVERIFY(bootMain.contains(QStringLiteral("M4_MSTP->FCG1 = 0u;")));
+        QVERIFY(bootMain.contains(QStringLiteral("M4_MSTP->FCG3 = 0u;")));
+        QVERIFY(!bootMain.contains(QStringLiteral("M4_MSTP->FCG0")));
+        QVERIFY(bootMain.contains(QStringLiteral("M4_SYSREG->CMU_CKSWR = 0u;")));
+        QVERIFY(bootMain.contains(QStringLiteral("M4_SYSREG->CMU_PLLCR |= 0x01u;")));
+        QVERIFY(bootMain.contains(QStringLiteral("M4_SYSREG->CMU_XTALCR |= 0x01u;")));
+        QVERIFY(!bootMain.contains(QStringLiteral("RCC->APB1ENR")));
+        QVERIFY(!bootMain.contains(QStringLiteral("RCC->AHB")));
+        QVERIFY(!bootMain.contains(QStringLiteral("RCC->CR")));
+        QVERIFY(!bootMain.contains(QStringLiteral("FLASH_ACR")));
+    }
     {
         QTemporaryDir tmp;
         QVERIFY(tmp.isValid());

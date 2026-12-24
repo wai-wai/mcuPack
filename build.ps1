@@ -702,26 +702,41 @@ if ($Test) {
         # 并钉死 IAR --require_prototypes 对 partition_flash_f1.c 的原型要求。
         # A27：家族维度补 GCC F4 / GCC GD32F4 分区双目标（GD 宏式 RCU 的
         # boot_deinit 分支此前直接编不过），AC6/IAR 家族由探测覆盖。
+        # A28：再补 GCC F7 / H7 / HC32F460 三门——F7 落 RCC->AHBENR 兜底、
+        # H7 生成 APB1ENR/CSSON（应为 APB1LENR/CSSHSEON/PLL1-3）、
+        # HC32F460 生成 RCC->*（应为 MSTP/CMU 自有体系）此前全部编不过；
+        # HC32 用 0 基布局（DFP 的 IROM1 在 0x00000000）与 A 口 LED。
         $MtScript = Join-Path $SrcDir 'tests\data\multi_target_dialects\gen_build.ps1'
         if (Test-Path -LiteralPath $MtScript) {
             $MtBlock = [ScriptBlock]::Create([IO.File]::ReadAllText($MtScript, [Text.Encoding]::UTF8))
             $MtHere = Split-Path -Parent $MtScript
             $RealPackF4Mt = Join-Path $SrcDir 'tools\Keil.STM32F4xx_DFP.2.17.1.pack'
             $RealPackGd32f4Mt = Join-Path $SrcDir 'tools\GigaDevice.GD32F4xx_DFP.3.5.0.pack'
+            $RealPackF7Mt = Join-Path $SrcDir 'tools\Keil.STM32F7xx_DFP.2.13.0.pack'
+            $RealPackH7Mt = Join-Path $SrcDir 'tools\Keil.STM32H7xx_DFP.2.4.0.pack'
+            $RealPackHc32Mt = Join-Path $SrcDir 'tools\HDSC.HC32F460.1.0.7.pack'
             $MtCases = @(
                 @{ tc = 'ac6'; layout = 'bootapp' },
                 @{ tc = 'iar'; layout = 'bootapp' },
                 @{ tc = 'iar'; layout = 'ota' },
                 @{ tc = 'iar'; layout = 'dualboot' },
                 @{ tc = 'gcc'; layout = 'bootapp'; dev = 'STM32F407VE'; pack = $RealPackF4Mt; elfs = 'boot,stm32f407ve' },
-                @{ tc = 'gcc'; layout = 'bootapp'; dev = 'GD32F407ZG'; pack = $RealPackGd32f4Mt; elfs = 'boot,gd32f407zg' }
+                @{ tc = 'gcc'; layout = 'bootapp'; dev = 'GD32F407ZG'; pack = $RealPackGd32f4Mt; elfs = 'boot,gd32f407zg' },
+                @{ tc = 'gcc'; layout = 'bootapp'; dev = 'STM32F746ZG'; pack = $RealPackF7Mt; elfs = 'boot,stm32f746zg' },
+                @{ tc = 'gcc'; layout = 'bootapp'; dev = 'STM32H743ZGTx'; pack = $RealPackH7Mt; elfs = 'boot,stm32h743zgtx' },
+                @{ tc = 'gcc'; layout = 'bootapp0'; dev = 'HC32F460JETA'; pack = $RealPackHc32Mt; elfs = 'boot,hc32f460jeta'; led = 'A5' }
             )
             foreach ($mt in $MtCases) {
                 $mtDev = if ($mt.dev) { $mt.dev } else { 'STM32F103ZET6' }
                 Write-Host "[test] 分区多 target 真交叉编译 [$($mt.tc) / $($mt.layout) / $mtDev]。" -ForegroundColor Cyan
                 if ($mt.dev) {
-                    & $MtBlock -ScriptDir $MtHere -Toolchain $mt.tc -Layout $mt.layout `
-                        -Device $mt.dev -Pack $mt.pack -ElfStems $mt.elfs
+                    if ($mt.led) {
+                        & $MtBlock -ScriptDir $MtHere -Toolchain $mt.tc -Layout $mt.layout `
+                            -Device $mt.dev -Pack $mt.pack -ElfStems $mt.elfs -Led $mt.led
+                    } else {
+                        & $MtBlock -ScriptDir $MtHere -Toolchain $mt.tc -Layout $mt.layout `
+                            -Device $mt.dev -Pack $mt.pack -ElfStems $mt.elfs
+                    }
                 } else {
                     & $MtBlock -ScriptDir $MtHere -Toolchain $mt.tc -Layout $mt.layout
                 }
