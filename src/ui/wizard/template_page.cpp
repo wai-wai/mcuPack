@@ -13,11 +13,13 @@
 #include <QComboBox>
 #include <QFormLayout>
 #include <QGridLayout>
+#include <QFrame>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QScrollArea>
 #include <QSet>
 #include <QSignalBlocker>
 #include <QSpinBox>
@@ -32,6 +34,24 @@ QString ledPinFromSettings(const QString &s)
     return s.trimmed().isEmpty() ? QStringLiteral("A5") : s.trimmed();
 }
 
+// 用户实测反馈（2026-12-24）：P3 的外设导入勾选区在向导窗口里"显示不全"——
+// 内容直接铺在 QWizardPage 上，超过页高度就被底边裁掉，连分组框底边都看不见。
+// 加滚动区包住整页内容，并给有界 sizeHint：QWizard 不会为了塞下全部内容把
+// 窗口撑出屏幕，用户始终能滚到每个外设勾选框与底部状态提示。
+class BoundedScrollArea : public QScrollArea
+{
+public:
+    explicit BoundedScrollArea(QWidget *parent = nullptr)
+        : QScrollArea(parent)
+    {
+        setWidgetResizable(true);
+        setFrameShape(QFrame::NoFrame);
+        setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    }
+    QSize sizeHint() const override { return QSize(860, 520); }
+    QSize minimumSizeHint() const override { return QSize(320, 220); }
+};
+
 } // namespace
 
 TemplatePage::TemplatePage(App::SettingsStore &settings, QWidget *parent)
@@ -44,8 +64,11 @@ TemplatePage::TemplatePage(App::SettingsStore &settings, QWidget *parent)
     m_defaultStack = settings.generate().read().stackSize;
     m_defaultHeap = settings.generate().read().heapSize;
 
+    auto *content = new QWidget(this);
+    content->setObjectName(QStringLiteral("mcupackTemplateContent"));
+
     // ---- 模板 ----
-    QGroupBox *kindBox = new QGroupBox(tr("模板"), this);
+    QGroupBox *kindBox = new QGroupBox(tr("模板"), content);
     QVBoxLayout *kindLayout = new QVBoxLayout(kindBox);
     QButtonGroup *group = new QButtonGroup(this);
     const QVector<App::TemplateSpec> specs = App::TemplateCatalog::all();
@@ -66,12 +89,12 @@ TemplatePage::TemplatePage(App::SettingsStore &settings, QWidget *parent)
     // ---- 板级预设（v2.127 / M4-3）----
     // 预设只是"填表器"：选中即填充下方既有控件，用户仍可手改任何字段。
     // 列表按器件家族在 setDevice → rebuildBoardPresets 里重建（家族没变不重入）。
-    m_boardPreset = new QComboBox(this);
+    m_boardPreset = new QComboBox(content);
     m_boardPreset->setObjectName(QStringLiteral("mcupackBoardPresetCombo"));
     m_boardPreset->addItem(tr("自定义（手动填写）"), QString());
 
     // ---- 时钟 ----
-    m_hse = new QComboBox(this);
+    m_hse = new QComboBox(content);
     m_hse->addItem(QStringLiteral("8 MHz"), 8000000);
     m_hse->addItem(QStringLiteral("12 MHz"), 12000000);
     m_hse->addItem(QStringLiteral("16 MHz"), 16000000);
@@ -93,7 +116,7 @@ TemplatePage::TemplatePage(App::SettingsStore &settings, QWidget *parent)
         hseIndex = m_hse->count() - 1;   // 落到“自定义”
     m_hse->setCurrentIndex(hseIndex);
 
-    m_hseCustom = new QSpinBox(this);
+    m_hseCustom = new QSpinBox(content);
     m_hseCustom->setRange(1, 50);
     m_hseCustom->setSuffix(QStringLiteral(" MHz"));
     m_hseCustom->setValue(int(m_defaultHse / 1000000));
@@ -105,18 +128,18 @@ TemplatePage::TemplatePage(App::SettingsStore &settings, QWidget *parent)
     hseRow->addStretch(1);
 
     // ---- 内存 ----
-    m_stackKb = new QSpinBox(this);
+    m_stackKb = new QSpinBox(content);
     m_stackKb->setRange(1, 256);
     m_stackKb->setSuffix(QStringLiteral(" KB"));
     m_stackKb->setValue(int(m_defaultStack / 1024));
 
-    m_heapKb = new QSpinBox(this);
+    m_heapKb = new QSpinBox(content);
     m_heapKb->setRange(1, 256);
     m_heapKb->setSuffix(QStringLiteral(" KB"));
     m_heapKb->setValue(int(m_defaultHeap / 1024));
 
     // ---- 串口 ----
-    m_uart = new QComboBox(this);
+    m_uart = new QComboBox(content);
     // 名字与取值都要进 userData：printfUart() 读 currentData()，只放文本的话
     // 选 USART2/3 会拿到空串，生成器静默回退 USART1（审核问题 7）。
     for (const char *u : {"USART1", "USART2", "USART3"})
@@ -131,7 +154,7 @@ TemplatePage::TemplatePage(App::SettingsStore &settings, QWidget *parent)
     }
 
     // ---- LED ----
-    m_ledPort = new QComboBox(this);
+    m_ledPort = new QComboBox(content);
     // 行内有「低电平点亮（阳极接 3.3V）」这种长文案复选框，会把下拉挤到
     // "GPIOA" 显示不全（L4 用户实测）。保住最小可读宽度，超宽弹下拉列表。
     m_ledPort->setMinimumContentsLength(7);
@@ -140,7 +163,7 @@ TemplatePage::TemplatePage(App::SettingsStore &settings, QWidget *parent)
     for (const char *p : {"A", "B", "C", "D", "E", "F", "G"})
         m_ledPort->addItem(QStringLiteral("GPIO%1").arg(QString::fromLatin1(p)), QString::fromLatin1(p));
 
-    m_ledPin = new QSpinBox(this);
+    m_ledPin = new QSpinBox(content);
     m_ledPin->setRange(0, 15);
 
     const QString led = ledPinFromSettings(settings.generate().read().ledPin);
@@ -158,7 +181,11 @@ TemplatePage::TemplatePage(App::SettingsStore &settings, QWidget *parent)
             m_ledPin->setValue(qBound(0, pin, 15));
     }
 
-    m_ledLow = new QCheckBox(tr("低电平点亮（阳极接 3.3V）"), this);
+    m_ledLow = new QCheckBox(tr("低电平点亮（阳极接 3.3V）"), content);
+
+    m_state = new QLabel(content);
+    m_state->setObjectName(QStringLiteral("mcupackTemplateState"));
+    m_state->setWordWrap(true);
 
     // ---- v2.46-B 外设导入 ----
     // 勾选框按外设目录生成；某模板没有的模块（如 LL 的 CAN）在 refreshState 里隐藏。
@@ -166,7 +193,8 @@ TemplatePage::TemplatePage(App::SettingsStore &settings, QWidget *parent)
     // v2.47：目录按器件家族给（F4 无 SPL/BKP 行），器件换家族时在 setDevice 重建。
     // v2.186：加 全选/反选（用户实测 15 个框逐个点太苦）——只作用于当前模板
     // 可见的勾选框（isVisibleTo 判定，REG 隐藏态与家族缺模块不误伤）。
-    m_periphBox = new QGroupBox(tr("外设导入（随库一起拷进工程并开好配置）"), this);
+    m_periphBox = new QGroupBox(tr("外设导入（随库一起拷进工程并开好配置）"), content);
+    m_periphBox->setObjectName(QStringLiteral("mcupackPeriphBox"));
     auto *periphRoot = new QVBoxLayout(m_periphBox);
     auto *periphBtnRow = new QHBoxLayout;
     m_selectAllPeriph = new QPushButton(tr("全选"), m_periphBox);
@@ -193,7 +221,7 @@ TemplatePage::TemplatePage(App::SettingsStore &settings, QWidget *parent)
     });
 
     // ---- FreeRTOS 集成（阶段三）：默认关闭，零回归 ----
-    m_freertosBox = new QGroupBox(tr("FreeRTOS（把官方内核编进生成的工程）"), this);
+    m_freertosBox = new QGroupBox(tr("FreeRTOS（把官方内核编进生成的工程）"), content);
     m_freertosBox->setObjectName(QStringLiteral("mcupackFreertosBox"));
     m_freertosBox->setCheckable(true);
     m_freertosBox->setChecked(false);
@@ -223,9 +251,14 @@ TemplatePage::TemplatePage(App::SettingsStore &settings, QWidget *parent)
     frtForm->addRow(tr("heap 策略："), m_freertosHeap);
     frtForm->addRow(tr("CPU 时钟："), m_freertosClock);
     frtForm->addRow(tr("堆大小："), m_freertosHeapKb);
+    m_freertosStartScheduler = new QCheckBox(
+        tr("main 创建示例任务并启动调度器（默认关闭，由应用代码自行启动）"), m_freertosBox);
+    m_freertosStartScheduler->setObjectName(QStringLiteral("mcupackFreertosStartScheduler"));
+    m_freertosStartScheduler->setChecked(false);
+    frtForm->addRow(QString(), m_freertosStartScheduler);
 
     // ---- LVGL 集成（全链路）：默认关闭，零回归 ----
-    m_lvglBox = new QGroupBox(tr("LVGL（把官方图形库编进生成的工程）"), this);
+    m_lvglBox = new QGroupBox(tr("LVGL（把官方图形库编进生成的工程）"), content);
     m_lvglBox->setObjectName(QStringLiteral("mcupackLvglBox"));
     m_lvglBox->setCheckable(true);
     m_lvglBox->setChecked(false);
@@ -263,16 +296,14 @@ TemplatePage::TemplatePage(App::SettingsStore &settings, QWidget *parent)
     form->addRow(tr("printf 串口："), m_uart);
     QHBoxLayout *ledLine = new QHBoxLayout;
     ledLine->addWidget(m_ledPort);
-    ledLine->addWidget(new QLabel(tr("引脚"), this));
+    ledLine->addWidget(new QLabel(tr("引脚"), content));
     ledLine->addWidget(m_ledPin);
     ledLine->addWidget(m_ledLow);
     ledLine->addStretch(1);
     form->addRow(tr("LED："), ledLine);
 
-    m_state = new QLabel(this);
-    m_state->setWordWrap(true);
-
-    QVBoxLayout *root = new QVBoxLayout(this);
+    QVBoxLayout *root = new QVBoxLayout(content);
+    root->setContentsMargins(0, 0, 0, 0);
     root->addWidget(kindBox);
     root->addLayout(form);
     root->addWidget(m_freertosBox);
@@ -280,6 +311,13 @@ TemplatePage::TemplatePage(App::SettingsStore &settings, QWidget *parent)
     root->addWidget(m_periphBox);
     root->addWidget(m_state);
     root->addStretch(1);
+
+    auto *scroll = new BoundedScrollArea(this);
+    scroll->setObjectName(QStringLiteral("mcupackTemplateScroll"));
+    scroll->setWidget(content);
+    QVBoxLayout *pageLayout = new QVBoxLayout(this);
+    pageLayout->setContentsMargins(0, 0, 0, 0);
+    pageLayout->addWidget(scroll);
 
     connect(group, &QButtonGroup::idClicked, this, [this, group](int id) {
         if (QAbstractButton *b = group->button(id))
@@ -456,6 +494,7 @@ ComponentSelection TemplatePage::componentSelection() const
     out.freertos.spec.heap = Domain::FreeRtosHeap(m_freertosHeap->currentData().toInt());
     out.freertos.spec.cpuClockHz = quint32(m_freertosClock->value()) * 1000000u;
     out.freertos.spec.totalHeapSize = quint32(m_freertosHeapKb->value()) * 1024u;
+    out.freertos.spec.startScheduler = m_freertosStartScheduler->isChecked();
     // tick/prio/stack 用组件计划默认（1000/32/128），UI 不暴露第二套配置口。
     out.lvgl.enabled = m_lvglBox->isChecked();
     out.lvgl.spec.version = m_lvglVersion->currentData().toString();

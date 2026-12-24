@@ -662,6 +662,7 @@ QJsonObject buildFreertosJson(const GenerationRequest &req)
     frt[QStringLiteral("usePreemption")] = fs.usePreemption;
     frt[QStringLiteral("supportStatic")] = fs.supportStatic;
     frt[QStringLiteral("supportDynamic")] = fs.supportDynamic;
+    frt[QStringLiteral("startScheduler")] = fs.startScheduler;
     return frt;
 }
 

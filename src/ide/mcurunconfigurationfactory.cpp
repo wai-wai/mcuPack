@@ -30,9 +30,13 @@
 #include <coreplugin/modemanager.h>
 #include <utils/qtcsettings.h>
 
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QJsonValue>
 #include <QRegularExpression>
+
+#include <algorithm>
 
 #include <projectexplorer/buildconfiguration.h>
 #include <projectexplorer/buildsystem.h>
@@ -56,6 +60,150 @@
 #include <QTimer>
 
 namespace McuPack::Internal {
+
+namespace {
+
+// 多目标工程（有 BOOT 且有 App）的构建/运行事实源：优先 mcu_project.json 的
+// layout 段（分区类型与数量），老工程回退 ld/boot.* 存在性；链接脚本后缀按
+// 实盘文件/方言推导（Gcc=.ld / AC6=.sct / IAR=.icf）。
+// 2026-12-24 用户定盘：Boot+App+Param 也有 boot/app_a 两个目标；只认
+// ld/boot.ld 会让 AC6/IAR 分区工程的 boot/app 在构建/运行处直接消失。
+struct MultiTargetFacts {
+    bool multi = false;
+    QStringList keys;        // CMake target 名，首项为主应用（app_a）
+    QString bootTarget;      // boot / boot_a / boot_b
+    QString ldExt;           // .ld / .sct / .icf
+
+    QString ldNameFor(const QString &buildKey) const
+    {
+        if (!multi)
+            return QString();
+        const QString stem = keys.contains(buildKey) ? buildKey : bootTarget;
+        return stem.isEmpty() ? QString() : stem + ldExt;
+    }
+};
+
+QString detectLdExt(const QString &projectDir, const QString &toolchainKind)
+{
+    const QDir ldDir(projectDir + QStringLiteral("/ld"));
+    for (const char *stem : {"boot", "boot_a", "app_a"}) {
+        const QStringList names = ldDir.entryList(
+            {QString::fromLatin1(stem) + QStringLiteral(".*")}, QDir::Files);
+        if (!names.isEmpty()) {
+            const int dot = names.first().lastIndexOf(QLatin1Char('.'));
+            if (dot > 0)
+                return names.first().mid(dot);
+        }
+    }
+    if (toolchainKind == QLatin1String("ac6") || toolchainKind == QLatin1String("clang"))
+        return QStringLiteral(".sct");
+    if (toolchainKind == QLatin1String("iar"))
+        return QStringLiteral(".icf");
+    return QStringLiteral(".ld");
+}
+
+MultiTargetFacts readMultiTargetFacts(const QString &projectDir, const QJsonObject &root)
+{
+    MultiTargetFacts out;
+    const QJsonObject layout = root.value(QStringLiteral("layout")).toObject();
+    const QJsonObject toolchain = root.value(QStringLiteral("toolchain")).toObject();
+    out.ldExt = detectLdExt(projectDir, toolchain.value(QStringLiteral("kind")).toString());
+
+    QVector<QPair<quint32, QString>> boots;
+    QVector<QPair<quint32, QString>> apps;
+    for (const QJsonValue &v : layout.value(QStringLiteral("partitions")).toArray()) {
+        const QJsonObject p = v.toObject();
+        const QString kind = p.value(QStringLiteral("kind")).toString();
+        const quint32 start = quint32(p.value(QStringLiteral("start")).toVariant().toULongLong());
+        if (kind == QLatin1String("boot"))
+            boots << qMakePair(start, QString());
+        else if (kind == QLatin1String("app"))
+            apps << qMakePair(start, QString());
+    }
+    auto byStart = [](const auto &a, const auto &b) { return a.first < b.first; };
+    std::stable_sort(boots.begin(), boots.end(), byStart);
+    std::stable_sort(apps.begin(), apps.end(), byStart);
+
+    for (int i = 0; i < boots.size(); ++i) {
+        const QString name = boots.size() == 1
+                                 ? QStringLiteral("boot")
+                                 : QStringLiteral("boot_%1").arg(QLatin1Char('a' + i));
+        out.keys << name;
+        out.bootTarget = name;
+    }
+    for (int i = 0; i < apps.size(); ++i)
+        out.keys << QStringLiteral("app_%1").arg(QLatin1Char('a' + i));
+    out.multi = !boots.isEmpty() && !apps.isEmpty();
+    if (out.multi) {
+        // 主应用排第一（与 cleanupRunConfigurations 的 mainKey 同口径）
+        QStringList ordered;
+        for (const QString &k : out.keys)
+            if (k.startsWith(QLatin1String("app_")))
+                ordered << k;
+        for (const QString &k : out.keys)
+            if (!k.startsWith(QLatin1String("app_")))
+                ordered << k;
+        out.keys = ordered;
+        return out;
+    }
+
+    // 老工程没有 layout 段：ld/boot.* 存在即多目标（兼容 boot_a/boot_b 命名）
+    QDir ldDir(projectDir + QStringLiteral("/ld"));
+    const QString bootStem = ldDir.exists(QStringLiteral("boot") + out.ldExt)
+                                 ? QStringLiteral("boot")
+                                 : QString();
+    if (bootStem.isEmpty()) {
+        for (const char *b : {"boot_a", "boot_b"}) {
+            if (ldDir.exists(QString::fromLatin1(b) + out.ldExt)) {
+                out.bootTarget = QString::fromLatin1(b);
+                out.keys << out.bootTarget;
+            }
+        }
+    } else {
+        out.bootTarget = bootStem;
+        out.keys << bootStem;
+    }
+    const bool hasBoot = !out.keys.isEmpty();
+    const bool hasApp = ldDir.exists(QStringLiteral("app_a") + out.ldExt)
+                        || ldDir.exists(QStringLiteral("app_b") + out.ldExt);
+    if (hasBoot && hasApp) {
+        for (const char *a : {"app_a", "app_b"}) {
+            if (ldDir.exists(QString::fromLatin1(a) + out.ldExt))
+                out.keys << QString::fromLatin1(a);
+        }
+        out.multi = true;
+    }
+    if (out.multi) {
+        QStringList ordered;
+        for (const QString &k : out.keys)
+            if (k.startsWith(QLatin1String("app_")))
+                ordered << k;
+        for (const QString &k : out.keys)
+            if (!k.startsWith(QLatin1String("app_")))
+                ordered << k;
+        out.keys = ordered;
+    }
+    return out;
+}
+
+QJsonObject readProjectJsonRoot(const QString &jsonPath)
+{
+    QFile f(jsonPath);
+    if (!f.open(QIODevice::ReadOnly))
+        return {};
+    return QJsonDocument::fromJson(f.readAll()).object();
+}
+
+QString displayNameForTargetKey(const QString &key)
+{
+    if (key == QLatin1String("app_a"))
+        return McuPack::Tr::tr("MCU Pack 调试（主应用）");
+    if (key.startsWith(QLatin1String("boot")))
+        return McuPack::Tr::tr("MCU Pack 调试（boot）");
+    return McuPack::Tr::tr("MCU Pack 调试（%1）").arg(key);
+}
+
+} // namespace
 
 // 断点自动武装脚本：v2.108 M2/A7 移入资源文件 :/mcupack/bp_watch.py
 // （背景与职责分工的完整说明见该 py 文件头部注释；脚本本体有 Python 单测
@@ -184,13 +332,14 @@ void McuRunConfigurationFactory::cleanupRunConfigurations(ProjectExplorer::Build
     const App::McuProject data = App::McuProject::read(json.toFSPathString());
     if (!data.valid)
         return;
-    const QString mainKey = QDir(project->projectDirectory().toFSPathString())
-                                    .exists(QStringLiteral("ld/boot.ld"))
-                                ? QStringLiteral("app_a")
-                                : data.projectName;
+    const MultiTargetFacts facts = readMultiTargetFacts(
+        project->projectDirectory().toFSPathString(),
+        readProjectJsonRoot(json.toFSPathString()));
+    const QString mainKey = facts.multi ? facts.keys.first() : data.projectName;
     QStringList validKeys{mainKey};
-    if (mainKey == QLatin1String("app_a"))
-        validKeys << QStringLiteral("boot") << QStringLiteral("app_b");
+    if (facts.multi)
+        for (const QString &k : facts.keys.mid(1))
+            validKeys << k;
 
     QList<ProjectExplorer::RunConfiguration *> doomed;
     ProjectExplorer::RunConfiguration *mainRc = nullptr;
@@ -263,11 +412,12 @@ McuRunConfigurationFactory::availableCreators(ProjectExplorer::BuildConfiguratio
         info.creationMode = ProjectExplorer::RunConfigurationCreationInfo::AlwaysCreate;
         return info;
     };
-    if (QDir(bc->project()->projectDirectory().toFSPathString())
-            .exists(QStringLiteral("ld/boot.ld"))) {
-        infos.append(makeInfo(QStringLiteral("app_a"), tr("MCU Pack 调试（主应用）")));
-        infos.append(makeInfo(QStringLiteral("boot"), tr("MCU Pack 调试（boot）")));
-        infos.append(makeInfo(QStringLiteral("app_b"), tr("MCU Pack 调试（app_b）")));
+    const MultiTargetFacts facts = readMultiTargetFacts(
+        bc->project()->projectDirectory().toFSPathString(),
+        readProjectJsonRoot(json.toFSPathString()));
+    if (facts.multi) {
+        for (const QString &key : facts.keys)
+            infos.append(makeInfo(key, displayNameForTargetKey(key)));
     } else {
         infos.append(makeInfo(data.projectName, tr("MCU Pack 调试")));
     }
@@ -298,16 +448,16 @@ QString softStartCommands(const QString &projectDir, const QString &buildKey)
     if (projectDir.isEmpty())
         return {};
     QDir dir(projectDir);
-    if (dir.exists(QStringLiteral("ld/boot.ld"))) {
-        const QString ldName = buildKey == QLatin1String("boot")   ? QStringLiteral("boot.ld")
-                               : buildKey == QLatin1String("app_b") ? QStringLiteral("app_b.ld")
-                                                                    : QStringLiteral("app_a.ld");
-        return anchorSoftStart(dir.filePath(QStringLiteral("ld/") + ldName));
-    }
     QFile meta(dir.filePath(QLatin1String(McuPack::App::kMcuProjectJsonRelPath)));
     if (!meta.open(QIODevice::ReadOnly))
         return {};
     const QJsonObject root = QJsonDocument::fromJson(meta.readAll()).object();
+    const MultiTargetFacts facts = readMultiTargetFacts(projectDir, root);
+    if (facts.multi) {
+        const QString ldName = facts.ldNameFor(buildKey);
+        return ldName.isEmpty() ? QString()
+                                : anchorSoftStart(dir.filePath(QStringLiteral("ld/") + ldName));
+    }
     const QString script = root.value(QStringLiteral("ld"))
                                .toObject()
                                .value(QStringLiteral("script"))

@@ -12,6 +12,9 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QGroupBox>
+#include <QLabel>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QSpinBox>
 #include <QtTest>
 
@@ -29,6 +32,7 @@ private slots:
     void familySwitchDropsGonePresetsOnly();
     void freertosControlsWireToGetters();
     void lvglControlsWireToGetters();
+    void scrollAreaKeepsAllControlsReachable();
 
 private:
     static QComboBox *presetCombo(McuPack::Ui::TemplatePage &page)
@@ -48,8 +52,12 @@ void TestTemplatePage::freertosControlsWireToGetters()
     QComboBox *heap = page.findChild<QComboBox *>(QStringLiteral("mcupackFreertosHeap"));
     QSpinBox *clock = page.findChild<QSpinBox *>(QStringLiteral("mcupackFreertosClock"));
     QSpinBox *heapKb = page.findChild<QSpinBox *>(QStringLiteral("mcupackFreertosHeapKb"));
-    QVERIFY2(box && core && heap && clock && heapKb, "FreeRTOS 控件 objectName 丢失或没建出来");
+    QCheckBox *startSched = page.findChild<QCheckBox *>(
+        QStringLiteral("mcupackFreertosStartScheduler"));
+    QVERIFY2(box && core && heap && clock && heapKb && startSched,
+             "FreeRTOS 控件 objectName 丢失或没建出来");
     QVERIFY2(!page.componentSelection().freertos.enabled, "默认应关闭（零回归）");
+    QVERIFY2(!startSched->isChecked(), "调度器启动默认应关闭（零回归）");
     QCOMPARE(core->count(), 3);
     QCOMPARE(heap->count(), 5);
 
@@ -58,6 +66,7 @@ void TestTemplatePage::freertosControlsWireToGetters()
     heap->setCurrentIndex(heap->findData(int(McuPack::Domain::FreeRtosHeap::Heap5)));
     clock->setValue(168);
     heapKb->setValue(32);
+    startSched->setChecked(true);
 
     const McuPack::Ui::FreertosSelection sel = page.componentSelection().freertos;
     QVERIFY(sel.enabled);
@@ -66,6 +75,7 @@ void TestTemplatePage::freertosControlsWireToGetters()
     QCOMPARE(spec.heap, McuPack::Domain::FreeRtosHeap::Heap5);
     QCOMPARE(spec.cpuClockHz, 168000000u);
     QCOMPARE(spec.totalHeapSize, 32768u);
+    QVERIFY(spec.startScheduler);
     QCOMPARE(spec.tickRateHz, 1000u);   // UI 不暴露，用组件默认
 }
 
@@ -225,6 +235,51 @@ void TestTemplatePage::familySwitchDropsGonePresetsOnly()
     // 换回 f1：bluepill 重新出现
     page.setDevice(&f1dev);
     QVERIFY(combo->findData(QStringLiteral("bluepill-f103")) >= 0);
+}
+
+void TestTemplatePage::scrollAreaKeepsAllControlsReachable()
+{
+    // 用户实测（2026-12-24）：P3 外设导入勾选区被向导底边裁切"显示不全"。
+    // 整页内容必须落在可滚动视口里，且 sizeHint 有界（不把向导撑出屏幕）。
+    ScratchSettingsStore scratch;
+    McuPack::Ui::TemplatePage page(scratch.store());
+    QScrollArea *scroll = page.findChild<QScrollArea *>(
+        QStringLiteral("mcupackTemplateScroll"));
+    QVERIFY2(scroll, "P3 缺少滚动区（外设导入会被裁切）");
+    QVERIFY2(scroll->widgetResizable(), "滚动内容应随视口自适应宽度");
+    QVERIFY(scroll->widget());
+    QVERIFY2(scroll->sizeHint().height() <= 600, "滚动区 sizeHint 应有界，避免撑爆向导窗口");
+
+    DeviceDescriptor dev;
+    dev.name = QStringLiteral("STM32F103ZET6");
+    page.setDevice(&dev);
+    // 展开 FreeRTOS / LVGL 组件框，模拟最拥挤状态；有界 hint 仍不得膨胀。
+    QGroupBox *frtBox = page.findChild<QGroupBox *>(QStringLiteral("mcupackFreertosBox"));
+    QGroupBox *lvglBox = page.findChild<QGroupBox *>(QStringLiteral("mcupackLvglBox"));
+    QVERIFY(frtBox && lvglBox);
+    frtBox->setChecked(true);
+    lvglBox->setChecked(true);
+    QVERIFY2(scroll->sizeHint().height() <= 600, "组件框展开后 sizeHint 仍须有界");
+
+    page.resize(780, 500);
+    page.show();
+    QCoreApplication::processEvents();
+
+    QWidget *content = scroll->widget();
+    QVERIFY2(scroll->isAncestorOf(page.findChild<QGroupBox *>(QStringLiteral("mcupackFreertosBox"))),
+             "FreeRTOS 组框必须在滚动内容里");
+    QVERIFY2(scroll->isAncestorOf(page.findChild<QGroupBox *>(QStringLiteral("mcupackLvglBox"))),
+             "LVGL 组框必须在滚动内容里");
+    QVERIFY2(scroll->isAncestorOf(page.findChild<QLabel *>(
+                 QStringLiteral("mcupackTemplateState"))),
+             "底部状态提示必须在滚动内容里");
+    const QList<QCheckBox *> checks = content->findChildren<QCheckBox *>();
+    // f1 默认家族也必须真建出外设勾选框（m_periphFamily 初值不能与构造函数重入去重撞车）
+    QVERIFY2(checks.size() >= 12, "外设导入勾选框应真建出且落在滚动内容中");
+    QVERIFY2(scroll->verticalScrollBarPolicy() != Qt::ScrollBarAlwaysOff,
+             "内容超高时必须允许纵向滚动");
+    QVERIFY2(scroll->verticalScrollBar()->maximum() > 0,
+             "拥挤状态下应出现可滚动范围（原先此处直接裁切）");
 }
 
 int main(int argc, char *argv[])

@@ -630,9 +630,11 @@ void GeneratorTests::generateWithPartitionsEmitsHeaderAndLayoutLd()
     QVERIFY(ph.contains(QStringLiteral("#define MCUPACK_REGION_PARAM_BASE 0x0807C000u")));
     QVERIFY(ph.contains(QStringLiteral("#define MCUPACK_ACTIVE_IMAGE_APP 1")));
 
-    // 链接脚本：三个分区各自成 MEMORY 区，代码段落进启动镜像 APP；
-    // 整块 FLASH 不许再出现（否则启动文件会把向量表放进不存在的区）。
-    const QString ld = readFile(tmp.path() + QStringLiteral("/ld/stm32f103ze.ld"));
+    // 2026-12-24 定盘：BOOT+App+Param 也是多目标，生成 ld/boot.ld 与 ld/app_a.ld
+    // 各链各的锚点；三分区 MEMORY 区在两份脚本里都齐，整块 FLASH 不许再出现。
+    const QString ld = readFile(tmp.path() + QStringLiteral("/ld/app_a.ld"));
+    const QString bootLd = readFile(tmp.path() + QStringLiteral("/ld/boot.ld"));
+    QVERIFY(bootLd.contains(QStringLiteral("__MCUPACK_ACTIVE_BASE = __BOOT_BASE;")));
     QVERIFY(ld.contains(QStringLiteral(": ORIGIN = 0x08000000, LENGTH = 0x00004000")));
     QVERIFY(ld.contains(QStringLiteral(": ORIGIN = 0x08004000, LENGTH = 0x00078000")));
     QVERIFY(ld.contains(QStringLiteral(": ORIGIN = 0x0807C000, LENGTH = 0x00004000")));
@@ -656,18 +658,22 @@ void GeneratorTests::generateWithPartitionsEmitsHeaderAndLayoutLd()
     QVERIFY(ld.contains(QStringLiteral("KEEP(*(.partition_table))")));
     const QString cm = readFile(tmp.path() + QStringLiteral("/CMakeLists.txt"));
     QVERIFY(cm.contains(QStringLiteral("src/partitions.c")));
-    // v2.61 ⑥：单 target 分区工程的启动镜像槽名进编译定义（main.c tick 带槽名）
+    // 多 target：boot / app_a 两个可执行目标 + 各自目标槽名
+    QVERIFY(cm.contains(QStringLiteral("add_executable(boot")));
+    QVERIFY(cm.contains(QStringLiteral("add_executable(app_a")));
     QVERIFY(cm.contains(QStringLiteral("MCUPACK_SLOT_NAME=\\\"APP\\\"")));
 
-    // 启动镜像 = APP：main.c 是常规骨架，不是 boot 跳转样板
-    const QString mainC = readFile(tmp.path() + QStringLiteral("/src/user/main.c"));
+    // app 主程序是常规骨架，boot 跳转样板另落 src/boot/main.c
+    const QString mainC = readFile(tmp.path() + QStringLiteral("/src/app/main.c"));
+    QVERIFY(QFileInfo::exists(tmp.path() + QStringLiteral("/src/boot/main.c")));
     QVERIFY(!mainC.contains(QStringLiteral("__set_MSP")));
     // v2.61 ⑥：main.c 的 tick #ifdef 槽名 + #else 兜底
     QVERIFY(mainC.contains(QStringLiteral("#ifdef MCUPACK_SLOT_NAME")));
     QVERIFY(mainC.contains(QStringLiteral("printf(\"[mcupack] tick\\r\\n\");")));
 }
 
-// M68-②：启动镜像 = Boot 分区时，main.c 换成 boot 跳转样板（其余文件/门禁不变）
+// M68-② + 2026-12-24：有 BOOT 分区即多目标，boot 跳转样板固定落 src/boot/main.c
+//（不再由 activeImage 替换 src/user/main.c；app 主程序落 src/app/main.c）
 void GeneratorTests::bootActiveProjectReplacesMainWithJump()
 {
     const QString pack = f1Pack();
@@ -693,7 +699,7 @@ void GeneratorTests::bootActiveProjectReplacesMainWithJump()
     const App::GenerationResult res = App::ProjectGenerator::generate(req);
     QVERIFY2(res.ok, qPrintable(res.message));
 
-    const QString mainC = readFile(tmp.path() + QStringLiteral("/src/user/main.c"));
+    const QString mainC = readFile(tmp.path() + QStringLiteral("/src/boot/main.c"));
     QVERIFY(mainC.contains(QStringLiteral("#include \"partitions.h\"")));
     QVERIFY(mainC.contains(QStringLiteral("mcupack_partition_table")));
     QVERIFY(mainC.contains(QStringLiteral("MCUPACK_PARTITION_KIND_APP")));
@@ -723,9 +729,10 @@ void GeneratorTests::bootActiveProjectReplacesMainWithJump()
     QVERIFY(ph.contains(QStringLiteral("extern const mcupack_partition_table_t")));
     QVERIFY(ph.contains(QStringLiteral("#define MCUPACK_ACTIVE_IMAGE_BOOT 1")));
 
-    // ld 的 ACTIVE 锚点跟随启动镜像（boot 工程 = __BOOT_BASE）
-    const QString ld = readFile(tmp.path() + QStringLiteral("/ld/stm32f103ze.ld"));
+    // ld 的 ACTIVE 锚点跟随目标（boot 目标 = __BOOT_BASE）
+    const QString ld = readFile(tmp.path() + QStringLiteral("/ld/boot.ld"));
     QVERIFY(ld.contains(QStringLiteral("__MCUPACK_ACTIVE_BASE = __BOOT_BASE;")));
+    QVERIFY(QFileInfo::exists(tmp.path() + QStringLiteral("/ld/app_a.ld")));
 }
 
 // M68-③：运行期活动镜像表——有参数区才出 store（CRC32 + 双槽冗余）；F1 家族
@@ -898,8 +905,9 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
         QVERIFY(!QFileInfo::exists(tmp.path() + QStringLiteral("/src/partition_store.c")));
         const QString cm = readFile(tmp.path() + QStringLiteral("/CMakeLists.txt"));
         QVERIFY(!cm.contains(QStringLiteral("partition_store")));
-        const QString mainC = readFile(tmp.path() + QStringLiteral("/src/user/main.c"));
-        QVERIFY(mainC.contains(QStringLiteral("#ifdef MCUPACK_RT_BASE")));
+        const QString bootMain = readFile(tmp.path() + QStringLiteral("/src/boot/main.c"));
+        QVERIFY(QFileInfo::exists(tmp.path() + QStringLiteral("/src/app/main.c")));
+        QVERIFY(bootMain.contains(QStringLiteral("#ifdef MCUPACK_RT_BASE")));
     }
 }
 
@@ -1070,12 +1078,12 @@ void GeneratorTests::generateLlHalPartitionUsesCubeHeader()
     if (!QFileInfo::exists(cube))
         QSKIP(qPrintable(QStringLiteral("本机没有 STM32Cube 资产：") + cube));
 
-    // 1 BOOT + 1 APP + param：PartitionedSingle，启动镜像 = boot
+    // 1 BOOT + 1 APP + param：2026-12-24 定盘也出 boot/app_a 多目标
     const QVector<Domain::MemoryPartition> singleBoot = {
         {QStringLiteral("boot"), Domain::PartitionKind::Boot, 0x08000000u, 0x4000u},
         {QStringLiteral("app"), Domain::PartitionKind::App, 0x08004000u, 0x3C000u},
         {QStringLiteral("param"), Domain::PartitionKind::Param, 0x0807C000u, 0x4000u}};
-    // 2 个 App：multiTarget，boot main 落 src/boot/
+    // 2 个 App：boot/app_a/app_b 多目标
     const QVector<Domain::MemoryPartition> dualApp = {
         {QStringLiteral("boot"), Domain::PartitionKind::Boot, 0x08000000u, 0x4000u},
         {QStringLiteral("ota_a"), Domain::PartitionKind::App, 0x08004000u, 0x3C000u},
@@ -1090,8 +1098,8 @@ void GeneratorTests::generateLlHalPartitionUsesCubeHeader()
         bool multi;
     };
     const QVector<Scenario> scenarios = {
-        {"single", singleBoot, QStringLiteral("boot"), false},
-        {"multi", dualApp, QStringLiteral("boot"), true}};
+        {"bootapp", singleBoot, QStringLiteral("boot"), true},
+        {"ota", dualApp, QStringLiteral("boot"), true}};
 
     struct Variant
     {
@@ -2345,6 +2353,134 @@ void GeneratorTests::halFreeRtosTickBridge()
                 QVERIFY(frtCfg.contains(QStringLiteral("#define configUSE_TICK_HOOK 0")));
             }
         }
+    }
+}
+
+void GeneratorTests::freertosStartSchedulerTemplate()
+{
+    const QString pack = f1Pack();
+    QVERIFY2(QFileInfo::exists(pack), qPrintable(QStringLiteral("夹具缺失：") + pack));
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    App::GenerationRequest req;
+    req.packPath = pack;
+    req.deviceName = QStringLiteral("STM32F103ZET6");
+    req.outputDir = dir.path();
+    req.projectName = QStringLiteral("frt_sched");
+    req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+    req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+    req.cmsisIncludeDir = cmsisInclude();
+    req.freertosEnabled = true;
+    req.freertosDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/freertos");
+    req.freertosSpec.core = Domain::FreeRtosCore::CM3;
+    req.freertosSpec.heap = Domain::FreeRtosHeap::Heap4;
+    req.freertosSpec.cpuClockHz = 72000000u;
+    req.freertosSpec.totalHeapSize = 10240u;
+    req.freertosSpec.startScheduler = true;
+
+    const App::GenerationResult gen = App::ProjectGenerator::generate(req);
+    QVERIFY2(gen.ok, qPrintable(gen.message));
+    const QString mainPath = dir.path() + QStringLiteral("/src/user/main.c");
+    const QString mainC = readFile(mainPath);
+    QVERIFY(mainC.contains(QStringLiteral("#include \"FreeRTOS.h\"")));
+    QVERIFY(mainC.contains(QStringLiteral("#include \"task.h\"")));
+    QVERIFY(mainC.contains(QStringLiteral("static void mcupack_freertos_task(void *arg);")));
+    QVERIFY(mainC.contains(QStringLiteral("xTaskCreate(")));
+    QVERIFY(mainC.contains(QStringLiteral("vTaskStartScheduler();")));
+    QVERIFY(mainC.contains(QStringLiteral("vTaskDelay(pdMS_TO_TICKS(200u));")));
+    QVERIFY(!mainC.contains(QStringLiteral("xTaskCreateStatic(")));
+
+    // JSON 落档 / 读回 / 回填：startScheduler 必须随 freertos 段往返。
+    const QString jsonPath = dir.path() + QStringLiteral("/mcupack/mcu_project.json");
+    const App::McuProject project = App::McuProject::read(jsonPath);
+    QVERIFY2(project.valid, qPrintable(project.error));
+    QVERIFY(project.freertosSpec.startScheduler);
+    App::RegenerationEnvironment env;
+    env.freertosDir = req.freertosDir;
+    const App::BackfillOutcome back = App::backfillRequestFromProject(project, env);
+    QVERIFY2(back.ok, qPrintable(back.error));
+    QVERIFY(back.request.freertosSpec.startScheduler);
+
+    // 静态分配分支：supportDynamic=false 时走 xTaskCreateStatic + 静态 TCB/栈。
+    QTemporaryDir staticDir;
+    QVERIFY(staticDir.isValid());
+    req.outputDir = staticDir.path();
+    req.freertosSpec.supportDynamic = false;
+    const App::GenerationResult staticGen = App::ProjectGenerator::generate(req);
+    QVERIFY2(staticGen.ok, qPrintable(staticGen.message));
+    const QString staticMain = readFile(staticDir.path() + QStringLiteral("/src/user/main.c"));
+    QVERIFY(staticMain.contains(QStringLiteral("xTaskCreateStatic(")));
+    QVERIFY(staticMain.contains(QStringLiteral("static StaticTask_t mcupackFrtTcb;")));
+    QVERIFY(staticMain.contains(QStringLiteral("static StackType_t mcupackFrtStack[")));
+    QVERIFY(staticMain.contains(QStringLiteral("vTaskStartScheduler();")));
+
+    // 默认关闭零回归：同样规格但不启调度器，main.c 一字不提内核 API。
+    QTemporaryDir offDir;
+    QVERIFY(offDir.isValid());
+    req.outputDir = offDir.path();
+    req.freertosSpec.supportDynamic = true;
+    req.freertosSpec.startScheduler = false;
+    const App::GenerationResult offGen = App::ProjectGenerator::generate(req);
+    QVERIFY2(offGen.ok, qPrintable(offGen.message));
+    const QString offMain = readFile(offDir.path() + QStringLiteral("/src/user/main.c"));
+    QVERIFY(!offMain.contains(QStringLiteral("vTaskStartScheduler")));
+    QVERIFY(!offMain.contains(QStringLiteral("mcupack_freertos_task")));
+}
+
+// 2026-12-24 用户定盘：Boot+App+Param（1 BOOT + 1 App + Param）也产出
+// boot / app_a 两个构建目标；三方言链接脚本后缀各按方言（.ld/.sct/.icf），
+// 供 IDE 侧按实盘文件与 layout.multiTarget 推导构建/运行目标。
+void GeneratorTests::bootAppParamMultiTargetAcrossDialects()
+{
+    const QString pack = f1Pack();
+    QVERIFY2(QFileInfo::exists(pack), qPrintable(QStringLiteral("夹具缺失：") + pack));
+
+    struct DialectCase
+    {
+        const char *profile;
+        const char *ext;
+    };
+    const DialectCase cases[] = {
+        {"gcc", ".ld"},
+        {"ac6", ".sct"},
+        {"iar", ".icf"}};
+
+    for (const auto &c : cases) {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        App::GenerationRequest req;
+        req.packPath = pack;
+        req.deviceName = QStringLiteral("STM32F103ZE");
+        req.outputDir = dir.path();
+        req.projectName = QStringLiteral("bootapp");
+        req.kind = App::TemplateKind::Reg;
+        req.toolchainProfileId = QString::fromLatin1(c.profile);
+        req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+        req.gccDir = QString::fromLatin1(c.profile) == QLatin1String("iar")
+                         ? QStringLiteral("C:/IAR EWARM/arm")
+                         : mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+        req.cmsisIncludeDir = cmsisInclude();
+        req.partitions.partitions = {
+            {QStringLiteral("BOOT"), Domain::PartitionKind::Boot, 0x08000000u, 0x4000u},
+            {QStringLiteral("APP"), Domain::PartitionKind::App, 0x08004000u, 0x78000u},
+            {QStringLiteral("PARAM"), Domain::PartitionKind::Param, 0x0807C000u, 0x4000u}};
+        req.partitions.activeImage = QStringLiteral("BOOT");
+
+        const App::GenerationResult gen = App::ProjectGenerator::generate(req);
+        QVERIFY2(gen.ok, qPrintable(QStringLiteral("%1: %2").arg(c.profile, gen.message)));
+        const QString ext = QString::fromLatin1(c.ext);
+        QVERIFY2(QFileInfo::exists(dir.path() + QStringLiteral("/ld/boot") + ext),
+                 qPrintable(QStringLiteral("%1 缺 ld/boot%2").arg(c.profile, ext)));
+        QVERIFY2(QFileInfo::exists(dir.path() + QStringLiteral("/ld/app_a") + ext),
+                 qPrintable(QStringLiteral("%1 缺 ld/app_a%2").arg(c.profile, ext)));
+        const QString cm = readFile(dir.path() + QStringLiteral("/CMakeLists.txt"));
+        QVERIFY(cm.contains(QStringLiteral("add_executable(boot")));
+        QVERIFY(cm.contains(QStringLiteral("add_executable(app_a")));
+        QVERIFY(QFileInfo::exists(dir.path() + QStringLiteral("/src/boot/main.c")));
+        QVERIFY(QFileInfo::exists(dir.path() + QStringLiteral("/src/app/main.c")));
+        const QString json = readFile(dir.path() + QStringLiteral("/mcupack/mcu_project.json"));
+        QVERIFY(json.contains(QStringLiteral("\"script\": \"ld/boot") + ext + QStringLiteral("\"")));
     }
 }
 

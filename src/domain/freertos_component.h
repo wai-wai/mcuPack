@@ -60,6 +60,10 @@ struct FreeRtosComponentSpec
     // HAL 模板与 FreeRTOS 组合：SysTick 向量归 FreeRTOS port，HAL 的 1ms 时基
     // 由弱 vApplicationTickHook() 桥接 HAL_IncTick()，避免 SysTick_Handler 重复定义。
     bool halTickBridge = false;     // configUSE_TICK_HOOK（仅 HAL 模板开启）
+    // 应用模板：main() 创建示例任务并调用 vTaskStartScheduler()（默认关闭零回归）。
+    // 开启后内核 API 进入 ELF，不再被 --gc-sections 裁空；关闭时由应用自己在
+    // USER CODE 区启动调度器。
+    bool startScheduler = false;
 };
 
 // 配置宏表项：<宏名, 宏值文本>。值文本是可直接放进 #define 的表达式，

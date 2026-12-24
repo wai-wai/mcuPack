@@ -104,7 +104,7 @@ private:
 
     // FreeRTOS 集成（阶段三）：五个控件都带 objectName，offscreen 测试按名找（防 F1/F2 断链）
     QGroupBox *m_freertosBox = nullptr;
-    QCheckBox *m_freertosEnabled = nullptr;
+    QCheckBox *m_freertosStartScheduler = nullptr;
     QComboBox *m_freertosCore = nullptr;
     QComboBox *m_freertosHeap = nullptr;
     QSpinBox *m_freertosClock = nullptr;   // MHz
@@ -121,7 +121,7 @@ private:
     QPushButton *m_selectAllPeriph = nullptr;
     QPushButton *m_invertPeriph = nullptr;
     QVector<QCheckBox *> m_periphChecks; // property("key") = 外设目录 key
-    QString m_periphFamily = QStringLiteral("f1"); // v2.47：勾选区当前家族
+    QString m_periphFamily; // v2.47：勾选区当前家族；初值必须空，否则构造函数 rebuildPeripheralChecks("f1") 会提前返回
 
     QVector<QRadioButton *> m_kindButtons;
     TemplateKind m_kind = TemplateKind::Reg;

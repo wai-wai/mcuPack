@@ -502,9 +502,10 @@ void classifyTargets(RenderCtx &c)
         }
     }
 
-    // M70-④ / v2.66 泛化定盘：多 target = 出现第二个 BOOT 或第二个 App
-    //（双 bank 引导 / 双 App OTA）；恰好 1 BOOT + 1 App 保持「分区单镜像」
-    //（PartitionedSingle：单 target、启动镜像下拉有语义、src/user 不迁移）。
+    // M70-④ / v2.66 泛化 + 2026-12-24 用户定盘：只要布局里有 BOOT 且至少有
+    // 一个 App，就生成 boot + app_* 多目标（Boot+App+Param 也有 boot / app_a
+    // 两个构建目标，Qt Creator 构建/运行处直接可选）；无分区仍是单镜像单目标。
+    // 老工程的 PartitionedSingle 事实由 partition_upgrade 兼容，不再新产出。
     bool &multiTarget = c.multiTarget;
     if (!req.partitions.isEmpty()) {
         int bootCount = 0;
@@ -515,7 +516,7 @@ void classifyTargets(RenderCtx &c)
             else if (p.kind == Domain::PartitionKind::App)
                 ++appCount;
         }
-        multiTarget = bootCount >= 1 && appCount >= 1 && (bootCount > 1 || appCount > 1);
+        multiTarget = bootCount >= 1 && appCount >= 1;
     }
 }
 

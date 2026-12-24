@@ -3,7 +3,7 @@
 # FreeRTOS integration gate: generate a full project via CLI (--freertos), then
 # real cross-compile it. Verifies collected assets + vector remapping link.
 # Pure ASCII messages (PowerShell 5.1 reads UTF-8 scripts as GBK otherwise).
-param([string]$ScriptDir = '', [string]$Core = 'CM3', [string]$Toolchain = 'gcc', [string]$Template = 'reg')
+param([string]$ScriptDir = '', [string]$Core = 'CM3', [string]$Toolchain = 'gcc', [string]$Template = 'reg', [switch]$StartScheduler)
 $ErrorActionPreference = 'Stop'
 if (-not $ScriptDir) { $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path }
 $repo = (Resolve-Path (Join-Path $ScriptDir '..\..\..')).Path
@@ -65,12 +65,14 @@ if ($Toolchain -eq 'iar' -and -not (Test-Path -LiteralPath (Join-Path $iar 'bin\
     return
 }
 $out = Join-Path $env:TEMP ('mcupack-freertos-gen-' + $Core + '-' + $Toolchain +
-    $(if ($Template -ne 'reg') { '-' + $Template } else { '' }))
+    $(if ($Template -ne 'reg') { '-' + $Template } else { '' }) +
+    $(if ($StartScheduler) { '-sched' } else { '' }))
 if (Test-Path -LiteralPath $out) { Remove-Item -LiteralPath $out -Recurse -Force }
 
 $GenArgs = @($pack, '--device', $device, '--out', $out, '--template', $Template,
     '--cmsis', $cmsis, '--hse', '8000000', '--force',
     '--freertos', "${Core}:Heap4:${clock}:${heap}")
+if ($StartScheduler) { $GenArgs += @('--freertos-start-scheduler') }
 if ($Template -eq 'hal') { $GenArgs += @('--cube', $cube) }
 if ($Toolchain -eq 'iar') {
     $GenArgs += @('--profile', 'iar', '--gcc', $iar)
@@ -79,7 +81,7 @@ if ($Toolchain -eq 'iar') {
 } else {
     $GenArgs += @('--toolchain', $tchain, '--gcc', $gcc)
 }
-Write-Host "[freertos-gen] CLI generate ${Core}:Heap4 ($Toolchain / $device @ $clock Hz) ..." -ForegroundColor Cyan
+Write-Host "[freertos-gen] CLI generate ${Core}:Heap4 ($Toolchain / $device @ $clock Hz$(if ($StartScheduler) { ' + scheduler' } else { '' })) ..." -ForegroundColor Cyan
 & $gen @GenArgs 2>&1 | Out-String -Width 200 | Write-Host
 if ($LASTEXITCODE -ne 0) { throw "CLI generate failed: $LASTEXITCODE" }
 
@@ -95,6 +97,14 @@ $hooks = Join-Path $out 'src\freertos\application_hooks.c'
 if (-not (Test-Path -LiteralPath $hooks)) { throw 'Generated project missing static-allocation application_hooks.c' }
 $hooksText = [IO.File]::ReadAllText($hooks)
 $cmakeListsText = [IO.File]::ReadAllText((Join-Path $out 'CMakeLists.txt'))
+$mainSrc = [IO.File]::ReadAllText((Join-Path $out 'src\user\main.c'))
+if ($StartScheduler) {
+    if ($mainSrc -notmatch 'vTaskStartScheduler' -or $mainSrc -notmatch 'mcupack_freertos_task') {
+        throw 'Main source missing scheduler start wiring'
+    }
+} elseif ($mainSrc -match 'vTaskStartScheduler') {
+    throw 'Default template must not start scheduler (zero regression)'
+}
 if ($Toolchain -eq 'iar') {
     $asmSrc = Join-Path $out ('src\freertos\portable\IAR\' + $portDir + '\portasm.s')
     if (-not (Test-Path -LiteralPath $asmSrc)) { throw "Generated project missing IAR/$portDir portasm.s" }
@@ -180,6 +190,13 @@ if ($Toolchain -eq 'iar') {
                        ('src\freertos\portable\IAR\' + $portDir + '\portasm.o'))) {
         if (-not (Test-Path -LiteralPath (Join-Path $objDir $obj))) { throw "IAR build missing compiled object: $obj" }
     }
+    if ($StartScheduler) {
+        $iarSym = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($elf.FullName))
+        foreach ($s in @('vTaskStartScheduler', 'xTaskCreate', 'vTaskDelay', 'mcupack_freertos_task')) {
+            if (-not $iarSym.Contains($s)) { throw "IAR ELF missing scheduler symbol: $s" }
+        }
+        Write-Host "[freertos-gen] IAR scheduler-start ELF symbols verified" -ForegroundColor Green
+    }
     Write-Host "[freertos-gen] REAL IAR CROSS-COMPILE OK [${Core}: iccarm/iasmarm/ilinkarm + .icf + portasm.o]" -ForegroundColor Green
     return
 }
@@ -191,4 +208,10 @@ if ($Toolchain -eq 'ac6') {
 }
 if ($symbols -notmatch 'vTaskSwitchContext') { throw 'ELF missing port tick symbol vTaskSwitchContext' }
 if ($symbols -notmatch 'xTaskIncrementTick') { throw 'ELF missing kernel symbol xTaskIncrementTick' }
+if ($StartScheduler) {
+    foreach ($s in @('vTaskStartScheduler', 'xTaskCreate', 'vTaskDelay', 'mcupack_freertos_task')) {
+        if ($symbols -notmatch [regex]::Escape($s)) { throw "ELF missing scheduler symbol: $s" }
+    }
+    Write-Host "[freertos-gen] $Toolchain scheduler-start ELF symbols verified" -ForegroundColor Green
+}
 Write-Host "[freertos-gen] REAL CROSS-COMPILE OK [$Toolchain / $Core ELF symbols + $mcuCpu/$floatAbi verified]" -ForegroundColor Green

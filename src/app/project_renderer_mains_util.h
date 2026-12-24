@@ -52,6 +52,62 @@ inline void appendLvglInit(QStringList &out, const GenerationRequest &req)
     out << QStringLiteral("    lvgl_port_init();   /* LVGL 桩显示初始化（无电路板，flush_cb 写内存帧缓冲） */");
 }
 
+// FreeRTOS 调度器可选启动（四套模板共用，默认关闭零回归）：
+//   - 开启时 main() 创建示例任务并调 vTaskStartScheduler()，使内核 API 进入 ELF，
+//     不再被 --gc-sections 裁空；启动失败退回裸机主循环。
+//   - 动态分配关闭时走 xTaskCreateStatic + 静态 TCB/栈，不依赖 heap_N 的 pvPortMalloc。
+//   - 示例任务包在 extern "C" 中，C++ 工程下 TaskFunction_t 链接一致。
+inline void appendFreertosPreamble(QStringList &out, const GenerationRequest &req, bool hasLed)
+{
+    if (!req.freertosEnabled || !req.freertosSpec.startScheduler)
+        return;
+    out << QStringLiteral("#include \"FreeRTOS.h\"");
+    out << QStringLiteral("#include \"task.h\"");
+    out << QString();
+    out << QStringLiteral("#ifdef __cplusplus");
+    out << QStringLiteral("extern \"C\" {");
+    out << QStringLiteral("#endif");
+    out << QStringLiteral("static void mcupack_freertos_task(void *arg);");
+    out << QStringLiteral("static void mcupack_freertos_task(void *arg)");
+    out << QStringLiteral("{");
+    out << QStringLiteral("    (void)arg;");
+    out << QStringLiteral("    for (;;) {");
+    if (hasLed)
+        out << QStringLiteral("        led_toggle();");
+    out << QStringLiteral("        printf(\"[mcupack] freertos task tick\\r\\n\");");
+    out << QStringLiteral("        vTaskDelay(pdMS_TO_TICKS(200u));");
+    out << QStringLiteral("    }");
+    out << QStringLiteral("}");
+    out << QStringLiteral("#ifdef __cplusplus");
+    out << QStringLiteral("}");
+    out << QStringLiteral("#endif");
+    out << QString();
+}
+
+inline void appendFreertosSchedulerStart(QStringList &out, const GenerationRequest &req)
+{
+    if (!req.freertosEnabled || !req.freertosSpec.startScheduler)
+        return;
+    out << QStringLiteral("    /* 可选调度器启动：进入任务后不返回；失败则退回裸机主循环 */");
+    out << QStringLiteral("    {");
+    if (req.freertosSpec.supportDynamic) {
+        out << QStringLiteral("        BaseType_t frtStarted = xTaskCreate(mcupack_freertos_task, \"mcupack\",");
+        out << QStringLiteral("            configMINIMAL_STACK_SIZE * 2u, NULL, tskIDLE_PRIORITY + 1u, NULL);");
+    } else {
+        out << QStringLiteral("        static StaticTask_t mcupackFrtTcb;");
+        out << QStringLiteral("        static StackType_t mcupackFrtStack[configMINIMAL_STACK_SIZE * 2u];");
+        out << QStringLiteral("        BaseType_t frtStarted = (xTaskCreateStatic(mcupack_freertos_task, \"mcupack\",");
+        out << QStringLiteral("            configMINIMAL_STACK_SIZE * 2u, NULL, tskIDLE_PRIORITY + 1u,");
+        out << QStringLiteral("            mcupackFrtStack, &mcupackFrtTcb) != NULL) ? pdPASS : pdFAIL;");
+    }
+    out << QStringLiteral("        if (frtStarted == pdPASS) {");
+    out << QStringLiteral("            vTaskStartScheduler();");
+    out << QStringLiteral("        }");
+    out << QStringLiteral("        printf(\"[mcupack] FreeRTOS 调度器启动失败，退回裸机循环\\r\\n\");");
+    out << QStringLiteral("    }");
+    out << QString();
+}
+
 // main() 的公共段：printf ready / 降级提示 / led 初始化打印 / 循环。
 // loopLines 是循环体（各模板自己的 toggle + tick + 延时）。
 inline void appendMainBody(QStringList &out, const QString &device, bool hasLed, const QString &port,
@@ -77,6 +133,7 @@ inline void appendMainBody(QStringList &out, const QString &device, bool hasLed,
         out << userCodeEndLine(QStringLiteral("    //"), QStringLiteral("UserInit"));
     }
     out << QString();
+    appendFreertosSchedulerStart(out, req);
     out << QStringLiteral("    for (;;) {");
     out << loopLines;
     // v2.124（M4-1）：循环体内用户区，与 REG 模板同名同语义

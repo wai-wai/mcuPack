@@ -6,6 +6,8 @@
 #include "wizard/partition_bar.h"
 #include "wizard/partition_page.h"
 
+#include "project_renderer.h"
+
 #include <QCheckBox>
 #include <QComboBox>
 #include <QHeaderView>
@@ -1167,27 +1169,19 @@ void PartitionPage::refreshState()
         else if (p.kind == Domain::PartitionKind::App)
             ++appCount;
     }
-    // M70-④ / v2.66 泛化定盘：多 target = BOOT≥1 且 App≥1 且（出现第二个
-    // BOOT 或第二个 App）；恰好 1 BOOT + 1 App 保持分区单镜像（启动镜像下拉
-    // 有语义）。多 target 时下拉语义被多目标取代——禁用并在状态行说明。
-    const bool multiTarget =
-        bootCount >= 1 && appCount >= 1 && (bootCount > 1 || appCount > 1);
+    // M70-④ / v2.66 泛化 + 2026-12-24 用户定盘：BOOT≥1 且 App≥1 即多 target
+    //（Boot+App+Param 也产出 boot 与 app_* 两个构建目标）。多 target 时启动镜像
+    // 下拉被多目标取代——禁用并在状态行说明。
+    const bool multiTarget = bootCount >= 1 && appCount >= 1;
     // D6：结构锁（升级/调整对话框）期间下拉恒禁用——refreshState 被表格编辑
     // 反复触发，不能无条件覆盖 setStructureLocked 的禁用（旧代码锁只写不读，
     // 锁定后一编辑就失效重新启用）。
     m_active->setEnabled(!m_structureLocked && !multiTarget);
     m_layoutOk = true;
     if (multiTarget) {
-        QStringList bootNames;
-        QStringList appNames;
-        for (const auto &p : std::as_const(layout.partitions)) {
-            if (p.kind == Domain::PartitionKind::Boot)
-                bootNames << p.name.toLower();
-            else if (p.kind == Domain::PartitionKind::App)
-                appNames << p.name.toLower();
-        }
         QStringList targets;
-        targets << bootNames << appNames;
+        for (const auto &spec : App::ProjectRenderer::multiTargetSpecs(layout))
+            targets << spec.target;
         m_state->setText(tr("🟢 %1 个分区共 %2 KB / 代码区 %3 KB；多 target：%4 一次编出"
                             "（每 BOOT/App 分区一个目标，用户代码放 src/boot/ 与 src/app/，"
                             "启动镜像不用选）。")

@@ -160,6 +160,7 @@ QString splMainSourceSt(const Domain::ICoreProfile &profile, const QString &devi
         out << QString();
     }
     out << commonDelayFn();
+    appendFreertosPreamble(out, req, hasLed);
     out << QStringLiteral("int main(void)");
     out << QStringLiteral("{");
     out << QStringLiteral("    SystemClock_Config();");
@@ -271,6 +272,7 @@ QString splMainSourceGeehy(const Domain::ICoreProfile &profile, const QString &d
         out << QString();
     }
     out << commonDelayFn();
+    appendFreertosPreamble(out, req, hasLed);
     out << QStringLiteral("int main(void)");
     out << QStringLiteral("{");
     out << QStringLiteral("    SystemClock_Config();");
@@ -377,6 +379,7 @@ QString splMainSourceGd(const Domain::ICoreProfile &profile, const QString &devi
         out << QString();
     }
     out << commonDelayFn();
+    appendFreertosPreamble(out, req, hasLed);
     out << QStringLiteral("int main(void)");
     out << QStringLiteral("{");
     out << QStringLiteral("    SystemClock_Config();");
@@ -476,6 +479,7 @@ QString splMainSourceGdLegacy(const Domain::ICoreProfile &profile, const QString
         out << QString();
     }
     out << commonDelayFn();
+    appendFreertosPreamble(out, req, hasLed);
     out << QStringLiteral("int main(void)");
     out << QStringLiteral("{");
     out << QStringLiteral("    SystemClock_Config();");
@@ -580,6 +584,7 @@ QString splMainSourceAt(const Domain::ICoreProfile &profile, const QString &devi
         out << QString();
     }
     out << commonDelayFn();
+    appendFreertosPreamble(out, req, hasLed);
     out << QStringLiteral("int main(void)");
     out << QStringLiteral("{");
     out << QStringLiteral("    SystemClock_Config();");

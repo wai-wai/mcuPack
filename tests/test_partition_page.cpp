@@ -123,6 +123,16 @@ void TestPartitionPage::bootAppParamPresetFillsFromCodeRegion()
     QCOMPARE(layout.partitions.at(2).start, 0x0807C000u);
     QCOMPARE(layout.partitions.at(2).size, 0x4000u);
 
+    // 2026-12-24 定盘：BOOT + 1 App 也出 boot/app_a 双目标——启动镜像下拉禁用，
+    // 状态行写明两个目标，构建/运行处可直接选 boot 与 app_a。
+    auto *active = page.findChild<QComboBox *>(QStringLiteral("partitionActive"));
+    auto *state = page.findChild<QLabel *>(QStringLiteral("partitionState"));
+    QVERIFY(active && state);
+    QVERIFY(!active->isEnabled());
+    QVERIFY(state->text().contains(QStringLiteral("多 target")));
+    QVERIFY(state->text().contains(QStringLiteral("boot.elf")));
+    QVERIFY(state->text().contains(QStringLiteral("app_a.elf")));
+
     QVERIFY(page.isComplete());
 
     // 单镜像预设把它清回空布局，且状态恢复放行

@@ -254,6 +254,7 @@ QString mainSource(const Domain::ICoreProfile &profile, const QString &deviceHea
     out << userCodeBeginLine(QStringLiteral("//"), QStringLiteral("UserGlobals"));
     out << userCodeEndLine(QStringLiteral("//"), QStringLiteral("UserGlobals"));
     out << QString();
+    appendFreertosPreamble(out, req, hasLed);
     out << QStringLiteral("int main(void)");
     out << QStringLiteral("{");
     out << QStringLiteral("    SystemClock_Config();");
@@ -273,6 +274,7 @@ QString mainSource(const Domain::ICoreProfile &profile, const QString &deviceHea
         out << QStringLiteral("    printf(\"[mcupack] LED = P%1%2\\r\\n\");").arg(port).arg(pin);
     }
     out << QString();
+    appendFreertosSchedulerStart(out, req);
     out << QStringLiteral("    for (;;) {");
     if (hasLed) {
         // v2.61 ⑥：多 target 工程 app_a/app_b 共用这份 main.c，tick 带槽名才分得清
@@ -423,6 +425,7 @@ QString llMainSource(const Domain::ICoreProfile &profile, const QString &deviceH
         out << QString();
     }
     out << commonDelayFn();
+    appendFreertosPreamble(out, req, hasLed);
     out << QStringLiteral("int main(void)");
     out << QStringLiteral("{");
     out << QStringLiteral("    SystemClock_Config();");
@@ -561,6 +564,7 @@ QString halMainSource(const Domain::ICoreProfile &profile, const QString &device
         out << QStringLiteral("}");
     }
     out << QString();
+    appendFreertosPreamble(out, req, hasLed);
     out << QStringLiteral("int main(void)");
     out << QStringLiteral("{");
     out << QStringLiteral("    SystemClock_Config();   /* 先配主频，HAL_Init 的 1 ms tick 按主频算 */");

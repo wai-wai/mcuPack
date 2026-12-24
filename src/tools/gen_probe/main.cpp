@@ -106,6 +106,7 @@ int main(int argc, char **argv)
     quint32 freertosTick = 1000;
     quint32 freertosPrio = 32;
     quint32 freertosStack = 128;
+    bool freertosStartScheduler = false;
     QString freertosDir;
     // LVGL 全链路：--lvgl <version>:<horRes>:<verRes>:<colorDepth>[:0|1 主题]
     // 资产根用 --lvgl-dir（默认 tools/sdk/lvgl，从仓库根推）。
@@ -263,6 +264,8 @@ int main(int argc, char **argv)
             freertosEnabled = true;
         } else if (a == QLatin1String("--freertos-dir"))
             freertosDir = next();
+        else if (a == QLatin1String("--freertos-start-scheduler"))
+            freertosStartScheduler = true;
         else if (a == QLatin1String("--lvgl")) {
             // <version>:<horRes>:<verRes>:<colorDepth>[:theme01]
             const QStringList f = next().split(QLatin1Char(':'), Qt::KeepEmptyParts);
@@ -394,7 +397,7 @@ int main(int argc, char **argv)
                      "                     [--partition 名:boot|app|param:start:size ...]\n"
                      "                     [--active-image 名]（分区时必填，须为 boot/app 分区）\n"
                      "                     [--freertos CM0|CM3|CM4F:Heap1..5:clock:heapSize"
-                     "[:tick:prio:stack]] [--freertos-dir <资产根>]\n"
+                     "[:tick:prio:stack]] [--freertos-dir <资产根>] [--freertos-start-scheduler]\n"
                      "                     [--lvgl 8.3.11|9.5.0:horRes:verRes:colorDepth[:theme01]]"
                      " [--lvgl-dir <资产根>]\n"
                      "      mcupack_gen --regenerate --out <已有工程目录> [--diff] "
@@ -509,6 +512,7 @@ int main(int argc, char **argv)
         req.freertosSpec.tickRateHz = freertosTick;
         req.freertosSpec.maxPriorities = freertosPrio;
         req.freertosSpec.minimalStackSize = freertosStack;
+        req.freertosSpec.startScheduler = freertosStartScheduler;
         req.freertosDir = freertosDir.isEmpty()
                               ? QDir(toolsRoot).filePath(QStringLiteral("sdk/freertos"))
                               : freertosDir;

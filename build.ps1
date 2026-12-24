@@ -430,10 +430,11 @@ if ($Test) {
                    defs = @('APP_BUILD=1', 'MCUPACK_GATE'); incs = @('src/user'); warn = 'werror'; linkf = @('-Wl,--cref'); ram = $null; ram2 = $false },
                 @{ id = 'm64-f4'; base = 'hal'; pack = $RealPackF4; cube = $CubeDir; peri = $null; dev = 'STM32F407VE'; elf = 'stm32f407ve.elf'; syshdr = $null;
                    defs = @('MCUPACK_GATE'); incs = $null; warn = $null; linkf = $null; ram = '0x20000'; ram2 = $true },
-                # v2.49 M68：分区工程真编译——启动镜像 = BOOT（跳转样板 main + .partition_table
-                # 常量段 + 分区 MEMORY 区，app 分区留空 → boot_fail WFI 死循环合法）
-                @{ id = 'm68-boot-f1'; base = 'reg'; pack = $RealPack; cube = $null; peri = $null; dev = 'STM32F103ZE'; elf = 'stm32f103ze.elf'; syshdr = 'system_stm32f10x.h';
-                   partitions = @('BOOT:boot:0x08000000:0x4000', 'APP:app:0x08004000:0x78000', 'PARAM:param:0x0807C000:0x4000'); active = 'BOOT' },
+                # v2.49 M68 + 2026-12-24 定盘：Boot+App+Param 也出 boot / app_a 双目标
+                #（跳转样板 + .partition_table 常量段 + 分区 MEMORY 区，两份 elf/bin 各链各的 ld）
+                @{ id = 'm68-boot-f1'; base = 'reg'; pack = $RealPack; cube = $null; peri = $null; dev = 'STM32F103ZE'; elf = 'boot.elf'; syshdr = 'system_stm32f10x.h';
+                   partitions = @('BOOT:boot:0x08000000:0x4000', 'APP:app:0x08004000:0x78000', 'PARAM:param:0x0807C000:0x4000'); active = 'BOOT';
+                   multiElf = @('boot.elf', 'stm32f103ze.elf'); multiBin = @('boot.bin', 'stm32f103ze.bin') },
                 # v2.50 M68-③：运行期分区表真编译——双 App + 参数区（boot 跳转样板带
                 # rt_load/按名找 App + partition_store 双槽冗余 + F1 内置 Flash 驱动）
                 @{ id = 'm68-rt-f1'; base = 'reg'; pack = $RealPack; cube = $null; peri = $null; dev = 'STM32F103ZE'; elf = 'boot.elf'; syshdr = 'system_stm32f10x.h';
@@ -607,6 +608,14 @@ if ($Test) {
             Write-Host '[test] FreeRTOS 集成全链路真编译 [HAL+CM3 SysTick 桥接门]。' -ForegroundColor Cyan
             & $FgBlock -ScriptDir $FgHere -Core 'CM3' -Template 'hal'
             if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $null) { throw "FreeRTOS HAL+CM3 桥接门失败（退出码 $LASTEXITCODE）" }
+            # 可选调度器启动：main 创建示例任务并调 vTaskStartScheduler()，
+            # 使内核 API 不再被 --gc-sections 裁空；ELF 断言调度器与任务符号。
+            Write-Host '[test] FreeRTOS 集成全链路真编译 [GCC CM3 调度器启动门]。' -ForegroundColor Cyan
+            & $FgBlock -ScriptDir $FgHere -Core 'CM3' -StartScheduler
+            if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $null) { throw "FreeRTOS GCC CM3 调度器启动门失败（退出码 $LASTEXITCODE）" }
+            Write-Host '[test] FreeRTOS 集成全链路真编译 [GCC HAL+CM3 调度器启动门]。' -ForegroundColor Cyan
+            & $FgBlock -ScriptDir $FgHere -Core 'CM3' -Template 'hal' -StartScheduler
+            if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $null) { throw "FreeRTOS GCC HAL+CM3 调度器启动门失败（退出码 $LASTEXITCODE）" }
             # AC6 方言真 armclang/armlink 门：--profile ac6 + scatter(.sct) + fromelf
             # 符号断言；复用官方 GCC port（CM0/CM3/CM4F 全覆盖，与 GCC/IAR 对称成
             # 三方言 x 三内核 = 9 门矩阵）。本机无 AC6 时按环境跳过（不虚报）。
@@ -622,6 +631,9 @@ if ($Test) {
                 Write-Host '[test] FreeRTOS 集成全链路真编译 [AC6 HAL+CM3 SysTick 桥接门]。' -ForegroundColor Cyan
                 & $FgBlock -ScriptDir $FgHere -Core 'CM3' -Template 'hal' -Toolchain 'ac6'
                 if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $null) { throw "FreeRTOS AC6 HAL+CM3 桥接门失败（退出码 $LASTEXITCODE）" }
+                Write-Host '[test] FreeRTOS 集成全链路真编译 [AC6 CM3 调度器启动门]。' -ForegroundColor Cyan
+                & $FgBlock -ScriptDir $FgHere -Core 'CM3' -Toolchain 'ac6' -StartScheduler
+                if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $null) { throw "FreeRTOS AC6 CM3 调度器启动门失败（退出码 $LASTEXITCODE）" }
             } else {
                 Write-Host '[test] 跳过 FreeRTOS AC6 真编译：本机无 armclang.exe' -ForegroundColor Yellow
             }
@@ -638,6 +650,9 @@ if ($Test) {
                 Write-Host '[test] FreeRTOS 集成全链路真编译 [IAR HAL+CM3 SysTick 桥接门]。' -ForegroundColor Cyan
                 & $FgBlock -ScriptDir $FgHere -Core 'CM3' -Template 'hal' -Toolchain 'iar'
                 if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $null) { throw "FreeRTOS IAR HAL+CM3 桥接门失败（退出码 $LASTEXITCODE）" }
+                Write-Host '[test] FreeRTOS 集成全链路真编译 [IAR CM3 调度器启动门]。' -ForegroundColor Cyan
+                & $FgBlock -ScriptDir $FgHere -Core 'CM3' -Toolchain 'iar' -StartScheduler
+                if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $null) { throw "FreeRTOS IAR CM3 调度器启动门失败（退出码 $LASTEXITCODE）" }
             } else {
                 Write-Host '[test] 跳过 FreeRTOS IAR 真编译：本机无 iccarm.exe' -ForegroundColor Yellow
             }

@@ -144,6 +144,7 @@ void parseFreertosSection(McuProject &p, const QJsonObject &frt)
     spec.usePreemption = frt.value(QStringLiteral("usePreemption")).toBool(true);
     spec.supportStatic = frt.value(QStringLiteral("supportStatic")).toBool(true);
     spec.supportDynamic = frt.value(QStringLiteral("supportDynamic")).toBool(true);
+    spec.startScheduler = frt.value(QStringLiteral("startScheduler")).toBool(false);
     p.freertosSpec = spec;
     p.freertosEnabled = frt.value(QStringLiteral("enabled")).toBool(false);
 }
