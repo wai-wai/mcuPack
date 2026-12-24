@@ -766,6 +766,11 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
         const App::GenerationResult res = App::ProjectGenerator::generate(req);
         QVERIFY2(res.ok, qPrintable(res.message));
 
+        // A25：F1 有内置 Flash 驱动，不得出现 save 降级告警
+        for (const QString &w : res.warnings)
+            QVERIFY2(!w.contains(QStringLiteral("暂无内置分区 Flash 驱动")),
+                     qPrintable(QStringLiteral("F1 不该有 save 降级告警: ") + w));
+
         // partitions.h：运行期表类型与 API（槽间距按 F1 高密度页 2KB，每槽独占一页）
         const QString ph = readFile(tmp.path() + QStringLiteral("/src/partitions.h"));
         QVERIFY(ph.contains(QStringLiteral("#define MCUPACK_RT_MAGIC       0x4D505452u")));
@@ -872,6 +877,20 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
         const App::GenerationResult res = App::ProjectGenerator::generate(req);
         QVERIFY2(res.ok, qPrintable(res.message));
 
+        // A25：非 F1 家族（F4）无内置 Flash 驱动，参数区 save 走弱符号默认 -1，
+        // 生成期必须给出降级告警（与 LVGL 帧缓冲 RAM 告警同构）。
+        bool saveWarned = false;
+        for (const QString &w : res.warnings)
+            if (w.contains(QStringLiteral("暂无内置分区 Flash 驱动")))
+                saveWarned = true;
+        QVERIFY2(saveWarned, "F4 分区工程缺 save 降级告警");
+
+        // D16 补遗：F4 boot main 用 F4 位名（LATENCY_0WS / PRFTEN），
+        // 不再生成 F1 专属名（此前 FLASH_ACR_PRFTBE 直接编不过）。
+        const QString bootMain = readFile(tmp.path() + QStringLiteral("/src/boot/main.c"));
+        QVERIFY(bootMain.contains(QStringLiteral("FLASH_ACR_LATENCY_0WS | FLASH_ACR_PRFTEN")));
+        QVERIFY(!bootMain.contains(QStringLiteral("FLASH_ACR_PRFTBE")));
+
         const QString cm = readFile(tmp.path() + QStringLiteral("/CMakeLists.txt"));
         QVERIFY(cm.contains(QStringLiteral("src/partition_store.c")));
         QVERIFY(!cm.contains(QStringLiteral("src/partition_flash_f1.c")));
@@ -879,6 +898,43 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
         QVERIFY(!QFileInfo::exists(tmp.path() + QStringLiteral("/src/partition_flash_f1.c")));
         const QString ph = readFile(tmp.path() + QStringLiteral("/src/partitions.h"));
         QVERIFY(ph.contains(QStringLiteral("#define MCUPACK_RT_SLOT_SIZE 1024u")));
+    }
+
+    // A26：GD32F4（GD 宏式 RCU）分区工程的 boot main 必须走 RCU_* 位带宏，
+    // 不能再生成 ST 结构体式 RCC->*（此前直接编不过）。
+    const QString gd4pack = mcupackRepoRoot() + QStringLiteral("/tools/GigaDevice.GD32F4xx_DFP.3.5.0.pack");
+    if (QFileInfo::exists(gd4pack)) {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        App::GenerationRequest req;
+        req.packPath = gd4pack;
+        req.deviceName = QStringLiteral("GD32F407ZG");
+        req.outputDir = tmp.path();
+        req.kind = App::TemplateKind::Reg;
+        req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+        req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+        req.cmsisIncludeDir = cmsisInclude();
+        req.partitions.partitions = otaLayout;
+        req.partitions.activeImage = QStringLiteral("boot");
+
+        const App::GenerationResult res = App::ProjectGenerator::generate(req);
+        QVERIFY2(res.ok, qPrintable(res.message));
+
+        bool gdSaveWarned = false;
+        for (const QString &w : res.warnings)
+            if (w.contains(QStringLiteral("暂无内置分区 Flash 驱动")))
+                gdSaveWarned = true;
+        QVERIFY2(gdSaveWarned, "GD32F4 分区工程缺 save 降级告警");
+
+        const QString bootMain = readFile(tmp.path() + QStringLiteral("/src/boot/main.c"));
+        QVERIFY(bootMain.contains(QStringLiteral("RCU_APB1EN = 0u;")));
+        QVERIFY(bootMain.contains(QStringLiteral("RCU_AHB1EN = 0u;")));
+        QVERIFY(bootMain.contains(QStringLiteral("RCU_CTL |= RCU_CTL_IRC16MEN;")));
+        QVERIFY(bootMain.contains(QStringLiteral("RCU_CFG0_SCSS")));
+        QVERIFY(!bootMain.contains(QStringLiteral("RCC->APB1ENR")));
+        QVERIFY(!bootMain.contains(QStringLiteral("RCC->AHBENR")));
+        QVERIFY(!bootMain.contains(QStringLiteral("RCC->AHB1ENR")));
+        QVERIFY(!bootMain.contains(QStringLiteral("FLASH_ACR")));
     }
 
     // 没有 Param 分区：不出运行期表（类型/API/store 全无），boot 样板靠 ifdef 兜底

@@ -5,7 +5,8 @@
 # Verifies per-target linker scripts, CMake targets, dual/multi elf/hex/bin,
 # and IAR --require_prototypes compliance of src/partition_flash_f1.c.
 # Pure ASCII messages (PowerShell 5.1 reads UTF-8 scripts as GBK otherwise).
-param([string]$ScriptDir = '', [string]$Toolchain = 'gcc', [string]$Layout = 'bootapp')
+param([string]$ScriptDir = '', [string]$Toolchain = 'gcc', [string]$Layout = 'bootapp',
+      [string]$Device = 'STM32F103ZET6', [string]$Pack = '', [string]$ElfStems = '')
 $ErrorActionPreference = 'Stop'
 if (-not $ScriptDir) { $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path }
 $repo = (Resolve-Path (Join-Path $ScriptDir '..\..\..')).Path
@@ -69,17 +70,21 @@ if ($Layout -eq 'bootapp') {
 } else {
     throw "Unsupported layout: $Layout"
 }
+# Family override (A27): elf output stems follow the device name (app_a OUTPUT_NAME
+# = device lowercase); non-F1 families have no partition_flash_f1.c to check.
+if ($ElfStems) { $elfs = $ElfStems.Split(',') }
+$isF1 = $Device -match '^STM32F1'
 
 $env:PATH = (Join-Path $build 'src') + ';' + $qtBin + ';D:\Qt\Tools\Ninja;' + $env:PATH
 $gen = Join-Path $build 'src\mcupack_gen.exe'
-$pack = Join-Path $repo 'tests\data\packs\mini-f1.pack'
+$pack = if ($Pack) { $Pack } else { Join-Path $repo 'tests\data\packs\mini-f1.pack' }
 if (-not (Test-Path -LiteralPath $pack)) { throw "Missing pack: $pack" }
 $cmsis = Join-Path $repo 'tools\sdk\cmsis\Include'
-$out = Join-Path $env:TEMP ('mcupack-mt-' + $Toolchain + '-' + $Layout)
+$out = Join-Path $env:TEMP ('mcupack-mt-' + $Toolchain + '-' + $Layout + '-' + $Device.ToLower())
 if (Test-Path -LiteralPath $out) { Remove-Item -LiteralPath $out -Recurse -Force }
 
 # AC6 intentionally omits --gcc: --profile ac6 must inject MCU_AC6_DIR in preset.
-$genArgs = @($pack, '--device', 'STM32F103ZET6', '--out', $out, '--template', 'reg',
+$genArgs = @($pack, '--device', $Device, '--out', $out, '--template', 'reg',
     '--profile', $Toolchain, '--cmsis', $cmsis, '--hse', '8000000',
     '--led', 'E5', '--led-active-low', '--active-image', 'BOOT', '--force')
 foreach ($p in $parts) { $genArgs += @('--partition', $p) }
@@ -101,9 +106,11 @@ foreach ($stem in $stems) {
     }
 }
 # IAR --require_prototypes: the F1 flash hook implementation must see prototypes.
-$flashSrc = Get-Content -LiteralPath (Join-Path $out 'src\partition_flash_f1.c') -Raw
-if ($flashSrc -notmatch '#include "partitions\.h"') {
-    throw 'partition_flash_f1.c missing partitions.h prototype include'
+if ($isF1) {
+    $flashSrc = Get-Content -LiteralPath (Join-Path $out 'src\partition_flash_f1.c') -Raw
+    if ($flashSrc -notmatch '#include "partitions\.h"') {
+        throw 'partition_flash_f1.c missing partitions.h prototype include'
+    }
 }
 
 $cmake = 'D:\Qt\Tools\CMake_64\bin\cmake.exe'

@@ -409,35 +409,8 @@ void planPartitionExtras(RenderCtx &c)
     }
 }
 
-// 分相 5.9a：分区工程的运行期文件（partitions 表 + 参数区读写 + F1 Flash 驱动）
-void appendPartitionRuntimeFiles(RenderCtx &c, QVector<Infra::TextFile> &files)
-{
-    const GenerationRequest &req = c.req;
-    const FamilyTraits &family = c.family;
-    const QString &runtimeHeader = c.runtimeHeader;
-    if (!req.partitions.isEmpty()) {
-        files.append({QStringLiteral("src/partitions.h"),
-                      ProjectRenderer::partitionsHeader(req.partitions)});
-        files.append({QStringLiteral("src/partitions.c"),
-                      ProjectRenderer::partitionsTableSource(req.partitions)});
-        // M68-③：参数区在 → 运行期表读写；F1 再带 Flash 驱动（与 extraSources 一致）
-        bool hasParam = false;
-        for (const auto &p : req.partitions.partitions) {
-            if (p.kind == Domain::PartitionKind::Param) {
-                hasParam = true;
-                break;
-            }
-        }
-        if (hasParam) {
-            files.append({QStringLiteral("src/partition_store.c"),
-                          ProjectRenderer::partitionStoreSource()});
-            if (family.key == QStringLiteral("f1")) {
-                files.append({QStringLiteral("src/partition_flash_f1.c"),
-                              ProjectRenderer::partitionFlashF1Source(runtimeHeader)});
-            }
-        }
-    }
-}
+// 分相 5.9a（appendPartitionRuntimeFiles）已拆到
+// project_generator_partitions_plan.cpp（A27：本文件触 800 行护栏，先拆再合）。
 
 // 阶段四 T4.4：按方言生成 preset 开关串（Gcc 空结构 → 逐字节零回归）。
 // 从 emitProjectFiles 抽出，复用已算好的 c.dialect，去掉重复的 profileId 推导。

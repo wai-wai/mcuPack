@@ -700,21 +700,33 @@ if ($Test) {
         # 分区多 target 跨方言真编译门（GCC 模板门之外）：
         # AC6 .sct + IAR .icf 覆盖 Boot+App+Param / OTA 双 App / 双 BOOT 三布局，
         # 并钉死 IAR --require_prototypes 对 partition_flash_f1.c 的原型要求。
+        # A27：家族维度补 GCC F4 / GCC GD32F4 分区双目标（GD 宏式 RCU 的
+        # boot_deinit 分支此前直接编不过），AC6/IAR 家族由探测覆盖。
         $MtScript = Join-Path $SrcDir 'tests\data\multi_target_dialects\gen_build.ps1'
         if (Test-Path -LiteralPath $MtScript) {
             $MtBlock = [ScriptBlock]::Create([IO.File]::ReadAllText($MtScript, [Text.Encoding]::UTF8))
             $MtHere = Split-Path -Parent $MtScript
+            $RealPackF4Mt = Join-Path $SrcDir 'tools\Keil.STM32F4xx_DFP.2.17.1.pack'
+            $RealPackGd32f4Mt = Join-Path $SrcDir 'tools\GigaDevice.GD32F4xx_DFP.3.5.0.pack'
             $MtCases = @(
                 @{ tc = 'ac6'; layout = 'bootapp' },
                 @{ tc = 'iar'; layout = 'bootapp' },
                 @{ tc = 'iar'; layout = 'ota' },
-                @{ tc = 'iar'; layout = 'dualboot' }
+                @{ tc = 'iar'; layout = 'dualboot' },
+                @{ tc = 'gcc'; layout = 'bootapp'; dev = 'STM32F407VE'; pack = $RealPackF4Mt; elfs = 'boot,stm32f407ve' },
+                @{ tc = 'gcc'; layout = 'bootapp'; dev = 'GD32F407ZG'; pack = $RealPackGd32f4Mt; elfs = 'boot,gd32f407zg' }
             )
             foreach ($mt in $MtCases) {
-                Write-Host "[test] 分区多 target 真交叉编译 [$($mt.tc) / $($mt.layout)]。" -ForegroundColor Cyan
-                & $MtBlock -ScriptDir $MtHere -Toolchain $mt.tc -Layout $mt.layout
+                $mtDev = if ($mt.dev) { $mt.dev } else { 'STM32F103ZET6' }
+                Write-Host "[test] 分区多 target 真交叉编译 [$($mt.tc) / $($mt.layout) / $mtDev]。" -ForegroundColor Cyan
+                if ($mt.dev) {
+                    & $MtBlock -ScriptDir $MtHere -Toolchain $mt.tc -Layout $mt.layout `
+                        -Device $mt.dev -Pack $mt.pack -ElfStems $mt.elfs
+                } else {
+                    & $MtBlock -ScriptDir $MtHere -Toolchain $mt.tc -Layout $mt.layout
+                }
                 if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne $null) {
-                    throw "分区多 target $($mt.tc)/$($mt.layout) 真交叉编译失败（退出码 $LASTEXITCODE）"
+                    throw "分区多 target $($mt.tc)/$($mt.layout)/$mtDev 真交叉编译失败（退出码 $LASTEXITCODE）"
                 }
             }
         }

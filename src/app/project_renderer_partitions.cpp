@@ -223,8 +223,9 @@ QString bootMainSource(const QString &deviceHeader, bool cpp, const QString &fam
     out << QString();
     out << QStringLiteral("/* M70-④⑨：跳转前把 boot 开过的一切收干净——app 必须拿到「复位等价」状态，");
     out << QStringLiteral(" * 否则外设时钟/中断使能残留会让 app 一开中断就炸。");
-    out << QStringLiteral(" * 寄存器名按家族条件化（D16）：F1 的 AHBENR / F4 的 AHB1/2/3ENR。");
-    out << QStringLiteral(" * F4 的完整时钟树复位仍待专项真机验证（PLLI2S/PLLSAI 等）。 */");
+    out << QStringLiteral(" * 寄存器名按家族组条件化（D16 + A26）：ST 式结构体（f1/f4 及");
+    out << QStringLiteral(" * F103 克隆系）走 RCC->；GD 宏式 RCU（gd32f4/gd32f10x）走 RCU_* 宏。");
+    out << QStringLiteral(" * F4/GD32F4 的完整时钟树复位仍待专项真机验证（PLLI2S/PLLSAI 等）。 */");
     out << QStringLiteral("static void boot_deinit(void)");
     out << QStringLiteral("{");
     out << QStringLiteral("    /* 1. 停系统滴答：不停的话 SysTick 会打进 app 的启动早期 */");
@@ -241,37 +242,90 @@ QString bootMainSource(const QString &deviceHeader, bool cpp, const QString &fam
     out << QStringLiteral("    /* 3. 外设时钟使能全清：时钟一关，外设寄存器整体回复位态——里面");
     out << QStringLiteral("     * 挂着的 TXEIE/RXNEIE 等中断使能随寄存器一起消失，");
     out << QStringLiteral("     * app 重新开时钟时拿到的是干净外设 */");
-    out << QStringLiteral("    RCC->APB1ENR = 0u;");
-    out << QStringLiteral("    RCC->APB2ENR = 0u;");
-    if (familyKey == QLatin1String("f4")) {
-        // D16：F4 没有 AHBENR（F1 才有），外设时钟分 AHB1/2/3 三条。
-        // 注意 F4 的时钟树复位（PLLI2S/PLLSAI 等）仍需专项真机验证，这里只纠正
-        // 「生成即编不过」的寄存器名——F4 分区工程此前会卡在 RCC->AHBENR 未定义。
-        out << QStringLiteral("    RCC->AHB1ENR = 0u;");
-        out << QStringLiteral("    RCC->AHB2ENR = 0u;");
-        out << QStringLiteral("    RCC->AHB3ENR = 0u;");
+    const bool gdStyle = familyKey == QLatin1String("gd32f4")
+                         || familyKey == QLatin1String("gd32f10x");
+    if (gdStyle) {
+        // A26：GD 宏式 RCU 是 REG32 位带宏，无 RCC 结构体——此前生成 RCC->* 直接编不过。
+        out << QStringLiteral("    RCU_APB1EN = 0u;");
+        out << QStringLiteral("    RCU_APB2EN = 0u;");
+        if (familyKey == QLatin1String("gd32f4")) {
+            out << QStringLiteral("    RCU_AHB1EN = 0u;");
+            out << QStringLiteral("    RCU_AHB2EN = 0u;");
+            out << QStringLiteral("    RCU_AHB3EN = 0u;");
+        } else {
+            out << QStringLiteral("    RCU_AHBEN  = 0u;");
+        }
     } else {
-        out << QStringLiteral("    RCC->AHBENR  = 0u;");
+        out << QStringLiteral("    RCC->APB1ENR = 0u;");
+        out << QStringLiteral("    RCC->APB2ENR = 0u;");
+        if (familyKey == QLatin1String("f4")) {
+            // D16：F4 没有 AHBENR（F1 才有），外设时钟分 AHB1/2/3 三条。
+            // 注意 F4 的时钟树复位（PLLI2S/PLLSAI 等）仍需专项真机验证，这里只纠正
+            // 「生成即编不过」的寄存器名——F4 分区工程此前会卡在 RCC->AHBENR 未定义。
+            out << QStringLiteral("    RCC->AHB1ENR = 0u;");
+            out << QStringLiteral("    RCC->AHB2ENR = 0u;");
+            out << QStringLiteral("    RCC->AHB3ENR = 0u;");
+        } else {
+            out << QStringLiteral("    RCC->AHBENR  = 0u;");
+        }
     }
     out << QString();
     out << QStringLiteral("    /* 4. 时钟树回复位态（与实跑验证的参考工程序列对齐）：");
     out << QStringLiteral("     * 先显式开 HSI 等就绪（不假设 boot 用户代码没关它），切回 HSI 等");
     out << QStringLiteral("     * SWS 落下，再关 PLL/HSE（PLL 必须在 SW != PLL 时才能关）；");
     out << QStringLiteral("     * 预分频随 CFGR=0 复位——app 的 SystemInit 按自己的节奏重新配 */");
-    out << QStringLiteral("    RCC->CR |= RCC_CR_HSION;");
-    out << QStringLiteral("    while ((RCC->CR & RCC_CR_HSIRDY) == 0u)");
-    out << QStringLiteral("        ;");
-    out << QStringLiteral("    RCC->CFGR = 0u;");
-    out << QStringLiteral("    while ((RCC->CFGR & RCC_CFGR_SWS) != 0u)");
-    out << QStringLiteral("        ;");
-    out << QStringLiteral("    RCC->CR &= (uint32_t)~(RCC_CR_HSEON | RCC_CR_CSSON | RCC_CR_PLLON);");
-    out << QStringLiteral("    while ((RCC->CR & RCC_CR_HSERDY) != 0u)");
-    out << QStringLiteral("        ;");
-    out << QStringLiteral("    while ((RCC->CR & RCC_CR_PLLRDY) != 0u)");
-    out << QStringLiteral("        ;");
+    if (familyKey == QLatin1String("gd32f4")) {
+        // A26：GD32F4 的 HSI 是 IRC16M，SWS 位名是 SCSS，PLL 就绪位是 PLLSTB。
+        out << QStringLiteral("    RCU_CTL |= RCU_CTL_IRC16MEN;");
+        out << QStringLiteral("    while ((RCU_CTL & RCU_CTL_IRC16MSTB) == 0u)");
+        out << QStringLiteral("        ;");
+        out << QStringLiteral("    RCU_CFG0 = 0u;");
+        out << QStringLiteral("    while ((RCU_CFG0 & RCU_CFG0_SCSS) != 0u)");
+        out << QStringLiteral("        ;");
+        out << QStringLiteral("    RCU_CTL &= (uint32_t)~(RCU_CTL_HXTALEN | RCU_CTL_CKMEN | RCU_CTL_PLLEN);");
+        out << QStringLiteral("    while ((RCU_CTL & RCU_CTL_HXTALSTB) != 0u)");
+        out << QStringLiteral("        ;");
+        out << QStringLiteral("    while ((RCU_CTL & RCU_CTL_PLLSTB) != 0u)");
+        out << QStringLiteral("        ;");
+    } else if (familyKey == QLatin1String("gd32f10x")) {
+        // A26：GD32F10x 的 HSI 是 IRC8M（其余位名与 GD32F4 同体系）。
+        out << QStringLiteral("    RCU_CTL |= RCU_CTL_IRC8MEN;");
+        out << QStringLiteral("    while ((RCU_CTL & RCU_CTL_IRC8MSTB) == 0u)");
+        out << QStringLiteral("        ;");
+        out << QStringLiteral("    RCU_CFG0 = 0u;");
+        out << QStringLiteral("    while ((RCU_CFG0 & RCU_CFG0_SCSS) != 0u)");
+        out << QStringLiteral("        ;");
+        out << QStringLiteral("    RCU_CTL &= (uint32_t)~(RCU_CTL_HXTALEN | RCU_CTL_CKMEN | RCU_CTL_PLLEN);");
+        out << QStringLiteral("    while ((RCU_CTL & RCU_CTL_HXTALSTB) != 0u)");
+        out << QStringLiteral("        ;");
+        out << QStringLiteral("    while ((RCU_CTL & RCU_CTL_PLLSTB) != 0u)");
+        out << QStringLiteral("        ;");
+    } else {
+        out << QStringLiteral("    RCC->CR |= RCC_CR_HSION;");
+        out << QStringLiteral("    while ((RCC->CR & RCC_CR_HSIRDY) == 0u)");
+        out << QStringLiteral("        ;");
+        out << QStringLiteral("    RCC->CFGR = 0u;");
+        out << QStringLiteral("    while ((RCC->CFGR & RCC_CFGR_SWS) != 0u)");
+        out << QStringLiteral("        ;");
+        out << QStringLiteral("    RCC->CR &= (uint32_t)~(RCC_CR_HSEON | RCC_CR_CSSON | RCC_CR_PLLON);");
+        out << QStringLiteral("    while ((RCC->CR & RCC_CR_HSERDY) != 0u)");
+        out << QStringLiteral("        ;");
+        out << QStringLiteral("    while ((RCC->CR & RCC_CR_PLLRDY) != 0u)");
+        out << QStringLiteral("        ;");
+    }
     out << QString();
     out << QStringLiteral("    /* 5. Flash 等待周期回 0（HSI 8M 对应零等待），预取保持 */");
-    out << QStringLiteral("    FLASH->ACR = FLASH_ACR_LATENCY_0 | FLASH_ACR_PRFTBE;");
+    if (familyKey == QLatin1String("f4")) {
+        // D16 补遗：F4 位名是 LATENCY_0WS / PRFTEN（F1 是 LATENCY_0 / PRFTBE），
+        // 此前生成 F1 专属名导致 F4 分区工程 boot 目标编不过。
+        out << QStringLiteral("    FLASH->ACR = FLASH_ACR_LATENCY_0WS | FLASH_ACR_PRFTEN;");
+    } else if (familyKey == QLatin1String("f1")) {
+        out << QStringLiteral("    FLASH->ACR = FLASH_ACR_LATENCY_0 | FLASH_ACR_PRFTBE;");
+    } else {
+        // 其他家族 FLASH 等待周期位名各异（GD32 是 FMC_*、HDSC 是自有体系……），
+        // 复位默认即 HSI 8M 零等待，不显式写 ACR，留给 app 的 SystemInit 配置。
+        out << QStringLiteral("    /* 非 F1/F4 家族：FLASH 等待周期位名各异，复位默认即零等待，不显式写 */");
+    }
     out << QStringLiteral("}");
     out << QString();
     out << QStringLiteral("int main(void)");
