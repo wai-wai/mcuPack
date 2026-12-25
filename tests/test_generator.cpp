@@ -718,7 +718,7 @@ void GeneratorTests::bootActiveProjectReplacesMainWithJump()
     QVERIFY(mainC.contains(QStringLiteral("NVIC->ICER[i] = 0xFFFFFFFFu;")));
     QVERIFY(mainC.contains(QStringLiteral("RCC->APB1ENR = 0u;")));
     QVERIFY(mainC.contains(QStringLiteral("RCC->APB2ENR = 0u;")));
-    QVERIFY(mainC.contains(QStringLiteral("RCC->AHBENR  = 0u;")));
+    QVERIFY(mainC.contains(QStringLiteral("RCC->AHBENR = 0u;")));
     QVERIFY(mainC.contains(QStringLiteral("RCC->CFGR = 0u;")));
     QVERIFY(mainC.contains(QStringLiteral("RCC->CR |= RCC_CR_HSION;")));   // 实跑序列：先开 HSI
     QVERIFY(mainC.contains(QStringLiteral("__set_FAULTMASK(0);")));        // 故障掩码复位态
@@ -1045,6 +1045,56 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
         QVERIFY(!bootMain.contains(QStringLiteral("RCC->CR")));
         QVERIFY(!bootMain.contains(QStringLiteral("FLASH_ACR")));
     }
+
+    // A31：M0+（G0/C0）与 M33（L5/U5/H5）家族 boot_deinit 寄存器名 +
+    // FAULTMASK 架构门槛（M0+ 无此寄存器，调用会链接失败）。
+    const QVector<Domain::MemoryPartition> smallLayout = {
+        {QStringLiteral("boot"), Domain::PartitionKind::Boot, 0x08000000u, 0x1000u},
+        {QStringLiteral("app"), Domain::PartitionKind::App, 0x08001000u, 0x6000u},
+        {QStringLiteral("param"), Domain::PartitionKind::Param, 0x08007000u, 0x1000u}};
+    struct A31Case {
+        const char *device;
+        const char *pack;
+        const char *must;
+        const char *mustNot;
+        bool faultMask;
+    };
+    const A31Case a31Cases[] = {
+        {"STM32G071RBTx", "/tools/Keil.STM32G0xx_DFP.1.4.0.pack",
+         "RCC->APBENR1 = 0u;", "RCC->APB1ENR", false},
+        {"STM32C031C6Tx", "/tools/Keil.STM32C0xx_DFP.1.0.0.pack",
+         "RCC->APBENR2 = 0u;", "RCC_CR_PLLON", false},
+        {"STM32L552ZETxQ", "/tools/Keil.STM32L5xx_DFP.1.4.0.pack",
+         "RCC->APB1ENR1 = 0u;", "RCC->AHBENR", true},
+        {"STM32U575ZITxQ", "/tools/Keil.STM32U5xx_DFP.2.2.1.pack",
+         "RCC->CFGR1 = 0u;", "RCC->CFGR = 0u;", true},
+        {"STM32H563ZITxQ", "/tools/Keil.STM32H5xx_DFP.1.3.0.pack",
+         "RCC_CR_HSECSSON", "RCC_CR_CSSON", true},
+    };
+    for (const A31Case &c : a31Cases) {
+        const QString cpack = mcupackRepoRoot() + QString::fromLatin1(c.pack);
+        if (!QFileInfo::exists(cpack))
+            continue;
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        App::GenerationRequest req;
+        req.packPath = cpack;
+        req.deviceName = QString::fromLatin1(c.device);
+        req.outputDir = tmp.path();
+        req.kind = App::TemplateKind::Reg;
+        req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+        req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+        req.cmsisIncludeDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/cmsis/Include");
+        req.partitions.partitions = smallLayout;
+        req.partitions.activeImage = QStringLiteral("boot");
+        const App::GenerationResult res = App::ProjectGenerator::generate(req);
+        QVERIFY2(res.ok, qPrintable(res.message));
+        const QString bootMain = readFile(tmp.path() + QStringLiteral("/src/boot/main.c"));
+        QVERIFY2(bootMain.contains(QString::fromLatin1(c.must)), c.device);
+        QVERIFY2(!bootMain.contains(QString::fromLatin1(c.mustNot)), c.device);
+        QCOMPARE(bootMain.contains(QStringLiteral("__set_FAULTMASK")), c.faultMask);
+    }
+
     {
         QTemporaryDir tmp;
         QVERIFY(tmp.isValid());

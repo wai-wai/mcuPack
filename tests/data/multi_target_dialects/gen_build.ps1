@@ -75,6 +75,20 @@ if ($Layout -eq 'bootapp') {
     $stems = @('boot', 'app_a')
     $elfs = @('boot', 'app_a')
     $bootElf = 'boot.elf'
+} elseif ($Layout -eq 'bootapp128') {
+    # A31: 128 KB flash (STM32G071RB).
+    $parts = @('BOOT:boot:0x08000000:0x2000', 'APP:app:0x08002000:0x1A000',
+               'PARAM:param:0x0801C000:0x4000')
+    $stems = @('boot', 'app_a')
+    $elfs = @('boot', 'app_a')
+    $bootElf = 'boot.elf'
+} elseif ($Layout -eq 'bootapp32') {
+    # A31: 32 KB flash (STM32C031C6, smallest partition-capable device probed).
+    $parts = @('BOOT:boot:0x08000000:0x1000', 'APP:app:0x08001000:0x6000',
+               'PARAM:param:0x08007000:0x1000')
+    $stems = @('boot', 'app_a')
+    $elfs = @('boot', 'app_a')
+    $bootElf = 'boot.elf'
 } else {
     throw "Unsupported layout: $Layout"
 }

@@ -225,10 +225,10 @@ QString bootMainSource(const QString &deviceHeader, bool cpp, const QString &fam
     out << QString();
     out << QStringLiteral("/* M70-④⑨：跳转前把 boot 开过的一切收干净——app 必须拿到「复位等价」状态，");
     out << QStringLiteral(" * 否则外设时钟/中断使能残留会让 app 一开中断就炸。");
-    out << QStringLiteral(" * 寄存器名按家族组条件化（D16 + A26 + A27）：ST 式结构体（f1/f4/f7 及");
-    out << QStringLiteral(" * F103 克隆系）走 RCC->；H7 是 ST 变体（APB1L/H、CSSHSEON、PLL1/2/3）；");
+    out << QStringLiteral(" * 寄存器名按家族组条件化（D16 + A26 + A27 + A31）：ST 式结构体（f1/f4/f7、");
+    out << QStringLiteral(" * G0/C0/L5/U5/H5/H7 及 F103 克隆系）走 RCC->，ENR/CFGR/CSS/PLL 位名参数化；");
     out << QStringLiteral(" * GD 宏式 RCU（gd32f4/gd32f10x）走 RCU_* 宏；HC32F460 走 MSTP/CMU 自有体系。");
-    out << QStringLiteral(" * F4/F7/GD/H7/HC32 的完整时钟树复位仍待专项真机验证。 */");
+    out << QStringLiteral(" * 非 F1 家族的完整时钟树复位仍待专项真机验证。 */");
     out << QStringLiteral("static void boot_deinit(void)");
     out << QStringLiteral("{");
     out << QStringLiteral("    /* 1. 停系统滴答：不停的话 SysTick 会打进 app 的启动早期 */");
@@ -265,33 +265,46 @@ QString bootMainSource(const QString &deviceHeader, bool cpp, const QString &fam
         out << QStringLiteral("    M4_MSTP->FCG1 = 0u;");
         out << QStringLiteral("    M4_MSTP->FCG2 = 0u;");
         out << QStringLiteral("    M4_MSTP->FCG3 = 0u;");
-    } else if (familyKey == QLatin1String("h7")) {
-        // A27：H7 的 APB1 分 L/H 两半，APB3/APB4 独立成组，AHB 有 1-4 四条——
-        // 生成 RCC->APB1ENR/AHBENR 直接编不过（探测 A27 实证）。
-        out << QStringLiteral("    RCC->APB1LENR = 0u;");
-        out << QStringLiteral("    RCC->APB1HENR = 0u;");
-        out << QStringLiteral("    RCC->APB2ENR = 0u;");
-        out << QStringLiteral("    RCC->APB3ENR = 0u;");
-        out << QStringLiteral("    RCC->APB4ENR = 0u;");
-        out << QStringLiteral("    RCC->AHB1ENR = 0u;");
-        out << QStringLiteral("    RCC->AHB2ENR = 0u;");
-        out << QStringLiteral("    RCC->AHB3ENR = 0u;");
-        out << QStringLiteral("    RCC->AHB4ENR = 0u;");
     } else {
-        out << QStringLiteral("    RCC->APB1ENR = 0u;");
-        out << QStringLiteral("    RCC->APB2ENR = 0u;");
-        if (familyKey == QLatin1String("f4")
-            || familyKey == QLatin1String("f7")) {
-            // D16：F4/F7 没有 AHBENR（F1 才有），外设时钟分 AHB1/2/3 三条。
-            // 注意 F4/F7 的时钟树复位（PLLI2S/PLLSAI 等）仍需专项真机验证，这里只纠正
-            // 「生成即编不过」的寄存器名——F7 分区工程此前会卡在 RCC->AHBENR 未定义
-            //（A27 探测实证：'RCC_TypeDef' has no member named 'AHBENR'）。
-            out << QStringLiteral("    RCC->AHB1ENR = 0u;");
-            out << QStringLiteral("    RCC->AHB2ENR = 0u;");
-            out << QStringLiteral("    RCC->AHB3ENR = 0u;");
+        // A31：ST 式结构体家族的 ENR 名按家族参数化（G0/C0 是 APBENR1/2；
+        // L5/U5 的 APB1 拆 1/2、AHB2 在 U5 拆 1/2；H5/H7 的 APB1 拆 L/H）。
+        QStringList enr;
+        if (familyKey == QLatin1String("g0")
+            || familyKey == QLatin1String("c0")) {
+            enr << QStringLiteral("AHBENR")
+                << QStringLiteral("APBENR1") << QStringLiteral("APBENR2");
+        } else if (familyKey == QLatin1String("l5")) {
+            enr << QStringLiteral("AHB1ENR") << QStringLiteral("AHB2ENR")
+                << QStringLiteral("AHB3ENR")
+                << QStringLiteral("APB1ENR1") << QStringLiteral("APB1ENR2")
+                << QStringLiteral("APB2ENR");
+        } else if (familyKey == QLatin1String("u5")) {
+            enr << QStringLiteral("AHB1ENR") << QStringLiteral("AHB2ENR1")
+                << QStringLiteral("AHB2ENR2") << QStringLiteral("AHB3ENR")
+                << QStringLiteral("APB1ENR1") << QStringLiteral("APB1ENR2")
+                << QStringLiteral("APB2ENR") << QStringLiteral("APB3ENR");
+        } else if (familyKey == QLatin1String("h5")
+                   || familyKey == QLatin1String("h7")) {
+            enr << QStringLiteral("AHB1ENR") << QStringLiteral("AHB2ENR");
+            if (familyKey == QLatin1String("h7"))
+                enr << QStringLiteral("AHB3ENR") << QStringLiteral("AHB4ENR");
+            else
+                enr << QStringLiteral("AHB4ENR");
+            enr << QStringLiteral("APB1LENR") << QStringLiteral("APB1HENR")
+                << QStringLiteral("APB2ENR") << QStringLiteral("APB3ENR");
+            if (familyKey == QLatin1String("h7"))
+                enr << QStringLiteral("APB4ENR");
+        } else if (familyKey == QLatin1String("f4")
+                   || familyKey == QLatin1String("f7")) {
+            enr << QStringLiteral("AHB1ENR") << QStringLiteral("AHB2ENR")
+                << QStringLiteral("AHB3ENR")
+                << QStringLiteral("APB1ENR") << QStringLiteral("APB2ENR");
         } else {
-            out << QStringLiteral("    RCC->AHBENR  = 0u;");
+            enr << QStringLiteral("AHBENR")
+                << QStringLiteral("APB1ENR") << QStringLiteral("APB2ENR");
         }
+        for (const QString &r : enr)
+            out << QStringLiteral("    RCC->%1 = 0u;").arg(r);
     }
     out << QString();
     out << QStringLiteral("    /* 4. 时钟树回复位态（与实跑验证的参考工程序列对齐）：");
@@ -336,50 +349,63 @@ QString bootMainSource(const QString &deviceHeader, bool cpp, const QString &fam
         out << QStringLiteral("        ;");
         out << QStringLiteral("    M4_SYSREG->CMU_PLLCR |= 0x01u;");
         out << QStringLiteral("    M4_SYSREG->CMU_XTALCR |= 0x01u;");
-    } else if (familyKey == QLatin1String("h7")) {
-        // A27：H7 位名自成一套——CSS 是 CSSHSEON（无 CSSON），主 PLL 是
-        // PLL1ON/PLL1RDY，另有 PLL2/PLL3 两条副 PLL 同停；生成 RCC_CR_CSSON
-        // 直接编不过（探测 A27 实证）。
-        out << QStringLiteral("    RCC->CR |= RCC_CR_HSION;");
-        out << QStringLiteral("    while ((RCC->CR & RCC_CR_HSIRDY) == 0u)");
-        out << QStringLiteral("        ;");
-        out << QStringLiteral("    RCC->CFGR = 0u;");
-        out << QStringLiteral("    while ((RCC->CFGR & RCC_CFGR_SWS) != 0u)");
-        out << QStringLiteral("        ;");
-        out << QStringLiteral("    RCC->CR &= (uint32_t)~(RCC_CR_HSEON | RCC_CR_CSSHSEON");
-        out << QStringLiteral("                                 | RCC_CR_PLL1ON | RCC_CR_PLL2ON | RCC_CR_PLL3ON);");
-        out << QStringLiteral("    while ((RCC->CR & RCC_CR_HSERDY) != 0u)");
-        out << QStringLiteral("        ;");
-        out << QStringLiteral("    while ((RCC->CR & RCC_CR_PLL1RDY) != 0u)");
-        out << QStringLiteral("        ;");
-        out << QStringLiteral("    while ((RCC->CR & RCC_CR_PLL2RDY) != 0u)");
-        out << QStringLiteral("        ;");
-        out << QStringLiteral("    while ((RCC->CR & RCC_CR_PLL3RDY) != 0u)");
-        out << QStringLiteral("        ;");
     } else {
+        // A27/A31：ST 式时钟树按家族差异参数化——U5/H5 用 CFGR1/RCC_CFGR1_SWS；
+        // CSS 位 H7 是 CSSHSEON、H5 是 HSECSSON；PLL 位 H7 是 PLL1/2/3 同停，
+        // U5/H5 是 PLL1ON/PLL1RDY，C0 无 PLL。
+        QString cfgr = QStringLiteral("CFGR");
+        QString sws = QStringLiteral("RCC_CFGR_SWS");
+        QString css = QStringLiteral("RCC_CR_CSSON");
+        QString pllOn = QStringLiteral("RCC_CR_PLLON");
+        QString pllRdy = QStringLiteral("RCC_CR_PLLRDY");
+        if (familyKey == QLatin1String("u5")
+            || familyKey == QLatin1String("h5")) {
+            cfgr = QStringLiteral("CFGR1");
+            sws = QStringLiteral("RCC_CFGR1_SWS");
+            pllOn = QStringLiteral("RCC_CR_PLL1ON");
+            pllRdy = QStringLiteral("RCC_CR_PLL1RDY");
+        }
+        if (familyKey == QLatin1String("h7")) {
+            css = QStringLiteral("RCC_CR_CSSHSEON");
+            pllOn = QStringLiteral("RCC_CR_PLL1ON | RCC_CR_PLL2ON | RCC_CR_PLL3ON");
+            pllRdy = QStringLiteral("RCC_CR_PLL1RDY | RCC_CR_PLL2RDY | RCC_CR_PLL3RDY");
+        } else if (familyKey == QLatin1String("h5")) {
+            css = QStringLiteral("RCC_CR_HSECSSON");
+        }
+        const QString clearBits = QStringLiteral("RCC_CR_HSEON | %1%2")
+                                      .arg(css, familyKey == QLatin1String("c0")
+                                                    ? QString()
+                                                    : QStringLiteral(" | ") + pllOn);
         out << QStringLiteral("    RCC->CR |= RCC_CR_HSION;");
         out << QStringLiteral("    while ((RCC->CR & RCC_CR_HSIRDY) == 0u)");
         out << QStringLiteral("        ;");
-        out << QStringLiteral("    RCC->CFGR = 0u;");
-        out << QStringLiteral("    while ((RCC->CFGR & RCC_CFGR_SWS) != 0u)");
+        out << QStringLiteral("    RCC->%1 = 0u;").arg(cfgr);
+        out << QStringLiteral("    while ((RCC->%1 & %2) != 0u)").arg(cfgr, sws);
         out << QStringLiteral("        ;");
-        out << QStringLiteral("    RCC->CR &= (uint32_t)~(RCC_CR_HSEON | RCC_CR_CSSON | RCC_CR_PLLON);");
+        out << QStringLiteral("    RCC->CR &= (uint32_t)~(%1);").arg(clearBits);
         out << QStringLiteral("    while ((RCC->CR & RCC_CR_HSERDY) != 0u)");
         out << QStringLiteral("        ;");
-        out << QStringLiteral("    while ((RCC->CR & RCC_CR_PLLRDY) != 0u)");
-        out << QStringLiteral("        ;");
+        if (familyKey != QLatin1String("c0")) {
+            out << QStringLiteral("    while ((RCC->CR & %1) != 0u)").arg(pllRdy);
+            out << QStringLiteral("        ;");
+        }
     }
     out << QString();
     out << QStringLiteral("    /* 5. Flash 等待周期回 0（HSI 8M 对应零等待），预取保持 */");
     if (familyKey == QLatin1String("f4")
-        || familyKey == QLatin1String("f7")) {
-        // D16 补遗：F4/F7 位名是 LATENCY_0WS / PRFTEN（F1 是 LATENCY_0 / PRFTBE），
-        // 此前生成 F1 专属名导致 F4/F7 分区工程 boot 目标编不过。
+        || familyKey == QLatin1String("f7")
+        || familyKey == QLatin1String("u5")
+        || familyKey == QLatin1String("h5")) {
+        // D16 补遗 + A31：F4/F7/U5/H5 位名是 LATENCY_0WS / PRFTEN。
         out << QStringLiteral("    FLASH->ACR = FLASH_ACR_LATENCY_0WS | FLASH_ACR_PRFTEN;");
+    } else if (familyKey == QLatin1String("g0")
+               || familyKey == QLatin1String("c0")) {
+        out << QStringLiteral("    FLASH->ACR = FLASH_ACR_LATENCY_0 | FLASH_ACR_PRFTEN;");
     } else if (familyKey == QLatin1String("f1")) {
         out << QStringLiteral("    FLASH->ACR = FLASH_ACR_LATENCY_0 | FLASH_ACR_PRFTBE;");
-    } else if (familyKey == QLatin1String("h7")) {
-        // A27：H7 的 DFP 头只有 LATENCY_0WS，没有 PRFTEN 宏——生成 PRFTEN 编不过。
+    } else if (familyKey == QLatin1String("h7")
+               || familyKey == QLatin1String("l5")) {
+        // A27/A31：H7/L5 的 DFP 头只有 LATENCY_0WS，没有 PRFTEN 宏。
         out << QStringLiteral("    FLASH->ACR = FLASH_ACR_LATENCY_0WS;");
     } else {
         // 其他家族 FLASH 等待周期位名各异（GD32 是 FMC_*、HDSC 是自有体系……），
@@ -475,10 +501,27 @@ QString bootMainSource(const QString &deviceHeader, bool cpp, const QString &fam
     out << QStringLiteral("        boot_fail();");
     out << QString();
     out << QStringLiteral("    /* 校验已过：清理硬件 → 换栈换向量表 → 跳。清理必须在换栈前，");
-    out << QStringLiteral("     * 换栈后本函数再用栈就炸了。清理序列见 boot_deinit（序列与实跑验证的");
-    out << QStringLiteral("     * 参考工程对齐：FAULTMASK 清零 + CONTROL=0 切回 MSP + PRIMASK 开）。 */");
+    out << QStringLiteral("     * 换栈后本函数再用栈就炸了。清理序列见 boot_deinit（CONTROL=0 切回 MSP");
+    out << QStringLiteral("     * + PRIMASK 开；M3+ 家族额外清零 FAULTMASK）。 */");
     out << QStringLiteral("    boot_deinit();");
-    out << QStringLiteral("    __set_FAULTMASK(0);  /* 故障掩码复位态：app 自己控制 */");
+    // A31：FAULTMASK 仅 M3/M4/M7/M33 有；M0/M0+/M23（g0/c0/f0/l0/air001/
+    // gd32e23 等）无此寄存器，调用 __set_FAULTMASK 会链接失败（G0/C0 实测
+    // undefined reference）。正面清单外保守省略，FAULTMASK 复位态即 0。
+    const bool hasFaultMask = familyKey == QLatin1String("f1")
+                              || familyKey == QLatin1String("f2")
+                              || familyKey == QLatin1String("f4")
+                              || familyKey == QLatin1String("f7")
+                              || familyKey == QLatin1String("h7")
+                              || familyKey == QLatin1String("h5")
+                              || familyKey == QLatin1String("l5")
+                              || familyKey == QLatin1String("u5")
+                              || familyKey == QLatin1String("apm32e1")
+                              || familyKey == QLatin1String("gd32f4")
+                              || familyKey == QLatin1String("gd32f10x")
+                              || familyKey == QLatin1String("gd32f1x0")
+                              || familyKey == QLatin1String("hc32f460");
+    if (hasFaultMask)
+        out << QStringLiteral("    __set_FAULTMASK(0);  /* 故障掩码复位态：app 自己控制 */");
     out << QStringLiteral("    __set_CONTROL(0);    /* 用 MSP（boot 里用过 PSP 也能安全切回） */");
     out << QStringLiteral("    __enable_irq();   /* PRIMASK 恢复复位态：app 启动代码不会替 boot 开中断 */");
     out << QStringLiteral("    __set_MSP(sp);");

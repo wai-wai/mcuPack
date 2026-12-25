@@ -718,6 +718,11 @@ if ($Test) {
             $RealPackH7Mt = Join-Path $SrcDir 'tools\Keil.STM32H7xx_DFP.2.4.0.pack'
             $RealPackHc32Mt = Join-Path $SrcDir 'tools\HDSC.HC32F460.1.0.7.pack'
             $RealPackGd32f10xMt = Join-Path $SrcDir 'tools\GigaDevice.GD32F10x_DFP.2.0.3.pack'
+            $RealPackG0Mt = Join-Path $SrcDir 'tools\Keil.STM32G0xx_DFP.1.4.0.pack'
+            $RealPackC0Mt = Join-Path $SrcDir 'tools\Keil.STM32C0xx_DFP.1.0.0.pack'
+            $RealPackL5Mt = Join-Path $SrcDir 'tools\Keil.STM32L5xx_DFP.1.4.0.pack'
+            $RealPackU5Mt = Join-Path $SrcDir 'tools\Keil.STM32U5xx_DFP.2.2.1.pack'
+            $RealPackH5Mt = Join-Path $SrcDir 'tools\Keil.STM32H5xx_DFP.1.3.0.pack'
             $MtCases = @(
                 @{ tc = 'ac6'; layout = 'bootapp' },
                 @{ tc = 'iar'; layout = 'bootapp' },
@@ -752,7 +757,14 @@ if ($Test) {
                 @{ tc = 'iar'; layout = 'ota';      dev = 'STM32H743ZGTx'; pack = $RealPackH7Mt; elfs = 'boot,stm32h743zgtx,app_b' },
                 @{ tc = 'iar'; layout = 'dualboot'; dev = 'STM32H743ZGTx'; pack = $RealPackH7Mt; elfs = 'boot_a,boot_b,stm32h743zgtx,app_b' },
                 @{ tc = 'ac6'; layout = 'bootapp';  dev = 'GD32F103ZG';    pack = $RealPackGd32f10xMt; elfs = 'boot,gd32f103zg' },
-                @{ tc = 'iar'; layout = 'bootapp';  dev = 'GD32F103ZG';    pack = $RealPackGd32f10xMt; elfs = 'boot,gd32f103zg' }
+                @{ tc = 'iar'; layout = 'bootapp';  dev = 'GD32F103ZG';    pack = $RealPackGd32f10xMt; elfs = 'boot,gd32f103zg' },
+                # A31：M0+(G0/C0) 与 M33(L5/U5/H5) 架构家族五门——前两家族抓到
+                # boot_deinit 兜底寄存器与 __set_FAULTMASK 两处缺陷并修复。
+                @{ tc = 'gcc'; layout = 'bootapp128'; dev = 'STM32G071RBTx'; pack = $RealPackG0Mt; elfs = 'boot,stm32g071rbtx'; led = 'A5' },
+                @{ tc = 'gcc'; layout = 'bootapp32';  dev = 'STM32C031C6Tx'; pack = $RealPackC0Mt; elfs = 'boot,stm32c031c6tx'; led = 'A5' },
+                @{ tc = 'gcc'; layout = 'bootapp';    dev = 'STM32L552ZETxQ'; pack = $RealPackL5Mt; elfs = 'boot,stm32l552zetxq' },
+                @{ tc = 'gcc'; layout = 'bootapp';    dev = 'STM32U575ZITxQ'; pack = $RealPackU5Mt; elfs = 'boot,stm32u575zitxq' },
+                @{ tc = 'gcc'; layout = 'bootapp';    dev = 'STM32H563ZITxQ'; pack = $RealPackH5Mt; elfs = 'boot,stm32h563zitxq' }
             )
             foreach ($mt in $MtCases) {
                 $mtDev = if ($mt.dev) { $mt.dev } else { 'STM32F103ZET6' }
