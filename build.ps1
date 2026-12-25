@@ -723,6 +723,10 @@ if ($Test) {
             $RealPackL5Mt = Join-Path $SrcDir 'tools\Keil.STM32L5xx_DFP.1.4.0.pack'
             $RealPackU5Mt = Join-Path $SrcDir 'tools\Keil.STM32U5xx_DFP.2.2.1.pack'
             $RealPackH5Mt = Join-Path $SrcDir 'tools\Keil.STM32H5xx_DFP.1.3.0.pack'
+            $RealPackF0Mt = Join-Path $SrcDir 'tools\Keil.STM32F0xx_DFP.2.1.1.pack'
+            $RealPackF2Mt = Join-Path $SrcDir 'tools\Keil.STM32F2xx_DFP.2.9.0.pack'
+            $RealPackL0Mt = Join-Path $SrcDir 'tools\Keil.STM32L0xx_DFP.2.3.0.pack'
+            $RealPackE23Mt = Join-Path $SrcDir 'tools\GigaDevice.GD32E23x_DFP.2.6.0.pack'
             $MtCases = @(
                 @{ tc = 'ac6'; layout = 'bootapp' },
                 @{ tc = 'iar'; layout = 'bootapp' },
@@ -764,7 +768,26 @@ if ($Test) {
                 @{ tc = 'gcc'; layout = 'bootapp32';  dev = 'STM32C031C6Tx'; pack = $RealPackC0Mt; elfs = 'boot,stm32c031c6tx'; led = 'A5' },
                 @{ tc = 'gcc'; layout = 'bootapp';    dev = 'STM32L552ZETxQ'; pack = $RealPackL5Mt; elfs = 'boot,stm32l552zetxq' },
                 @{ tc = 'gcc'; layout = 'bootapp';    dev = 'STM32U575ZITxQ'; pack = $RealPackU5Mt; elfs = 'boot,stm32u575zitxq' },
-                @{ tc = 'gcc'; layout = 'bootapp';    dev = 'STM32H563ZITxQ'; pack = $RealPackH5Mt; elfs = 'boot,stm32h563zitxq' }
+                @{ tc = 'gcc'; layout = 'bootapp';    dev = 'STM32H563ZITxQ'; pack = $RealPackH5Mt; elfs = 'boot,stm32h563zitxq' },
+                # A32：M0+/M33 五家族 AC6/IAR 方言矩阵十门——探测全绿，佐证
+                # boot_deinit 参数化 C 源方言中立、差异只在 .sct/.icf 链接层。
+                @{ tc = 'ac6'; layout = 'bootapp128'; dev = 'STM32G071RBTx'; pack = $RealPackG0Mt; elfs = 'boot,stm32g071rbtx'; led = 'A5' },
+                @{ tc = 'iar'; layout = 'bootapp128'; dev = 'STM32G071RBTx'; pack = $RealPackG0Mt; elfs = 'boot,stm32g071rbtx'; led = 'A5' },
+                @{ tc = 'ac6'; layout = 'bootapp32';  dev = 'STM32C031C6Tx'; pack = $RealPackC0Mt; elfs = 'boot,stm32c031c6tx'; led = 'A5' },
+                @{ tc = 'iar'; layout = 'bootapp32';  dev = 'STM32C031C6Tx'; pack = $RealPackC0Mt; elfs = 'boot,stm32c031c6tx'; led = 'A5' },
+                @{ tc = 'ac6'; layout = 'bootapp';    dev = 'STM32L552ZETxQ'; pack = $RealPackL5Mt; elfs = 'boot,stm32l552zetxq' },
+                @{ tc = 'iar'; layout = 'bootapp';    dev = 'STM32L552ZETxQ'; pack = $RealPackL5Mt; elfs = 'boot,stm32l552zetxq' },
+                @{ tc = 'ac6'; layout = 'bootapp';    dev = 'STM32U575ZITxQ'; pack = $RealPackU5Mt; elfs = 'boot,stm32u575zitxq' },
+                @{ tc = 'iar'; layout = 'bootapp';    dev = 'STM32U575ZITxQ'; pack = $RealPackU5Mt; elfs = 'boot,stm32u575zitxq' },
+                @{ tc = 'ac6'; layout = 'bootapp';    dev = 'STM32H563ZITxQ'; pack = $RealPackH5Mt; elfs = 'boot,stm32h563zitxq' },
+                @{ tc = 'iar'; layout = 'bootapp';    dev = 'STM32H563ZITxQ'; pack = $RealPackH5Mt; elfs = 'boot,stm32h563zitxq' },
+                # A32：Cortex-M0(F0)/M3(F2)/M0+(L0)/M23(GD32E23) 四家族——
+                # 前三者暴露 __VTOR_PRESENT 门槛、F2 家族归位与 F1 FLASH->AR
+                # 误生成、GD32E23 RCU_CTL0 宏式时钟树三处缺陷并修复。
+                @{ tc = 'gcc'; layout = 'bootapp32';  dev = 'STM32F030R8Tx';  pack = $RealPackF0Mt;  elfs = 'boot,stm32f030r8tx';  led = 'A5' },
+                @{ tc = 'gcc'; layout = 'bootapp';    dev = 'STM32F207ZG';    pack = $RealPackF2Mt;  elfs = 'boot,stm32f207zg' },
+                @{ tc = 'gcc'; layout = 'bootapp128'; dev = 'STM32L072CZTx';  pack = $RealPackL0Mt;  elfs = 'boot,stm32l072cztx';  led = 'A5' },
+                @{ tc = 'gcc'; layout = 'bootapp32';  dev = 'GD32E230C8T6';   pack = $RealPackE23Mt; elfs = 'boot,gd32e230c8';     led = 'C13' }
             )
             foreach ($mt in $MtCases) {
                 $mtDev = if ($mt.dev) { $mt.dev } else { 'STM32F103ZET6' }

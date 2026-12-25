@@ -18,6 +18,15 @@ void appendPartitionRuntimeFiles(RenderCtx &c, QVector<Infra::TextFile> &files)
     const FamilyTraits &family = c.family;
     const QString &runtimeHeader = c.runtimeHeader;
     if (!req.partitions.isEmpty()) {
+        // A32：Cortex-M0（F0 等）无 VTOR，boot 的 SCB->VTOR 写被 __VTOR_PRESENT
+        // 编译门槛跳过；App 中断向量无法由 boot 重定向，生成期如实告知。
+        if (c.coreProfile && c.coreProfile->coreHeader() == QLatin1String("core_cm0.h")) {
+            c.res.warnings << Tr::tr(
+                "内核 %1 无 VTOR（__VTOR_PRESENT 未定义）：boot 跳转样板已跳过 "
+                "SCB->VTOR 重定向，App 的中断向量不会自动重定位；分区跳转与中断"
+                "运行期需器件级 remap 或硬件支持，当前仅保证真编译与链接产物完整。")
+                .arg(c.coreProfile->id());
+        }
         files.append({QStringLiteral("src/partitions.h"),
                       ProjectRenderer::partitionsHeader(req.partitions)});
         files.append({QStringLiteral("src/partitions.c"),

@@ -24,10 +24,8 @@ namespace McuPack::App {
 FamilyTraits familyTraitsFor(const QString &deviceName)
 {
     FamilyTraits f;
-    // Air001（M0+）：pdsc 头 include 了 pack 里不存在的 air001xx_hal.h，REG
-    // 重定向到 air001_dev.h。v2.186 e2e 定盘：pack 里的 air32f10x_* 其实是
-    // AIR32F103（M3）库，与 M0 头同 TU 必重定义；厂商源不补丁，SPL 拒绝。
-    // LL/HAL 由 cubeDeviceDefine 推不出自动拒绝。
+    // Air001（M0+）：pdsc 头 include 了 pack 里不存在的 air001xx_hal.h，REG 重定向到
+    // air001_dev.h；pack 内 air32f10x_* 属 AIR32F103（M3），与 M0 头同 TU 必重定义。
     if (deviceName.startsWith(QLatin1String("AIR001"), Qt::CaseInsensitive)) {
         f.key = QStringLiteral("air001");
         f.regDeviceHeader = QStringLiteral("air001_dev.h");
@@ -388,9 +386,7 @@ FamilyTraits familyTraitsFor(const QString &deviceName)
     static const QRegularExpression name(QStringLiteral("^STM32F(\\d)"));
     const auto m = name.match(deviceName);
     if (m.hasMatch() && m.captured(1) == QLatin1String("7")) {
-        // v2.75：F7 归自己（REG-only）。pack（DFP 2.13.0）带完整 CubeF7 资产，
-        // 但 LL/HAL 模板的 cubeDeviceDefine 不在此给——选中即被档案门槛/资产
-        // 缺失挡下，与 F2/Air001 同口径；下一步可扩 HAL/LL。
+        // v2.75：F7 归自己（REG-only），LL/HAL cubeDeviceDefine 未给，按资产缺失挡下。
         f.key = QStringLiteral("f7");
         f.deviceHeader = QStringLiteral("stm32f7xx.h");
         f.systemHeader = QStringLiteral("system_stm32f7xx.h");
@@ -398,6 +394,14 @@ FamilyTraits familyTraitsFor(const QString &deviceName)
         f.deviceRepo = QStringLiteral("cmsis-device-f7");
         f.supportsSpl = false;      // F7 无 StdPeriph（v7 家族都没有 SPL）
         f.gpioHasAlternate = true;  // F7 与 F4 同代 AF 矩阵
+        return f;
+    }
+    if (m.hasMatch() && m.captured(1) == QLatin1String("2")) {
+        // A32：F2 归 REG-only 家族（cm3-f2），避免落 f1 误生成 FLASH->AR 驱动。
+        f.key = QStringLiteral("f2");
+        f.deviceHeader = QStringLiteral("stm32f2xx.h");
+        f.systemHeader = QStringLiteral("system_stm32f2xx.h");
+        f.gpioHasAlternate = true;
         return f;
     }
     if (m.hasMatch() && m.captured(1) == QLatin1String("4")) {
@@ -448,9 +452,8 @@ TemplateSpec makeSpl(const FamilyTraits &f)
     s.id = QStringLiteral("spl");
     s.displayName = Tr::tr("标准外设库（SPL）");
     s.extraHeaders = {f.splConfHeader, QStringLiteral("StdPeriph_Driver/inc/*.h")};
-    // 裁剪规则（§6.4.2 最小可编译集）：模板示例只用时钟/GPIO/USART 三对源 +
-    // 生成的 conf 头。v2.186：路径与文件名按家族风格；v2.189 抽 splClockStem
-    // 同源（collectSplAssets / renderer conf 共用）。
+    // 裁剪规则（§6.4.2 最小集）：只用时钟/GPIO/USART 三对源 + 生成的 conf 头；
+    // 路径与文件名按家族风格，splClockStem 由 collectSplAssets / renderer conf 共用。
     const QString src = f.splRoot + QStringLiteral("/src/") + f.splPrefix;
     const QString inc = f.splRoot + QStringLiteral("/inc/") + f.splPrefix;
     const QString clkStem = ProjectRenderer::splClockStem(f);
@@ -508,9 +511,7 @@ TemplateSpec makeHal(const FamilyTraits &f)
 
 } // namespace（模板规格的私有工厂到此为止；外设目录是公开数据，放 App 作用域）
 
-// 家族 key → 代表性器件名（familyTraitsFor 认设备名不认 key）。唯一映射表：
-// v2.109 起三处（peripheralCatalog/all/resolveCubeDirs）共用——此前逐字复制
-// 三份 26 行 if/else，注释还停在「只有 f1/f4/f7/air001 四种」，加家族漏一处就是隐患。
+// 家族 key → 代表性器件名（familyTraitsFor 认设备名不认 key），三处共用唯一映射表。
 FamilyTraits traitsForFamilyKey(const QString &familyKey)
 {
     static const QHash<QString, QString> kProbe = {
@@ -548,10 +549,8 @@ FamilyTraits traitsForFamilyKey(const QString &familyKey)
 std::optional<PeripheralModule> TemplateCatalog::peripheralFor(const QString &key,
                                                                const QString &familyKey)
 {
-    // D17 旧约束「若生成挪进 worker 必须先加锁」在 v2.134 已触发（render 进
-    // RegeneratePlanTask worker）。v2.135（F5-1）：QMutex 覆盖首次插入 + 查询全程，
-    // 返回值拷贝而非缓存内部指针（别处 insert/rehash 不会让返回值失效）。
-    // QString 隐式共享，按值返回只是浅拷贝，开销可忽略。
+    // v2.135（F5-1）：QMutex 覆盖首次插入 + 查询全程；返回值拷贝而非缓存内部指针
+    //（别处 insert/rehash 不失效；QString 隐式共享，按值返回开销可忽略）。
     static QMutex mutex;
     static QHash<QString, QVector<PeripheralModule>> cache;
     QMutexLocker locker(&mutex);

@@ -1095,6 +1095,108 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
         QCOMPARE(bootMain.contains(QStringLiteral("__set_FAULTMASK")), c.faultMask);
     }
 
+    // A32：新增架构家族（Cortex-M0 F0 / M3 F2 / M0+ L0 / M23 GD32E23）分区真编译缺陷回归。
+    // F2 在 template_catalog 无独立 familyKey（回落 f1），按器件头 stm32f2xx.h 识别；
+    // F0 无 VTOR，须走 __VTOR_PRESENT 编译门槛并给生成期告警。
+    struct A32Case {
+        const char *device;
+        const char *pack;
+        const char *must;
+        const char *mustNot;
+        bool faultMask;
+        bool vtorGuard;
+        bool vtorWarn;
+    };
+    const A32Case a32Cases[] = {
+        {"STM32F030R8Tx", "/tools/Keil.STM32F0xx_DFP.2.1.1.pack",
+         "RCC->APB2ENR = 0u;", "RCC->AHB1ENR", false, true, true},
+        {"STM32F207ZG", "/tools/Keil.STM32F2xx_DFP.2.9.0.pack",
+         "FLASH_ACR_LATENCY_0WS | FLASH_ACR_PRFTEN", "FLASH_ACR_PRFTBE", true, true, false},
+        {"STM32L072CZTx", "/tools/Keil.STM32L0xx_DFP.2.3.0.pack",
+         "RCC->APB2ENR = 0u;", "RCC->AHB1ENR", false, true, false},
+        {"GD32E230C8T6", "/tools/GigaDevice.GD32E23x_DFP.2.6.0.pack",
+         "RCU_CTL0 |= RCU_CTL0_IRC8MEN;", "RCC->CR", false, true, false},
+    };
+    for (const A32Case &c : a32Cases) {
+        const QString cpack = mcupackRepoRoot() + QString::fromLatin1(c.pack);
+        if (!QFileInfo::exists(cpack))
+            continue;
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        App::GenerationRequest req;
+        req.packPath = cpack;
+        req.deviceName = QString::fromLatin1(c.device);
+        req.outputDir = tmp.path();
+        req.kind = App::TemplateKind::Reg;
+        req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+        req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+        req.cmsisIncludeDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/cmsis/Include");
+        req.partitions.partitions = smallLayout;
+        req.partitions.activeImage = QStringLiteral("boot");
+        const App::GenerationResult res = App::ProjectGenerator::generate(req);
+        QVERIFY2(res.ok, qPrintable(res.message));
+        const QString bootMain = readFile(tmp.path() + QStringLiteral("/src/boot/main.c"));
+        QVERIFY2(bootMain.contains(QString::fromLatin1(c.must)), c.device);
+        QVERIFY2(!bootMain.contains(QString::fromLatin1(c.mustNot)), c.device);
+        QCOMPARE(bootMain.contains(QStringLiteral("__set_FAULTMASK")), c.faultMask);
+        QCOMPARE(bootMain.contains(QStringLiteral("#if defined(__VTOR_PRESENT)")), c.vtorGuard);
+        bool hasVtorWarn = false;
+        for (const QString &w : res.warnings) {
+            if (w.contains(QStringLiteral("无 VTOR")))
+                hasVtorWarn = true;
+        }
+        QCOMPARE(hasVtorWarn, c.vtorWarn);
+    }
+    // F2 / GD32E23 双向细项断言（A32 实测位名，避免兜底回归）。
+    {
+        const QString f2 = mcupackRepoRoot() + QStringLiteral("/tools/Keil.STM32F2xx_DFP.2.9.0.pack");
+        if (QFileInfo::exists(f2)) {
+            QTemporaryDir tmp;
+            QVERIFY(tmp.isValid());
+            App::GenerationRequest req;
+            req.packPath = f2;
+            req.deviceName = QStringLiteral("STM32F207ZG");
+            req.outputDir = tmp.path();
+            req.kind = App::TemplateKind::Reg;
+            req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+            req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+            req.cmsisIncludeDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/cmsis/Include");
+            req.partitions.partitions = smallLayout;
+            req.partitions.activeImage = QStringLiteral("boot");
+            const App::GenerationResult res = App::ProjectGenerator::generate(req);
+            QVERIFY2(res.ok, qPrintable(res.message));
+            const QString mainC = readFile(tmp.path() + QStringLiteral("/src/boot/main.c"));
+            QVERIFY(mainC.contains(QStringLiteral("RCC->AHB1ENR = 0u;")));
+            QVERIFY(mainC.contains(QStringLiteral("RCC->AHB3ENR = 0u;")));
+            QVERIFY(!mainC.contains(QStringLiteral("RCC->AHBENR = 0u;")));
+            // F2 归位独立家族：不再误生成 F1 专属 FLASH->AR 驱动。
+            QVERIFY(!QFileInfo::exists(tmp.path()
+                                       + QStringLiteral("/src/partition_flash_f1.c")));
+        }
+        const QString e23 = mcupackRepoRoot()
+                            + QStringLiteral("/tools/GigaDevice.GD32E23x_DFP.2.6.0.pack");
+        if (QFileInfo::exists(e23)) {
+            QTemporaryDir tmp;
+            QVERIFY(tmp.isValid());
+            App::GenerationRequest req;
+            req.packPath = e23;
+            req.deviceName = QStringLiteral("GD32E230C8T6");
+            req.outputDir = tmp.path();
+            req.kind = App::TemplateKind::Reg;
+            req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+            req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+            req.cmsisIncludeDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/cmsis/Include");
+            req.partitions.partitions = smallLayout;
+            req.partitions.activeImage = QStringLiteral("boot");
+            const App::GenerationResult res = App::ProjectGenerator::generate(req);
+            QVERIFY2(res.ok, qPrintable(res.message));
+            const QString mainC = readFile(tmp.path() + QStringLiteral("/src/boot/main.c"));
+            QVERIFY(mainC.contains(QStringLiteral("RCU_AHBEN  = 0u;")));
+            QVERIFY(mainC.contains(QStringLiteral("RCU_CTL0 &= (uint32_t)~(RCU_CTL0_HXTALEN | RCU_CTL0_CKMEN | RCU_CTL0_PLLEN);")));
+            QVERIFY(!mainC.contains(QStringLiteral("RCU_CTL_IRC")));
+        }
+    }
+
     {
         QTemporaryDir tmp;
         QVERIFY(tmp.isValid());

@@ -225,9 +225,9 @@ QString bootMainSource(const QString &deviceHeader, bool cpp, const QString &fam
     out << QString();
     out << QStringLiteral("/* M70-④⑨：跳转前把 boot 开过的一切收干净——app 必须拿到「复位等价」状态，");
     out << QStringLiteral(" * 否则外设时钟/中断使能残留会让 app 一开中断就炸。");
-    out << QStringLiteral(" * 寄存器名按家族组条件化（D16 + A26 + A27 + A31）：ST 式结构体（f1/f4/f7、");
+    out << QStringLiteral(" * 寄存器名按家族组条件化（D16 + A26 + A27 + A31 + A32）：ST 式结构体（f1/f2/f4/f7、");
     out << QStringLiteral(" * G0/C0/L5/U5/H5/H7 及 F103 克隆系）走 RCC->，ENR/CFGR/CSS/PLL 位名参数化；");
-    out << QStringLiteral(" * GD 宏式 RCU（gd32f4/gd32f10x）走 RCU_* 宏；HC32F460 走 MSTP/CMU 自有体系。");
+    out << QStringLiteral(" * GD 宏式 RCU（gd32f4/gd32f10x/gd32e23）走 RCU_* 宏；HC32F460 走 MSTP/CMU 自有体系。");
     out << QStringLiteral(" * 非 F1 家族的完整时钟树复位仍待专项真机验证。 */");
     out << QStringLiteral("static void boot_deinit(void)");
     out << QStringLiteral("{");
@@ -245,8 +245,16 @@ QString bootMainSource(const QString &deviceHeader, bool cpp, const QString &fam
     out << QStringLiteral("    /* 3. 外设时钟使能全清：时钟一关，外设寄存器整体回复位态——里面");
     out << QStringLiteral("     * 挂着的 TXEIE/RXNEIE 等中断使能随寄存器一起消失，");
     out << QStringLiteral("     * app 重新开时钟时拿到的是干净外设 */");
+    // A32：F2 在 template_catalog 无独立 familyKey（默认 f1），以器件头 stm32f2xx.h
+    // 为准识别；其 RCC AHB1/2/3 与 FLASH ACR 位名同 F4/F7，不能落 F1 兜底。
+    const bool f2Header = deviceHeader.startsWith(QLatin1String("stm32f2"),
+                                                  Qt::CaseInsensitive);
+    const bool f4Like = familyKey == QLatin1String("f4")
+                        || familyKey == QLatin1String("f7")
+                        || f2Header;
     const bool gdStyle = familyKey == QLatin1String("gd32f4")
-                         || familyKey == QLatin1String("gd32f10x");
+                         || familyKey == QLatin1String("gd32f10x")
+                         || familyKey == QLatin1String("gd32e23");
     if (gdStyle) {
         // A26：GD 宏式 RCU 是 REG32 位带宏，无 RCC 结构体——此前生成 RCC->* 直接编不过。
         out << QStringLiteral("    RCU_APB1EN = 0u;");
@@ -256,6 +264,7 @@ QString bootMainSource(const QString &deviceHeader, bool cpp, const QString &fam
             out << QStringLiteral("    RCU_AHB2EN = 0u;");
             out << QStringLiteral("    RCU_AHB3EN = 0u;");
         } else {
+            // gd32f10x 与 gd32e23 都是单组 AHBEN（A32 实测 gd32e23x_rcu.h）。
             out << QStringLiteral("    RCU_AHBEN  = 0u;");
         }
     } else if (familyKey == QLatin1String("hc32f460")) {
@@ -294,8 +303,7 @@ QString bootMainSource(const QString &deviceHeader, bool cpp, const QString &fam
                 << QStringLiteral("APB2ENR") << QStringLiteral("APB3ENR");
             if (familyKey == QLatin1String("h7"))
                 enr << QStringLiteral("APB4ENR");
-        } else if (familyKey == QLatin1String("f4")
-                   || familyKey == QLatin1String("f7")) {
+        } else if (f4Like) {
             enr << QStringLiteral("AHB1ENR") << QStringLiteral("AHB2ENR")
                 << QStringLiteral("AHB3ENR")
                 << QStringLiteral("APB1ENR") << QStringLiteral("APB2ENR");
@@ -311,31 +319,27 @@ QString bootMainSource(const QString &deviceHeader, bool cpp, const QString &fam
     out << QStringLiteral("     * 先显式开 HSI 等就绪（不假设 boot 用户代码没关它），切回 HSI 等");
     out << QStringLiteral("     * SWS 落下，再关 PLL/HSE（PLL 必须在 SW != PLL 时才能关）；");
     out << QStringLiteral("     * 预分频随 CFGR=0 复位——app 的 SystemInit 按自己的节奏重新配 */");
-    if (familyKey == QLatin1String("gd32f4")) {
-        // A26：GD32F4 的 HSI 是 IRC16M，SWS 位名是 SCSS，PLL 就绪位是 PLLSTB。
-        out << QStringLiteral("    RCU_CTL |= RCU_CTL_IRC16MEN;");
-        out << QStringLiteral("    while ((RCU_CTL & RCU_CTL_IRC16MSTB) == 0u)");
+    if (gdStyle) {
+        // A26/A32：GD 宏式 RCU 位带宏（无 RCC 结构体）。gd32f4 是 RCU_CTL +
+        // IRC16M；gd32f10x 是 RCU_CTL + IRC8M；gd32e23 是 RCU_CTL0 + IRC8M
+        // （A32 实测 gd32e23x_rcu.h，SCS/SCSS 在 RCU_CFG0）。
+        const QString ctl = familyKey == QLatin1String("gd32e23")
+                                ? QStringLiteral("RCU_CTL0")
+                                : QStringLiteral("RCU_CTL");
+        const QString hsi = familyKey == QLatin1String("gd32f4")
+                                ? QStringLiteral("RCU_CTL_IRC16M")
+                                : QStringLiteral("%1_IRC8M").arg(ctl);
+        out << QStringLiteral("    %1 |= %2EN;").arg(ctl, hsi);
+        out << QStringLiteral("    while ((%1 & %2STB) == 0u)").arg(ctl, hsi);
         out << QStringLiteral("        ;");
         out << QStringLiteral("    RCU_CFG0 = 0u;");
         out << QStringLiteral("    while ((RCU_CFG0 & RCU_CFG0_SCSS) != 0u)");
         out << QStringLiteral("        ;");
-        out << QStringLiteral("    RCU_CTL &= (uint32_t)~(RCU_CTL_HXTALEN | RCU_CTL_CKMEN | RCU_CTL_PLLEN);");
-        out << QStringLiteral("    while ((RCU_CTL & RCU_CTL_HXTALSTB) != 0u)");
+        out << QStringLiteral("    %1 &= (uint32_t)~(%2_HXTALEN | %2_CKMEN | %2_PLLEN);")
+                   .arg(ctl, ctl);
+        out << QStringLiteral("    while ((%1 & %2_HXTALSTB) != 0u)").arg(ctl, ctl);
         out << QStringLiteral("        ;");
-        out << QStringLiteral("    while ((RCU_CTL & RCU_CTL_PLLSTB) != 0u)");
-        out << QStringLiteral("        ;");
-    } else if (familyKey == QLatin1String("gd32f10x")) {
-        // A26：GD32F10x 的 HSI 是 IRC8M（其余位名与 GD32F4 同体系）。
-        out << QStringLiteral("    RCU_CTL |= RCU_CTL_IRC8MEN;");
-        out << QStringLiteral("    while ((RCU_CTL & RCU_CTL_IRC8MSTB) == 0u)");
-        out << QStringLiteral("        ;");
-        out << QStringLiteral("    RCU_CFG0 = 0u;");
-        out << QStringLiteral("    while ((RCU_CFG0 & RCU_CFG0_SCSS) != 0u)");
-        out << QStringLiteral("        ;");
-        out << QStringLiteral("    RCU_CTL &= (uint32_t)~(RCU_CTL_HXTALEN | RCU_CTL_CKMEN | RCU_CTL_PLLEN);");
-        out << QStringLiteral("    while ((RCU_CTL & RCU_CTL_HXTALSTB) != 0u)");
-        out << QStringLiteral("        ;");
-        out << QStringLiteral("    while ((RCU_CTL & RCU_CTL_PLLSTB) != 0u)");
+        out << QStringLiteral("    while ((%1 & %2_PLLSTB) != 0u)").arg(ctl, ctl);
         out << QStringLiteral("        ;");
     } else if (familyKey == QLatin1String("hc32f460")) {
         // A27：HC32 的时钟控制挂在 SYSREG 组的 CMU_* 寄存器（无 RCC 结构体、
@@ -392,8 +396,7 @@ QString bootMainSource(const QString &deviceHeader, bool cpp, const QString &fam
     }
     out << QString();
     out << QStringLiteral("    /* 5. Flash 等待周期回 0（HSI 8M 对应零等待），预取保持 */");
-    if (familyKey == QLatin1String("f4")
-        || familyKey == QLatin1String("f7")
+    if (f4Like
         || familyKey == QLatin1String("u5")
         || familyKey == QLatin1String("h5")) {
         // D16 补遗 + A31：F4/F7/U5/H5 位名是 LATENCY_0WS / PRFTEN。
@@ -525,7 +528,15 @@ QString bootMainSource(const QString &deviceHeader, bool cpp, const QString &fam
     out << QStringLiteral("    __set_CONTROL(0);    /* 用 MSP（boot 里用过 PSP 也能安全切回） */");
     out << QStringLiteral("    __enable_irq();   /* PRIMASK 恢复复位态：app 启动代码不会替 boot 开中断 */");
     out << QStringLiteral("    __set_MSP(sp);");
+    // A32：Cortex-M0（F0 等）无 VTOR，core_cm0.h 没有 SCB->VTOR 字段且设备头
+    // 不定义 __VTOR_PRESENT——直接写会在真编译期报错。沿用 CMSIS 自身特性宏做
+    // 编译门槛（M0+/M3/M4/M7/M23/M33 的设备头定义 __VTOR_PRESENT=1 时照常写）。
+    out << QStringLiteral("#if defined(__VTOR_PRESENT) && (__VTOR_PRESENT == 1U)");
     out << QStringLiteral("    SCB->VTOR = app->start;");
+    out << QStringLiteral("#else");
+    out << QStringLiteral("    /* 本内核无 VTOR：向量表固定在 0x00000000，App 中断向量无法重定向；");
+    out << QStringLiteral("     * 需器件级 remap/硬件支持，属 R 类真机专项（生成期已告警）。 */");
+    out << QStringLiteral("#endif");
     out << QStringLiteral("    __DSB();");
     out << QStringLiteral("    __ISB();");
     out << QStringLiteral("    ((void (*)(void))(uintptr_t)pc)();");
