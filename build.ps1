@@ -717,6 +717,7 @@ if ($Test) {
             $RealPackF7Mt = Join-Path $SrcDir 'tools\Keil.STM32F7xx_DFP.2.13.0.pack'
             $RealPackH7Mt = Join-Path $SrcDir 'tools\Keil.STM32H7xx_DFP.2.4.0.pack'
             $RealPackHc32Mt = Join-Path $SrcDir 'tools\HDSC.HC32F460.1.0.7.pack'
+            $RealPackGd32f10xMt = Join-Path $SrcDir 'tools\GigaDevice.GD32F10x_DFP.2.0.3.pack'
             $MtCases = @(
                 @{ tc = 'ac6'; layout = 'bootapp' },
                 @{ tc = 'iar'; layout = 'bootapp' },
@@ -734,7 +735,24 @@ if ($Test) {
                 @{ tc = 'ac6'; layout = 'bootapp0'; dev = 'HC32F460JETA'; pack = $RealPackHc32Mt; elfs = 'boot,hc32f460jeta'; led = 'A5' },
                 @{ tc = 'iar'; layout = 'bootapp'; dev = 'STM32F746ZG'; pack = $RealPackF7Mt; elfs = 'boot,stm32f746zg' },
                 @{ tc = 'iar'; layout = 'bootapp'; dev = 'STM32H743ZGTx'; pack = $RealPackH7Mt; elfs = 'boot,stm32h743zgtx' },
-                @{ tc = 'iar'; layout = 'bootapp0'; dev = 'HC32F460JETA'; pack = $RealPackHc32Mt; elfs = 'boot,hc32f460jeta'; led = 'A5' }
+                @{ tc = 'iar'; layout = 'bootapp0'; dev = 'HC32F460JETA'; pack = $RealPackHc32Mt; elfs = 'boot,hc32f460jeta'; led = 'A5' },
+                # A30：矩阵最后两块补角——F7/H7 的 OTA 双 App / 双 BOOT（5 目标）
+                # 布局 x GCC/AC6/IAR 十二门 + GD32F10x 的 AC6/IAR 两门，
+                # 14 组合正式口径探测全绿、零新缺陷（A27/A28/A29 修复层位正确）。
+                @{ tc = 'gcc'; layout = 'ota';      dev = 'STM32F746ZG';   pack = $RealPackF7Mt; elfs = 'boot,stm32f746zg,app_b' },
+                @{ tc = 'gcc'; layout = 'dualboot'; dev = 'STM32F746ZG';   pack = $RealPackF7Mt; elfs = 'boot_a,boot_b,stm32f746zg,app_b' },
+                @{ tc = 'gcc'; layout = 'ota';      dev = 'STM32H743ZGTx'; pack = $RealPackH7Mt; elfs = 'boot,stm32h743zgtx,app_b' },
+                @{ tc = 'gcc'; layout = 'dualboot'; dev = 'STM32H743ZGTx'; pack = $RealPackH7Mt; elfs = 'boot_a,boot_b,stm32h743zgtx,app_b' },
+                @{ tc = 'ac6'; layout = 'ota';      dev = 'STM32F746ZG';   pack = $RealPackF7Mt; elfs = 'boot,stm32f746zg,app_b' },
+                @{ tc = 'ac6'; layout = 'dualboot'; dev = 'STM32F746ZG';   pack = $RealPackF7Mt; elfs = 'boot_a,boot_b,stm32f746zg,app_b' },
+                @{ tc = 'ac6'; layout = 'ota';      dev = 'STM32H743ZGTx'; pack = $RealPackH7Mt; elfs = 'boot,stm32h743zgtx,app_b' },
+                @{ tc = 'ac6'; layout = 'dualboot'; dev = 'STM32H743ZGTx'; pack = $RealPackH7Mt; elfs = 'boot_a,boot_b,stm32h743zgtx,app_b' },
+                @{ tc = 'iar'; layout = 'ota';      dev = 'STM32F746ZG';   pack = $RealPackF7Mt; elfs = 'boot,stm32f746zg,app_b' },
+                @{ tc = 'iar'; layout = 'dualboot'; dev = 'STM32F746ZG';   pack = $RealPackF7Mt; elfs = 'boot_a,boot_b,stm32f746zg,app_b' },
+                @{ tc = 'iar'; layout = 'ota';      dev = 'STM32H743ZGTx'; pack = $RealPackH7Mt; elfs = 'boot,stm32h743zgtx,app_b' },
+                @{ tc = 'iar'; layout = 'dualboot'; dev = 'STM32H743ZGTx'; pack = $RealPackH7Mt; elfs = 'boot_a,boot_b,stm32h743zgtx,app_b' },
+                @{ tc = 'ac6'; layout = 'bootapp';  dev = 'GD32F103ZG';    pack = $RealPackGd32f10xMt; elfs = 'boot,gd32f103zg' },
+                @{ tc = 'iar'; layout = 'bootapp';  dev = 'GD32F103ZG';    pack = $RealPackGd32f10xMt; elfs = 'boot,gd32f103zg' }
             )
             foreach ($mt in $MtCases) {
                 $mtDev = if ($mt.dev) { $mt.dev } else { 'STM32F103ZET6' }
