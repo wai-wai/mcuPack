@@ -89,6 +89,28 @@ if ($Layout -eq 'bootapp') {
     $stems = @('boot', 'app_a')
     $elfs = @('boot', 'app_a')
     $bootElf = 'boot.elf'
+} elseif ($Layout -eq 'ota128') {
+    # A33: 128 KB flash dual-App OTA (STM32G071RB / STM32L072CZTx).
+    $parts = @('BOOT:boot:0x08000000:0x2000', 'OTA_A:app:0x08002000:0xD000',
+               'OTA_B:app:0x0800F000:0xD000', 'PARAM:param:0x0801C000:0x4000')
+    $stems = @('boot', 'app_a', 'app_b')
+    $elfs = @('boot', 'app_a', 'app_b')
+    $bootElf = 'boot.elf'
+} elseif ($Layout -eq 'ota32') {
+    # A33: 32 KB flash dual-App OTA (STM32C031C6 / STM32F030R8Tx).
+    $parts = @('BOOT:boot:0x08000000:0x1000', 'OTA_A:app:0x08001000:0x3000',
+               'OTA_B:app:0x08004000:0x3000', 'PARAM:param:0x08007000:0x1000')
+    $stems = @('boot', 'app_a', 'app_b')
+    $elfs = @('boot', 'app_a', 'app_b')
+    $bootElf = 'boot.elf'
+} elseif ($Layout -eq 'dualboot32') {
+    # A33: 32 KB flash dual-BOOT + dual-App (5 targets, 28 KB used).
+    $parts = @('BOOT:boot:0x08000000:0x1000', 'APP_A:app:0x08001000:0x2000',
+               'BOOT2:boot:0x08003000:0x1000', 'APP_B:app:0x08004000:0x2000',
+               'PARAM:param:0x08006000:0x1000')
+    $stems = @('boot_a', 'boot_b', 'app_a', 'app_b')
+    $elfs = @('boot_a', 'boot_b', 'app_a', 'app_b')
+    $bootElf = 'boot_a.elf'
 } else {
     throw "Unsupported layout: $Layout"
 }

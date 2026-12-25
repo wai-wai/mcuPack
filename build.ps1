@@ -787,7 +787,49 @@ if ($Test) {
                 @{ tc = 'gcc'; layout = 'bootapp32';  dev = 'STM32F030R8Tx';  pack = $RealPackF0Mt;  elfs = 'boot,stm32f030r8tx';  led = 'A5' },
                 @{ tc = 'gcc'; layout = 'bootapp';    dev = 'STM32F207ZG';    pack = $RealPackF2Mt;  elfs = 'boot,stm32f207zg' },
                 @{ tc = 'gcc'; layout = 'bootapp128'; dev = 'STM32L072CZTx';  pack = $RealPackL0Mt;  elfs = 'boot,stm32l072cztx';  led = 'A5' },
-                @{ tc = 'gcc'; layout = 'bootapp32';  dev = 'GD32E230C8T6';   pack = $RealPackE23Mt; elfs = 'boot,gd32e230c8';     led = 'C13' }
+                @{ tc = 'gcc'; layout = 'bootapp32';  dev = 'GD32E230C8T6';   pack = $RealPackE23Mt; elfs = 'boot,gd32e230c8';     led = 'C13' },
+                # A33：新四家族 AC6/IAR 方言矩阵八门 + M33 三家族 OTA/双 BOOT
+                # 布局 GCC 六门，共 14 组正式口径探测全绿零新缺陷。
+                @{ tc = 'ac6'; layout = 'bootapp32';  dev = 'STM32F030R8Tx';  pack = $RealPackF0Mt;  elfs = 'boot,stm32f030r8tx';  led = 'A5' },
+                @{ tc = 'iar'; layout = 'bootapp32';  dev = 'STM32F030R8Tx';  pack = $RealPackF0Mt;  elfs = 'boot,stm32f030r8tx';  led = 'A5' },
+                @{ tc = 'ac6'; layout = 'bootapp';    dev = 'STM32F207ZG';    pack = $RealPackF2Mt;  elfs = 'boot,stm32f207zg' },
+                @{ tc = 'iar'; layout = 'bootapp';    dev = 'STM32F207ZG';    pack = $RealPackF2Mt;  elfs = 'boot,stm32f207zg' },
+                @{ tc = 'ac6'; layout = 'bootapp128'; dev = 'STM32L072CZTx';  pack = $RealPackL0Mt;  elfs = 'boot,stm32l072cztx';  led = 'A5' },
+                @{ tc = 'iar'; layout = 'bootapp128'; dev = 'STM32L072CZTx';  pack = $RealPackL0Mt;  elfs = 'boot,stm32l072cztx';  led = 'A5' },
+                @{ tc = 'ac6'; layout = 'bootapp32';  dev = 'GD32E230C8T6';   pack = $RealPackE23Mt; elfs = 'boot,gd32e230c8';     led = 'C13' },
+                @{ tc = 'iar'; layout = 'bootapp32';  dev = 'GD32E230C8T6';   pack = $RealPackE23Mt; elfs = 'boot,gd32e230c8';     led = 'C13' },
+                @{ tc = 'gcc'; layout = 'ota';      dev = 'STM32L552ZETxQ'; pack = $RealPackL5Mt; elfs = 'boot,stm32l552zetxq,app_b' },
+                @{ tc = 'gcc'; layout = 'dualboot'; dev = 'STM32L552ZETxQ'; pack = $RealPackL5Mt; elfs = 'boot_a,boot_b,stm32l552zetxq,app_b' },
+                @{ tc = 'gcc'; layout = 'ota';      dev = 'STM32U575ZITxQ'; pack = $RealPackU5Mt; elfs = 'boot,stm32u575zitxq,app_b' },
+                @{ tc = 'gcc'; layout = 'dualboot'; dev = 'STM32U575ZITxQ'; pack = $RealPackU5Mt; elfs = 'boot_a,boot_b,stm32u575zitxq,app_b' },
+                @{ tc = 'gcc'; layout = 'ota';      dev = 'STM32H563ZITxQ'; pack = $RealPackH5Mt; elfs = 'boot,stm32h563zitxq,app_b' },
+                @{ tc = 'gcc'; layout = 'dualboot'; dev = 'STM32H563ZITxQ'; pack = $RealPackH5Mt; elfs = 'boot_a,boot_b,stm32h563zitxq,app_b' },
+                # A33：M33 三家族 OTA/双 BOOT x AC6/IAR 十二门，探测全绿。
+                @{ tc = 'ac6'; layout = 'ota';      dev = 'STM32L552ZETxQ'; pack = $RealPackL5Mt; elfs = 'boot,stm32l552zetxq,app_b' },
+                @{ tc = 'iar'; layout = 'ota';      dev = 'STM32L552ZETxQ'; pack = $RealPackL5Mt; elfs = 'boot,stm32l552zetxq,app_b' },
+                @{ tc = 'ac6'; layout = 'dualboot'; dev = 'STM32L552ZETxQ'; pack = $RealPackL5Mt; elfs = 'boot_a,boot_b,stm32l552zetxq,app_b' },
+                @{ tc = 'iar'; layout = 'dualboot'; dev = 'STM32L552ZETxQ'; pack = $RealPackL5Mt; elfs = 'boot_a,boot_b,stm32l552zetxq,app_b' },
+                @{ tc = 'ac6'; layout = 'ota';      dev = 'STM32U575ZITxQ'; pack = $RealPackU5Mt; elfs = 'boot,stm32u575zitxq,app_b' },
+                @{ tc = 'iar'; layout = 'ota';      dev = 'STM32U575ZITxQ'; pack = $RealPackU5Mt; elfs = 'boot,stm32u575zitxq,app_b' },
+                @{ tc = 'ac6'; layout = 'dualboot'; dev = 'STM32U575ZITxQ'; pack = $RealPackU5Mt; elfs = 'boot_a,boot_b,stm32u575zitxq,app_b' },
+                @{ tc = 'iar'; layout = 'dualboot'; dev = 'STM32U575ZITxQ'; pack = $RealPackU5Mt; elfs = 'boot_a,boot_b,stm32u575zitxq,app_b' },
+                @{ tc = 'ac6'; layout = 'ota';      dev = 'STM32H563ZITxQ'; pack = $RealPackH5Mt; elfs = 'boot,stm32h563zitxq,app_b' },
+                @{ tc = 'iar'; layout = 'ota';      dev = 'STM32H563ZITxQ'; pack = $RealPackH5Mt; elfs = 'boot,stm32h563zitxq,app_b' },
+                @{ tc = 'ac6'; layout = 'dualboot'; dev = 'STM32H563ZITxQ'; pack = $RealPackH5Mt; elfs = 'boot_a,boot_b,stm32h563zitxq,app_b' },
+                @{ tc = 'iar'; layout = 'dualboot'; dev = 'STM32H563ZITxQ'; pack = $RealPackH5Mt; elfs = 'boot_a,boot_b,stm32h563zitxq,app_b' },
+                # A33：小容量器件 OTA/双 BOOT 缩放布局十门（ota128/ota32/
+                # dualboot32）。C0 dualboot32 的 AC6 因 8 KB App 分区装不下
+                # 标准 libc（L6406E）属物理容量边界，不纳门。
+                @{ tc = 'gcc'; layout = 'ota128';     dev = 'STM32G071RBTx'; pack = $RealPackG0Mt; elfs = 'boot,stm32g071rbtx,app_b'; led = 'A5' },
+                @{ tc = 'ac6'; layout = 'ota128';     dev = 'STM32G071RBTx'; pack = $RealPackG0Mt; elfs = 'boot,stm32g071rbtx,app_b'; led = 'A5' },
+                @{ tc = 'iar'; layout = 'ota128';     dev = 'STM32G071RBTx'; pack = $RealPackG0Mt; elfs = 'boot,stm32g071rbtx,app_b'; led = 'A5' },
+                @{ tc = 'gcc'; layout = 'ota32';      dev = 'STM32C031C6Tx'; pack = $RealPackC0Mt; elfs = 'boot,stm32c031c6tx,app_b'; led = 'A5' },
+                @{ tc = 'ac6'; layout = 'ota32';      dev = 'STM32C031C6Tx'; pack = $RealPackC0Mt; elfs = 'boot,stm32c031c6tx,app_b'; led = 'A5' },
+                @{ tc = 'iar'; layout = 'ota32';      dev = 'STM32C031C6Tx'; pack = $RealPackC0Mt; elfs = 'boot,stm32c031c6tx,app_b'; led = 'A5' },
+                @{ tc = 'gcc'; layout = 'dualboot32'; dev = 'STM32C031C6Tx'; pack = $RealPackC0Mt; elfs = 'boot_a,boot_b,stm32c031c6tx,app_b'; led = 'A5' },
+                @{ tc = 'iar'; layout = 'dualboot32'; dev = 'STM32C031C6Tx'; pack = $RealPackC0Mt; elfs = 'boot_a,boot_b,stm32c031c6tx,app_b'; led = 'A5' },
+                @{ tc = 'gcc'; layout = 'ota32';      dev = 'STM32F030R8Tx'; pack = $RealPackF0Mt; elfs = 'boot,stm32f030r8tx,app_b';  led = 'A5' },
+                @{ tc = 'gcc'; layout = 'ota128';     dev = 'STM32L072CZTx'; pack = $RealPackL0Mt; elfs = 'boot,stm32l072cztx,app_b';  led = 'A5' }
             )
             foreach ($mt in $MtCases) {
                 $mtDev = if ($mt.dev) { $mt.dev } else { 'STM32F103ZET6' }

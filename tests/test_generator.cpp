@@ -1197,6 +1197,62 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
         }
     }
 
+    // A33：32 KB 小容量器件 5 目标双 BOOT 布局（BOOT/APP_A/BOOT2/APP_B/PARAM）
+    // 的分区表、per-target CMake/map/ld、M0+ 无 VTOR 门槛与生成期告警回归。
+    {
+        const QString c0 = mcupackRepoRoot()
+                           + QStringLiteral("/tools/Keil.STM32C0xx_DFP.1.0.0.pack");
+        if (QFileInfo::exists(c0)) {
+            QTemporaryDir tmp;
+            QVERIFY(tmp.isValid());
+            App::GenerationRequest req;
+            req.packPath = c0;
+            req.deviceName = QStringLiteral("STM32C031C6Tx");
+            req.outputDir = tmp.path();
+            req.kind = App::TemplateKind::Reg;
+            req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+            req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+            req.cmsisIncludeDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/cmsis/Include");
+            req.partitions.partitions = {
+                {QStringLiteral("BOOT"),  Domain::PartitionKind::Boot,  0x08000000u, 0x1000u},
+                {QStringLiteral("APP_A"), Domain::PartitionKind::App,   0x08001000u, 0x2000u},
+                {QStringLiteral("BOOT2"), Domain::PartitionKind::Boot,  0x08003000u, 0x1000u},
+                {QStringLiteral("APP_B"), Domain::PartitionKind::App,   0x08004000u, 0x2000u},
+                {QStringLiteral("PARAM"), Domain::PartitionKind::Param, 0x08006000u, 0x1000u}};
+            req.partitions.activeImage = QStringLiteral("BOOT");
+            const App::GenerationResult res = App::ProjectGenerator::generate(req);
+            QVERIFY2(res.ok, qPrintable(res.message));
+            const QString cm = readFile(tmp.path() + QStringLiteral("/CMakeLists.txt"));
+            for (const char *stem : {"boot_a", "boot_b", "app_a", "app_b"}) {
+                const QString s = QString::fromLatin1(stem);
+                QVERIFY(cm.contains(QStringLiteral("add_executable(") + s));
+                QVERIFY(cm.contains(QStringLiteral("-Wl,-Map=") + s
+                                   + QStringLiteral(".map")));
+                QVERIFY(QFileInfo::exists(tmp.path() + QStringLiteral("/ld/") + s
+                                          + QStringLiteral(".ld")));
+            }
+            const QString pc = readFile(tmp.path() + QStringLiteral("/src/partitions.c"));
+            QVERIFY(pc.contains(QStringLiteral("\"APP_B\", MCUPACK_PARTITION_KIND_APP, "
+                                               "0x08004000u, 0x00002000u")));
+            QVERIFY(!pc.contains(QStringLiteral("\"BOOT_A\"")));
+            const QString bootMain = readFile(tmp.path() + QStringLiteral("/src/boot/main.c"));
+            QVERIFY(bootMain.contains(QStringLiteral("#if defined(__VTOR_PRESENT)")));
+            QVERIFY(!bootMain.contains(QStringLiteral("__set_FAULTMASK")));
+            bool hasFlashWarn = false;
+            bool hasVtorWarn = false;
+            for (const QString &w : res.warnings) {
+                if (w.contains(QStringLiteral("家族 c0 暂无内置分区 Flash 驱动")))
+                    hasFlashWarn = true;
+                if (w.contains(QStringLiteral("无 VTOR")))
+                    hasVtorWarn = true;
+            }
+            QVERIFY(hasFlashWarn);
+            // C0 是 M0+（core_cm0plus.h 定义 __VTOR_PRESENT=1），只有 M0
+            // 的 core_cm0.h 档案才打「无 VTOR」告警，此处须为 false。
+            QVERIFY(!hasVtorWarn);
+        }
+    }
+
     {
         QTemporaryDir tmp;
         QVERIFY(tmp.isValid());
