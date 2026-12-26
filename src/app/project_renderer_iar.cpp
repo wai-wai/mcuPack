@@ -47,12 +47,23 @@ QString systemClockSourceIar(const QString &systemClockSrc)
     }
     if (protos.isEmpty())
         return systemClockSrc;  // 档案若改了形态，不硬改
-    // 插到第一个空行之后（include 区结束处）。
+    // A34：插到最后一个 #include 之后（跳过随后的空行），不能按「第一个空行」
+    // 定位——SWM341 的头部注释后即有空行，原型若先于 #include "SWM341.h"
+    // 出现，uint32_t 等类型尚未定义，IAR 报 Error[Pe020]。
     int insertAt = -1;
     for (int i = 0; i < lines.size(); ++i) {
-        if (lines.at(i).trimmed().isEmpty()) {
+        if (lines.at(i).trimmed().startsWith(QLatin1String("#include")))
             insertAt = i + 1;
-            break;
+    }
+    if (insertAt >= 0) {
+        while (insertAt < lines.size() && lines.at(insertAt).trimmed().isEmpty())
+            ++insertAt;
+    } else {
+        for (int i = 0; i < lines.size(); ++i) {
+            if (lines.at(i).trimmed().isEmpty()) {
+                insertAt = i + 1;
+                break;
+            }
         }
     }
     if (insertAt < 0)

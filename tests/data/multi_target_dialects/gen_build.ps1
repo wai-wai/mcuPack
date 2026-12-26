@@ -89,6 +89,20 @@ if ($Layout -eq 'bootapp') {
     $stems = @('boot', 'app_a')
     $elfs = @('boot', 'app_a')
     $bootElf = 'boot.elf'
+} elseif ($Layout -eq 'bootapp0_128') {
+    # A34: zero-based 128 KB flash (SWM181xC IROM1 starts at 0x00000000).
+    $parts = @('BOOT:boot:0x00000000:0x2000', 'APP:app:0x00002000:0x1A000',
+               'PARAM:param:0x0001C000:0x4000')
+    $stems = @('boot', 'app_a')
+    $elfs = @('boot', 'app_a')
+    $bootElf = 'boot.elf'
+} elseif ($Layout -eq 'bootapp0_32') {
+    # A34: zero-based 32 KB flash (SWM201x6 IROM1 starts at 0x00000000).
+    $parts = @('BOOT:boot:0x00000000:0x1000', 'APP:app:0x00001000:0x6000',
+               'PARAM:param:0x00007000:0x1000')
+    $stems = @('boot', 'app_a')
+    $elfs = @('boot', 'app_a')
+    $bootElf = 'boot.elf'
 } elseif ($Layout -eq 'ota128') {
     # A33: 128 KB flash dual-App OTA (STM32G071RB / STM32L072CZTx).
     $parts = @('BOOT:boot:0x08000000:0x2000', 'OTA_A:app:0x08002000:0xD000',

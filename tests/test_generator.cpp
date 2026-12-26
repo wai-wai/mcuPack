@@ -1253,6 +1253,59 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
         }
     }
 
+    // A34：国产/克隆家族（GD32F1x0 / Air001 / APM32E1 / SWM32）分区 boot_deinit
+    // 真实寄存器体系双向断言（RCU_CTL0 / APBENR1/2 / RCM 位域 / SYS 门控）。
+    struct A34Case {
+        const char *device;
+        const char *pack;
+        bool zeroBase;
+        const char *must;
+        const char *mustNot;
+    };
+    const A34Case a34Cases[] = {
+        {"GD32F130C8",  "/tools/GigaDevice.GD32F1x0_DFP.3.7.0.pack", false,
+         "RCU_CTL0 |= RCU_CTL0_IRC8MEN;", "RCC->"},
+        {"AIR001Dev",   "/tools/Keil.AIR001_DFP.1.1.0.pack",         false,
+         "RCC->APBENR1 = 0u;", "RCC->APB1ENR"},
+        {"APM32E103VE", "/tools/Geehy.APM32E1xx_DFP.1.0.4.pack",     false,
+         "RCM->CTRL_B.HSIEN = 1u;", "RCC->"},
+        {"SWM181xC",    "/tools/Synwit.SWM32_DFP.2.0.0.pack",        true,
+         "SYS->CLKEN = 0u;", "RCC->"},
+        {"SWM190xB",    "/tools/Synwit.SWM32_DFP.2.0.0.pack",        true,
+         "SYS->CLKEN0 = 0u;", "RCC->"},
+        {"SWM201x6",    "/tools/Synwit.SWM32_DFP.2.0.0.pack",        true,
+         "SYS->CLKEN0 = 0u;", "RCC->"},
+        {"SWM320xC",    "/tools/Synwit.SWM32_DFP.2.0.0.pack",        true,
+         "SYS->CLKEN = 0u;", "RCC->"},
+        {"SWM341xE",    "/tools/Synwit.SWM32_DFP.2.0.0.pack",        true,
+         "SYS->CLKEN1 = 0u;", "RCC->"},
+    };
+    const QVector<Domain::MemoryPartition> zeroLayout = {
+        {QStringLiteral("BOOT"), Domain::PartitionKind::Boot, 0x00000000u, 0x1000u},
+        {QStringLiteral("APP"),  Domain::PartitionKind::App,  0x00001000u, 0x6000u}};
+    for (const A34Case &c : a34Cases) {
+        const QString cpack = mcupackRepoRoot() + QString::fromLatin1(c.pack);
+        if (!QFileInfo::exists(cpack))
+            continue;
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        App::GenerationRequest req;
+        req.packPath = cpack;
+        req.deviceName = QString::fromLatin1(c.device);
+        req.outputDir = tmp.path();
+        req.kind = App::TemplateKind::Reg;
+        req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+        req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+        req.cmsisIncludeDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/cmsis/Include");
+        req.partitions.partitions = c.zeroBase ? zeroLayout : smallLayout;
+        req.partitions.activeImage = QStringLiteral("boot");
+        const App::GenerationResult res = App::ProjectGenerator::generate(req);
+        QVERIFY2(res.ok, qPrintable(res.message));
+        const QString bootMain = readFile(tmp.path() + QStringLiteral("/src/boot/main.c"));
+        QVERIFY2(bootMain.contains(QString::fromLatin1(c.must)), c.device);
+        QVERIFY2(!bootMain.contains(QString::fromLatin1(c.mustNot)), c.device);
+    }
+
     {
         QTemporaryDir tmp;
         QVERIFY(tmp.isValid());

@@ -309,6 +309,15 @@ void TestIarProject::systemClockIarAddsPrototypes()
     // 无函数定义时不改原样（档案若改形态不硬改）
     const QString noDef = QStringLiteral("#include \"x.h\"\n\nuint32_t x = 1;\n");
     QCOMPARE(App::ProjectRenderer::systemClockSourceIar(noDef), noDef);
+    // A34：头部注释后有空行、#include 在其后（SWM341 形态），原型不得先于
+    // 设备头出现，否则 uint32_t 未定义（IAR Error[Pe020]）。
+    const QString swm = QStringLiteral("/* header */\n\n"
+                                       "#include \"SWM341.h\"\n\n"
+                                       "void switchToPLL(uint32_t div8)\n{\n}\n");
+    const QString swmPatched = App::ProjectRenderer::systemClockSourceIar(swm);
+    QVERIFY(swmPatched.contains(QStringLiteral("void switchToPLL(uint32_t div8);")));
+    QVERIFY(swmPatched.indexOf(QStringLiteral("void switchToPLL(uint32_t div8);"))
+            > swmPatched.indexOf(QStringLiteral("#include \"SWM341.h\"")));
 }
 
 void TestIarProject::cmakeListsIarIelftool()

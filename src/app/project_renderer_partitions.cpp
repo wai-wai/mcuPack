@@ -225,10 +225,9 @@ QString bootMainSource(const QString &deviceHeader, bool cpp, const QString &fam
     out << QString();
     out << QStringLiteral("/* M70-④⑨：跳转前把 boot 开过的一切收干净——app 必须拿到「复位等价」状态，");
     out << QStringLiteral(" * 否则外设时钟/中断使能残留会让 app 一开中断就炸。");
-    out << QStringLiteral(" * 寄存器名按家族组条件化（D16 + A26 + A27 + A31 + A32）：ST 式结构体（f1/f2/f4/f7、");
-    out << QStringLiteral(" * G0/C0/L5/U5/H5/H7 及 F103 克隆系）走 RCC->，ENR/CFGR/CSS/PLL 位名参数化；");
-    out << QStringLiteral(" * GD 宏式 RCU（gd32f4/gd32f10x/gd32e23）走 RCU_* 宏；HC32F460 走 MSTP/CMU 自有体系。");
-    out << QStringLiteral(" * 非 F1 家族的完整时钟树复位仍待专项真机验证。 */");
+    out << QStringLiteral(" * 寄存器名按家族组条件化（D16 + A26 ~ A34）：ST 式 RCC 结构体（位名参数化）、");
+    out << QStringLiteral(" * GD 宏式 RCU_*、APM32E1 位域 RCM->、SWM SYS->、Air001 单组 APBENR1/2、");
+    out << QStringLiteral(" * HC32F460 MSTP/CMU。非 F1 家族完整时钟树复位仍待专项真机验证。 */");
     out << QStringLiteral("static void boot_deinit(void)");
     out << QStringLiteral("{");
     out << QStringLiteral("    /* 1. 停系统滴答：不停的话 SysTick 会打进 app 的启动早期 */");
@@ -245,8 +244,7 @@ QString bootMainSource(const QString &deviceHeader, bool cpp, const QString &fam
     out << QStringLiteral("    /* 3. 外设时钟使能全清：时钟一关，外设寄存器整体回复位态——里面");
     out << QStringLiteral("     * 挂着的 TXEIE/RXNEIE 等中断使能随寄存器一起消失，");
     out << QStringLiteral("     * app 重新开时钟时拿到的是干净外设 */");
-    // A32：F2 在 template_catalog 无独立 familyKey（默认 f1），以器件头 stm32f2xx.h
-    // 为准识别；其 RCC AHB1/2/3 与 FLASH ACR 位名同 F4/F7，不能落 F1 兜底。
+    // A32：F2 以器件头 stm32f2xx.h 识别，AHB1/2/3 与 ACR 同 F4/F7。
     const bool f2Header = deviceHeader.startsWith(QLatin1String("stm32f2"),
                                                   Qt::CaseInsensitive);
     const bool f4Like = familyKey == QLatin1String("f4")
@@ -254,7 +252,15 @@ QString bootMainSource(const QString &deviceHeader, bool cpp, const QString &fam
                         || f2Header;
     const bool gdStyle = familyKey == QLatin1String("gd32f4")
                          || familyKey == QLatin1String("gd32f10x")
-                         || familyKey == QLatin1String("gd32e23");
+                         || familyKey == QLatin1String("gd32e23")
+                         || familyKey == QLatin1String("gd32f1x0");
+    const bool swmStyle = familyKey == QLatin1String("swm181")
+                          || familyKey == QLatin1String("swm190")
+                          || familyKey == QLatin1String("swm201")
+                          || familyKey == QLatin1String("swm211")
+                          || familyKey == QLatin1String("swm260")
+                          || familyKey == QLatin1String("swm320")
+                          || familyKey == QLatin1String("swm341");
     if (gdStyle) {
         // A26：GD 宏式 RCU 是 REG32 位带宏，无 RCC 结构体——此前生成 RCC->* 直接编不过。
         out << QStringLiteral("    RCU_APB1EN = 0u;");
@@ -274,12 +280,26 @@ QString bootMainSource(const QString &deviceHeader, bool cpp, const QString &fam
         out << QStringLiteral("    M4_MSTP->FCG1 = 0u;");
         out << QStringLiteral("    M4_MSTP->FCG2 = 0u;");
         out << QStringLiteral("    M4_MSTP->FCG3 = 0u;");
+    } else if (familyKey == QLatin1String("apm32e1")) {
+        // A34：APM32E10x（F103 克隆）时钟块叫 RCM，位域式无 RCC_CR_* 宏。
+        out << QStringLiteral("    RCM->AHBCLKEN = 0u;");
+        out << QStringLiteral("    RCM->APB1CLKEN = 0u;");
+        out << QStringLiteral("    RCM->APB2CLKEN = 0u;");
+    } else if (swmStyle) {
+        // A34：SWM32 全系无 RCC，外设门控在 SYS->CLKEN（181/190）或 CLKEN0/1。
+        if (familyKey == QLatin1String("swm181")
+            || familyKey == QLatin1String("swm320")) {
+            out << QStringLiteral("    SYS->CLKEN = 0u;");
+        } else {
+            out << QStringLiteral("    SYS->CLKEN0 = 0u;");
+            out << QStringLiteral("    SYS->CLKEN1 = 0u;");
+        }
     } else {
-        // A31：ST 式结构体家族的 ENR 名按家族参数化（G0/C0 是 APBENR1/2；
-        // L5/U5 的 APB1 拆 1/2、AHB2 在 U5 拆 1/2；H5/H7 的 APB1 拆 L/H）。
+        // A31：ST 式 ENR 按家族参数化（G0/C0/Air001 为 APBENR1/2；U5/H5/H7 拆分总线）。
         QStringList enr;
         if (familyKey == QLatin1String("g0")
-            || familyKey == QLatin1String("c0")) {
+            || familyKey == QLatin1String("c0")
+            || familyKey == QLatin1String("air001")) {
             enr << QStringLiteral("AHBENR")
                 << QStringLiteral("APBENR1") << QStringLiteral("APBENR2");
         } else if (familyKey == QLatin1String("l5")) {
@@ -320,10 +340,9 @@ QString bootMainSource(const QString &deviceHeader, bool cpp, const QString &fam
     out << QStringLiteral("     * SWS 落下，再关 PLL/HSE（PLL 必须在 SW != PLL 时才能关）；");
     out << QStringLiteral("     * 预分频随 CFGR=0 复位——app 的 SystemInit 按自己的节奏重新配 */");
     if (gdStyle) {
-        // A26/A32：GD 宏式 RCU 位带宏（无 RCC 结构体）。gd32f4 是 RCU_CTL +
-        // IRC16M；gd32f10x 是 RCU_CTL + IRC8M；gd32e23 是 RCU_CTL0 + IRC8M
-        // （A32 实测 gd32e23x_rcu.h，SCS/SCSS 在 RCU_CFG0）。
-        const QString ctl = familyKey == QLatin1String("gd32e23")
+        // A26/A32/A34：GD 宏式位带；gd32f4 用 RCU_CTL+IRC16M，其余用 RCU_CTL(0)+IRC8M。
+        const QString ctl = (familyKey == QLatin1String("gd32e23")
+                             || familyKey == QLatin1String("gd32f1x0"))
                                 ? QStringLiteral("RCU_CTL0")
                                 : QStringLiteral("RCU_CTL");
         const QString hsi = familyKey == QLatin1String("gd32f4")
@@ -342,17 +361,33 @@ QString bootMainSource(const QString &deviceHeader, bool cpp, const QString &fam
         out << QStringLiteral("    while ((%1 & %2_PLLSTB) != 0u)").arg(ctl, ctl);
         out << QStringLiteral("        ;");
     } else if (familyKey == QLatin1String("hc32f460")) {
-        // A27：HC32 的时钟控制挂在 SYSREG 组的 CMU_* 寄存器（无 RCC 结构体、
-        // 也无 HSI/HSE/PLL 那套位名）：HRC 即内部 16M（HRCCR.HRCSTP=0 为运行），
-        // CKSWR 写 0 切回 HRC 并等 CKSW[2:0] 落 0，再停主 PLL（MPLLOFF）与
-        // 外部晶振（XTALSTP）。HDSC 无 HSERDY/PLLRDY 式就绪位，切换完成以
-        // CKSW 回读为准；SCFGR 预分频等完整复位仍待真机专项。
+        // A27：HC32 SYSREG CMU_*（无 RCC/HSERDY）：HRCCR=0 保 HRC，CKSWR=0 切回并等
+        // CKSW=0，再停 MPLL/XTAL；SCFGR 预分频等完整复位待真机专项。
         out << QStringLiteral("    M4_SYSREG->CMU_HRCCR = 0u;");
         out << QStringLiteral("    M4_SYSREG->CMU_CKSWR = 0u;");
         out << QStringLiteral("    while ((M4_SYSREG->CMU_CKSWR & 0x07u) != 0u)");
         out << QStringLiteral("        ;");
         out << QStringLiteral("    M4_SYSREG->CMU_PLLCR |= 0x01u;");
         out << QStringLiteral("    M4_SYSREG->CMU_XTALCR |= 0x01u;");
+    } else if (familyKey == QLatin1String("apm32e1")) {
+        // A34：RCM 位域式：HSIEN/HSIRDYFLG 开 HSI，CFG=0 切回，停 HSE/CSS/PLL。
+        out << QStringLiteral("    RCM->CTRL_B.HSIEN = 1u;");
+        out << QStringLiteral("    while (RCM->CTRL_B.HSIRDYFLG == 0u)");
+        out << QStringLiteral("        ;");
+        out << QStringLiteral("    RCM->CFG = 0u;");
+        out << QStringLiteral("    while (RCM->CFG_B.SCLKSELSTS != 0u)");
+        out << QStringLiteral("        ;");
+        out << QStringLiteral("    RCM->CTRL_B.HSEEN = 0u;");
+        out << QStringLiteral("    RCM->CTRL_B.CSSEN = 0u;");
+        out << QStringLiteral("    RCM->CTRL_B.PLLEN = 0u;");
+        out << QStringLiteral("    while (RCM->CTRL_B.HSERDYFLG != 0u)");
+        out << QStringLiteral("        ;");
+        out << QStringLiteral("    while (RCM->CTRL_B.PLLRDYFLG != 0u)");
+        out << QStringLiteral("        ;");
+    } else if (swmStyle) {
+        // A34：SWM 的 CLKSEL_SYS_Msk 把 SYSCLK 切回内部 HRC（181/190 是
+        // HFCK，201/341 是 HRC）；HRC 保持运行，PLL/XTAL 完整复位待真机专项。
+        out << QStringLiteral("    SYS->CLKSEL |= SYS_CLKSEL_SYS_Msk;");
     } else {
         // A27/A31：ST 式时钟树按家族差异参数化——U5/H5 用 CFGR1/RCC_CFGR1_SWS；
         // CSS 位 H7 是 CSSHSEON、H5 是 HSECSSON；PLL 位 H7 是 PLL1/2/3 同停，
@@ -406,6 +441,12 @@ QString bootMainSource(const QString &deviceHeader, bool cpp, const QString &fam
         out << QStringLiteral("    FLASH->ACR = FLASH_ACR_LATENCY_0 | FLASH_ACR_PRFTEN;");
     } else if (familyKey == QLatin1String("f1")) {
         out << QStringLiteral("    FLASH->ACR = FLASH_ACR_LATENCY_0 | FLASH_ACR_PRFTBE;");
+    } else if (familyKey == QLatin1String("air001")) {
+        // A34：air001_dev.h 的 FLASH_ACR 只有 LATENCY 一位，无 PRFT* 宏。
+        out << QStringLiteral("    FLASH->ACR = 0u;");
+    } else if (familyKey == QLatin1String("apm32e1")) {
+        // A34：APM32E10x 是 FMC->CTRL1_B.WS（位域式，无 FLASH->ACR）。
+        out << QStringLiteral("    FMC->CTRL1_B.WS = 0u;");
     } else if (familyKey == QLatin1String("h7")
                || familyKey == QLatin1String("l5")) {
         // A27/A31：H7/L5 的 DFP 头只有 LATENCY_0WS，没有 PRFTEN 宏。
