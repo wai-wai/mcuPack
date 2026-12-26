@@ -822,6 +822,19 @@ void DomainTests::partitionLayoutRejectsBadLayouts()
                                QStringLiteral("ram2")},
                d, QStringLiteral("保留区名"));
 
+    // A35：分区名撞上 ld 全局符号基名会静默改写 __STACK_SIZE/__HEAP_SIZE/
+    // __ROM_BASE 或 __MCUPACK_ACTIVE_BASE（GNU ld 不报重定义，实测 AIR001
+    // 上 STACK 分区导致 "region RAM overflowed with stack"）。
+    const char *const a35Reserved[] = {"ROM", "STACK", "heap", "MCUPACK_ACTIVE"};
+    for (const char *name : a35Reserved) {
+        const QString qn = QString::fromLatin1(name);
+        expectFail(name,
+                   PartitionLayout{{{qn, PartitionKind::Boot, 0x08000000, 0x4000},
+                                    {QStringLiteral("APP"), PartitionKind::App, 0x08004000, 0x78000}},
+                                   QStringLiteral("APP")},
+                   d, QStringLiteral("保留区名"));
+    }
+
     expectFail("无 App",
                PartitionLayout{{{QStringLiteral("BOOT"), PartitionKind::Boot, 0x08000000, 0x4000},
                                 {QStringLiteral("PARAM"), PartitionKind::Param, 0x08004000, 0x4000}},

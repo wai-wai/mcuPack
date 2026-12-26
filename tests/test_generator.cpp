@@ -1306,6 +1306,55 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
         QVERIFY2(!bootMain.contains(QString::fromLatin1(c.mustNot)), c.device);
     }
 
+    // A35：零基 32 KB OTA 三目标（SWM201x6）分区表、per-target ld 与 __MCUPACK_ACTIVE_BASE
+    // 锚点；同时守 D42+A35 保留符号名在生成期被拦下（不得产出 __STACK_SIZE 二次定义）。
+    {
+        const QString swmPack = mcupackRepoRoot() + QStringLiteral("/tools/Synwit.SWM32_DFP.2.0.0.pack");
+        if (QFileInfo::exists(swmPack)) {
+            QTemporaryDir tmp;
+            QVERIFY(tmp.isValid());
+            App::GenerationRequest req;
+            req.packPath = swmPack;
+            req.deviceName = QStringLiteral("SWM201x6");
+            req.outputDir = tmp.path();
+            req.kind = App::TemplateKind::Reg;
+            req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+            req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+            req.cmsisIncludeDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/cmsis/Include");
+            req.partitions.partitions = {
+                {QStringLiteral("BOOT"),  Domain::PartitionKind::Boot,  0x00000000u, 0x1000u},
+                {QStringLiteral("OTA_A"), Domain::PartitionKind::App,   0x00001000u, 0x3000u},
+                {QStringLiteral("OTA_B"), Domain::PartitionKind::App,   0x00004000u, 0x3000u},
+                {QStringLiteral("PARAM"), Domain::PartitionKind::Param, 0x00007000u, 0x1000u}};
+            req.partitions.activeImage = QStringLiteral("BOOT");
+            const App::GenerationResult res = App::ProjectGenerator::generate(req);
+            QVERIFY2(res.ok, qPrintable(res.message));
+            struct StemAnchor { const char *stem; const char *anchor; };
+            const StemAnchor anchors[] = {
+                {"boot", "__BOOT_BASE"}, {"app_a", "__OTA_A_BASE"}, {"app_b", "__OTA_B_BASE"}};
+            for (const StemAnchor &sa : anchors) {
+                const QString ld = readFile(tmp.path() + QStringLiteral("/ld/")
+                                           + QString::fromLatin1(sa.stem) + QStringLiteral(".ld"));
+                QVERIFY(ld.contains(QStringLiteral("__OTA_A_BASE = 0x00001000;")));
+                QVERIFY(ld.contains(QStringLiteral("__OTA_B_BASE = 0x00004000;")));
+                QVERIFY(ld.contains(QStringLiteral("__MCUPACK_ACTIVE_BASE = ")
+                                   + QString::fromLatin1(sa.anchor) + QStringLiteral(";")));
+                QCOMPARE(ld.count(QStringLiteral("__STACK_SIZE =")), 1);
+            }
+            QVERIFY(readFile(tmp.path() + QStringLiteral("/src/boot/main.c"))
+                        .contains(QStringLiteral("SYS->CLKEN0 = 0u;")));
+            // 保留符号名：GNU ld 允许重定义，会静默改写栈尺寸/VTOR 锚点，须在校验期拒绝。
+            App::GenerationRequest bad = req;
+            bad.force = true;
+            QVERIFY(!bad.partitions.partitions.isEmpty());
+            bad.partitions.partitions.first().name = QStringLiteral("STACK");
+            bad.partitions.activeImage = QStringLiteral("STACK");
+            const App::GenerationResult badRes = App::ProjectGenerator::generate(bad);
+            QVERIFY2(!badRes.ok, "STACK partition name must be rejected");
+            QVERIFY2(badRes.message.contains(QStringLiteral("STACK")), qPrintable(badRes.message));
+        }
+    }
+
     {
         QTemporaryDir tmp;
         QVERIFY(tmp.isValid());

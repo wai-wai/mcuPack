@@ -72,11 +72,19 @@ bool PartitionLayoutValidator::validate(const PartitionLayout &layout,
             }
         }
 
-        // D42：RAM/RAM2 是 ld 脚本保留的 MEMORY 区名（数据区，分区之外的
-        // (rwx) region）。分区名撞上会生成重名 region 的必失败链接脚本，
-        // 且符号 __RAM_BASE 也会被 __RAM_BASE_SIZE 之类搅乱——校验期拦下。
-        if (upper == QLatin1String("RAM") || upper == QLatin1String("RAM2")) {
-            return fail(QStringLiteral("分区名称「%1」是保留区名（RAM/RAM2 留给数据区，"
+        // D42：RAM/RAM2 是 ld 脚本保留的 MEMORY 区名；A35：ROM/STACK/HEAP/
+        // MCUPACK_ACTIVE 是 assembleScript 发出全局符号的基名（__ROM_BASE、
+        // __STACK_SIZE、__HEAP_SIZE、__MCUPACK_ACTIVE_BASE）。分区符号追加在
+        // 全局符号之后，GNU ld 允许同名符号重定义而不报错，会静默改写栈/堆
+        // 尺寸或 VTOR 锚点（实测 AIR001 4 KB RAM 上 STACK 分区直接链接失败）。
+        // 统一在校验期拦下，避免生成语义被破坏的链接脚本。
+        static const QStringList kReserved = {
+            QStringLiteral("RAM"), QStringLiteral("RAM2"), QStringLiteral("ROM"),
+            QStringLiteral("STACK"), QStringLiteral("HEAP"),
+            QStringLiteral("MCUPACK_ACTIVE")};
+        if (kReserved.contains(upper)) {
+            return fail(QStringLiteral("分区名称「%1」是保留区名/符号名（RAM/RAM2/ROM/"
+                                        "STACK/HEAP/MCUPACK_ACTIVE 留给链接脚本数据与锚点，"
                                         "不可用作分区名）")
                             .arg(p.name));
         }

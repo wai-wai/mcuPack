@@ -125,6 +125,57 @@ if ($Layout -eq 'bootapp') {
     $stems = @('boot_a', 'boot_b', 'app_a', 'app_b')
     $elfs = @('boot_a', 'boot_b', 'app_a', 'app_b')
     $bootElf = 'boot_a.elf'
+} elseif ($Layout -eq 'ota64') {
+    # A35: 64 KB flash dual-App OTA (GD32F130C8 at 0x08000000).
+    $parts = @('BOOT:boot:0x08000000:0x1000', 'OTA_A:app:0x08001000:0x6000',
+               'OTA_B:app:0x08007000:0x6000', 'PARAM:param:0x0800D000:0x3000')
+    $stems = @('boot', 'app_a', 'app_b')
+    $elfs = @('boot', 'app_a', 'app_b')
+    $bootElf = 'boot.elf'
+} elseif ($Layout -eq 'ota0') {
+    # A35: 512 KB zero-based dual-App OTA (SWM341xE).
+    $parts = @('BOOT:boot:0x00000000:0x4000', 'OTA_A:app:0x00004000:0x3C000',
+               'OTA_B:app:0x00040000:0x3C000', 'PARAM:param:0x0007C000:0x4000')
+    $stems = @('boot', 'app_a', 'app_b')
+    $elfs = @('boot', 'app_a', 'app_b')
+    $bootElf = 'boot.elf'
+} elseif ($Layout -eq 'dualboot0') {
+    # A35: 512 KB zero-based dual-BOOT + dual-App (5 targets, SWM341xE).
+    $parts = @('BOOT:boot:0x00000000:0x4000', 'APP_A:app:0x00004000:0x38000',
+               'BOOT2:boot:0x0003C000:0x4000', 'APP_B:app:0x00040000:0x38000',
+               'PARAM:param:0x0007C000:0x4000')
+    $stems = @('boot_a', 'boot_b', 'app_a', 'app_b')
+    $elfs = @('boot_a', 'boot_b', 'app_a', 'app_b')
+    $bootElf = 'boot_a.elf'
+} elseif ($Layout -eq 'ota0_128') {
+    # A35: 128 KB zero-based dual-App OTA (SWM181xC / SWM260xB).
+    $parts = @('BOOT:boot:0x00000000:0x2000', 'OTA_A:app:0x00002000:0xD000',
+               'OTA_B:app:0x0000F000:0xD000', 'PARAM:param:0x0001C000:0x4000')
+    $stems = @('boot', 'app_a', 'app_b')
+    $elfs = @('boot', 'app_a', 'app_b')
+    $bootElf = 'boot.elf'
+} elseif ($Layout -eq 'ota0_64') {
+    # A35: 64 KB zero-based dual-App OTA (SWM211x8).
+    $parts = @('BOOT:boot:0x00000000:0x1000', 'OTA_A:app:0x00001000:0x6000',
+               'OTA_B:app:0x00007000:0x6000', 'PARAM:param:0x0000D000:0x3000')
+    $stems = @('boot', 'app_a', 'app_b')
+    $elfs = @('boot', 'app_a', 'app_b')
+    $bootElf = 'boot.elf'
+} elseif ($Layout -eq 'ota0_32') {
+    # A35: 32 KB zero-based dual-App OTA (SWM201x6).
+    $parts = @('BOOT:boot:0x00000000:0x1000', 'OTA_A:app:0x00001000:0x3000',
+               'OTA_B:app:0x00004000:0x3000', 'PARAM:param:0x00007000:0x1000')
+    $stems = @('boot', 'app_a', 'app_b')
+    $elfs = @('boot', 'app_a', 'app_b')
+    $bootElf = 'boot.elf'
+} elseif ($Layout -eq 'dualboot0_32') {
+    # A35: 32 KB zero-based dual-BOOT + dual-App (5 targets, SWM201x6).
+    $parts = @('BOOT:boot:0x00000000:0x1000', 'APP_A:app:0x00001000:0x2000',
+               'BOOT2:boot:0x00003000:0x1000', 'APP_B:app:0x00004000:0x2000',
+               'PARAM:param:0x00006000:0x1000')
+    $stems = @('boot_a', 'boot_b', 'app_a', 'app_b')
+    $elfs = @('boot_a', 'boot_b', 'app_a', 'app_b')
+    $bootElf = 'boot_a.elf'
 } else {
     throw "Unsupported layout: $Layout"
 }
