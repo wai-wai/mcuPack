@@ -742,6 +742,7 @@ if ($Test) {
             $RealPackMm32Mt = Join-Path $SrcDir 'tools\MindMotion.MM32F103x8xB_DFP.1.4.8.pack'
             $RealPackN32Mt = Join-Path $SrcDir 'tools\NSING.N32G430_DFP.1.1.1.pack'
             $RealPackCw32Mt = Join-Path $SrcDir 'tools\WHXY.CW32F030_DFP.1.0.5.pack'
+            $RealPackPy32Mt = Join-Path $SrcDir 'tools\Puya.PY32F0xx_DFP.1.2.8.pack'
             $MtCases = @(
                 @{ tc = 'ac6'; layout = 'bootapp' },
                 @{ tc = 'iar'; layout = 'bootapp' },
@@ -966,7 +967,17 @@ if ($Test) {
                 @{ tc = 'iar'; layout = 'dualboot64';   dev = 'CH32F203C8';    pack = $RealPackCh32f2Mt;   elfs = 'boot_a,boot_b,ch32f203c8,app_b';   led = 'A5' },
                 @{ tc = 'gcc'; layout = 'dualboot128';  dev = 'MM32F103CBT';   pack = $RealPackMm32Mt;     elfs = 'boot_a,boot_b,mm32f103cbt,app_b';  led = 'E5' },
                 @{ tc = 'ac6'; layout = 'dualboot128';  dev = 'MM32F103CBT';   pack = $RealPackMm32Mt;     elfs = 'boot_a,boot_b,mm32f103cbt,app_b';  led = 'E5' },
-                @{ tc = 'iar'; layout = 'dualboot128';  dev = 'MM32F103CBT';   pack = $RealPackMm32Mt;     elfs = 'boot_a,boot_b,mm32f103cbt,app_b';  led = 'E5' }
+                @{ tc = 'iar'; layout = 'dualboot128';  dev = 'MM32F103CBT';   pack = $RealPackMm32Mt;     elfs = 'boot_a,boot_b,mm32f103cbt,app_b';  led = 'E5' },
+                # A37：PY32F0xx 三档分区多目标（F0 风格门控 + IOPENR，py32f003 无 PLL）x GCC/AC6/IAR = 9 门。
+                @{ tc = 'gcc'; layout = 'ota64'; dev = 'PY32F030x8';   pack = $RealPackPy32Mt; elfs = 'boot,py32f030x8,app_b';  led = 'A5' },
+                @{ tc = 'ac6'; layout = 'ota64'; dev = 'PY32F030x8';   pack = $RealPackPy32Mt; elfs = 'boot,py32f030x8,app_b';  led = 'A5' },
+                @{ tc = 'iar'; layout = 'ota64'; dev = 'PY32F030x8';   pack = $RealPackPy32Mt; elfs = 'boot,py32f030x8,app_b';  led = 'A5' },
+                @{ tc = 'gcc'; layout = 'ota64'; dev = 'PY32F003x8';   pack = $RealPackPy32Mt; elfs = 'boot,py32f003x8,app_b';  led = 'A5' },
+                @{ tc = 'ac6'; layout = 'ota64'; dev = 'PY32F003x8';   pack = $RealPackPy32Mt; elfs = 'boot,py32f003x8,app_b';  led = 'A5' },
+                @{ tc = 'iar'; layout = 'ota64'; dev = 'PY32F003x8';   pack = $RealPackPy32Mt; elfs = 'boot,py32f003x8,app_b';  led = 'A5' },
+                @{ tc = 'gcc'; layout = 'ota64'; dev = 'PY32F040Cx8';  pack = $RealPackPy32Mt; elfs = 'boot,py32f040cx8,app_b'; led = 'A5' },
+                @{ tc = 'ac6'; layout = 'ota64'; dev = 'PY32F040Cx8';  pack = $RealPackPy32Mt; elfs = 'boot,py32f040cx8,app_b'; led = 'A5' },
+                @{ tc = 'iar'; layout = 'ota64'; dev = 'PY32F040Cx8';  pack = $RealPackPy32Mt; elfs = 'boot,py32f040cx8,app_b'; led = 'A5' }
             )
             foreach ($mt in $MtCases) {
                 $mtDev = if ($mt.dev) { $mt.dev } else { 'STM32F103ZET6' }

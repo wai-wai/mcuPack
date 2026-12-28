@@ -1387,6 +1387,14 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
              "RCC->AHBPCLKEN = 0u;", "RCC_CR_HSION", ""},
             {"CW32F030C8",   "/tools/WHXY.CW32F030_DFP.1.0.5.pack",       true,
              "CW_SYSCTRL->CR0 = 0x5A5A0000u;", "RCC->", ""},
+            // A37：PY32F0xx 是 F0 风格门控 + IOPENR + AHBENR 保 FLASHEN；
+            // py32f003 无 PLL（头无 RCC_CR_PLLON/PLLRDY），030/040 有 System PLL。
+            {"PY32F030x8",   "/tools/Puya.PY32F0xx_DFP.1.2.8.pack",       false,
+             "RCC->AHBENR = RCC_AHBENR_FLASHEN;", "RCC->APB1ENR", "LED_PORT->ODR"},
+            {"PY32F003x8",   "/tools/Puya.PY32F0xx_DFP.1.2.8.pack",       false,
+             "RCC->APBENR1 = 0u;", "RCC_CR_PLLON", ""},
+            {"PY32F040Cx8",  "/tools/Puya.PY32F0xx_DFP.1.2.8.pack",       false,
+             "RCC->APBENR2 = 0u;", "RCC->APB2ENR", ""},
         };
         for (const A36Case &c : a36Cases) {
             const QString cpack = mcupackRepoRoot() + QString::fromLatin1(c.pack);

@@ -120,6 +120,15 @@ QStringList bootDeinitEnrLines(const QString &deviceHeader, const QString &famil
             out << QStringLiteral("    SYS->CLKEN0 = 0u;");
             out << QStringLiteral("    SYS->CLKEN1 = 0u;");
         }
+    } else if (familyKey == QLatin1String("py32f030")
+               || familyKey == QLatin1String("py32f003")
+               || familyKey == QLatin1String("py32f040")) {
+        // A37：PY32F0xx 是 F0 风格门控（APBENR1/2）+ 独立 IOPENR（GPIO 门）；
+        // AHBENR bit8 是 FLASHEN——与 AT32/CW32 同理不能清零，否则 Flash 失时钟。
+        out << QStringLiteral("    RCC->IOPENR = 0u;");
+        out << QStringLiteral("    RCC->AHBENR = RCC_AHBENR_FLASHEN;  /* 保 FLASHEN */");
+        out << QStringLiteral("    RCC->APBENR1 = 0u;");
+        out << QStringLiteral("    RCC->APBENR2 = 0u;");
     } else {
         // A31：ST 式 ENR 按家族参数化（G0/C0/Air001 为 APBENR1/2；U5/H5/H7 拆分总线）。
         QStringList enr;
@@ -288,9 +297,9 @@ QStringList bootDeinitStClockLines(const QString &familyKey)
     QStringList out;
     if (hasVendorClock(familyKey))
         return out;
-    // A27/A31：ST 式时钟树按家族差异参数化——U5/H5 用 CFGR1/RCC_CFGR1_SWS；
+    // A27/A31/A37：ST 式时钟树按家族差异参数化——U5/H5 用 CFGR1/RCC_CFGR1_SWS；
     // CSS 位 H7 是 CSSHSEON、H5 是 HSECSSON；PLL 位 H7 是 PLL1/2/3 同停，
-    // U5/H5 是 PLL1ON/PLL1RDY，C0 无 PLL。
+    // U5/H5 是 PLL1ON/PLL1RDY，C0 与 py32f003 无 PLL（实盘头无 PLLON/PLLRDY 宏）。
     QString cfgr = QStringLiteral("CFGR");
     QString sws = QStringLiteral("RCC_CFGR_SWS");
     QString css = QStringLiteral("RCC_CR_CSSON");
@@ -310,10 +319,11 @@ QStringList bootDeinitStClockLines(const QString &familyKey)
     } else if (familyKey == QLatin1String("h5")) {
         css = QStringLiteral("RCC_CR_HSECSSON");
     }
+    const bool noPll = familyKey == QLatin1String("c0")
+                       || familyKey == QLatin1String("py32f003");
     const QString clearBits = QStringLiteral("RCC_CR_HSEON | %1%2")
-                                  .arg(css, familyKey == QLatin1String("c0")
-                                                ? QString()
-                                                : QStringLiteral(" | ") + pllOn);
+                                  .arg(css, noPll ? QString()
+                                                  : QStringLiteral(" | ") + pllOn);
     out << QStringLiteral("    RCC->CR |= RCC_CR_HSION;");
     out << QStringLiteral("    while ((RCC->CR & RCC_CR_HSIRDY) == 0u)");
     out << QStringLiteral("        ;");
@@ -323,7 +333,7 @@ QStringList bootDeinitStClockLines(const QString &familyKey)
     out << QStringLiteral("    RCC->CR &= (uint32_t)~(%1);").arg(clearBits);
     out << QStringLiteral("    while ((RCC->CR & RCC_CR_HSERDY) != 0u)");
     out << QStringLiteral("        ;");
-    if (familyKey != QLatin1String("c0")) {
+    if (!noPll) {
         out << QStringLiteral("    while ((RCC->CR & %1) != 0u)").arg(pllRdy);
         out << QStringLiteral("        ;");
     }
