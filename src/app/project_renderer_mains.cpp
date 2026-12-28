@@ -171,9 +171,11 @@ QString mainSource(const Domain::ICoreProfile &profile, const QString &deviceHea
         // **ODR**（同 190/201/211/260，非 320 的 DATA）——混合代际，显式
         // 分支与 M0 四个 ODR 站并列钉住（内核不同但 LED 电平式相同）。
         const bool swm341Style = profile.id().contains(QStringLiteral("swm341"));
-        // v2.185：APM32E103（cm3-apm32e1）是 F103 克隆改名——电平寄存器叫
-        // ODATA（非 ODR），无 BSRR；电平/翻转都走 ODATA 读改写，显式分支钉住。
-        const bool apm32e1Style = profile.id().contains(QStringLiteral("apm32e1"));
+        // v2.185/A36：APM32E103 与 APM32F103（cm3-apm32e1/cm3-apm32f1）都是
+        // F103 克隆改名——电平寄存器叫 ODATA（非 ODR），无 BSRR；电平/翻转都走
+        // ODATA 读改写，显式分支钉住。
+        const bool apm32OdataStyle = profile.id().contains(QStringLiteral("apm32e1"))
+                                     || profile.id().contains(QStringLiteral("apm32f1"));
         // v2.189：AT32F403（cm4-at32f403）寄存器全小写——电平寄存器 odt（非
         // ODR），无 BSRR/TG；电平/翻转都走 odt 读改写，显式分支钉住。
         const bool at32Style = profile.id().contains(QStringLiteral("at32"));
@@ -190,7 +192,7 @@ QString mainSource(const Domain::ICoreProfile &profile, const QString &deviceHea
         out << profile.gpioInitLines(port, QStringLiteral("LED_PORT"), pin, 0x2u);
         if (swmStyle || swm320Style) {
             out << QStringLiteral("    LED_PORT->DATA = (LED_PORT->DATA & ~(1u << LED_PIN)) | (LED_OFF << LED_PIN);");
-        } else if (apm32e1Style) {
+        } else if (apm32OdataStyle) {
             out << QStringLiteral("    LED_PORT->ODATA = (LED_PORT->ODATA & ~(1u << LED_PIN)) | (LED_OFF << LED_PIN);");
         } else if (at32Style) {
             out << QStringLiteral("    LED_PORT->odt = (LED_PORT->odt & ~(1u << LED_PIN)) | (LED_OFF << LED_PIN);");
@@ -213,7 +215,7 @@ QString mainSource(const Domain::ICoreProfile &profile, const QString &deviceHea
         if (swmStyle || swm320Style) {
             // v2.172/178：SWM181/320 无 ODR——DATA 读写合一，翻转 = 读改写
             out << QStringLiteral("    LED_PORT->DATA ^= (1u << LED_PIN);");
-        } else if (apm32e1Style) {
+        } else if (apm32OdataStyle) {
             // v2.185：APM32E103 电平在 ODATA（非 ODR），翻转 = ODATA 读改写
             out << QStringLiteral("    LED_PORT->ODATA ^= (1u << LED_PIN);");
         } else if (at32Style) {

@@ -150,6 +150,10 @@ QString partitionFlashF1Source(const QString &deviceHeader);
 QString bootMainSource(const QString &deviceHeader, bool cpp = false,
                        const QString &familyKey = QStringLiteral("f1"));
 
+// A36：boot_deinit() 硬件清理序列渲染（独立 TU，守 800 行护栏）；
+// familyKey 决定外设时钟门/时钟树/Flash ACR 的真实寄存器名。
+QString bootDeinitSource(const QString &deviceHeader, const QString &familyKey);
+
 // A10（2026-11-18）：用户宏 / 头目录直接进入 CMakeLists，必须在这里（唯一可信边界）
 // 拦住注入（如 `"); add_custom_command(...); #`）。纯函数，UI / 生成器 / 测试共用。
 // 宏：只接受 C 标识符 NAME 或 NAME=VALUE，VALUE 限 [A-Za-z0-9_.+/:-]；其余拒绝。

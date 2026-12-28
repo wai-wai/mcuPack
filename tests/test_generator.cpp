@@ -1355,6 +1355,73 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
         }
     }
 
+    // A36：第二批国产/克隆家族分区多目标按真实设备头参数化 boot_deinit 与 GPIO LED
+    // 寄存器；boot_deinit 已拆到独立 TU（800 行护栏），改此处不影响主 TU 行数。
+    {
+        struct A36Case {
+            const char *device;
+            const char *pack;
+            bool zeroBase;
+            const char *must;
+            const char *mustNot;
+            const char *appMust;
+        };
+        const A36Case a36Cases[] = {
+            {"-AT32F403CCT6", "/tools/ArteryTek.AT32F403_DFP.2.1.6.pack", false,
+             "CRM->ctrl_bit.hicken = 1u;", "RCC->", "LED_PORT->odt"},
+            {"APM32F103RC",  "/tools/Geehy.APM32F1xx_DFP.1.2.0.pack",     false,
+             "RCM->CTRL_B.PLL1EN = 0u;", "RCC->", "LED_PORT->ODATA"},
+            {"GD32F303CB",   "/tools/GigaDevice.GD32F30x_DFP.2.2.1.pack", false,
+             "RCU_AHBEN  = 0u;", "RCC->", ""},
+            {"HK32F103RCT6", "/tools/HKMicroChip.HK32F103xxxxA_DFP.1.0.1.pack", false,
+             "RCC->AHBENR = 0u;", "", ""},
+            {"AIR32F103VE",  "/tools/Keil.AIR32F103_DFP.1.1.6.pack",      false,
+             "RCC->AHBENR = 0u;", "", ""},
+            {"CH32F103C8",   "/tools/Keil.WCH32F1xx_DFP.1.0.2.pack",      false,
+             "RCC->AHBPCENR = 0u;", "RCC_CR_HSION", "LED_PORT->OUTDR"},
+            {"CH32F203C8",   "/tools/Keil.WCH32F2xx_DFP.1.0.3.pack",      false,
+             "RCC->CFGR0 = 0u;", "RCC_CR_HSION", "LED_PORT->OUTDR"},
+            {"MM32F103CBT",  "/tools/MindMotion.MM32F103x8xB_DFP.1.4.8.pack", false,
+             "RCC->AHBENR = 0u;", "", ""},
+            {"N32G430C8L7",  "/tools/NSING.N32G430_DFP.1.1.1.pack",       false,
+             "RCC->AHBPCLKEN = 0u;", "RCC_CR_HSION", ""},
+            {"CW32F030C8",   "/tools/WHXY.CW32F030_DFP.1.0.5.pack",       true,
+             "CW_SYSCTRL->CR0 = 0x5A5A0000u;", "RCC->", ""},
+        };
+        for (const A36Case &c : a36Cases) {
+            const QString cpack = mcupackRepoRoot() + QString::fromLatin1(c.pack);
+            if (!QFileInfo::exists(cpack))
+                continue;
+            QTemporaryDir tmp;
+            QVERIFY(tmp.isValid());
+            App::GenerationRequest req;
+            req.packPath = cpack;
+            req.deviceName = QString::fromLatin1(c.device);
+            req.outputDir = tmp.path();
+            req.kind = App::TemplateKind::Reg;
+            req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+            req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+            req.cmsisIncludeDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/cmsis/Include");
+            req.ledPort = QStringLiteral("A");
+            req.ledPin = 5;
+            req.partitions.partitions = c.zeroBase ? zeroLayout : smallLayout;
+            req.partitions.activeImage = QStringLiteral("boot");
+            const App::GenerationResult res = App::ProjectGenerator::generate(req);
+            QVERIFY2(res.ok, qPrintable(res.message));
+            const QString bootMain = readFile(tmp.path() + QStringLiteral("/src/boot/main.c"));
+            QVERIFY2(bootMain.contains(QString::fromLatin1(c.must)), c.device);
+            if (c.mustNot[0])
+                QVERIFY2(!bootMain.contains(QString::fromLatin1(c.mustNot)), c.device);
+            if (c.appMust[0]) {
+                const QString appMain = readFile(tmp.path() + QStringLiteral("/src/app/main.c"));
+                QVERIFY2(appMain.contains(QString::fromLatin1(c.appMust)), c.device);
+            }
+            // AT32 需在 boot/main.c 显式包含 CRM 指针宏头（主头只给 CRM_BASE）。
+            if (QString::fromLatin1(c.device) == QStringLiteral("-AT32F403CCT6"))
+                QVERIFY(bootMain.contains(QStringLiteral("#include \"at32f403_crm.h\"")));
+        }
+    }
+
     {
         QTemporaryDir tmp;
         QVERIFY(tmp.isValid());

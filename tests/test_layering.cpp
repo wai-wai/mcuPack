@@ -1269,7 +1269,12 @@ void TestLayering::p3LastGuardSourcePatterns()
                                     .replace(QLatin1String("\r\n"), QLatin1String("\n"));
         QVERIFY2(code.contains(QStringLiteral("familyKey == QLatin1String(\"f4\")")),
                  "D16：boot_deinit 必须按家族条件化");
-        QVERIFY2(code.contains(QStringLiteral("QStringLiteral(\"AHB1ENR\")")),
+        // A36：boot_deinit ENR 列表拆到独立 TU（800 行护栏），断言随实现迁移。
+        QFile d(repoRoot() + QStringLiteral("/src/app/project_renderer_partitions_deinit.cpp"));
+        QVERIFY2(d.open(QIODevice::ReadOnly | QIODevice::Text), "读不到 project_renderer_partitions_deinit.cpp");
+        const QString dcode = QString::fromUtf8(d.readAll())
+                                    .replace(QLatin1String("\r\n"), QLatin1String("\n"));
+        QVERIFY2(dcode.contains(QStringLiteral("QStringLiteral(\"AHB1ENR\")")),
                  "D16+A31：F4 分支参数化 ENR 列表必须含 AHB1ENR（F4 无 AHBENR）");
     }
 }

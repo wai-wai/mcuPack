@@ -731,6 +731,17 @@ if ($Test) {
             $RealPackAir001Mt = Join-Path $SrcDir 'tools\Keil.AIR001_DFP.1.1.0.pack'
             $RealPackApm32e1Mt = Join-Path $SrcDir 'tools\Geehy.APM32E1xx_DFP.1.0.4.pack'
             $RealPackSwm32Mt = Join-Path $SrcDir 'tools\Synwit.SWM32_DFP.2.0.0.pack'
+            # A36：第二批国产/克隆家族（10 家族 × GCC/AC6/IAR = 30 门）
+            $RealPackAt32Mt = Join-Path $SrcDir 'tools\ArteryTek.AT32F403_DFP.2.1.6.pack'
+            $RealPackApm32f1Mt = Join-Path $SrcDir 'tools\Geehy.APM32F1xx_DFP.1.2.0.pack'
+            $RealPackGd32f30xMt = Join-Path $SrcDir 'tools\GigaDevice.GD32F30x_DFP.2.2.1.pack'
+            $RealPackHk32Mt = Join-Path $SrcDir 'tools\HKMicroChip.HK32F103xxxxA_DFP.1.0.1.pack'
+            $RealPackAir32Mt = Join-Path $SrcDir 'tools\Keil.AIR32F103_DFP.1.1.6.pack'
+            $RealPackCh32f1Mt = Join-Path $SrcDir 'tools\Keil.WCH32F1xx_DFP.1.0.2.pack'
+            $RealPackCh32f2Mt = Join-Path $SrcDir 'tools\Keil.WCH32F2xx_DFP.1.0.3.pack'
+            $RealPackMm32Mt = Join-Path $SrcDir 'tools\MindMotion.MM32F103x8xB_DFP.1.4.8.pack'
+            $RealPackN32Mt = Join-Path $SrcDir 'tools\NSING.N32G430_DFP.1.1.1.pack'
+            $RealPackCw32Mt = Join-Path $SrcDir 'tools\WHXY.CW32F030_DFP.1.0.5.pack'
             $MtCases = @(
                 @{ tc = 'ac6'; layout = 'bootapp' },
                 @{ tc = 'iar'; layout = 'bootapp' },
@@ -889,6 +900,39 @@ if ($Test) {
                 @{ tc = 'iar'; layout = 'ota0';         dev = 'SWM341xE';    pack = $RealPackSwm32Mt;    elfs = 'boot,swm341xe,app_b';     led = 'A0' },
                 @{ tc = 'gcc'; layout = 'dualboot0_32'; dev = 'SWM201x6';    pack = $RealPackSwm32Mt;    elfs = 'boot_a,boot_b,swm201x6,app_b'; led = 'A5' },
                 @{ tc = 'gcc'; layout = 'dualboot0';    dev = 'SWM341xE';    pack = $RealPackSwm32Mt;    elfs = 'boot_a,boot_b,swm341xe,app_b'; led = 'A0' }
+                # A36：第二批国产/克隆家族 10 器件 × GCC/AC6/IAR 共 30 门——
+                # 首探抓到 7 处真实生成缺陷并修复（boot_deinit 独立 TU + GPIO ODATA），
+                # 30/30 正式口径真编译全绿后纳门。
+                @{ tc = 'gcc'; layout = 'ota128';  dev = '-AT32F403CCT6'; pack = $RealPackAt32Mt;    elfs = 'boot,at32f403cct6,app_b'; led = 'E5' },
+                @{ tc = 'ac6'; layout = 'ota128';  dev = '-AT32F403CCT6'; pack = $RealPackAt32Mt;    elfs = 'boot,at32f403cct6,app_b'; led = 'E5' },
+                @{ tc = 'iar'; layout = 'ota128';  dev = '-AT32F403CCT6'; pack = $RealPackAt32Mt;    elfs = 'boot,at32f403cct6,app_b'; led = 'E5' },
+                @{ tc = 'gcc'; layout = 'ota128';  dev = 'APM32F103RC';   pack = $RealPackApm32f1Mt; elfs = 'boot,apm32f103rc,app_b';  led = 'E5' },
+                @{ tc = 'ac6'; layout = 'ota128';  dev = 'APM32F103RC';   pack = $RealPackApm32f1Mt; elfs = 'boot,apm32f103rc,app_b';  led = 'E5' },
+                @{ tc = 'iar'; layout = 'ota128';  dev = 'APM32F103RC';   pack = $RealPackApm32f1Mt; elfs = 'boot,apm32f103rc,app_b';  led = 'E5' },
+                @{ tc = 'gcc'; layout = 'ota128';  dev = 'GD32F303CB';    pack = $RealPackGd32f30xMt;elfs = 'boot,gd32f303cb,app_b';   led = 'E5' },
+                @{ tc = 'ac6'; layout = 'ota128';  dev = 'GD32F303CB';    pack = $RealPackGd32f30xMt;elfs = 'boot,gd32f303cb,app_b';   led = 'E5' },
+                @{ tc = 'iar'; layout = 'ota128';  dev = 'GD32F303CB';    pack = $RealPackGd32f30xMt;elfs = 'boot,gd32f303cb,app_b';   led = 'E5' },
+                @{ tc = 'gcc'; layout = 'ota128';  dev = 'HK32F103RCT6';  pack = $RealPackHk32Mt;    elfs = 'boot,hk32f103rct6,app_b'; led = 'E5' },
+                @{ tc = 'ac6'; layout = 'ota128';  dev = 'HK32F103RCT6';  pack = $RealPackHk32Mt;    elfs = 'boot,hk32f103rct6,app_b'; led = 'E5' },
+                @{ tc = 'iar'; layout = 'ota128';  dev = 'HK32F103RCT6';  pack = $RealPackHk32Mt;    elfs = 'boot,hk32f103rct6,app_b'; led = 'E5' },
+                @{ tc = 'gcc'; layout = 'ota';      dev = 'AIR32F103VE';  pack = $RealPackAir32Mt;   elfs = 'boot,air32f103ve,app_b';  led = 'E5' },
+                @{ tc = 'ac6'; layout = 'ota';      dev = 'AIR32F103VE';  pack = $RealPackAir32Mt;   elfs = 'boot,air32f103ve,app_b';  led = 'E5' },
+                @{ tc = 'iar'; layout = 'ota';      dev = 'AIR32F103VE';  pack = $RealPackAir32Mt;   elfs = 'boot,air32f103ve,app_b';  led = 'E5' },
+                @{ tc = 'gcc'; layout = 'ota64';   dev = 'CH32F103C8';    pack = $RealPackCh32f1Mt;  elfs = 'boot,ch32f103c8,app_b';   led = 'A5' },
+                @{ tc = 'ac6'; layout = 'ota64';   dev = 'CH32F103C8';    pack = $RealPackCh32f1Mt;  elfs = 'boot,ch32f103c8,app_b';   led = 'A5' },
+                @{ tc = 'iar'; layout = 'ota64';   dev = 'CH32F103C8';    pack = $RealPackCh32f1Mt;  elfs = 'boot,ch32f103c8,app_b';   led = 'A5' },
+                @{ tc = 'gcc'; layout = 'ota64';   dev = 'CH32F203C8';    pack = $RealPackCh32f2Mt;  elfs = 'boot,ch32f203c8,app_b';   led = 'A5' },
+                @{ tc = 'ac6'; layout = 'ota64';   dev = 'CH32F203C8';    pack = $RealPackCh32f2Mt;  elfs = 'boot,ch32f203c8,app_b';   led = 'A5' },
+                @{ tc = 'iar'; layout = 'ota64';   dev = 'CH32F203C8';    pack = $RealPackCh32f2Mt;  elfs = 'boot,ch32f203c8,app_b';   led = 'A5' },
+                @{ tc = 'gcc'; layout = 'ota128';  dev = 'MM32F103CBT';   pack = $RealPackMm32Mt;    elfs = 'boot,mm32f103cbt,app_b';  led = 'E5' },
+                @{ tc = 'ac6'; layout = 'ota128';  dev = 'MM32F103CBT';   pack = $RealPackMm32Mt;    elfs = 'boot,mm32f103cbt,app_b';  led = 'E5' },
+                @{ tc = 'iar'; layout = 'ota128';  dev = 'MM32F103CBT';   pack = $RealPackMm32Mt;    elfs = 'boot,mm32f103cbt,app_b';  led = 'E5' },
+                @{ tc = 'gcc'; layout = 'ota64';   dev = 'N32G430C8L7';   pack = $RealPackN32Mt;     elfs = 'boot,n32g430c8l7,app_b';  led = 'A5' },
+                @{ tc = 'ac6'; layout = 'ota64';   dev = 'N32G430C8L7';   pack = $RealPackN32Mt;     elfs = 'boot,n32g430c8l7,app_b';  led = 'A5' },
+                @{ tc = 'iar'; layout = 'ota64';   dev = 'N32G430C8L7';   pack = $RealPackN32Mt;     elfs = 'boot,n32g430c8l7,app_b';  led = 'A5' },
+                @{ tc = 'gcc'; layout = 'ota0_64'; dev = 'CW32F030C8';    pack = $RealPackCw32Mt;    elfs = 'boot,cw32f030c8,app_b';   led = 'A5' },
+                @{ tc = 'ac6'; layout = 'ota0_64'; dev = 'CW32F030C8';    pack = $RealPackCw32Mt;    elfs = 'boot,cw32f030c8,app_b';   led = 'A5' },
+                @{ tc = 'iar'; layout = 'ota0_64'; dev = 'CW32F030C8';    pack = $RealPackCw32Mt;    elfs = 'boot,cw32f030c8,app_b';   led = 'A5' }
             )
             foreach ($mt in $MtCases) {
                 $mtDev = if ($mt.dev) { $mt.dev } else { 'STM32F103ZET6' }
