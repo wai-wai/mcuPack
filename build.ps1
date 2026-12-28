@@ -952,7 +952,21 @@ if ($Test) {
                 @{ tc = 'iar'; layout = 'dualboot64';   dev = 'N32G430C8L7';   pack = $RealPackN32Mt;      elfs = 'boot_a,boot_b,n32g430c8l7,app_b';  led = 'A5' },
                 @{ tc = 'gcc'; layout = 'dualboot0_64'; dev = 'CW32F030C8';    pack = $RealPackCw32Mt;     elfs = 'boot_a,boot_b,cw32f030c8,app_b';   led = 'A5' },
                 @{ tc = 'ac6'; layout = 'dualboot0_64'; dev = 'CW32F030C8';    pack = $RealPackCw32Mt;     elfs = 'boot_a,boot_b,cw32f030c8,app_b';   led = 'A5' },
-                @{ tc = 'iar'; layout = 'dualboot0_64'; dev = 'CW32F030C8';    pack = $RealPackCw32Mt;     elfs = 'boot_a,boot_b,cw32f030c8,app_b';   led = 'A5' }
+                @{ tc = 'iar'; layout = 'dualboot0_64'; dev = 'CW32F030C8';    pack = $RealPackCw32Mt;     elfs = 'boot_a,boot_b,cw32f030c8,app_b';   led = 'A5' },
+                # A36c：A36 余下四家族（HK32/AIR32/CH32F2/MM32，均为 ST 式 RCC->AHBENR 体系）
+                # 5 目标双 BOOT x GCC/AC6/IAR = 12 门，闭合 A36 十家族的 dualboot 布局矩阵。
+                @{ tc = 'gcc'; layout = 'dualboot128';  dev = 'HK32F103RCT6';  pack = $RealPackHk32Mt;     elfs = 'boot_a,boot_b,hk32f103rct6,app_b'; led = 'E5' },
+                @{ tc = 'ac6'; layout = 'dualboot128';  dev = 'HK32F103RCT6';  pack = $RealPackHk32Mt;     elfs = 'boot_a,boot_b,hk32f103rct6,app_b'; led = 'E5' },
+                @{ tc = 'iar'; layout = 'dualboot128';  dev = 'HK32F103RCT6';  pack = $RealPackHk32Mt;     elfs = 'boot_a,boot_b,hk32f103rct6,app_b'; led = 'E5' },
+                @{ tc = 'gcc'; layout = 'dualboot128';  dev = 'AIR32F103VE';   pack = $RealPackAir32Mt;    elfs = 'boot_a,boot_b,air32f103ve,app_b';  led = 'E5' },
+                @{ tc = 'ac6'; layout = 'dualboot128';  dev = 'AIR32F103VE';   pack = $RealPackAir32Mt;    elfs = 'boot_a,boot_b,air32f103ve,app_b';  led = 'E5' },
+                @{ tc = 'iar'; layout = 'dualboot128';  dev = 'AIR32F103VE';   pack = $RealPackAir32Mt;    elfs = 'boot_a,boot_b,air32f103ve,app_b';  led = 'E5' },
+                @{ tc = 'gcc'; layout = 'dualboot64';   dev = 'CH32F203C8';    pack = $RealPackCh32f2Mt;   elfs = 'boot_a,boot_b,ch32f203c8,app_b';   led = 'A5' },
+                @{ tc = 'ac6'; layout = 'dualboot64';   dev = 'CH32F203C8';    pack = $RealPackCh32f2Mt;   elfs = 'boot_a,boot_b,ch32f203c8,app_b';   led = 'A5' },
+                @{ tc = 'iar'; layout = 'dualboot64';   dev = 'CH32F203C8';    pack = $RealPackCh32f2Mt;   elfs = 'boot_a,boot_b,ch32f203c8,app_b';   led = 'A5' },
+                @{ tc = 'gcc'; layout = 'dualboot128';  dev = 'MM32F103CBT';   pack = $RealPackMm32Mt;     elfs = 'boot_a,boot_b,mm32f103cbt,app_b';  led = 'E5' },
+                @{ tc = 'ac6'; layout = 'dualboot128';  dev = 'MM32F103CBT';   pack = $RealPackMm32Mt;     elfs = 'boot_a,boot_b,mm32f103cbt,app_b';  led = 'E5' },
+                @{ tc = 'iar'; layout = 'dualboot128';  dev = 'MM32F103CBT';   pack = $RealPackMm32Mt;     elfs = 'boot_a,boot_b,mm32f103cbt,app_b';  led = 'E5' }
             )
             foreach ($mt in $MtCases) {
                 $mtDev = if ($mt.dev) { $mt.dev } else { 'STM32F103ZET6' }

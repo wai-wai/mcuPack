@@ -1429,6 +1429,14 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
             {QStringLiteral("BOOT2"),  Domain::PartitionKind::Boot,  0x0800E000u, 0x2000u},
             {QStringLiteral("APP_B"),  Domain::PartitionKind::App,   0x08010000u, 0xC000u},
             {QStringLiteral("PARAM"),  Domain::PartitionKind::Param, 0x0801C000u, 0x4000u}};
+        // A36c：A36 余下四家族（HK32/AIR32/CH32F2/MM32，ST 式 RCC->AHBENR）双 BOOT 端点回归。
+        // 取 ST 式代表 MM32F103CBT（M3/dualboot128）与 CH32 方言代表 CH32F203C8（M3/CH32 RCC/dualboot64）。
+        const QVector<Domain::MemoryPartition> dualBoot64 = {
+            {QStringLiteral("BOOT"),   Domain::PartitionKind::Boot,  0x08000000u, 0x1000u},
+            {QStringLiteral("APP_A"),  Domain::PartitionKind::App,   0x08001000u, 0x6000u},
+            {QStringLiteral("BOOT2"),  Domain::PartitionKind::Boot,  0x08007000u, 0x1000u},
+            {QStringLiteral("APP_B"),  Domain::PartitionKind::App,   0x08008000u, 0x6000u},
+            {QStringLiteral("PARAM"),  Domain::PartitionKind::Param, 0x0800E000u, 0x2000u}};
         const QVector<Domain::MemoryPartition> dualBoot0_64 = {
             {QStringLiteral("BOOT"),   Domain::PartitionKind::Boot,  0x00000000u, 0x1000u},
             {QStringLiteral("APP_A"),  Domain::PartitionKind::App,   0x00001000u, 0x6000u},
@@ -1448,6 +1456,10 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
              "CRM->ctrl_bit.hicken = 1u;", true, 0x0800E000u},
             {"CW32F030C8",    "/tools/WHXY.CW32F030_DFP.1.0.5.pack",       &dualBoot0_64,
              "CW_SYSCTRL->CR0 = 0x5A5A0000u;", false, 0x00007000u},
+            {"MM32F103CBT",   "/tools/MindMotion.MM32F103x8xB_DFP.1.4.8.pack", &dualBoot128,
+             "RCC->AHBENR = 0u;", false, 0x0800E000u},
+            {"CH32F203C8",    "/tools/Keil.WCH32F2xx_DFP.1.0.3.pack",      &dualBoot64,
+             "RCC->CFGR0 = 0u;", true, 0x08007000u},
         };
         for (const A36bCase &c : a36bCases) {
             QTemporaryDir tmp;
