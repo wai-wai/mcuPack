@@ -176,6 +176,30 @@ if ($Layout -eq 'bootapp') {
     $stems = @('boot_a', 'boot_b', 'app_a', 'app_b')
     $elfs = @('boot_a', 'boot_b', 'app_a', 'app_b')
     $bootElf = 'boot_a.elf'
+} elseif ($Layout -eq 'dualboot128') {
+    # A36b: 128 KB dual-BOOT + dual-App (5 targets, 112 KB used; 256 KB 器件下沿兼容).
+    $parts = @('BOOT:boot:0x08000000:0x2000', 'APP_A:app:0x08002000:0xC000',
+               'BOOT2:boot:0x0800E000:0x2000', 'APP_B:app:0x08010000:0xC000',
+               'PARAM:param:0x0801C000:0x4000')
+    $stems = @('boot_a', 'boot_b', 'app_a', 'app_b')
+    $elfs = @('boot_a', 'boot_b', 'app_a', 'app_b')
+    $bootElf = 'boot_a.elf'
+} elseif ($Layout -eq 'dualboot64') {
+    # A36b: 64 KB dual-BOOT + dual-App (5 targets, 56 KB used).
+    $parts = @('BOOT:boot:0x08000000:0x1000', 'APP_A:app:0x08001000:0x6000',
+               'BOOT2:boot:0x08007000:0x1000', 'APP_B:app:0x08008000:0x6000',
+               'PARAM:param:0x0800E000:0x2000')
+    $stems = @('boot_a', 'boot_b', 'app_a', 'app_b')
+    $elfs = @('boot_a', 'boot_b', 'app_a', 'app_b')
+    $bootElf = 'boot_a.elf'
+} elseif ($Layout -eq 'dualboot0_64') {
+    # A36b: 64 KB zero-based dual-BOOT + dual-App (CW32F030C8 IROM1 从 0x00000000 起).
+    $parts = @('BOOT:boot:0x00000000:0x1000', 'APP_A:app:0x00001000:0x6000',
+               'BOOT2:boot:0x00007000:0x1000', 'APP_B:app:0x00008000:0x6000',
+               'PARAM:param:0x0000E000:0x2000')
+    $stems = @('boot_a', 'boot_b', 'app_a', 'app_b')
+    $elfs = @('boot_a', 'boot_b', 'app_a', 'app_b')
+    $bootElf = 'boot_a.elf'
 } else {
     throw "Unsupported layout: $Layout"
 }

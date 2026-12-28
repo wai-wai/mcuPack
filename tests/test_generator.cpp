@@ -1420,6 +1420,72 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
             if (QString::fromLatin1(c.device) == QStringLiteral("-AT32F403CCT6"))
                 QVERIFY(bootMain.contains(QStringLiteral("#include \"at32f403_crm.h\"")));
         }
+
+        // A36b：A36 六家族 5 目标双 BOOT（dualboot128/64/0_64）的分区表与 per-target 链接脚本回归。
+        // 取两个架构与寄存器体系差异最大的端点：AT32F403（M4F/CRM/非零基）与 CW32F030（M0/SYSCTRL/零基）。
+        const QVector<Domain::MemoryPartition> dualBoot128 = {
+            {QStringLiteral("BOOT"),   Domain::PartitionKind::Boot,  0x08000000u, 0x2000u},
+            {QStringLiteral("APP_A"),  Domain::PartitionKind::App,   0x08002000u, 0xC000u},
+            {QStringLiteral("BOOT2"),  Domain::PartitionKind::Boot,  0x0800E000u, 0x2000u},
+            {QStringLiteral("APP_B"),  Domain::PartitionKind::App,   0x08010000u, 0xC000u},
+            {QStringLiteral("PARAM"),  Domain::PartitionKind::Param, 0x0801C000u, 0x4000u}};
+        const QVector<Domain::MemoryPartition> dualBoot0_64 = {
+            {QStringLiteral("BOOT"),   Domain::PartitionKind::Boot,  0x00000000u, 0x1000u},
+            {QStringLiteral("APP_A"),  Domain::PartitionKind::App,   0x00001000u, 0x6000u},
+            {QStringLiteral("BOOT2"),  Domain::PartitionKind::Boot,  0x00007000u, 0x1000u},
+            {QStringLiteral("APP_B"),  Domain::PartitionKind::App,   0x00008000u, 0x6000u},
+            {QStringLiteral("PARAM"),  Domain::PartitionKind::Param, 0x0000E000u, 0x2000u}};
+        struct A36bCase {
+            const char *device;
+            const char *pack;
+            const QVector<Domain::MemoryPartition> *layout;
+            const char *must;
+            bool faultMask;
+            quint32 boot2Base;
+        };
+        const A36bCase a36bCases[] = {
+            {"-AT32F403CCT6", "/tools/ArteryTek.AT32F403_DFP.2.1.6.pack", &dualBoot128,
+             "CRM->ctrl_bit.hicken = 1u;", true, 0x0800E000u},
+            {"CW32F030C8",    "/tools/WHXY.CW32F030_DFP.1.0.5.pack",       &dualBoot0_64,
+             "CW_SYSCTRL->CR0 = 0x5A5A0000u;", false, 0x00007000u},
+        };
+        for (const A36bCase &c : a36bCases) {
+            QTemporaryDir tmp;
+            QVERIFY(tmp.isValid());
+            App::GenerationRequest req;
+            req.packPath = mcupackRepoRoot() + QString::fromLatin1(c.pack);
+            req.deviceName = QString::fromLatin1(c.device);
+            req.outputDir = tmp.path();
+            req.kind = App::TemplateKind::Reg;
+            req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+            req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+            req.cmsisIncludeDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/cmsis/Include");
+            req.ledPort = QStringLiteral("A");
+            req.ledPin = 5;
+            req.partitions.partitions = *c.layout;
+            req.partitions.activeImage = QStringLiteral("BOOT");
+            const App::GenerationResult res = App::ProjectGenerator::generate(req);
+            QVERIFY2(res.ok, qPrintable(res.message));
+            const QString cm = readFile(tmp.path() + QStringLiteral("/CMakeLists.txt"));
+            const QString bootMain = readFile(tmp.path() + QStringLiteral("/src/boot/main.c"));
+            QVERIFY2(bootMain.contains(QString::fromLatin1(c.must)), c.device);
+            QCOMPARE(bootMain.contains(QStringLiteral("__set_FAULTMASK")), c.faultMask);
+            for (const char *stem : {"boot_a", "boot_b", "app_a", "app_b"}) {
+                QVERIFY(QFileInfo::exists(tmp.path() + QStringLiteral("/ld/") + QString::fromLatin1(stem) + QStringLiteral(".ld")));
+                QVERIFY(cm.contains(QStringLiteral("add_executable(") + QString::fromLatin1(stem)));
+                QVERIFY(cm.contains(QStringLiteral("-Wl,-Map=") + QString::fromLatin1(stem) + QStringLiteral(".map")));
+            }
+            const QString ph = readFile(tmp.path() + QStringLiteral("/src/partitions.h"));
+            QVERIFY(ph.contains(QStringLiteral("BOOT2")));
+            QVERIFY(ph.contains(QStringLiteral("PARAM")));
+            const QString bootALd = readFile(tmp.path() + QStringLiteral("/ld/boot_a.ld"));
+            const QString bootBLd = readFile(tmp.path() + QStringLiteral("/ld/boot_b.ld"));
+            QVERIFY(bootALd.contains(QStringLiteral("__MCUPACK_ACTIVE_BASE = __BOOT_BASE;")));
+            QVERIFY(bootBLd.contains(QStringLiteral("__MCUPACK_ACTIVE_BASE = __BOOT2_BASE;")));
+            QVERIFY(bootBLd.contains(QStringLiteral("__BOOT2_BASE = 0x")
+                                     + QString::number(c.boot2Base, 16).toUpper()
+                                           .rightJustified(8, QLatin1Char('0'))));
+        }
     }
 
     {

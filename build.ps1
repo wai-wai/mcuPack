@@ -932,7 +932,27 @@ if ($Test) {
                 @{ tc = 'iar'; layout = 'ota64';   dev = 'N32G430C8L7';   pack = $RealPackN32Mt;     elfs = 'boot,n32g430c8l7,app_b';  led = 'A5' },
                 @{ tc = 'gcc'; layout = 'ota0_64'; dev = 'CW32F030C8';    pack = $RealPackCw32Mt;    elfs = 'boot,cw32f030c8,app_b';   led = 'A5' },
                 @{ tc = 'ac6'; layout = 'ota0_64'; dev = 'CW32F030C8';    pack = $RealPackCw32Mt;    elfs = 'boot,cw32f030c8,app_b';   led = 'A5' },
-                @{ tc = 'iar'; layout = 'ota0_64'; dev = 'CW32F030C8';    pack = $RealPackCw32Mt;    elfs = 'boot,cw32f030c8,app_b';   led = 'A5' }
+                @{ tc = 'iar'; layout = 'ota0_64'; dev = 'CW32F030C8';    pack = $RealPackCw32Mt;    elfs = 'boot,cw32f030c8,app_b';   led = 'A5' },
+                # A36b：A36 六家族 5 目标双 BOOT（dualboot128/64/0_64）x GCC/AC6/IAR = 18 门，
+                # 覆盖 A36 六套新时钟体系（CRM/RCM/RCU/CH32/RCC_Module/SYSCTRL）在 5 目标下的方言中立性。
+                @{ tc = 'gcc'; layout = 'dualboot128';  dev = '-AT32F403CCT6'; pack = $RealPackAt32Mt;     elfs = 'boot_a,boot_b,at32f403cct6,app_b'; led = 'E5' },
+                @{ tc = 'ac6'; layout = 'dualboot128';  dev = '-AT32F403CCT6'; pack = $RealPackAt32Mt;     elfs = 'boot_a,boot_b,at32f403cct6,app_b'; led = 'E5' },
+                @{ tc = 'iar'; layout = 'dualboot128';  dev = '-AT32F403CCT6'; pack = $RealPackAt32Mt;     elfs = 'boot_a,boot_b,at32f403cct6,app_b'; led = 'E5' },
+                @{ tc = 'gcc'; layout = 'dualboot128';  dev = 'APM32F103RC';   pack = $RealPackApm32f1Mt;  elfs = 'boot_a,boot_b,apm32f103rc,app_b';  led = 'E5' },
+                @{ tc = 'ac6'; layout = 'dualboot128';  dev = 'APM32F103RC';   pack = $RealPackApm32f1Mt;  elfs = 'boot_a,boot_b,apm32f103rc,app_b';  led = 'E5' },
+                @{ tc = 'iar'; layout = 'dualboot128';  dev = 'APM32F103RC';   pack = $RealPackApm32f1Mt;  elfs = 'boot_a,boot_b,apm32f103rc,app_b';  led = 'E5' },
+                @{ tc = 'gcc'; layout = 'dualboot128';  dev = 'GD32F303CB';    pack = $RealPackGd32f30xMt; elfs = 'boot_a,boot_b,gd32f303cb,app_b';   led = 'E5' },
+                @{ tc = 'ac6'; layout = 'dualboot128';  dev = 'GD32F303CB';    pack = $RealPackGd32f30xMt; elfs = 'boot_a,boot_b,gd32f303cb,app_b';   led = 'E5' },
+                @{ tc = 'iar'; layout = 'dualboot128';  dev = 'GD32F303CB';    pack = $RealPackGd32f30xMt; elfs = 'boot_a,boot_b,gd32f303cb,app_b';   led = 'E5' },
+                @{ tc = 'gcc'; layout = 'dualboot64';   dev = 'CH32F103C8';    pack = $RealPackCh32f1Mt;   elfs = 'boot_a,boot_b,ch32f103c8,app_b';   led = 'A5' },
+                @{ tc = 'ac6'; layout = 'dualboot64';   dev = 'CH32F103C8';    pack = $RealPackCh32f1Mt;   elfs = 'boot_a,boot_b,ch32f103c8,app_b';   led = 'A5' },
+                @{ tc = 'iar'; layout = 'dualboot64';   dev = 'CH32F103C8';    pack = $RealPackCh32f1Mt;   elfs = 'boot_a,boot_b,ch32f103c8,app_b';   led = 'A5' },
+                @{ tc = 'gcc'; layout = 'dualboot64';   dev = 'N32G430C8L7';   pack = $RealPackN32Mt;      elfs = 'boot_a,boot_b,n32g430c8l7,app_b';  led = 'A5' },
+                @{ tc = 'ac6'; layout = 'dualboot64';   dev = 'N32G430C8L7';   pack = $RealPackN32Mt;      elfs = 'boot_a,boot_b,n32g430c8l7,app_b';  led = 'A5' },
+                @{ tc = 'iar'; layout = 'dualboot64';   dev = 'N32G430C8L7';   pack = $RealPackN32Mt;      elfs = 'boot_a,boot_b,n32g430c8l7,app_b';  led = 'A5' },
+                @{ tc = 'gcc'; layout = 'dualboot0_64'; dev = 'CW32F030C8';    pack = $RealPackCw32Mt;     elfs = 'boot_a,boot_b,cw32f030c8,app_b';   led = 'A5' },
+                @{ tc = 'ac6'; layout = 'dualboot0_64'; dev = 'CW32F030C8';    pack = $RealPackCw32Mt;     elfs = 'boot_a,boot_b,cw32f030c8,app_b';   led = 'A5' },
+                @{ tc = 'iar'; layout = 'dualboot0_64'; dev = 'CW32F030C8';    pack = $RealPackCw32Mt;     elfs = 'boot_a,boot_b,cw32f030c8,app_b';   led = 'A5' }
             )
             foreach ($mt in $MtCases) {
                 $mtDev = if ($mt.dev) { $mt.dev } else { 'STM32F103ZET6' }
