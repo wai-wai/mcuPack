@@ -977,7 +977,17 @@ if ($Test) {
                 @{ tc = 'iar'; layout = 'ota64'; dev = 'PY32F003x8';   pack = $RealPackPy32Mt; elfs = 'boot,py32f003x8,app_b';  led = 'A5' },
                 @{ tc = 'gcc'; layout = 'ota64'; dev = 'PY32F040Cx8';  pack = $RealPackPy32Mt; elfs = 'boot,py32f040cx8,app_b'; led = 'A5' },
                 @{ tc = 'ac6'; layout = 'ota64'; dev = 'PY32F040Cx8';  pack = $RealPackPy32Mt; elfs = 'boot,py32f040cx8,app_b'; led = 'A5' },
-                @{ tc = 'iar'; layout = 'ota64'; dev = 'PY32F040Cx8';  pack = $RealPackPy32Mt; elfs = 'boot,py32f040cx8,app_b'; led = 'A5' }
+                @{ tc = 'iar'; layout = 'ota64'; dev = 'PY32F040Cx8';  pack = $RealPackPy32Mt; elfs = 'boot,py32f040cx8,app_b'; led = 'A5' },
+                # A38：PY32 三档 5 目标双 BOOT（dualboot64）x GCC/AC6/IAR = 9 门。
+                @{ tc = 'gcc'; layout = 'dualboot64'; dev = 'PY32F030x8';   pack = $RealPackPy32Mt; elfs = 'boot_a,boot_b,py32f030x8,app_b';  led = 'A5' },
+                @{ tc = 'ac6'; layout = 'dualboot64'; dev = 'PY32F030x8';   pack = $RealPackPy32Mt; elfs = 'boot_a,boot_b,py32f030x8,app_b';  led = 'A5' },
+                @{ tc = 'iar'; layout = 'dualboot64'; dev = 'PY32F030x8';   pack = $RealPackPy32Mt; elfs = 'boot_a,boot_b,py32f030x8,app_b';  led = 'A5' },
+                @{ tc = 'gcc'; layout = 'dualboot64'; dev = 'PY32F003x8';   pack = $RealPackPy32Mt; elfs = 'boot_a,boot_b,py32f003x8,app_b';  led = 'A5' },
+                @{ tc = 'ac6'; layout = 'dualboot64'; dev = 'PY32F003x8';   pack = $RealPackPy32Mt; elfs = 'boot_a,boot_b,py32f003x8,app_b';  led = 'A5' },
+                @{ tc = 'iar'; layout = 'dualboot64'; dev = 'PY32F003x8';   pack = $RealPackPy32Mt; elfs = 'boot_a,boot_b,py32f003x8,app_b';  led = 'A5' },
+                @{ tc = 'gcc'; layout = 'dualboot64'; dev = 'PY32F040Cx8';  pack = $RealPackPy32Mt; elfs = 'boot_a,boot_b,py32f040cx8,app_b'; led = 'A5' },
+                @{ tc = 'ac6'; layout = 'dualboot64'; dev = 'PY32F040Cx8';  pack = $RealPackPy32Mt; elfs = 'boot_a,boot_b,py32f040cx8,app_b'; led = 'A5' },
+                @{ tc = 'iar'; layout = 'dualboot64'; dev = 'PY32F040Cx8';  pack = $RealPackPy32Mt; elfs = 'boot_a,boot_b,py32f040cx8,app_b'; led = 'A5' }
             )
             foreach ($mt in $MtCases) {
                 $mtDev = if ($mt.dev) { $mt.dev } else { 'STM32F103ZET6' }

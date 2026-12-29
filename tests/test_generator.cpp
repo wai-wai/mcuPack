@@ -1456,18 +1456,22 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
             const char *pack;
             const QVector<Domain::MemoryPartition> *layout;
             const char *must;
+            const char *mustNot;
             bool faultMask;
             quint32 boot2Base;
         };
         const A36bCase a36bCases[] = {
             {"-AT32F403CCT6", "/tools/ArteryTek.AT32F403_DFP.2.1.6.pack", &dualBoot128,
-             "CRM->ctrl_bit.hicken = 1u;", true, 0x0800E000u},
+             "CRM->ctrl_bit.hicken = 1u;", "", true, 0x0800E000u},
             {"CW32F030C8",    "/tools/WHXY.CW32F030_DFP.1.0.5.pack",       &dualBoot0_64,
-             "CW_SYSCTRL->CR0 = 0x5A5A0000u;", false, 0x00007000u},
+             "CW_SYSCTRL->CR0 = 0x5A5A0000u;", "", false, 0x00007000u},
             {"MM32F103CBT",   "/tools/MindMotion.MM32F103x8xB_DFP.1.4.8.pack", &dualBoot128,
-             "RCC->AHBENR = 0u;", false, 0x0800E000u},
+             "RCC->AHBENR = 0u;", "", false, 0x0800E000u},
             {"CH32F203C8",    "/tools/Keil.WCH32F2xx_DFP.1.0.3.pack",      &dualBoot64,
-             "RCC->CFGR0 = 0u;", true, 0x08007000u},
+             "RCC->CFGR0 = 0u;", "", true, 0x08007000u},
+            // A38：PY32 双 BOOT 端点——F0 风格 IOPENR/APBENR 门 + py32f003 无硬件 PLL（M0+ 无 FAULTMASK）。
+            {"PY32F003x8",    "/tools/Puya.PY32F0xx_DFP.1.2.8.pack",       &dualBoot64,
+             "RCC->IOPENR = 0u;", "RCC_CR_PLLON", false, 0x08007000u},
         };
         for (const A36bCase &c : a36bCases) {
             QTemporaryDir tmp;
@@ -1489,6 +1493,8 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
             const QString cm = readFile(tmp.path() + QStringLiteral("/CMakeLists.txt"));
             const QString bootMain = readFile(tmp.path() + QStringLiteral("/src/boot/main.c"));
             QVERIFY2(bootMain.contains(QString::fromLatin1(c.must)), c.device);
+            if (c.mustNot[0] != '\0')
+                QVERIFY2(!bootMain.contains(QString::fromLatin1(c.mustNot)), c.device);
             QCOMPARE(bootMain.contains(QStringLiteral("__set_FAULTMASK")), c.faultMask);
             for (const char *stem : {"boot_a", "boot_b", "app_a", "app_b"}) {
                 QVERIFY(QFileInfo::exists(tmp.path() + QStringLiteral("/ld/") + QString::fromLatin1(stem) + QStringLiteral(".ld")));
