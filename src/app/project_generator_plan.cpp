@@ -407,6 +407,17 @@ void planPartitionExtras(RenderCtx &c)
                          || family.key == QStringLiteral("ch32f203"))
                     // A39：F1 位布局兼容克隆家族内置 Flash 驱动（同 f1 强符号覆盖）。
                     s << QStringLiteral("src/partition_flash_%1.c").arg(family.key);
+                else if (family.key == QStringLiteral("apm32f1")
+                         || family.key == QStringLiteral("gd32f30x")
+                         || family.key == QStringLiteral("at32f403"))
+                    // A40：克隆家族第二批（APM32/GD32 宏式/AT32），文件名同 key。
+                    s << QStringLiteral("src/partition_flash_%1.c").arg(family.key);
+                else if (family.key == QStringLiteral("py32f030")
+                         || family.key == QStringLiteral("py32f003")
+                         || family.key == QStringLiteral("py32f040"))
+                    // A40：PY32F0xx 三档共用 partition_flash_py32.c（Puya 无 ADDR
+                    // 寄存器，SER + 写 0xFF 触发扇区擦、页缓冲 + PGSTRT 编程）。
+                    s << QStringLiteral("src/partition_flash_py32.c");
                 return s;
             }();
             bootExtraSources << rtSources;

@@ -1427,7 +1427,7 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
             // AT32 需在 boot/main.c 显式包含 CRM 指针宏头（主头只给 CRM_BASE）。
             if (QString::fromLatin1(c.device) == QStringLiteral("-AT32F403CCT6"))
                 QVERIFY(bootMain.contains(QStringLiteral("#include \"at32f403_crm.h\"")));
-            // A39：F1 位布局兼容克隆家族生成内置分区 Flash 驱动（强符号覆盖 save 弱钩子）。
+            // A39/A40：F1 克隆与 PY32 家族生成内置分区 Flash 驱动（强符号覆盖 save 弱钩子）。
             const struct {
                 const char *dev;
                 const char *file;
@@ -1437,6 +1437,12 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
                 {"MM32F103CBT", "partition_flash_mm32f103.c", "FLASH->CR"},
                 {"CH32F103C8",  "partition_flash_ch32f103.c", "FLASH->CTLR"},
                 {"CH32F203C8",  "partition_flash_ch32f203.c", "FLASH->CTLR"},
+                // A40：克隆家族第二批（APM32 成员改名/GD32 宏式/AT32 小写）+ PY32。
+                {"APM32F103RC",   "partition_flash_apm32f1.c",   "FMC->CTRL2"},
+                {"GD32F303CB",    "partition_flash_gd32f30x.c",  "FMC_CTL0"},
+                {"-AT32F403CCT6", "partition_flash_at32f403.c",  "FLASH->ctrl"},
+                {"PY32F030x8",    "partition_flash_py32.c",      "FLASH->CR"},
+                {"PY32F040Cx8",   "partition_flash_py32.c",      "FLASH->CR"},
             };
             for (const auto &d : a39) {
                 if (QString::fromLatin1(c.device) != QLatin1String(d.dev))

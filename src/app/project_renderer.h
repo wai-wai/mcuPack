@@ -141,10 +141,18 @@ QString partitionStoreSource();
 // M68-③：F1 内置 Flash 驱动（src/partition_flash_f1.c，仅 F1 家族生成）——
 // 页擦 + 半字编程，强符号覆盖 store 的 weak 钩子。
 QString partitionFlashF1Source(const QString &deviceHeader);
-// A39：F1 位布局兼容克隆家族的分区 Flash 驱动（src/partition_flash_<variant>.c）。
+// A39/A40：F1 位布局兼容克隆家族的分区 Flash 驱动（src/partition_flash_<variant>.c）。
 // variant：air32f103（2KB 页）/ mm32f103（1KB 页）共用 F1 寄存器名；
-// ch32f1（CH32F103/F203，128B 页，寄存器 CTLR/STATR/ADDR）。
+// ch32f1（CH32F103/F203，128B 页，寄存器 CTLR/STATR/ADDR）；
+// apm32f1（APM32F103，2KB 页，控制器宏叫 FMC：FMC->CTRL2/STS/ADDR/KEY）；
+// gd32f30x（GD32F303，2KB 页，GD 宏式 FMC_CTL0/FMC_STAT0/FMC_ADDR0/FMC_KEY0）；
+// at32f403（AT32F403，2KB 页，小写成员 ctrl/sts/addr/unlock）。
 QString partitionFlashF1CloneSource(const QString &deviceHeader, const QString &variant);
+// A40：PY32F0xx（Puya，F0 风格无 ADDR/PNB 页号寄存器）分区 Flash 驱动
+//（src/partition_flash_py32.c）——SER + 写 0xFF 触发扇区擦（粒度 FLASH_SECTOR_SIZE
+// 头自带宏，f030/f003 4KB、f040 8KB）；PG + 页缓冲 32 位字编程（FLASH_PAGE_SIZE
+// 128/256B），倒数第二字后置 PGSTRT 启动（官方 FlashPrg.c 同款）。
+QString partitionFlashPy32Source(const QString &deviceHeader);
 
 // M68-②：boot 跳转样板（启动镜像 = Boot 分区时替换常规 main.c）：
 // 关中断 → 运行期表指定的 App 优先、回落第一个 App（M68-③）→ 校验初始 SP /

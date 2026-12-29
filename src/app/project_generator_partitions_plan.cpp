@@ -56,9 +56,28 @@ void appendPartitionRuntimeFiles(RenderCtx &c, QVector<Infra::TextFile> &files)
                 files.append({QStringLiteral("src/partition_flash_%1.c").arg(family.key),
                               ProjectRenderer::partitionFlashF1CloneSource(runtimeHeader,
                                                                            QStringLiteral("ch32f1"))});
+            } else if (family.key == QStringLiteral("apm32f1")
+                       || family.key == QStringLiteral("gd32f30x")
+                       || family.key == QStringLiteral("at32f403")) {
+                // A40：克隆家族第二批——APM32F103 控制器宏叫 FMC、成员改名
+                // CTRL2/STS/ADDR/KEY；GD32F303 无结构体、GD 宏式
+                // FMC_CTL0/FMC_STAT0/FMC_ADDR0/FMC_KEY0（gd32f30x.h 无条件
+                // libopt 引入 fmc.h）；AT32F403 小写成员 ctrl/sts/addr/unlock。
+                // 三者均 F1 位布局、半字编程、页 2KB。
+                files.append({QStringLiteral("src/partition_flash_%1.c").arg(family.key),
+                              ProjectRenderer::partitionFlashF1CloneSource(runtimeHeader, family.key)});
+            } else if (family.key == QStringLiteral("py32f030")
+                       || family.key == QStringLiteral("py32f003")
+                       || family.key == QStringLiteral("py32f040")) {
+                // A40：PY32F0xx（Puya）——无 ADDR/PNB 页号寄存器，SER + 写 0xFF
+                // 触发扇区擦（FLASH_SECTOR_SIZE 4/8KB 头自带宏），页缓冲字编程
+                // + PGSTRT（FLASH_PAGE_SIZE 128/256B）。三档共用一份驱动文件。
+                files.append({QStringLiteral("src/partition_flash_py32.c"),
+                              ProjectRenderer::partitionFlashPy32Source(runtimeHeader)});
             } else {
-                // A25：分区 Flash 擦/写钩子只有 F1 有强符号驱动；其他家族
-                // partition_store.c 走弱符号默认返回 -1（load 只读可用，
+                // A25：分区 Flash 擦/写钩子强符号驱动仅覆盖 F1 及其克隆家族
+                //（A39：AIR32/MM32/CH32；A40：APM32/GD32F30x/AT32F403/PY32F0xx）；
+                // 其余家族 partition_store.c 走弱符号默认返回 -1（load 只读可用，
                 // save 静默失败）。生成期如实告知，避免用户在运行期才发现
                 // 参数区写入不生效（与 LVGL 帧缓冲 RAM 告警同构）。
                 c.res.warnings << Tr::tr(
