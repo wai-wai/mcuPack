@@ -74,9 +74,22 @@ void appendPartitionRuntimeFiles(RenderCtx &c, QVector<Infra::TextFile> &files)
                 // + PGSTRT（FLASH_PAGE_SIZE 128/256B）。三档共用一份驱动文件。
                 files.append({QStringLiteral("src/partition_flash_py32.c"),
                               ProjectRenderer::partitionFlashPy32Source(runtimeHeader)});
+            } else if (family.key == QStringLiteral("hk32f103a")
+                       || family.key == QStringLiteral("n32g430")) {
+                // A41：HK32F103A 与 F1 寄存器名/位布局完全同构（2KB 页、半字）；
+                // N32G430 同 F1 位布局但成员改名 CTRL/STS/ADD/KEY 且仅 32 位
+                // 字编程（CMSIS FLM szPage 2KB）。文件名同 key。
+                files.append({QStringLiteral("src/partition_flash_%1.c").arg(family.key),
+                              ProjectRenderer::partitionFlashF1CloneSource(runtimeHeader, family.key)});
+            } else if (family.key == QStringLiteral("cw32f030")) {
+                // A41：CW32F030 独立 Flash 模型——CW_FLASH 高 16 位 KEY 0x5A5A，
+                // CR1.MODE 页擦/页写 + 写触发、512B 页、PAGELOCK 页锁。
+                files.append({QStringLiteral("src/partition_flash_cw32f030.c"),
+                              ProjectRenderer::partitionFlashCw32Source(runtimeHeader)});
             } else {
-                // A25：分区 Flash 擦/写钩子强符号驱动仅覆盖 F1 及其克隆家族
-                //（A39：AIR32/MM32/CH32；A40：APM32/GD32F30x/AT32F403/PY32F0xx）；
+                // A25：分区 Flash 擦/写钩子强符号驱动覆盖 F1 及其克隆家族
+                //（A39：AIR32/MM32/CH32；A40：APM32/GD32F30x/AT32F403/PY32F0xx；
+                // A41：HK32F103A/N32G430/CW32F030）；
                 // 其余家族 partition_store.c 走弱符号默认返回 -1（load 只读可用，
                 // save 静默失败）。生成期如实告知，避免用户在运行期才发现
                 // 参数区写入不生效（与 LVGL 帧缓冲 RAM 告警同构）。

@@ -418,6 +418,11 @@ void planPartitionExtras(RenderCtx &c)
                     // A40：PY32F0xx 三档共用 partition_flash_py32.c（Puya 无 ADDR
                     // 寄存器，SER + 写 0xFF 触发扇区擦、页缓冲 + PGSTRT 编程）。
                     s << QStringLiteral("src/partition_flash_py32.c");
+                else if (family.key == QStringLiteral("hk32f103a")
+                         || family.key == QStringLiteral("n32g430")
+                         || family.key == QStringLiteral("cw32f030"))
+                    // A41：HK32/N32 克隆驱动 + CW32 独立模型驱动（文件名同 key）。
+                    s << QStringLiteral("src/partition_flash_%1.c").arg(family.key);
                 return s;
             }();
             bootExtraSources << rtSources;

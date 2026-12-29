@@ -1443,6 +1443,10 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
                 {"-AT32F403CCT6", "partition_flash_at32f403.c",  "FLASH->ctrl"},
                 {"PY32F030x8",    "partition_flash_py32.c",      "FLASH->CR"},
                 {"PY32F040Cx8",   "partition_flash_py32.c",      "FLASH->CR"},
+                // A41：HK32/N32 克隆家族 + CW32 独立 Flash 模型。
+                {"HK32F103RCT6",  "partition_flash_hk32f103a.c", "FLASH->CR"},
+                {"N32G430C8L7",   "partition_flash_n32g430.c",   "FLASH->CTRL"},
+                // CW32F030C8 在 A36Case 用 zeroLayout（无 Param），其驱动断言见 A36bCase（dualBoot0_64 含 Param）。
             };
             for (const auto &d : a39) {
                 if (QString::fromLatin1(c.device) != QLatin1String(d.dev))
@@ -1539,6 +1543,14 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
             QVERIFY(bootBLd.contains(QStringLiteral("__BOOT2_BASE = 0x")
                                      + QString::number(c.boot2Base, 16).toUpper()
                                            .rightJustified(8, QLatin1Char('0'))));
+            // A41：CW32 独立 Flash 模型驱动（dualBoot0_64 含 Param 才生成，A36Case zeroLayout 无 Param）。
+            if (QString::fromLatin1(c.device) == QStringLiteral("CW32F030C8")) {
+                const QString fl = readFile(tmp.path() + QStringLiteral("/src/partition_flash_cw32f030.c"));
+                QVERIFY(fl.contains(QStringLiteral("CW_FLASH->CR1")));
+                QVERIFY(fl.contains(QStringLiteral("int mcupack_partition_flash_erase(uint32_t addr, uint32_t size)")));
+                QVERIFY(fl.contains(QStringLiteral("int mcupack_partition_flash_program(uint32_t addr,")));
+                QVERIFY(cm.contains(QStringLiteral("src/partition_flash_cw32f030.c")));
+            }
         }
     }
 

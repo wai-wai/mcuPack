@@ -133,12 +133,13 @@ QString partitionFlashF1Source(const QString &deviceHeader)
 // 一致；CH32F103/F203 同位布局但寄存器成员改名 CTLR/STATR/ADDR；APM32F103
 // 同布局改叫 CTRL2/STS/ADDR/KEY；GD32F303 无 RCC/FLASH 结构体、GD 宏式
 // REG32 位带（FMC_CTL0 等，经 gd32f30x.h 无条件 libopt 引入 gd32f30x_fmc.h）；
-// AT32F403 小写成员 ctrl/sts/addr/unlock）的分区 Flash 驱动——强符号覆盖
-// partition_store.c 的 weak 擦/写钩子。位掩码自带（与各家族器件头核值一致：
-// PG bit0/PER bit1/START bit6/LOCK bit7/BSY bit0/出错位 bit2、bit4，FPEC key
-// 序列同 ST 0x45670123/0xCDEF89AB，AT32/APM32/GD32 手册一致）。页大小按各
-// 官方手册：AIR32F103 2KB、MM32F103 1KB、CH32 128B、APM32/GD32/AT32 2KB——
-// 真编译不验证运行期页语义。
+// AT32F403 小写成员 ctrl/sts/addr/unlock；HK32F103A 与 F1 完全同构；
+// N32G430 成员 CTRL/STS/ADD/KEY、位布局同 F1 但仅支持 32 位字编程）的分区
+// Flash 驱动——强符号覆盖 partition_store.c 的 weak 擦/写钩子。位掩码自带
+//（与各家族器件头核值一致：PG bit0/PER bit1/START bit6/LOCK bit7/BSY bit0/
+// 出错位 bit2、bit4，FPEC key 序列同 ST 0x45670123/0xCDEF89AB，AT32/APM32/
+// GD32 手册一致）。页大小按各官方手册/CMSIS FLM：AIR32F103 2KB、MM32F103
+// 1KB、CH32 128B、APM32/GD32/AT32/HK32/N32 2KB——真编译不验证运行期页语义。
 namespace {
 
 struct F1CloneRegs {
@@ -148,17 +149,20 @@ struct F1CloneRegs {
     const char *ar;   // 擦除地址寄存器表达式
     const char *key;  // 解锁 key 寄存器表达式
     const char *page; // 页大小（字节，字面量）
+    bool wordProgram; // true：32 位字编程（N32G430），false：16 位半字
 };
 
 const F1CloneRegs *f1CloneRegsFor(const QString &variant)
 {
     static const F1CloneRegs kRegs[] = {
-        {"air32f103", "FLASH->CR",   "FLASH->SR",    "FLASH->AR",    "FLASH->KEYR",  "2048u"},
-        {"mm32f103",  "FLASH->CR",   "FLASH->SR",    "FLASH->AR",    "FLASH->KEYR",  "1024u"},
-        {"ch32f1",    "FLASH->CTLR", "FLASH->STATR", "FLASH->ADDR",  "FLASH->KEYR",  "128u"},
-        {"apm32f1",   "FMC->CTRL2",  "FMC->STS",     "FMC->ADDR",    "FMC->KEY",     "2048u"},
-        {"gd32f30x",  "FMC_CTL0",    "FMC_STAT0",    "FMC_ADDR0",    "FMC_KEY0",     "2048u"},
-        {"at32f403",  "FLASH->ctrl", "FLASH->sts",   "FLASH->addr",  "FLASH->unlock","2048u"},
+        {"air32f103", "FLASH->CR",   "FLASH->SR",    "FLASH->AR",    "FLASH->KEYR",  "2048u", false},
+        {"mm32f103",  "FLASH->CR",   "FLASH->SR",    "FLASH->AR",    "FLASH->KEYR",  "1024u", false},
+        {"ch32f1",    "FLASH->CTLR", "FLASH->STATR", "FLASH->ADDR",  "FLASH->KEYR",  "128u",  false},
+        {"apm32f1",   "FMC->CTRL2",  "FMC->STS",     "FMC->ADDR",    "FMC->KEY",     "2048u", false},
+        {"gd32f30x",  "FMC_CTL0",    "FMC_STAT0",    "FMC_ADDR0",    "FMC_KEY0",     "2048u", false},
+        {"at32f403",  "FLASH->ctrl", "FLASH->sts",   "FLASH->addr",  "FLASH->unlock","2048u", false},
+        {"hk32f103a", "FLASH->CR",   "FLASH->SR",    "FLASH->AR",    "FLASH->KEYR",  "2048u", false},
+        {"n32g430",   "FLASH->CTRL", "FLASH->STS",   "FLASH->ADD",   "FLASH->KEY",   "2048u", true},
     };
     for (const F1CloneRegs &r : kRegs) {
         if (variant == QLatin1String(r.variant))
@@ -254,15 +258,24 @@ QString partitionFlashF1CloneSource(const QString &deviceHeader, const QString &
     out << QStringLiteral("{");
     out << QStringLiteral("    if (len == 0u)");
     out << QStringLiteral("        return 0;");
-    out << QStringLiteral("    if (addr & 1u)");
-    out << QStringLiteral("        return -1;   /* 只能半字编程 */");
+    const QString unit = spec->wordProgram ? QStringLiteral("4u") : QStringLiteral("2u");
+    const QString type = spec->wordProgram ? QStringLiteral("uint32_t") : QStringLiteral("uint16_t");
+    const QString allOnes = spec->wordProgram ? QStringLiteral("0xFFFFFFFFu") : QStringLiteral("0xFFFFu");
+    out << QStringLiteral("    if (addr & %1)").arg(spec->wordProgram ? QStringLiteral("3u") : QStringLiteral("1u"));
+    out << QStringLiteral("        return -1;   /* 只能 %1 编程 */")
+        .arg(spec->wordProgram ? QStringLiteral("32 位字") : QStringLiteral("半字"));
     out << QStringLiteral("    rt_unlock();");
     out << QStringLiteral("    %1 |= RT_FLASH_CR_PG;").arg(cr);
-    out << QStringLiteral("    for (uint32_t i = 0u; i < len; i += 2u) {");
-    out << QStringLiteral("        /* 尾部落单：高字节补 0xFF——对已擦区域写 1 是无操作，安全 */");
-    out << QStringLiteral("        const uint16_t half = (uint16_t)data[i]");
-    out << QStringLiteral("            | (uint16_t)((i + 1u < len) ? data[i + 1u] : 0xFFu) << 8;");
-    out << QStringLiteral("        *(volatile uint16_t *)(uintptr_t)(addr + i) = half;");
+    out << QStringLiteral("    for (uint32_t i = 0u; i < len; i += %1) {").arg(unit);
+    out << QStringLiteral("        /* 尾部落单：高位补 0xFF——对已擦区域写 1 是无操作，安全 */");
+    out << QStringLiteral("        %1 v = %2;").arg(type, allOnes);
+    out << QStringLiteral("        for (uint32_t b = 0u; b < %1; b++) {").arg(unit);
+    out << QStringLiteral("            if (i + b < len) {");
+    out << QStringLiteral("                v &= ~((%1)0xFFu << (8u * b));").arg(type);
+    out << QStringLiteral("                v |= (%1)data[i + b] << (8u * b);").arg(type);
+    out << QStringLiteral("            }");
+    out << QStringLiteral("        }");
+    out << QStringLiteral("        *(volatile %1 *)(uintptr_t)(addr + i) = v;").arg(type);
     out << QStringLiteral("        const int rc = rt_wait_done();");
     out << QStringLiteral("        if (rc != 0) {");
     out << QStringLiteral("            %1 &= ~RT_FLASH_CR_PG;").arg(cr);
@@ -401,6 +414,121 @@ QString partitionFlashPy32Source(const QString &deviceHeader)
     out << QStringLiteral("    }");
     out << QStringLiteral("    FLASH->CR &= ~(RT_CR_PG | RT_CR_PGSTRT);");
     out << QStringLiteral("    rt_lock();");
+    out << QStringLiteral("    return 0;");
+    out << QStringLiteral("}");
+    return out.join(kCrLf) + kCrLf;
+}
+
+// A41：CW32F030（武汉芯源）内置分区 Flash 驱动（src/partition_flash_cw32f030.c）——
+// 与 F1 模型完全不同：控制器宏 CW_FLASH（= M0P_FLASH，0x40022000），CR1/CR2/
+// PAGELOCK 每次写入须在高 16 位带 KEY 0x5A5A；页 512B（128 页，官方
+// cw32f030_flash.c 与 CMSIS FlashCW32F030.FLM szPage 均 512）；页擦 = CR1.MODE
+// 0x02 + 向页内地址写 0x00 触发，页写 = CR1.MODE 0x01 + 逐字节写并等 BUSY 清
+//（官方 FLASH_ErasePages / FLASH_WriteBytes 同款）；写前关 CR2 FETCH/CACHE；
+// PAGELOCK 每 bit 管 8 页，操作时解锁全部页、结束恢复原锁位。ISR 错误位
+// PGERR bit4 / WRPRTERR bit1 / PCERR bit0，ICR 写 0x00 清标志。真编译不验证
+// 运行期页语义与擦写时序（R 类需硬件在环）。
+QString partitionFlashCw32Source(const QString &deviceHeader)
+{
+    QStringList out;
+    out << QStringLiteral("/*");
+    out << QStringLiteral(" * partition_flash_cw32f030.c —— 由 McuPack 生成，请勿手改（重新生成会覆盖）");
+    out << QStringLiteral(" * CW32F030 内置 Flash 驱动（A41）：为 partition_store.c 的擦/写钩子供实现。");
+    out << QStringLiteral(" * 页 512B；CR1.MODE 页擦/页写 + 写地址触发，高 16 位 KEY 0x5A5A。");
+    out << QStringLiteral(" */");
+    out << QStringLiteral("#include <stdint.h>");
+    out << QStringLiteral("#include \"%1\"").arg(deviceHeader);
+    // IAR --require_prototypes：强符号覆盖的擦/写钩子必须在同一 TU 有原型
+    //（同 partition_flash_f1.c，partitions.h 是这两个原型的唯一声明来源）。
+    out << QStringLiteral("#include \"partitions.h\"");
+    out << QString();
+    out << QStringLiteral("#define RT_PAGE_SIZE       512u");
+    out << QStringLiteral("#define RT_KEY            0x5A5A0000u");
+    out << QStringLiteral("#define RT_CR1_BUSY       (1u << 5)");
+    out << QStringLiteral("#define RT_CR1_MODE_ERASE 0x02u");
+    out << QStringLiteral("#define RT_CR1_MODE_WRITE 0x01u");
+    out << QStringLiteral("#define RT_CR2_FETCH_CACHE 0x18u   /* FETCH bit3 + CACHE bit4 */");
+    out << QStringLiteral("#define RT_ISR_ERRORS     ((1u << 4) | (1u << 1) | (1u << 0))");
+    out << QString();
+    out << QStringLiteral("static int rt_wait_done(void)");
+    out << QStringLiteral("{");
+    out << QStringLiteral("    while (CW_FLASH->CR1 & RT_CR1_BUSY)");
+    out << QStringLiteral("        ;");
+    out << QStringLiteral("    if (CW_FLASH->ISR & RT_ISR_ERRORS) {");
+    out << QStringLiteral("        CW_FLASH->ICR = 0x00u;   /* 写 0 清全部中断/错误标志 */");
+    out << QStringLiteral("        return -1;");
+    out << QStringLiteral("    }");
+    out << QStringLiteral("    return 0;");
+    out << QStringLiteral("}");
+    out << QString();
+    out << QStringLiteral("static void rt_begin(uint32_t mode, uint32_t *cr1bak, uint32_t *cr2bak)");
+    out << QStringLiteral("{");
+    out << QStringLiteral("    while (CW_FLASH->CR1 & RT_CR1_BUSY)");
+    out << QStringLiteral("        ;");
+    out << QStringLiteral("    CW_FLASH->ICR = 0x00u;");
+    out << QStringLiteral("    *cr2bak = CW_FLASH->CR2;");
+    out << QStringLiteral("    *cr1bak = CW_FLASH->CR1;");
+    out << QStringLiteral("    CW_FLASH->CR2 = RT_KEY | (*cr2bak & ~RT_CR2_FETCH_CACHE);");
+    out << QStringLiteral("    CW_FLASH->CR1 = RT_KEY | (*cr1bak & ~3u) | mode;");
+    out << QStringLiteral("}");
+    out << QString();
+    out << QStringLiteral("static void rt_end(uint32_t cr1bak, uint32_t cr2bak)");
+    out << QStringLiteral("{");
+    out << QStringLiteral("    CW_FLASH->CR1 = RT_KEY | (cr1bak & ~3u);");
+    out << QStringLiteral("    CW_FLASH->CR2 = RT_KEY | cr2bak;");
+    out << QStringLiteral("}");
+    out << QString();
+    out << QStringLiteral("int mcupack_partition_flash_erase(uint32_t addr, uint32_t size)");
+    out << QStringLiteral("{");
+    out << QStringLiteral("    if (size == 0u)");
+    out << QStringLiteral("        return 0;");
+    out << QStringLiteral("    const uint32_t lock = CW_FLASH->PAGELOCK;");
+    out << QStringLiteral("    CW_FLASH->PAGELOCK = RT_KEY | 0xFFFFu;   /* 解锁全部 128 页 */");
+    out << QStringLiteral("    const uint32_t last = addr + size - 1u;");
+    out << QStringLiteral("    for (uint32_t page = addr - (addr % RT_PAGE_SIZE); page <= last;");
+    out << QStringLiteral("         page += RT_PAGE_SIZE) {");
+    out << QStringLiteral("        uint32_t cr1, cr2;");
+    out << QStringLiteral("        rt_begin(RT_CR1_MODE_ERASE, &cr1, &cr2);");
+    out << QStringLiteral("        *(volatile uint8_t *)(uintptr_t)page = 0x00u;   /* 写 0x00 触发页擦 */");
+    out << QStringLiteral("        const int rc = rt_wait_done();");
+    out << QStringLiteral("        rt_end(cr1, cr2);");
+    out << QStringLiteral("        if (rc != 0) {");
+    out << QStringLiteral("            CW_FLASH->PAGELOCK = RT_KEY | (lock & 0xFFFFu);");
+    out << QStringLiteral("            return rc;   /* 擦除失败不再假装成功 */");
+    out << QStringLiteral("        }");
+    out << QStringLiteral("    }");
+    out << QStringLiteral("    CW_FLASH->PAGELOCK = RT_KEY | (lock & 0xFFFFu);");
+    out << QStringLiteral("    return 0;");
+    out << QStringLiteral("}");
+    out << QString();
+    out << QStringLiteral("int mcupack_partition_flash_program(uint32_t addr, const uint8_t *data, uint32_t len)");
+    out << QStringLiteral("{");
+    out << QStringLiteral("    if (len == 0u)");
+    out << QStringLiteral("        return 0;");
+    out << QStringLiteral("    const uint32_t lock = CW_FLASH->PAGELOCK;");
+    out << QStringLiteral("    CW_FLASH->PAGELOCK = RT_KEY | 0xFFFFu;");
+    out << QStringLiteral("    uint32_t off = 0u;");
+    out << QStringLiteral("    while (off < len) {");
+    out << QStringLiteral("        /* 官方 FLASH_WriteBytes 单次限一页内（1..512B），按页边界切块 */");
+    out << QStringLiteral("        const uint32_t cur = addr + off;");
+    out << QStringLiteral("        uint32_t chunk = RT_PAGE_SIZE - (cur % RT_PAGE_SIZE);");
+    out << QStringLiteral("        if (chunk > len - off)");
+    out << QStringLiteral("            chunk = len - off;");
+    out << QStringLiteral("        uint32_t cr1, cr2;");
+    out << QStringLiteral("        rt_begin(RT_CR1_MODE_WRITE, &cr1, &cr2);");
+    out << QStringLiteral("        for (uint32_t i = 0u; i < chunk; i++) {");
+    out << QStringLiteral("            *(volatile uint8_t *)(uintptr_t)(cur + i) = data[off + i];");
+    out << QStringLiteral("            const int rc = rt_wait_done();");
+    out << QStringLiteral("            if (rc != 0) {");
+    out << QStringLiteral("                rt_end(cr1, cr2);");
+    out << QStringLiteral("                CW_FLASH->PAGELOCK = RT_KEY | (lock & 0xFFFFu);");
+    out << QStringLiteral("                return rc;   /* 写保护/校验错不再假装成功 */");
+    out << QStringLiteral("            }");
+    out << QStringLiteral("        }");
+    out << QStringLiteral("        rt_end(cr1, cr2);");
+    out << QStringLiteral("        off += chunk;");
+    out << QStringLiteral("    }");
+    out << QStringLiteral("    CW_FLASH->PAGELOCK = RT_KEY | (lock & 0xFFFFu);");
     out << QStringLiteral("    return 0;");
     out << QStringLiteral("}");
     return out.join(kCrLf) + kCrLf;

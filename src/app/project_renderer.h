@@ -146,8 +146,14 @@ QString partitionFlashF1Source(const QString &deviceHeader);
 // ch32f1（CH32F103/F203，128B 页，寄存器 CTLR/STATR/ADDR）；
 // apm32f1（APM32F103，2KB 页，控制器宏叫 FMC：FMC->CTRL2/STS/ADDR/KEY）；
 // gd32f30x（GD32F303，2KB 页，GD 宏式 FMC_CTL0/FMC_STAT0/FMC_ADDR0/FMC_KEY0）；
-// at32f403（AT32F403，2KB 页，小写成员 ctrl/sts/addr/unlock）。
+// at32f403（AT32F403，2KB 页，小写成员 ctrl/sts/addr/unlock）；
+// hk32f103a（HK32F103A，2KB 页，寄存器名与位布局同 F1）；
+// n32g430（N32G430，2KB 页，成员 CTRL/STS/ADD/KEY，仅 32 位字编程）。
 QString partitionFlashF1CloneSource(const QString &deviceHeader, const QString &variant);
+// A41：CW32F030（武汉芯源）独立 Flash 模型驱动（src/partition_flash_cw32f030.c）——
+// CW_FLASH 高 16 位写保护 KEY 0x5A5A、CR1.MODE 页擦/页写 + 向页内地址写触发、
+// 512B 页、PAGELOCK 页锁、ISR 错误位。
+QString partitionFlashCw32Source(const QString &deviceHeader);
 // A40：PY32F0xx（Puya，F0 风格无 ADDR/PNB 页号寄存器）分区 Flash 驱动
 //（src/partition_flash_py32.c）——SER + 写 0xFF 触发扇区擦（粒度 FLASH_SECTOR_SIZE
 // 头自带宏，f030/f003 4KB、f040 8KB）；PG + 页缓冲 32 位字编程（FLASH_PAGE_SIZE
