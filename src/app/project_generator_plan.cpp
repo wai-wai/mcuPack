@@ -401,6 +401,12 @@ void planPartitionExtras(RenderCtx &c)
                 QStringList s{QStringLiteral("src/partition_store.c")};
                 if (family.key == QStringLiteral("f1"))
                     s << QStringLiteral("src/partition_flash_f1.c");
+                else if (family.key == QStringLiteral("air32f103")
+                         || family.key == QStringLiteral("mm32f103")
+                         || family.key == QStringLiteral("ch32f103")
+                         || family.key == QStringLiteral("ch32f203"))
+                    // A39：F1 位布局兼容克隆家族内置 Flash 驱动（同 f1 强符号覆盖）。
+                    s << QStringLiteral("src/partition_flash_%1.c").arg(family.key);
                 return s;
             }();
             bootExtraSources << rtSources;

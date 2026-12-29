@@ -141,6 +141,10 @@ QString partitionStoreSource();
 // M68-③：F1 内置 Flash 驱动（src/partition_flash_f1.c，仅 F1 家族生成）——
 // 页擦 + 半字编程，强符号覆盖 store 的 weak 钩子。
 QString partitionFlashF1Source(const QString &deviceHeader);
+// A39：F1 位布局兼容克隆家族的分区 Flash 驱动（src/partition_flash_<variant>.c）。
+// variant：air32f103（2KB 页）/ mm32f103（1KB 页）共用 F1 寄存器名；
+// ch32f1（CH32F103/F203，128B 页，寄存器 CTLR/STATR/ADDR）。
+QString partitionFlashF1CloneSource(const QString &deviceHeader, const QString &variant);
 
 // M68-②：boot 跳转样板（启动镜像 = Boot 分区时替换常规 main.c）：
 // 关中断 → 运行期表指定的 App 优先、回落第一个 App（M68-③）→ 校验初始 SP /

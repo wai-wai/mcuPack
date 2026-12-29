@@ -45,6 +45,17 @@ void appendPartitionRuntimeFiles(RenderCtx &c, QVector<Infra::TextFile> &files)
             if (family.key == QStringLiteral("f1")) {
                 files.append({QStringLiteral("src/partition_flash_f1.c"),
                               ProjectRenderer::partitionFlashF1Source(runtimeHeader)});
+            } else if (family.key == QStringLiteral("air32f103")
+                       || family.key == QStringLiteral("mm32f103")) {
+                // A39：F1 位布局兼容克隆家族——寄存器名与位布局同 F1，页大小按官方手册。
+                files.append({QStringLiteral("src/partition_flash_%1.c").arg(family.key),
+                              ProjectRenderer::partitionFlashF1CloneSource(runtimeHeader, family.key)});
+            } else if (family.key == QStringLiteral("ch32f103")
+                       || family.key == QStringLiteral("ch32f203")) {
+                // A39：CH32 同 F1 位布局但寄存器成员改名 CTLR/STATR/ADDR，页 128B。
+                files.append({QStringLiteral("src/partition_flash_%1.c").arg(family.key),
+                              ProjectRenderer::partitionFlashF1CloneSource(runtimeHeader,
+                                                                           QStringLiteral("ch32f1"))});
             } else {
                 // A25：分区 Flash 擦/写钩子只有 F1 有强符号驱动；其他家族
                 // partition_store.c 走弱符号默认返回 -1（load 只读可用，

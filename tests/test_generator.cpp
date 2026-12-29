@@ -1427,6 +1427,28 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
             // AT32 需在 boot/main.c 显式包含 CRM 指针宏头（主头只给 CRM_BASE）。
             if (QString::fromLatin1(c.device) == QStringLiteral("-AT32F403CCT6"))
                 QVERIFY(bootMain.contains(QStringLiteral("#include \"at32f403_crm.h\"")));
+            // A39：F1 位布局兼容克隆家族生成内置分区 Flash 驱动（强符号覆盖 save 弱钩子）。
+            const struct {
+                const char *dev;
+                const char *file;
+                const char *reg;
+            } a39[] = {
+                {"AIR32F103VE", "partition_flash_air32f103.c", "FLASH->CR"},
+                {"MM32F103CBT", "partition_flash_mm32f103.c", "FLASH->CR"},
+                {"CH32F103C8",  "partition_flash_ch32f103.c", "FLASH->CTLR"},
+                {"CH32F203C8",  "partition_flash_ch32f203.c", "FLASH->CTLR"},
+            };
+            for (const auto &d : a39) {
+                if (QString::fromLatin1(c.device) != QLatin1String(d.dev))
+                    continue;
+                const QString fl = readFile(tmp.path() + QStringLiteral("/src/")
+                                            + QString::fromLatin1(d.file));
+                const QString a39Cm = readFile(tmp.path() + QStringLiteral("/CMakeLists.txt"));
+                QVERIFY2(fl.contains(QLatin1String(d.reg)), d.dev);
+                QVERIFY2(fl.contains(QStringLiteral("int mcupack_partition_flash_erase(uint32_t addr, uint32_t size)")), d.dev);
+                QVERIFY2(fl.contains(QStringLiteral("int mcupack_partition_flash_program(uint32_t addr,")), d.dev);
+                QVERIFY2(a39Cm.contains(QStringLiteral("src/") + QString::fromLatin1(d.file)), d.dev);
+            }
         }
 
         // A36b：A36 六家族 5 目标双 BOOT（dualboot128/64/0_64）的分区表与 per-target 链接脚本回归。
