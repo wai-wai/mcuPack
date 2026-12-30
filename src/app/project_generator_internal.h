@@ -128,6 +128,9 @@ QJsonObject buildLvglJson(const GenerationRequest &req);  // LVGL 全链路：lv
 void classifyTargets(RenderCtx &c);
 void planPartitionExtras(RenderCtx &c);
 void appendPartitionRuntimeFiles(RenderCtx &c, QVector<Infra::TextFile> &files);
+// A44：已内置分区 Flash 驱动的家族键判定（partitions_plan.cpp 定义；plan.cpp
+// rtSources 与分派共用唯一集合，替代双侧手工同步）。
+bool hasPartitionFlashDriverKey(const QString &key);
 bool emitProjectFiles(RenderCtx &c, const QString &mainSrc);
 QStringList collectPackHeaderEntries(RenderCtx &c);
 bool copyPackDeviceHeaders(RenderCtx &c);

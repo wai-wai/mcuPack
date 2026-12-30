@@ -881,13 +881,13 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
         const App::GenerationResult res = App::ProjectGenerator::generate(req);
         QVERIFY2(res.ok, qPrintable(res.message));
 
-        // A25：非 F1 家族（F4）无内置 Flash 驱动，参数区 save 走弱符号默认 -1，
-        // 生成期必须给出降级告警（与 LVGL 帧缓冲 RAM 告警同构）。
+        // A25→A44：F4 已挂扇区擦系内置驱动（partition_flash_f4.c），参数区 save
+        // 不再走弱符号默认 -1，生成期无降级告警；驱动入 CMakeLists 登记。
         bool saveWarned = false;
         for (const QString &w : res.warnings)
             if (w.contains(QStringLiteral("暂无内置分区 Flash 驱动")))
                 saveWarned = true;
-        QVERIFY2(saveWarned, "F4 分区工程缺 save 降级告警");
+        QVERIFY2(!saveWarned, "F4 已有内置驱动不应再给降级告警");
 
         // D16 补遗：F4 boot main 用 F4 位名（LATENCY_0WS / PRFTEN），
         // 不再生成 F1 专属名（此前 FLASH_ACR_PRFTBE 直接编不过）。
@@ -897,8 +897,10 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
 
         const QString cm = readFile(tmp.path() + QStringLiteral("/CMakeLists.txt"));
         QVERIFY(cm.contains(QStringLiteral("src/partition_store.c")));
+        QVERIFY(cm.contains(QStringLiteral("src/partition_flash_f4.c")));
         QVERIFY(!cm.contains(QStringLiteral("src/partition_flash_f1.c")));
         QVERIFY(QFileInfo::exists(tmp.path() + QStringLiteral("/src/partition_store.c")));
+        QVERIFY(QFileInfo::exists(tmp.path() + QStringLiteral("/src/partition_flash_f4.c")));
         QVERIFY(!QFileInfo::exists(tmp.path() + QStringLiteral("/src/partition_flash_f1.c")));
         const QString ph = readFile(tmp.path() + QStringLiteral("/src/partitions.h"));
         QVERIFY(ph.contains(QStringLiteral("#define MCUPACK_RT_SLOT_SIZE 1024u")));
@@ -924,11 +926,14 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
         const App::GenerationResult res = App::ProjectGenerator::generate(req);
         QVERIFY2(res.ok, qPrintable(res.message));
 
+        // A25→A44：GD32F4 已挂扇区擦系内置驱动（partition_flash_gd32f4.c），
+        // save 不再走弱符号默认 -1，生成期无降级告警。
         bool gdSaveWarned = false;
         for (const QString &w : res.warnings)
             if (w.contains(QStringLiteral("暂无内置分区 Flash 驱动")))
                 gdSaveWarned = true;
-        QVERIFY2(gdSaveWarned, "GD32F4 分区工程缺 save 降级告警");
+        QVERIFY2(!gdSaveWarned, "GD32F4 已有内置驱动不应再给降级告警");
+        QVERIFY(QFileInfo::exists(tmp.path() + QStringLiteral("/src/partition_flash_gd32f4.c")));
 
         const QString bootMain = readFile(tmp.path() + QStringLiteral("/src/boot/main.c"));
         QVERIFY(bootMain.contains(QStringLiteral("RCU_APB1EN = 0u;")));
@@ -1117,7 +1122,7 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
     }
 
     // A32：新增架构家族（Cortex-M0 F0 / M3 F2 / M0+ L0 / M23 GD32E23）分区真编译缺陷回归。
-    // F2 在 template_catalog 无独立 familyKey（回落 f1），按器件头 stm32f2xx.h 识别；
+    // F2 有独立 familyKey（A32 修复回落 f1 的问题，A44 起挂扇区擦系驱动）；
     // F0 无 VTOR，须走 __VTOR_PRESENT 编译门槛并给生成期告警。
     struct A32Case {
         const char *device;
@@ -1377,6 +1382,90 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
             QVERIFY2(fl.contains(QStringLiteral("int mcupack_partition_flash_erase(uint32_t addr, uint32_t size)")), d.dev);
             QVERIFY2(fl.contains(QStringLiteral("int mcupack_partition_flash_program(uint32_t addr,")), d.dev);
             QVERIFY2(cm.contains(QStringLiteral("src/") + QString::fromLatin1(d.file)), d.dev);
+        }
+    }
+
+    // A44：扇区擦系（ST F2/F4/F7 + GD32F4）分区 Flash 驱动——SN+SER+STRT 扇区擦、
+    // PSIZE 字宽 + PG 32 位字编程；F7 STRT 后 __DSB()；GD32F4 bank1 SN 重映射
+    //（CTL_SECTOR_NUMBER_* 常量）且寄存器走 FMC 宏式 REG32。
+    {
+        const struct {
+            const char *device;
+            const char *pack;
+            const char *file;
+            const char *must;
+        } a44[] = {
+            {"STM32F207ZG", "/tools/Keil.STM32F2xx_DFP.2.9.0.pack",
+             "partition_flash_f2.c", "FLASH->CR"},
+            {"STM32F407VG", "/tools/Keil.STM32F4xx_DFP.2.17.1.pack",
+             "partition_flash_f4.c", "FLASH->CR"},
+            {"STM32F746ZG", "/tools/Keil.STM32F7xx_DFP.2.13.0.pack",
+             "partition_flash_f7.c", "__DSB()"},
+            {"GD32F407ZG", "/tools/GigaDevice.GD32F4xx_DFP.3.5.0.pack",
+             "partition_flash_gd32f4.c", "扇区 24..27 → SN 12..15"},
+        };
+        for (const auto &c : a44) {
+            const QString cpack = mcupackRepoRoot() + QString::fromLatin1(c.pack);
+            if (!QFileInfo::exists(cpack))
+                continue;
+            QTemporaryDir tmp;
+            QVERIFY(tmp.isValid());
+            App::GenerationRequest req;
+            req.packPath = cpack;
+            req.deviceName = QString::fromLatin1(c.device);
+            req.outputDir = tmp.path();
+            req.kind = App::TemplateKind::Reg;
+            req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+            req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+            req.cmsisIncludeDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/cmsis/Include");
+            req.partitions.partitions = smallLayout;
+            req.partitions.activeImage = QStringLiteral("boot");
+            const App::GenerationResult res = App::ProjectGenerator::generate(req);
+            QVERIFY2(res.ok, qPrintable(res.message));
+            const QString fl = readFile(tmp.path() + QStringLiteral("/src/")
+                                        + QString::fromLatin1(c.file));
+            // c.must 含中文（GD32F4 SN 重映射注释）：表是 const char*，必须按
+            // UTF-8 解码——QLatin1String 会把多字节当 Latin-1 逐字节比较而错位。
+            QVERIFY2(fl.contains(QString::fromUtf8(c.must)), c.device);
+            QVERIFY2(fl.contains(QStringLiteral("RT_SN_MASK")), c.device);
+            QVERIFY2(fl.contains(QStringLiteral("RT_PSIZE_WORD")), c.device);
+            QVERIFY2(fl.contains(QStringLiteral("rt_sector_sn")), c.device);
+            QVERIFY2(fl.contains(QStringLiteral("int mcupack_partition_flash_erase(uint32_t addr, uint32_t size)")), c.device);
+            QVERIFY2(fl.contains(QStringLiteral("int mcupack_partition_flash_program(uint32_t addr,")), c.device);
+            bool hasFlashWarn = false;
+            for (const QString &w : res.warnings) {
+                if (w.contains(QStringLiteral("暂无内置分区 Flash 驱动")))
+                    hasFlashWarn = true;
+            }
+            QVERIFY2(!hasFlashWarn, c.device);
+            const QString cm = readFile(tmp.path() + QStringLiteral("/CMakeLists.txt"));
+            QVERIFY2(cm.contains(QStringLiteral("src/") + QString::fromLatin1(c.file)), c.device);
+        }
+        // 负向：F2/F4/GD32F4 无 __DSB()（F7 HAL 独有）；GD32F4 走 FMC 宏式而非 FLASH->。
+        for (const auto &c : a44) {
+            const QString cpack = mcupackRepoRoot() + QString::fromLatin1(c.pack);
+            if (!QFileInfo::exists(cpack))
+                continue;
+            QTemporaryDir tmp;
+            QVERIFY(tmp.isValid());
+            App::GenerationRequest req;
+            req.packPath = cpack;
+            req.deviceName = QString::fromLatin1(c.device);
+            req.outputDir = tmp.path();
+            req.kind = App::TemplateKind::Reg;
+            req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+            req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+            req.cmsisIncludeDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/cmsis/Include");
+            req.partitions.partitions = smallLayout;
+            req.partitions.activeImage = QStringLiteral("boot");
+            QVERIFY(App::ProjectGenerator::generate(req).ok);
+            const QString fl = readFile(tmp.path() + QStringLiteral("/src/")
+                                        + QString::fromLatin1(c.file));
+            const bool isF7 = QString::fromLatin1(c.device).startsWith(QLatin1String("STM32F7"));
+            const bool isGd = QString::fromLatin1(c.device).startsWith(QLatin1String("GD32F4"));
+            QCOMPARE(fl.contains(QStringLiteral("__DSB()")), isF7);
+            QCOMPARE(fl.contains(QStringLiteral("FLASH->CR")), !isGd);
+            QCOMPARE(fl.contains(QStringLiteral("FMC_CTL")), isGd);
         }
     }
 

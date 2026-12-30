@@ -54,6 +54,12 @@ void appendPartitionFlashDriver(RenderCtx &c, QVector<Infra::TextFile> &files,
         files.append({QStringLiteral("src/partition_flash_air001.c"),
                       ProjectRenderer::partitionFlashPy32Source(runtimeHeader,
                                                                 QStringLiteral("air001"))});
+    } else if (key == QStringLiteral("f2") || key == QStringLiteral("f4")
+               || key == QStringLiteral("f7") || key == QStringLiteral("gd32f4")) {
+        // A44：扇区擦系（SN+SER+STRT、PSIZE 字宽 + PG 字编程）——F2/F4/F7 CMSIS
+        // FLASH 结构体、GD32F4 FMC 宏式 REG32；文件名同 key。
+        files.append({QStringLiteral("src/partition_flash_%1.c").arg(key),
+                      ProjectRenderer::partitionFlashSectorSource(runtimeHeader, key)});
     } else if (key == QStringLiteral("g0") || key == QStringLiteral("c0")) {
         // A43：ST G0/C0 独立模型——CR.PNB 页号 + PER/STRT bit16、SR.BSY1 bit16、64 位双字编程。
         files.append({QStringLiteral("src/partition_flash_%1.c").arg(key),
@@ -74,6 +80,27 @@ void appendPartitionFlashDriver(RenderCtx &c, QVector<Infra::TextFile> &files,
 }
 
 } // namespace
+
+// A44：已内置分区 Flash 驱动的家族键全集（plan.cpp rtSources 与本文件分派共用
+// 唯一判定，消除双侧手工同步——A39 教训制度化）。新增家族只改这里与
+// appendPartitionFlashDriver 的分派分支。
+bool hasPartitionFlashDriverKey(const QString &key)
+{
+    return key == QStringLiteral("f1") || key == QStringLiteral("f2")
+        || key == QStringLiteral("f4") || key == QStringLiteral("f7")
+        || key == QStringLiteral("gd32f4") || key == QStringLiteral("air32f103")
+        || key == QStringLiteral("mm32f103") || key == QStringLiteral("ch32f103")
+        || key == QStringLiteral("ch32f203") || key == QStringLiteral("apm32f1")
+        || key == QStringLiteral("gd32f30x") || key == QStringLiteral("at32f403")
+        || key == QStringLiteral("hk32f103a") || key == QStringLiteral("n32g430")
+        || key == QStringLiteral("cw32f030") || key == QStringLiteral("gd32f10x")
+        || key == QStringLiteral("gd32f1x0") || key == QStringLiteral("gd32e23")
+        || key == QStringLiteral("apm32e1") || key == QStringLiteral("air001")
+        || key == QStringLiteral("py32f030") || key == QStringLiteral("py32f003")
+        || key == QStringLiteral("py32f040") || key == QStringLiteral("f0")
+        || key == QStringLiteral("g0") || key == QStringLiteral("c0")
+        || key == QStringLiteral("l0");
+}
 
 void appendPartitionRuntimeFiles(RenderCtx &c, QVector<Infra::TextFile> &files)
 {

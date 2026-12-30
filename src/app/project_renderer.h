@@ -157,6 +157,12 @@ QString partitionFlashF1CloneSource(const QString &deviceHeader, const QString &
 // A43：STM32G0/C0 分区 Flash 驱动（src/partition_flash_g0.c / partition_flash_c0.c）——
 // 2KB 页、CR.PNB 页号 + PER/STRT bit16、SR.BSY1 bit16/EOP bit0、64 位双字编程。
 QString partitionFlashStm32g0Source(const QString &deviceHeader, const QString &variant);
+// A44：扇区擦系分区 Flash 驱动（src/partition_flash_<variant>.c）——
+// f2/f4（4×16K+1×64K+余 128K 几何，SNB bit3..7）、f7（4×32K+1×128K+余 256K，
+// SNB bit3..6，STRT 后 __DSB()）、gd32f4（FMC 宏式 REG32，bank1 SN 非直映按
+// CTL_SECTOR_NUMBER_* 重映射）。SN+SER+STRT bit16 扇区擦、PSIZE 字宽 + PG
+// 32 位字编程，key 序列同 ST。
+QString partitionFlashSectorSource(const QString &deviceHeader, const QString &variant);
 // A43：STM32L0 分区 Flash 驱动（src/partition_flash_l0.c）——
 // 128B 页、PECR.ERASE+PROG + 写页首 0 擦、PEKEYR/PRGKEYR 双解锁、32 位字编程。
 QString partitionFlashStm32l0Source(const QString &deviceHeader);
