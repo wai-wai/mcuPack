@@ -404,29 +404,29 @@ void planPartitionExtras(RenderCtx &c)
                 else if (family.key == QStringLiteral("air32f103")
                          || family.key == QStringLiteral("mm32f103")
                          || family.key == QStringLiteral("ch32f103")
-                         || family.key == QStringLiteral("ch32f203"))
-                    // A39：F1 位布局兼容克隆家族内置 Flash 驱动（同 f1 强符号覆盖）。
-                    s << QStringLiteral("src/partition_flash_%1.c").arg(family.key);
-                else if (family.key == QStringLiteral("apm32f1")
+                         || family.key == QStringLiteral("ch32f203")
+                         || family.key == QStringLiteral("apm32f1")
                          || family.key == QStringLiteral("gd32f30x")
-                         || family.key == QStringLiteral("at32f403"))
-                    // A40：克隆家族第二批（APM32/GD32 宏式/AT32），文件名同 key。
-                    s << QStringLiteral("src/partition_flash_%1.c").arg(family.key);
-                else if (family.key == QStringLiteral("py32f030")
-                         || family.key == QStringLiteral("py32f003")
-                         || family.key == QStringLiteral("py32f040"))
-                    // A40：PY32F0xx 三档共用 partition_flash_py32.c（SER + 写 0xFF 扇区擦、页缓冲 + PGSTRT）。
-                    s << QStringLiteral("src/partition_flash_py32.c");
-                else if (family.key == QStringLiteral("hk32f103a")
+                         || family.key == QStringLiteral("at32f403")
+                         || family.key == QStringLiteral("hk32f103a")
                          || family.key == QStringLiteral("n32g430")
                          || family.key == QStringLiteral("cw32f030")
                          || family.key == QStringLiteral("gd32f10x")
                          || family.key == QStringLiteral("gd32f1x0")
                          || family.key == QStringLiteral("gd32e23")
                          || family.key == QStringLiteral("apm32e1")
-                         || family.key == QStringLiteral("air001"))
-                    // A41/A42：HK32/N32/GD32F10x/F1x0/E23x/APM32E1 克隆 + CW32/AIR001 独立驱动（文件名同 key）。
+                         || family.key == QStringLiteral("air001")
+                         || family.key == QStringLiteral("f0")
+                         || family.key == QStringLiteral("g0")
+                         || family.key == QStringLiteral("c0")
+                         || family.key == QStringLiteral("l0"))
+                    // A39~A43：F1 克隆 + CW32/AIR001/ST F0/G0/C0/L0 驱动（文件名同 key）。
                     s << QStringLiteral("src/partition_flash_%1.c").arg(family.key);
+                else if (family.key == QStringLiteral("py32f030")
+                         || family.key == QStringLiteral("py32f003")
+                         || family.key == QStringLiteral("py32f040"))
+                    // A40：PY32F0xx 三档共用 partition_flash_py32.c。
+                    s << QStringLiteral("src/partition_flash_py32.c");
                 return s;
             }();
             bootExtraSources << rtSources;

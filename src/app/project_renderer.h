@@ -151,8 +151,15 @@ QString partitionFlashF1Source(const QString &deviceHeader);
 // n32g430（N32G430，2KB 页，成员 CTRL/STS/ADD/KEY，仅 32 位字编程）；
 // A42：gd32f10x（1KB 页，FMC_CTL0/STAT0/ADDR0/KEY0）、
 // gd32f1x0/gd32e23（1KB 页，FMC_CTL/STAT/ADDR/KEY）、
-// apm32e1（1KB 页，FMC->CTRL2/STS/ADDR/KEY）。
+// apm32e1（1KB 页，FMC->CTRL2/STS/ADDR/KEY）；
+// A43：f0（STM32F0，1KB/2KB 页按 HAL 器件宏分流，FLASH->CR/SR/AR/KEYR 与 F1 同构）。
 QString partitionFlashF1CloneSource(const QString &deviceHeader, const QString &variant);
+// A43：STM32G0/C0 分区 Flash 驱动（src/partition_flash_g0.c / partition_flash_c0.c）——
+// 2KB 页、CR.PNB 页号 + PER/STRT bit16、SR.BSY1 bit16/EOP bit0、64 位双字编程。
+QString partitionFlashStm32g0Source(const QString &deviceHeader, const QString &variant);
+// A43：STM32L0 分区 Flash 驱动（src/partition_flash_l0.c）——
+// 128B 页、PECR.ERASE+PROG + 写页首 0 擦、PEKEYR/PRGKEYR 双解锁、32 位字编程。
+QString partitionFlashStm32l0Source(const QString &deviceHeader);
 // A41：CW32F030（武汉芯源）独立 Flash 模型驱动（src/partition_flash_cw32f030.c）——
 // CW_FLASH 高 16 位写保护 KEY 0x5A5A、CR1.MODE 页擦/页写 + 向页内地址写触发、
 // 512B 页、PAGELOCK 页锁、ISR 错误位。

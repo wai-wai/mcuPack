@@ -1093,6 +1093,27 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
         QVERIFY2(bootMain.contains(QString::fromLatin1(c.must)), c.device);
         QVERIFY2(!bootMain.contains(QString::fromLatin1(c.mustNot)), c.device);
         QCOMPARE(bootMain.contains(QStringLiteral("__set_FAULTMASK")), c.faultMask);
+        // A43：G0/C0 独立 Flash 驱动（smallLayout 含 Param，CR.PNB 页号 + 64 位双字编程）。
+        const struct {
+            const char *dev;
+            const char *file;
+            const char *reg;
+        } a43g0[] = {
+            {"STM32G071RBTx", "partition_flash_g0.c", "RT_CR_PNB"},
+            {"STM32C031C6Tx", "partition_flash_c0.c", "RT_CR_PNB"},
+        };
+        for (const auto &d : a43g0) {
+            if (QString::fromLatin1(c.device) != QLatin1String(d.dev))
+                continue;
+            const QString fl = readFile(tmp.path() + QStringLiteral("/src/")
+                                        + QString::fromLatin1(d.file));
+            const QString cm = readFile(tmp.path() + QStringLiteral("/CMakeLists.txt"));
+            QVERIFY2(fl.contains(QLatin1String(d.reg)), d.dev);
+            QVERIFY2(fl.contains(QStringLiteral("__ISB()")), d.dev);
+            QVERIFY2(fl.contains(QStringLiteral("int mcupack_partition_flash_erase(uint32_t addr, uint32_t size)")), d.dev);
+            QVERIFY2(fl.contains(QStringLiteral("int mcupack_partition_flash_program(uint32_t addr,")), d.dev);
+            QVERIFY2(cm.contains(QStringLiteral("src/") + QString::fromLatin1(d.file)), d.dev);
+        }
     }
 
     // A32：新增架构家族（Cortex-M0 F0 / M3 F2 / M0+ L0 / M23 GD32E23）分区真编译缺陷回归。
@@ -1146,6 +1167,26 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
                 hasVtorWarn = true;
         }
         QCOMPARE(hasVtorWarn, c.vtorWarn);
+        // A43：F0（F1 同构 1KB/2KB 页）与 L0（PECR 双解锁 + 128B 页）驱动。
+        const struct {
+            const char *dev;
+            const char *file;
+            const char *reg;
+        } a43f0l0[] = {
+            {"STM32F030R8Tx", "partition_flash_f0.c", "FLASH->AR"},
+            {"STM32L072CZTx", "partition_flash_l0.c", "FLASH->PECR"},
+        };
+        for (const auto &d : a43f0l0) {
+            if (QString::fromLatin1(c.device) != QLatin1String(d.dev))
+                continue;
+            const QString fl = readFile(tmp.path() + QStringLiteral("/src/")
+                                        + QString::fromLatin1(d.file));
+            const QString cm = readFile(tmp.path() + QStringLiteral("/CMakeLists.txt"));
+            QVERIFY2(fl.contains(QLatin1String(d.reg)), d.dev);
+            QVERIFY2(fl.contains(QStringLiteral("int mcupack_partition_flash_erase(uint32_t addr, uint32_t size)")), d.dev);
+            QVERIFY2(fl.contains(QStringLiteral("int mcupack_partition_flash_program(uint32_t addr,")), d.dev);
+            QVERIFY2(cm.contains(QStringLiteral("src/") + QString::fromLatin1(d.file)), d.dev);
+        }
         // A42：GD32E23x 宏式 FMC 驱动（smallLayout 含 Param）。
         if (QString::fromLatin1(c.device) == QLatin1String("GD32E230C8T6")) {
             const QString fl = readFile(tmp.path() + QStringLiteral("/src/partition_flash_gd32e23.c"));
@@ -1246,15 +1287,16 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
             const QString bootMain = readFile(tmp.path() + QStringLiteral("/src/boot/main.c"));
             QVERIFY(bootMain.contains(QStringLiteral("#if defined(__VTOR_PRESENT)")));
             QVERIFY(!bootMain.contains(QStringLiteral("__set_FAULTMASK")));
-            bool hasFlashWarn = false;
+            // A43：C0 已有内置 Flash 驱动（CR.PNB 页号 + 64 位双字），A25 告警不再触发。
+            const QString fl = readFile(tmp.path() + QStringLiteral("/src/partition_flash_c0.c"));
+            QVERIFY(fl.contains(QStringLiteral("RT_CR_PNB")));
+            QVERIFY(cm.contains(QStringLiteral("src/partition_flash_c0.c")));
             bool hasVtorWarn = false;
             for (const QString &w : res.warnings) {
-                if (w.contains(QStringLiteral("家族 c0 暂无内置分区 Flash 驱动")))
-                    hasFlashWarn = true;
+                QVERIFY2(!w.contains(QStringLiteral("暂无内置分区 Flash 驱动")), qPrintable(w));
                 if (w.contains(QStringLiteral("无 VTOR")))
                     hasVtorWarn = true;
             }
-            QVERIFY(hasFlashWarn);
             // C0 是 M0+（core_cm0plus.h 定义 __VTOR_PRESENT=1），只有 M0
             // 的 core_cm0.h 档案才打「无 VTOR」告警，此处须为 false。
             QVERIFY(!hasVtorWarn);
