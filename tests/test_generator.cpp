@@ -1146,6 +1146,14 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
                 hasVtorWarn = true;
         }
         QCOMPARE(hasVtorWarn, c.vtorWarn);
+        // A42：GD32E23x 宏式 FMC 驱动（smallLayout 含 Param）。
+        if (QString::fromLatin1(c.device) == QLatin1String("GD32E230C8T6")) {
+            const QString fl = readFile(tmp.path() + QStringLiteral("/src/partition_flash_gd32e23.c"));
+            const QString cm = readFile(tmp.path() + QStringLiteral("/CMakeLists.txt"));
+            QVERIFY2(fl.contains(QStringLiteral("FMC_CTL")), c.device);
+            QVERIFY2(fl.contains(QStringLiteral("int mcupack_partition_flash_erase(uint32_t addr, uint32_t size)")), c.device);
+            QVERIFY2(cm.contains(QStringLiteral("src/partition_flash_gd32e23.c")), c.device);
+        }
     }
     // F2 / GD32E23 双向细项断言（A32 实测位名，避免兜底回归）。
     {
@@ -1263,6 +1271,8 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
         const char *mustNot;
     };
     const A34Case a34Cases[] = {
+        {"GD32F103ZG",  "/tools/GigaDevice.GD32F10x_DFP.2.0.3.pack", false,
+         "RCU_AHBEN  = 0u;", "RCC->"},
         {"GD32F130C8",  "/tools/GigaDevice.GD32F1x0_DFP.3.7.0.pack", false,
          "RCU_CTL0 |= RCU_CTL0_IRC8MEN;", "RCC->"},
         {"AIR001Dev",   "/tools/Keil.AIR001_DFP.1.1.0.pack",         false,
@@ -1304,6 +1314,28 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
         const QString bootMain = readFile(tmp.path() + QStringLiteral("/src/boot/main.c"));
         QVERIFY2(bootMain.contains(QString::fromLatin1(c.must)), c.device);
         QVERIFY2(!bootMain.contains(QString::fromLatin1(c.mustNot)), c.device);
+        // A42：GD32F10x/F1x0、APM32E1 克隆驱动 + AIR001 F0 风格驱动（smallLayout 含 Param）。
+        const struct {
+            const char *dev;
+            const char *file;
+            const char *reg;
+        } a42[] = {
+            {"GD32F103ZG",  "partition_flash_gd32f10x.c", "FMC_CTL0"},
+            {"GD32F130C8",  "partition_flash_gd32f1x0.c", "FMC_CTL"},
+            {"APM32E103VE", "partition_flash_apm32e1.c",  "FMC->CTRL2"},
+            {"AIR001Dev",   "partition_flash_air001.c",   "FLASH->CR"},
+        };
+        for (const auto &d : a42) {
+            if (QString::fromLatin1(c.device) != QLatin1String(d.dev))
+                continue;
+            const QString fl = readFile(tmp.path() + QStringLiteral("/src/")
+                                        + QString::fromLatin1(d.file));
+            const QString cm = readFile(tmp.path() + QStringLiteral("/CMakeLists.txt"));
+            QVERIFY2(fl.contains(QLatin1String(d.reg)), d.dev);
+            QVERIFY2(fl.contains(QStringLiteral("int mcupack_partition_flash_erase(uint32_t addr, uint32_t size)")), d.dev);
+            QVERIFY2(fl.contains(QStringLiteral("int mcupack_partition_flash_program(uint32_t addr,")), d.dev);
+            QVERIFY2(cm.contains(QStringLiteral("src/") + QString::fromLatin1(d.file)), d.dev);
+        }
     }
 
     // A35：零基 32 KB OTA 三目标（SWM201x6）分区表、per-target ld 与 __MCUPACK_ACTIVE_BASE

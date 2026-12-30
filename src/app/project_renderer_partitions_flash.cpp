@@ -163,6 +163,13 @@ const F1CloneRegs *f1CloneRegsFor(const QString &variant)
         {"at32f403",  "FLASH->ctrl", "FLASH->sts",   "FLASH->addr",  "FLASH->unlock","2048u", false},
         {"hk32f103a", "FLASH->CR",   "FLASH->SR",    "FLASH->AR",    "FLASH->KEYR",  "2048u", false},
         {"n32g430",   "FLASH->CTRL", "FLASH->STS",   "FLASH->ADD",   "FLASH->KEY",   "2048u", true},
+        // A42：GD32F10x/F1x0/E23x 宏式 FMC 寄存器（主头无条件 libopt 引入 fmc.h），
+        // APM32E103 位域式 FMC_T（成员与 APM32F103 同名，页 1KB）；四家 F1 位布局、
+        // FPEC key 同 ST、半字编程，页大小按 CMSIS FLM szPage=1024 实盘核值。
+        {"gd32f10x",  "FMC_CTL0",    "FMC_STAT0",    "FMC_ADDR0",    "FMC_KEY0",     "1024u", false},
+        {"gd32f1x0",  "FMC_CTL",     "FMC_STAT",     "FMC_ADDR",     "FMC_KEY",      "1024u", false},
+        {"gd32e23",   "FMC_CTL",     "FMC_STAT",     "FMC_ADDR",     "FMC_KEY",      "1024u", false},
+        {"apm32e1",   "FMC->CTRL2",  "FMC->STS",     "FMC->ADDR",    "FMC->KEY",     "1024u", false},
     };
     for (const F1CloneRegs &r : kRegs) {
         if (variant == QLatin1String(r.variant))
@@ -301,12 +308,13 @@ QString partitionFlashF1CloneSource(const QString &deviceHeader, const QString &
 // WRPERR bit4 / OPTVERR bit15；CR 的 LOCK 在 bit31。槽起点须扇区对齐
 //（dualboot64 PARAM 8KB：f030/f003 两扇区、f040 一扇区，均对齐）。真编译
 // 不验证运行期页/扇区语义（R 类需硬件在环）。
-QString partitionFlashPy32Source(const QString &deviceHeader)
+QString partitionFlashPy32Source(const QString &deviceHeader, const QString &variant)
 {
     QStringList out;
     out << QStringLiteral("/*");
-    out << QStringLiteral(" * partition_flash_py32.c —— 由 McuPack 生成，请勿手改（重新生成会覆盖）");
-    out << QStringLiteral(" * PY32F0xx 内置 Flash 驱动（A40）：为 partition_store.c 的擦/写钩子供实现。");
+    out << QStringLiteral(" * partition_flash_%1.c —— 由 McuPack 生成，请勿手改（重新生成会覆盖）").arg(variant);
+    out << QStringLiteral(" * %1 内置 Flash 驱动（A40/A42）：为 partition_store.c 的擦/写钩子供实现。")
+               .arg(variant == QLatin1String("air001") ? QStringLiteral("AIR001(M0+)") : QStringLiteral("PY32F0xx"));
     out << QStringLiteral(" * 擦除粒度 = 扇区 FLASH_SECTOR_SIZE（SER + 写 0xFF 触发，无 ADDR 寄存器）；");
     out << QStringLiteral(" * 编程 = 页缓冲 32 位字（FLASH_PAGE_SIZE）+ PGSTRT 启动（官方 FlashPrg.c 同款）。");
     out << QStringLiteral(" */");

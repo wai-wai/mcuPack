@@ -148,17 +148,22 @@ QString partitionFlashF1Source(const QString &deviceHeader);
 // gd32f30x（GD32F303，2KB 页，GD 宏式 FMC_CTL0/FMC_STAT0/FMC_ADDR0/FMC_KEY0）；
 // at32f403（AT32F403，2KB 页，小写成员 ctrl/sts/addr/unlock）；
 // hk32f103a（HK32F103A，2KB 页，寄存器名与位布局同 F1）；
-// n32g430（N32G430，2KB 页，成员 CTRL/STS/ADD/KEY，仅 32 位字编程）。
+// n32g430（N32G430，2KB 页，成员 CTRL/STS/ADD/KEY，仅 32 位字编程）；
+// A42：gd32f10x（1KB 页，FMC_CTL0/STAT0/ADDR0/KEY0）、
+// gd32f1x0/gd32e23（1KB 页，FMC_CTL/STAT/ADDR/KEY）、
+// apm32e1（1KB 页，FMC->CTRL2/STS/ADDR/KEY）。
 QString partitionFlashF1CloneSource(const QString &deviceHeader, const QString &variant);
 // A41：CW32F030（武汉芯源）独立 Flash 模型驱动（src/partition_flash_cw32f030.c）——
 // CW_FLASH 高 16 位写保护 KEY 0x5A5A、CR1.MODE 页擦/页写 + 向页内地址写触发、
 // 512B 页、PAGELOCK 页锁、ISR 错误位。
 QString partitionFlashCw32Source(const QString &deviceHeader);
-// A40：PY32F0xx（Puya，F0 风格无 ADDR/PNB 页号寄存器）分区 Flash 驱动
-//（src/partition_flash_py32.c）——SER + 写 0xFF 触发扇区擦（粒度 FLASH_SECTOR_SIZE
-// 头自带宏，f030/f003 4KB、f040 8KB）；PG + 页缓冲 32 位字编程（FLASH_PAGE_SIZE
-// 128/256B），倒数第二字后置 PGSTRT 启动（官方 FlashPrg.c 同款）。
-QString partitionFlashPy32Source(const QString &deviceHeader);
+// A40/A42：PY32F0xx（Puya）与 AIR001（兆讯恒达，M0+）共用的 F0 风格分区 Flash
+// 驱动（无 ADDR/PNB 页号寄存器；src/partition_flash_<variant>.c）——SER + 写 0xFF
+// 触发扇区擦（粒度 FLASH_SECTOR_SIZE 头自带宏，PY32 4/8KB、AIR001 4KB）；
+// PG + 页缓冲 32 位字编程（FLASH_PAGE_SIZE 128/256B），倒数第二字后置 PGSTRT
+// 启动（Puya/AIR001 官方 FlashPrg.c 同款）。
+QString partitionFlashPy32Source(const QString &deviceHeader,
+                                 const QString &variant = QStringLiteral("py32"));
 
 // M68-②：boot 跳转样板（启动镜像 = Boot 分区时替换常规 main.c）：
 // 关中断 → 运行期表指定的 App 优先、回落第一个 App（M68-③）→ 校验初始 SP /

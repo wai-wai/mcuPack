@@ -86,10 +86,27 @@ void appendPartitionRuntimeFiles(RenderCtx &c, QVector<Infra::TextFile> &files)
                 // CR1.MODE 页擦/页写 + 写触发、512B 页、PAGELOCK 页锁。
                 files.append({QStringLiteral("src/partition_flash_cw32f030.c"),
                               ProjectRenderer::partitionFlashCw32Source(runtimeHeader)});
+            } else if (family.key == QStringLiteral("gd32f10x")
+                       || family.key == QStringLiteral("gd32f1x0")
+                       || family.key == QStringLiteral("gd32e23")
+                       || family.key == QStringLiteral("apm32e1")) {
+                // A42：GD32F10x（FMC_CTL0/STAT0/ADDR0/KEY0）、GD32F1x0/E23x
+                //（FMC_CTL/STAT/ADDR/KEY）宏式寄存器，主头无条件 libopt 引入 fmc.h；
+                // APM32E103 位域式 FMC_T（CTRL2/STS/ADDR/KEY）。四家均 F1 位布局、
+                // 半字编程、页 1KB（CMSIS FLM szPage=1024 实盘核值）。
+                files.append({QStringLiteral("src/partition_flash_%1.c").arg(family.key),
+                              ProjectRenderer::partitionFlashF1CloneSource(runtimeHeader, family.key)});
+            } else if (family.key == QStringLiteral("air001")) {
+                // A42：AIR001（M0+）与 PY32F0xx 的 F0 风格闪存模型同构——无 ADDR
+                // 寄存器，SER + 写 0xFF 触发扇区擦（FLASH_SECTOR_SIZE 4KB 头自带宏），
+                // 页缓冲 32 位字 + PGSTRT（FLASH_PAGE_SIZE 128B，官方 FlashPrg.c 同款）。
+                files.append({QStringLiteral("src/partition_flash_air001.c"),
+                              ProjectRenderer::partitionFlashPy32Source(runtimeHeader,
+                                                                        QStringLiteral("air001"))});
             } else {
                 // A25：分区 Flash 擦/写钩子强符号驱动覆盖 F1 及其克隆家族
                 //（A39：AIR32/MM32/CH32；A40：APM32/GD32F30x/AT32F403/PY32F0xx；
-                // A41：HK32F103A/N32G430/CW32F030）；
+                // A41：HK32F103A/N32G430/CW32F030；A42：GD32F10x/F1x0/E23x/APM32E1/AIR001）；
                 // 其余家族 partition_store.c 走弱符号默认返回 -1（load 只读可用，
                 // save 静默失败）。生成期如实告知，避免用户在运行期才发现
                 // 参数区写入不生效（与 LVGL 帧缓冲 RAM 告警同构）。
