@@ -163,6 +163,11 @@ QString partitionFlashStm32g0Source(const QString &deviceHeader, const QString &
 // CTL_SECTOR_NUMBER_* 重映射）。SN+SER+STRT bit16 扇区擦、PSIZE 字宽 + PG
 // 32 位字编程，key 序列同 ST。
 QString partitionFlashSectorSource(const QString &deviceHeader, const QString &variant);
+// A45：SWM32 七系列分区 Flash 驱动（src/partition_flash_<variant>.c）——
+// fmc 直写（swm201 512B 页 / swm260 2KB 页）、sfc 串行控制器（swm190 4KB 扇区
+// + 256B 页写）、iap ROM 入口（swm181/swm211/swm320/swm341，扇区 4K/1K/4K/4K、
+// 写块 256B/8B/16B/16B）；IROM1 基址均 0x00000000，按官方 CSL 实盘核值。
+QString partitionFlashSwmSource(const QString &deviceHeader, const QString &variant);
 // A43：STM32L0 分区 Flash 驱动（src/partition_flash_l0.c）——
 // 128B 页、PECR.ERASE+PROG + 写页首 0 擦、PEKEYR/PRGKEYR 双解锁、32 位字编程。
 QString partitionFlashStm32l0Source(const QString &deviceHeader);

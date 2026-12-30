@@ -1469,6 +1469,66 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
         }
     }
 
+    // A45：SWM32 七系列内置分区 Flash 驱动（FMC 直写 / SFC 串行 / IAP ROM 三模型），
+    // 零基含 Param 布局（SWM 各家族 IROM1 均从 0x00000000 起）。
+    {
+        const QString swmPack = mcupackRepoRoot()
+            + QStringLiteral("/tools/Synwit.SWM32_DFP.2.0.0.pack");
+        if (QFileInfo::exists(swmPack)) {
+            const QVector<Domain::MemoryPartition> swmLayout = {
+                {QStringLiteral("BOOT"), Domain::PartitionKind::Boot, 0x00000000u, 0x1000u},
+                {QStringLiteral("APP"), Domain::PartitionKind::App, 0x00001000u, 0x6000u},
+                {QStringLiteral("PARAM"), Domain::PartitionKind::Param, 0x00007000u, 0x1000u}};
+            struct A45Case {
+                const char *device;
+                const char *must;
+                const char *mustNot;
+            } a45[] = {
+                {"SWM181xC", "0x51u", "FMC->ERASE"},
+                {"SWM190xB", "SFC->CMD = 0x0Au", "FMC->ERASE"},
+                {"SWM201x6", "(0xFFu << 24)", "SFC->CMD"},
+                {"SWM211x8", "0x0B11FFACu", "SFC->CMD"},
+                {"SWM260xB", "(1u << 31)", "SFC->CMD"},
+                {"SWM320xC", "rt_iap_cache()", "SFC->CMD"},
+                {"SWM341xE", "rt_iap_cache(FMC->CACHE", "SFC->CMD"},
+            };
+            for (const A45Case &c : a45) {
+                QTemporaryDir tmp;
+                QVERIFY(tmp.isValid());
+                App::GenerationRequest req;
+                req.packPath = swmPack;
+                req.deviceName = QString::fromLatin1(c.device);
+                req.outputDir = tmp.path();
+                req.kind = App::TemplateKind::Reg;
+                req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+                req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+                req.cmsisIncludeDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/cmsis/Include");
+                req.partitions.partitions = swmLayout;
+                req.partitions.activeImage = QStringLiteral("boot");
+                const App::GenerationResult res = App::ProjectGenerator::generate(req);
+                QVERIFY2(res.ok, qPrintable(res.message));
+                const QString file = QString::fromLatin1(c.device).left(6).toLower()
+                                     + QStringLiteral(".c");
+                const QString fl = readFile(tmp.path() + QStringLiteral("/src/partition_flash_")
+                                            + file);
+                const QString base = QString::fromLatin1(c.device).left(6).toLower();
+                QVERIFY2(fl.contains(QStringLiteral("RT_FLASH_BASE    0x00000000u")), c.device);
+                QVERIFY2(fl.contains(QString::fromUtf8(c.must)), c.device);
+                QVERIFY2(!fl.contains(QString::fromUtf8(c.mustNot)), c.device);
+                QVERIFY2(fl.contains(QStringLiteral("int mcupack_partition_flash_erase(uint32_t addr, uint32_t size)")), c.device);
+                QVERIFY2(fl.contains(QStringLiteral("int mcupack_partition_flash_program(uint32_t addr,")), c.device);
+                bool hasFlashWarn = false;
+                for (const QString &w : res.warnings)
+                    if (w.contains(QStringLiteral("暂无内置分区 Flash 驱动")))
+                        hasFlashWarn = true;
+                QVERIFY2(!hasFlashWarn, c.device);
+                const QString cm = readFile(tmp.path() + QStringLiteral("/CMakeLists.txt"));
+                QVERIFY2(cm.contains(QStringLiteral("src/partition_flash_") + base
+                                    + QStringLiteral(".c")), c.device);
+            }
+        }
+    }
+
     // A35：零基 32 KB OTA 三目标（SWM201x6）分区表、per-target ld 与 __MCUPACK_ACTIVE_BASE
     // 锚点；同时守 D42+A35 保留符号名在生成期被拦下（不得产出 __STACK_SIZE 二次定义）。
     {
