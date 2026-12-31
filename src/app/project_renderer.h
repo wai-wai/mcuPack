@@ -168,6 +168,14 @@ QString partitionFlashSectorSource(const QString &deviceHeader, const QString &v
 // + 256B 页写）、iap ROM 入口（swm181/swm211/swm320/swm341，扇区 4K/1K/4K/4K、
 // 写块 256B/8B/16B/16B）；IROM1 基址均 0x00000000，按官方 CSL 实盘核值。
 QString partitionFlashSwmSource(const QString &deviceHeader, const QString &variant);
+// A46：ST L5/U5/H5（Cortex-M33 非安全态）分区 Flash 驱动（src/partition_flash_<variant>.c）——
+// NSCR/NSSR/NSKEYR + PER/SER + PNB + BKER/BKSEL + STRT，L5 8B 双字 / U5、H5 16B 四字编程；
+// H5 用 NSCCR 清错且 CR 位布局独立，按官方 FlashPrg.c + 实盘器件头核值。
+QString partitionFlashM33Source(const QString &deviceHeader, const QString &variant);
+// A46：ST H7（Cortex-M7 双 bank）分区 Flash 驱动（src/partition_flash_h7.c）——
+// 双 bank 独立 KEYR1/2、CR1/2、SR1/2、CCR1/2；SER + SNB + PSIZE(64bit) + START，
+// 128KB 扇区、256-bit（8x32 位字）编程，按官方 FlashPrg.c 核值。
+QString partitionFlashH7Source(const QString &deviceHeader);
 // A43：STM32L0 分区 Flash 驱动（src/partition_flash_l0.c）——
 // 128B 页、PECR.ERASE+PROG + 写页首 0 擦、PEKEYR/PRGKEYR 双解锁、32 位字编程。
 QString partitionFlashStm32l0Source(const QString &deviceHeader);

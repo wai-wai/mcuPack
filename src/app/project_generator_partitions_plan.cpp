@@ -75,6 +75,15 @@ void appendPartitionFlashDriver(RenderCtx &c, QVector<Infra::TextFile> &files,
         // A45：SWM32 七系列——FMC 直写 / SFC 串行 / IAP ROM 三模型，官方 CSL 实盘核值。
         files.append({QStringLiteral("src/partition_flash_%1.c").arg(key),
                       ProjectRenderer::partitionFlashSwmSource(runtimeHeader, key)});
+    } else if (key == QStringLiteral("l5") || key == QStringLiteral("u5")
+               || key == QStringLiteral("h5")) {
+        // A46：ST M33 三系列——NSCR/NSSR/NSKEYR，PER/SER + PNB + BKER/BKSEL + STRT。
+        files.append({QStringLiteral("src/partition_flash_%1.c").arg(key),
+                      ProjectRenderer::partitionFlashM33Source(runtimeHeader, key)});
+    } else if (key == QStringLiteral("h7")) {
+        // A46：ST H7 双 bank——独立 CR1/2/SR1/2/CCR1/2，SER + SNB + PSIZE + START。
+        files.append({QStringLiteral("src/partition_flash_h7.c"),
+                      ProjectRenderer::partitionFlashH7Source(runtimeHeader)});
     } else {
         // A25：其余家族 partition_store.c 走弱符号默认返回 -1（load 只读可用，
         // save 静默失败）。生成期如实告知，避免用户运行期才发现参数区写入不生效。
@@ -110,7 +119,9 @@ bool hasPartitionFlashDriverKey(const QString &key)
         || key == QStringLiteral("swm181") || key == QStringLiteral("swm190")
         || key == QStringLiteral("swm201") || key == QStringLiteral("swm211")
         || key == QStringLiteral("swm260") || key == QStringLiteral("swm320")
-        || key == QStringLiteral("swm341");
+        || key == QStringLiteral("swm341") || key == QStringLiteral("l5")
+        || key == QStringLiteral("u5") || key == QStringLiteral("h5")
+        || key == QStringLiteral("h7");
 }
 
 void appendPartitionRuntimeFiles(RenderCtx &c, QVector<Infra::TextFile> &files)

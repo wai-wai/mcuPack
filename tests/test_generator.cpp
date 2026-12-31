@@ -1529,6 +1529,60 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
         }
     }
 
+    // A46：ST L5/U5/H5/H7 内置分区 Flash 驱动——M33 非安全态（NSCR/NSSR/NSKEYR）
+    // 与 H7 双 bank（独立 CR1/2、SR1/2、CCR1/2、KEYR1/2）两套模型互斥。
+    {
+        struct A46Case {
+            const char *device;
+            const char *pack;
+            const char *key;
+            const char *must;
+            const char *mustNot;
+        } a46[] = {
+            {"STM32L552ZETxQ", "/tools/Keil.STM32L5xx_DFP.1.4.0.pack", "l5",
+             "RT_DBANK_BIT    (1u << 22)", "FLASH->NSCCR"},
+            {"STM32U575ZITxQ", "/tools/Keil.STM32U5xx_DFP.2.2.1.pack", "u5",
+             "RT_DBANK_BIT    (1u << 21)", "FLASH->NSCCR"},
+            {"STM32H563ZITxQ", "/tools/Keil.STM32H5xx_DFP.1.3.0.pack", "h5",
+             "FLASH->NSCCR = stat & RT_SR_ERRORS", "RT_DBANK_BIT"},
+            {"STM32H743ZGTx", "/tools/Keil.STM32H7xx_DFP.2.4.0.pack", "h7",
+             "RT_BANK_SIZE    0x00100000u", "FLASH->NSCR"},
+        };
+        for (const A46Case &c : a46) {
+            const QString cpack = mcupackRepoRoot() + QString::fromLatin1(c.pack);
+            if (!QFileInfo::exists(cpack))
+                continue;
+            QTemporaryDir tmp;
+            QVERIFY(tmp.isValid());
+            App::GenerationRequest req;
+            req.packPath = cpack;
+            req.deviceName = QString::fromLatin1(c.device);
+            req.outputDir = tmp.path();
+            req.kind = App::TemplateKind::Reg;
+            req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+            req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+            req.cmsisIncludeDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/cmsis/Include");
+            req.partitions.partitions = smallLayout;
+            req.partitions.activeImage = QStringLiteral("boot");
+            const App::GenerationResult res = App::ProjectGenerator::generate(req);
+            QVERIFY2(res.ok, qPrintable(res.message));
+            const QString fl = readFile(tmp.path() + QStringLiteral("/src/partition_flash_")
+                                        + QString::fromLatin1(c.key) + QStringLiteral(".c"));
+            QVERIFY2(fl.contains(QStringLiteral("int mcupack_partition_flash_erase(uint32_t addr, uint32_t size)")), c.device);
+            QVERIFY2(fl.contains(QStringLiteral("int mcupack_partition_flash_program(uint32_t addr,")), c.device);
+            QVERIFY2(fl.contains(QString::fromUtf8(c.must)), c.device);
+            QVERIFY2(!fl.contains(QString::fromUtf8(c.mustNot)), c.device);
+            bool hasFlashWarn = false;
+            for (const QString &w : res.warnings)
+                if (w.contains(QStringLiteral("暂无内置分区 Flash 驱动")))
+                    hasFlashWarn = true;
+            QVERIFY2(!hasFlashWarn, c.device);
+            const QString cm = readFile(tmp.path() + QStringLiteral("/CMakeLists.txt"));
+            QVERIFY2(cm.contains(QStringLiteral("src/partition_flash_")
+                                + QString::fromLatin1(c.key) + QStringLiteral(".c")), c.device);
+        }
+    }
+
     // A35：零基 32 KB OTA 三目标（SWM201x6）分区表、per-target ld 与 __MCUPACK_ACTIVE_BASE
     // 锚点；同时守 D42+A35 保留符号名在生成期被拦下（不得产出 __STACK_SIZE 二次定义）。
     {
