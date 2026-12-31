@@ -1593,6 +1593,129 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
         }
     }
 
+    // A48：参数区双槽擦除单元与布局几何对齐——槽距按内置 Flash 驱动擦除单元
+    // 生成；不满足「起址对齐且容量 ≥ 2×擦除单元」时置 GEOM_OK 0 + 人话告警，
+    // 运行期写路径安全拒绝擦写，防擦掉相邻 Boot/App 或双槽同扇区。
+    {
+        const QVector<Domain::MemoryPartition> zeroSmallLayout = {
+            {QStringLiteral("boot"), Domain::PartitionKind::Boot, 0x00000000u, 0x1000u},
+            {QStringLiteral("app"), Domain::PartitionKind::App, 0x00001000u, 0x6000u},
+            {QStringLiteral("param"), Domain::PartitionKind::Param, 0x00007000u, 0x1000u}};
+        const QVector<Domain::MemoryPartition> zeroHcLayout = {
+            {QStringLiteral("boot"), Domain::PartitionKind::Boot, 0x00000000u, 0x8000u},
+            {QStringLiteral("app"), Domain::PartitionKind::App, 0x00008000u, 0x68000u},
+            {QStringLiteral("param"), Domain::PartitionKind::Param, 0x00070000u, 0x8000u}};
+        struct A48Case {
+            const char *device;
+            const char *pack;
+            const QVector<Domain::MemoryPartition> *layout;
+            quint32 unit;
+            bool safe;
+        } a48[] = {
+            {"STM32H743ZGTx", "/tools/Keil.STM32H7xx_DFP.2.4.0.pack", &smallLayout,
+             131072u, false},
+            {"HC32F460JETA", "/tools/HDSC.HC32F460.1.0.7.pack", &zeroHcLayout,
+             8192u, true},
+            {"STM32F030R8Tx", "/tools/Keil.STM32F0xx_DFP.2.1.1.pack", &smallLayout,
+             2048u, true},
+            {"CW32F030C8", "/tools/WHXY.CW32F030_DFP.1.0.5.pack", &zeroSmallLayout,
+             512u, true},
+            {"CH32F103C8", "/tools/Keil.WCH32F1xx_DFP.1.0.2.pack", &smallLayout,
+             128u, true},
+        };
+        for (const A48Case &c : a48) {
+            const QString cpack = mcupackRepoRoot() + QString::fromLatin1(c.pack);
+            if (!QFileInfo::exists(cpack))
+                continue;
+            QTemporaryDir tmp;
+            QVERIFY(tmp.isValid());
+            App::GenerationRequest req;
+            req.packPath = cpack;
+            req.deviceName = QString::fromLatin1(c.device);
+            req.outputDir = tmp.path();
+            req.kind = App::TemplateKind::Reg;
+            req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+            req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+            req.cmsisIncludeDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/cmsis/Include");
+            req.partitions.partitions = *c.layout;
+            req.partitions.activeImage = QStringLiteral("boot");
+            const App::GenerationResult res = App::ProjectGenerator::generate(req);
+            QVERIFY2(res.ok, qPrintable(res.message));
+            const QString h = readFile(tmp.path() + QStringLiteral("/src/partitions.h"));
+            const QString s = readFile(tmp.path() + QStringLiteral("/src/partition_store.c"));
+            QVERIFY2(h.contains(QStringLiteral("#define MCUPACK_RT_ERASE_UNIT %1u")
+                                .arg(c.unit)), c.device);
+            QVERIFY2(h.contains(QStringLiteral("#define MCUPACK_RT_PARAM_GEOM_OK %1")
+                                .arg(c.safe ? QStringLiteral("1") : QStringLiteral("0"))),
+                     c.device);
+            QCOMPARE(h.contains(QStringLiteral("#define MCUPACK_RT_SLOT_SIZE %1u")
+                                .arg(c.unit)), c.safe);
+            bool geomWarn = false;
+            for (const QString &w : res.warnings)
+                if (w.contains(QStringLiteral("擦除单元为"))
+                    && w.contains(QStringLiteral("参数区写入已安全禁用")))
+                    geomWarn = true;
+            QCOMPARE(geomWarn, !c.safe);
+            QVERIFY2(s.contains(QStringLiteral("A48：参数区与 Flash 擦除单元不匹配")), c.device);
+        }
+        // H7 合规大布局：参数区 256KB 且按 128KB 对齐 → 槽距抬至 128KB，无告警
+        {
+            const QString h7pack = mcupackRepoRoot()
+                + QStringLiteral("/tools/Keil.STM32H7xx_DFP.2.4.0.pack");
+            if (QFileInfo::exists(h7pack)) {
+                QTemporaryDir tmp;
+                QVERIFY(tmp.isValid());
+                App::GenerationRequest req;
+                req.packPath = h7pack;
+                req.deviceName = QStringLiteral("STM32H743ZGTx");
+                req.outputDir = tmp.path();
+                req.kind = App::TemplateKind::Reg;
+                req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+                req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+                req.cmsisIncludeDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/cmsis/Include");
+                req.partitions.partitions = {
+                    {QStringLiteral("boot"), Domain::PartitionKind::Boot, 0x08000000u, 0x20000u},
+                    {QStringLiteral("app"), Domain::PartitionKind::App, 0x08020000u, 0xA0000u},
+                    {QStringLiteral("param"), Domain::PartitionKind::Param, 0x080C0000u, 0x40000u}};
+                req.partitions.activeImage = QStringLiteral("boot");
+                const App::GenerationResult res = App::ProjectGenerator::generate(req);
+                QVERIFY2(res.ok, qPrintable(res.message));
+                const QString h = readFile(tmp.path() + QStringLiteral("/src/partitions.h"));
+                QVERIFY(h.contains(QStringLiteral("#define MCUPACK_RT_ERASE_UNIT 131072u")));
+                QVERIFY(h.contains(QStringLiteral("#define MCUPACK_RT_SLOT_SIZE 131072u")));
+                QVERIFY(h.contains(QStringLiteral("#define MCUPACK_RT_PARAM_GEOM_OK 1")));
+                for (const QString &w : res.warnings)
+                    QVERIFY2(!w.contains(QStringLiteral("参数区写入已安全禁用")), qPrintable(w));
+            }
+        }
+        // F1 零回归：仍用编译期 #if 2048/1024，无 ERASE_UNIT/GEOM_OK，无几何告警
+        {
+            const QString f1pack = f1Pack();
+            if (QFileInfo::exists(f1pack)) {
+                QTemporaryDir tmp;
+                QVERIFY(tmp.isValid());
+                App::GenerationRequest req;
+                req.packPath = f1pack;
+                req.deviceName = QStringLiteral("STM32F103ZET6");
+                req.outputDir = tmp.path();
+                req.kind = App::TemplateKind::Reg;
+                req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+                req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+                req.cmsisIncludeDir = cmsisInclude();
+                req.partitions.partitions = smallLayout;
+                req.partitions.activeImage = QStringLiteral("boot");
+                const App::GenerationResult res = App::ProjectGenerator::generate(req);
+                QVERIFY2(res.ok, qPrintable(res.message));
+                const QString h = readFile(tmp.path() + QStringLiteral("/src/partitions.h"));
+                QVERIFY(h.contains(QStringLiteral("#define MCUPACK_RT_SLOT_SIZE 2048u")));
+                QVERIFY(!h.contains(QStringLiteral("MCUPACK_RT_ERASE_UNIT")));
+                QVERIFY(!h.contains(QStringLiteral("MCUPACK_RT_PARAM_GEOM_OK")));
+                for (const QString &w : res.warnings)
+                    QVERIFY2(!w.contains(QStringLiteral("参数区写入已安全禁用")), qPrintable(w));
+            }
+        }
+    }
+
     // A35：零基 32 KB OTA 三目标（SWM201x6）分区表、per-target ld 与 __MCUPACK_ACTIVE_BASE
     // 锚点；同时守 D42+A35 保留符号名在生成期被拦下（不得产出 __STACK_SIZE 二次定义）。
     {

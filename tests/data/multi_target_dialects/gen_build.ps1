@@ -75,6 +75,13 @@ if ($Layout -eq 'bootapp') {
     $stems = @('boot', 'app_a')
     $elfs = @('boot', 'app_a')
     $bootElf = 'boot.elf'
+} elseif ($Layout -eq 'bootapp_h7param') {
+    # A48: H7 128KB sector-aligned PARAM (256KB at 0x080C0000) — real dual-slot safety.
+    $parts = @('BOOT:boot:0x08000000:0x20000', 'APP:app:0x08020000:0xA0000',
+               'PARAM:param:0x080C0000:0x40000')
+    $stems = @('boot', 'app_a')
+    $elfs = @('boot', 'stm32h743zgtx')
+    $bootElf = 'boot.elf'
 } elseif ($Layout -eq 'bootapp128') {
     # A31: 128 KB flash (STM32G071RB).
     $parts = @('BOOT:boot:0x08000000:0x2000', 'APP:app:0x08002000:0x1A000',
@@ -267,8 +274,20 @@ foreach ($base in $elfs) {
 }
 if ($Toolchain -eq 'ac6') {
     $symbols = & (Join-Path $ac6 'bin\fromelf.exe') --text -s (Join-Path $out ('build\debug\' + $bootElf)) 2>&1 | Out-String
-    if ($symbols -notmatch 'mcupack_partition_flash_erase' -or $symbols -notmatch 'mcupack_rt_load') {
-        throw 'AC6 boot ELF missing partition runtime symbols'
+    # A48: when PARAM geometry is unsafe, rt_write() is guard-disabled so
+    # --gc-sections legitimately drops the erase hook; read path must survive.
+    $phText = Get-Content -LiteralPath (Join-Path $out 'src\partitions.h') -Raw
+    $storeText = Get-Content -LiteralPath (Join-Path $out 'src\partition_store.c') -Raw
+    $geomOk = $phText -match '#define\s+MCUPACK_RT_PARAM_GEOM_OK\s+1'
+    if ($symbols -notmatch 'mcupack_rt_load') {
+        throw 'AC6 boot ELF missing mcupack_rt_load'
+    }
+    if ($geomOk) {
+        if ($symbols -notmatch 'mcupack_partition_flash_erase') {
+            throw 'AC6 boot ELF missing mcupack_partition_flash_erase'
+        }
+    } elseif ($storeText -notmatch '#if\s+defined\(MCUPACK_RT_PARAM_GEOM_OK\)\s+&&\s+!MCUPACK_RT_PARAM_GEOM_OK') {
+        throw 'Geometry-unsafe layout missing A48 write guard'
     }
 }
 Write-Host "[mt-dialect] REAL CROSS-COMPILE OK [${Toolchain}/${Layout}: $($stems -join '+') + $ldExt + multi elf/hex/bin]" -ForegroundColor Green

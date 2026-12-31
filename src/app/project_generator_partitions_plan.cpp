@@ -99,6 +99,25 @@ void appendPartitionFlashDriver(RenderCtx &c, QVector<Infra::TextFile> &files,
     }
 }
 
+// A48：参数区双槽几何与 Flash 擦除单元匹配校验。不满足时给出人话告警，
+// 并由 partitions.h 的 MCUPACK_RT_PARAM_GEOM_OK 0 让运行期写路径安全拒绝。
+bool paramGeometrySafe(const RenderCtx &c, const Domain::MemoryPartition &param,
+                       quint32 eraseUnit)
+{
+    if (eraseUnit == 0u)
+        return true;
+    if ((param.start % eraseUnit) == 0u && param.size >= 2u * eraseUnit)
+        return true;
+    c.res.warnings << Tr::tr(
+        "家族 %1 内置 Flash 擦除单元为 %2 字节，但参数区 %3 起址 0x%4、长度 0x%5 "
+        "不满足「起址按擦除单元对齐且容量 ≥ 2×擦除单元」；参数区写入已安全禁用"
+        "（mcupack_rt_save 返回 -1），以免擦除越界破坏相邻 Boot/App 分区或双槽"
+        "同扇区失去断电冗余。请调整分区布局，或改用片外存储/备份寄存器保存运行期镜像表。")
+        .arg(c.family.key, QString::number(eraseUnit), param.name,
+             QString::number(param.start, 16), QString::number(param.size, 16));
+    return false;
+}
+
 } // namespace
 
 // A44：已内置分区 Flash 驱动的家族键全集（plan.cpp rtSources 与本文件分派共用
@@ -142,18 +161,25 @@ void appendPartitionRuntimeFiles(RenderCtx &c, QVector<Infra::TextFile> &files)
                 "运行期需器件级 remap 或硬件支持，当前仅保证真编译与链接产物完整。")
                 .arg(c.coreProfile->id());
         }
+        // A48：取家族擦除单元并校验参数区双槽几何（不满足则安全禁用写路径）
+        const quint32 eraseUnit = partitionFlashEraseUnit(c.family.key);
+        const Domain::MemoryPartition *param = nullptr;
+        for (const auto &p : req.partitions.partitions) {
+            if (p.kind == Domain::PartitionKind::Param) {
+                param = &p;
+                break;
+            }
+        }
+        const bool geomSafe = param ? paramGeometrySafe(c, *param, eraseUnit) : true;
         files.append({QStringLiteral("src/partitions.h"),
-                      ProjectRenderer::partitionsHeader(req.partitions)});
+                      ProjectRenderer::partitionsHeader(req.partitions, eraseUnit, geomSafe)});
         files.append({QStringLiteral("src/partitions.c"),
                       ProjectRenderer::partitionsTableSource(req.partitions)});
         // M68-③：参数区在 → 运行期表读写；有驱动家族再带 Flash 驱动（与 extraSources 一致）
-        for (const auto &p : req.partitions.partitions) {
-            if (p.kind == Domain::PartitionKind::Param) {
-                files.append({QStringLiteral("src/partition_store.c"),
-                              ProjectRenderer::partitionStoreSource()});
-                appendPartitionFlashDriver(c, files, runtimeHeader);
-                break;
-            }
+        if (param) {
+            files.append({QStringLiteral("src/partition_store.c"),
+                          ProjectRenderer::partitionStoreSource()});
+            appendPartitionFlashDriver(c, files, runtimeHeader);
         }
     }
 }

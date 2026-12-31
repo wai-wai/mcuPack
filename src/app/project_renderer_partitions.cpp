@@ -26,7 +26,8 @@ const QString kCrLf = QStringLiteral("\r\n");
 // M68-②：同一份头再给出分区表类型（boot/app 共享）——常量定义在 src/partitions.c，
 // 落 .partition_table 段；boot 的跳转样板按它找 App 分区。
 // 名称已在 PartitionLayoutValidator 校验过是标识符，这里只做大小写归一。
-QString partitionsHeader(const Domain::PartitionLayout &layout)
+QString partitionsHeader(const Domain::PartitionLayout &layout,
+                         quint32 eraseUnit, bool paramGeomSafe)
 {
     QStringList out;
     out << QStringLiteral("/*");
@@ -108,13 +109,27 @@ QString partitionsHeader(const Domain::PartitionLayout &layout)
         out << QStringLiteral(" * boot 判该镜像起不来，自动切另一 App 槽。App 稳定后调");
         out << QStringLiteral(" * mcupack_rt_confirm() 清零。 */");
         out << QStringLiteral("#define MCUPACK_RT_MAX_ATTEMPTS 3u");
-        out << QStringLiteral("/* 槽间距 = 擦除单元（每槽独占一页，擦一槽不伤邻槽）：");
-        out << QStringLiteral(" * F1 高密度/互联/XL 页 2KB，其余 1KB */");
-        out << QStringLiteral("#if defined(STM32F10X_HD) || defined(STM32F10X_XL) || defined(STM32F10X_CL)");
-        out << QStringLiteral("#define MCUPACK_RT_SLOT_SIZE 2048u");
-        out << QStringLiteral("#else");
-        out << QStringLiteral("#define MCUPACK_RT_SLOT_SIZE 1024u");
-        out << QStringLiteral("#endif");
+        // A48：槽间距按家族内置 Flash 驱动的擦除单元（页/扇区）取值，
+        // 保证「一槽独占一个擦除单元」。布局不满足 2×擦除单元且对齐时
+        // 只保留旧宏结构并置 GEOM_OK 0，运行期写路径安全拒绝擦写。
+        out << QStringLiteral("/* 槽间距 = 擦除单元（每槽独占一页/扇区，擦一槽不伤邻槽）：");
+        if (eraseUnit > 0u) {
+            out << QStringLiteral(" * A48：按内置 Flash 驱动擦除单元 %1 字节对齐 */").arg(eraseUnit);
+            out << QStringLiteral("#define MCUPACK_RT_ERASE_UNIT %1u").arg(eraseUnit);
+            out << QStringLiteral("#define MCUPACK_RT_PARAM_GEOM_OK %1")
+                       .arg(paramGeomSafe ? QStringLiteral("1") : QStringLiteral("0"));
+        } else {
+            out << QStringLiteral(" * F1 高密度/互联/XL 页 2KB，其余 1KB */");
+        }
+        if (eraseUnit > 0u && paramGeomSafe) {
+            out << QStringLiteral("#define MCUPACK_RT_SLOT_SIZE %1u").arg(eraseUnit);
+        } else {
+            out << QStringLiteral("#if defined(STM32F10X_HD) || defined(STM32F10X_XL) || defined(STM32F10X_CL)");
+            out << QStringLiteral("#define MCUPACK_RT_SLOT_SIZE 2048u");
+            out << QStringLiteral("#else");
+            out << QStringLiteral("#define MCUPACK_RT_SLOT_SIZE 1024u");
+            out << QStringLiteral("#endif");
+        }
         out << QStringLiteral("#define MCUPACK_RT_BASE MCUPACK_REGION_%1_BASE").arg(paramUpper);
         out << QString();
         out << QStringLiteral("#include <stddef.h>   /* offsetof（MCUPACK_RT_CRC_LEN 语义对照） */");
@@ -450,6 +465,9 @@ QString partitionStoreSource()
     out << QString();
     out << QStringLiteral("static int rt_write(const char *active_name, uint32_t attempts)");
     out << QStringLiteral("{");
+    out << QStringLiteral("#if defined(MCUPACK_RT_PARAM_GEOM_OK) && !MCUPACK_RT_PARAM_GEOM_OK");
+    out << QStringLiteral("    return -1;   /* A48：参数区与 Flash 擦除单元不匹配，拒绝擦写防擦掉邻分区 */");
+    out << QStringLiteral("#endif");
     out << QStringLiteral("    const int best = rt_best_slot();");
     out << QStringLiteral("    /* 目标槽 = 最新有效槽的另一块（都无效 → 槽 0）。最新槽永不动：");
     out << QStringLiteral("     * 写一半断电只伤旧槽，boot 下次复位仍读得到旧表。 */");

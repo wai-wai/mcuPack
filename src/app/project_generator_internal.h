@@ -131,6 +131,8 @@ void appendPartitionRuntimeFiles(RenderCtx &c, QVector<Infra::TextFile> &files);
 // A44：已内置分区 Flash 驱动的家族键判定（partitions_plan.cpp 定义；plan.cpp
 // rtSources 与分派共用唯一集合，替代双侧手工同步）。
 bool hasPartitionFlashDriverKey(const QString &key);
+// A48：家族内置 Flash 驱动的最小擦除单元（页/扇区字节数；0 = f1 编译期宏或无驱动）。
+quint32 partitionFlashEraseUnit(const QString &key);
 bool emitProjectFiles(RenderCtx &c, const QString &mainSrc);
 QStringList collectPackHeaderEntries(RenderCtx &c);
 bool copyPackDeviceHeaders(RenderCtx &c);

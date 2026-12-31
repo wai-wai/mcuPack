@@ -127,7 +127,10 @@ QString halPrescTablesSource(const QString &deviceHeader);
 // 分区布局头（src/partitions.h）：MCUPACK_REGION_<NAME>_BASE/SIZE 与启动镜像宏，
 // 地址与 ld/<工程>.ld 的 MEMORY 区一一对应。M68-② 起还带分区表类型（boot/app
 // 共享）。布局为空时调用方不应生成该文件。
-QString partitionsHeader(const Domain::PartitionLayout &layout);
+// A48：eraseUnit 为该家族内置 Flash 驱动的最小擦除单元（0 = 沿用 F1 编译期
+// 1024/2048 自适应宏）；paramGeomSafe=false 时运行期写路径安全拒绝擦写。
+QString partitionsHeader(const Domain::PartitionLayout &layout,
+                         quint32 eraseUnit = 0u, bool paramGeomSafe = true);
 
 // M68-②：分区表常量定义（src/partitions.c），used + section(".partition_table")，
 // 链接脚本 KEEP 收进 ROM；boot 的跳转样板按它找 App 分区。

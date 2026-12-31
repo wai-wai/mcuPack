@@ -987,7 +987,11 @@ if ($Test) {
                 @{ tc = 'iar'; layout = 'dualboot64'; dev = 'PY32F003x8';   pack = $RealPackPy32Mt; elfs = 'boot_a,boot_b,py32f003x8,app_b';  led = 'A5' },
                 @{ tc = 'gcc'; layout = 'dualboot64'; dev = 'PY32F040Cx8';  pack = $RealPackPy32Mt; elfs = 'boot_a,boot_b,py32f040cx8,app_b'; led = 'A5' },
                 @{ tc = 'ac6'; layout = 'dualboot64'; dev = 'PY32F040Cx8';  pack = $RealPackPy32Mt; elfs = 'boot_a,boot_b,py32f040cx8,app_b'; led = 'A5' },
-                @{ tc = 'iar'; layout = 'dualboot64'; dev = 'PY32F040Cx8';  pack = $RealPackPy32Mt; elfs = 'boot_a,boot_b,py32f040cx8,app_b'; led = 'A5' }
+                @{ tc = 'iar'; layout = 'dualboot64'; dev = 'PY32F040Cx8';  pack = $RealPackPy32Mt; elfs = 'boot_a,boot_b,py32f040cx8,app_b'; led = 'A5' },
+                # A48: H7 128KB sector-aligned PARAM (256KB) — safe dual-slot geometry.
+                @{ tc = 'gcc'; layout = 'bootapp_h7param'; dev = 'STM32H743ZGTx'; pack = $RealPackH7Mt; elfs = 'boot,stm32h743zgtx'; led = 'E5' },
+                @{ tc = 'ac6'; layout = 'bootapp_h7param'; dev = 'STM32H743ZGTx'; pack = $RealPackH7Mt; elfs = 'boot,stm32h743zgtx'; led = 'E5' },
+                @{ tc = 'iar'; layout = 'bootapp_h7param'; dev = 'STM32H743ZGTx'; pack = $RealPackH7Mt; elfs = 'boot,stm32h743zgtx'; led = 'E5' }
             )
             foreach ($mt in $MtCases) {
                 $mtDev = if ($mt.dev) { $mt.dev } else { 'STM32F103ZET6' }
