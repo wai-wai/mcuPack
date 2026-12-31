@@ -133,6 +133,10 @@ void appendPartitionRuntimeFiles(RenderCtx &c, QVector<Infra::TextFile> &files);
 bool hasPartitionFlashDriverKey(const QString &key);
 // A48：家族内置 Flash 驱动的最小擦除单元（页/扇区字节数；0 = f1 编译期宏或无驱动）。
 quint32 partitionFlashEraseUnit(const QString &key);
+// A49：参数区双槽真实扇区几何校验（扇区图模型；安全时 *slotSize = 槽所在扇区大小，
+// f1/无驱动返回 true 且 *slotSize = 0）。
+bool partitionParamSlotGeometry(const QString &key, quint32 paramStart,
+                                quint32 paramSize, quint32 *slotSize);
 bool emitProjectFiles(RenderCtx &c, const QString &mainSrc);
 QStringList collectPackHeaderEntries(RenderCtx &c);
 bool copyPackDeviceHeaders(RenderCtx &c);

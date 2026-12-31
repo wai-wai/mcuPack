@@ -75,6 +75,22 @@ if ($Layout -eq 'bootapp') {
     $stems = @('boot', 'app_a')
     $elfs = @('boot', 'app_a')
     $bootElf = 'boot.elf'
+} elseif ($Layout -eq 'bootapp_f4param') {
+    # A49: F4 variable sectors (4x16K + 64K + 128K); PARAM in 128KB-sector region
+    # (256KB = 2x128KB at 0x08020000, sector start) — safe dual-slot geometry.
+    $parts = @('BOOT:boot:0x08000000:0x10000', 'APP:app:0x08010000:0x10000',
+               'PARAM:param:0x08020000:0x40000')
+    $stems = @('boot', 'app_a')
+    $elfs = @('boot', 'stm32f407ve')
+    $bootElf = 'boot.elf'
+} elseif ($Layout -eq 'bootapp_f7param') {
+    # A49: F7 variable sectors (4x32K + 128K + 256K); PARAM 512KB = 2x256KB at
+    # 0x08040000 (sector start of the 256KB region) — safe dual-slot geometry.
+    $parts = @('BOOT:boot:0x08000000:0x10000', 'APP:app:0x08010000:0x30000',
+               'PARAM:param:0x08040000:0x80000')
+    $stems = @('boot', 'app_a')
+    $elfs = @('boot', 'stm32f746zg')
+    $bootElf = 'boot.elf'
 } elseif ($Layout -eq 'bootapp_h7param') {
     # A48: H7 128KB sector-aligned PARAM (256KB at 0x080C0000) — real dual-slot safety.
     $parts = @('BOOT:boot:0x08000000:0x20000', 'APP:app:0x08020000:0xA0000',

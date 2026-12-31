@@ -27,7 +27,7 @@ const QString kCrLf = QStringLiteral("\r\n");
 // 落 .partition_table 段；boot 的跳转样板按它找 App 分区。
 // 名称已在 PartitionLayoutValidator 校验过是标识符，这里只做大小写归一。
 QString partitionsHeader(const Domain::PartitionLayout &layout,
-                         quint32 eraseUnit, bool paramGeomSafe)
+                         quint32 eraseUnit, quint32 slotSize, bool paramGeomSafe)
 {
     QStringList out;
     out << QStringLiteral("/*");
@@ -112,9 +112,14 @@ QString partitionsHeader(const Domain::PartitionLayout &layout,
         // A48：槽间距按家族内置 Flash 驱动的擦除单元（页/扇区）取值，
         // 保证「一槽独占一个擦除单元」。布局不满足 2×擦除单元且对齐时
         // 只保留旧宏结构并置 GEOM_OK 0，运行期写路径安全拒绝擦写。
-        out << QStringLiteral("/* 槽间距 = 擦除单元（每槽独占一页/扇区，擦一槽不伤邻槽）：");
+        out << QStringLiteral("/* 槽间距 = 槽所在扇区大小（每槽独占一个扇区，擦一槽不伤邻槽）：");
+        const quint32 effSlot = (slotSize > 0u) ? slotSize : eraseUnit;
         if (eraseUnit > 0u) {
-            out << QStringLiteral(" * A48：按内置 Flash 驱动擦除单元 %1 字节对齐 */").arg(eraseUnit);
+            if (effSlot != eraseUnit)
+                out << QStringLiteral(" * A49：扇区擦系按所在扇区 %1 字节（最小擦除单元 %2 字节） */")
+                           .arg(effSlot).arg(eraseUnit);
+            else
+                out << QStringLiteral(" * A48：按内置 Flash 驱动擦除单元 %1 字节对齐 */").arg(eraseUnit);
             out << QStringLiteral("#define MCUPACK_RT_ERASE_UNIT %1u").arg(eraseUnit);
             out << QStringLiteral("#define MCUPACK_RT_PARAM_GEOM_OK %1")
                        .arg(paramGeomSafe ? QStringLiteral("1") : QStringLiteral("0"));
@@ -122,7 +127,7 @@ QString partitionsHeader(const Domain::PartitionLayout &layout,
             out << QStringLiteral(" * F1 高密度/互联/XL 页 2KB，其余 1KB */");
         }
         if (eraseUnit > 0u && paramGeomSafe) {
-            out << QStringLiteral("#define MCUPACK_RT_SLOT_SIZE %1u").arg(eraseUnit);
+            out << QStringLiteral("#define MCUPACK_RT_SLOT_SIZE %1u").arg(effSlot);
         } else {
             out << QStringLiteral("#if defined(STM32F10X_HD) || defined(STM32F10X_XL) || defined(STM32F10X_CL)");
             out << QStringLiteral("#define MCUPACK_RT_SLOT_SIZE 2048u");

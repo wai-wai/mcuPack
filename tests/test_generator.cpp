@@ -1716,6 +1716,85 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
         }
     }
 
+    // A49：扇区擦系变长扇区几何——A48 仅按最小擦除单元（seg1）校验会把落在
+    // 64/128/256KB 大扇区内的 PARAM 误判为安全；现按扇区图求槽 0/槽 1 的真实
+    // 扇区，槽距取所在扇区大小。
+    {
+        struct A49Case {
+            const char *device;
+            const char *pack;
+            quint32 paramStart;
+            quint32 paramSize;
+            quint32 unit;
+            quint32 slot;
+            bool safe;
+        } a49[] = {
+            // F4：32KB PARAM 落在 64KB 扇区（0x08010000 起）——旧校验误判安全
+            {"STM32F407VE", "/tools/Keil.STM32F4xx_DFP.2.17.1.pack",
+             0x08010000u, 0x8000u, 16384u, 0u, false},
+            // F4：PARAM 256KB 占 0x08020000 起两个 128KB 扇区 → 安全，槽距 128KB
+            {"STM32F407VE", "/tools/Keil.STM32F4xx_DFP.2.17.1.pack",
+             0x08020000u, 0x40000u, 16384u, 131072u, true},
+            // F2：16KB 最小单元 + 64KB 扇区，32KB PARAM 落在 64KB 扇区内
+            {"STM32F207ZG", "/tools/Keil.STM32F2xx_DFP.2.9.0.pack",
+             0x08010000u, 0x8000u, 16384u, 0u, false},
+            // F7：PARAM 256KB 落在 256KB 扇区（0x08080000 起）只够一槽 → 不安全
+            {"STM32F746ZG", "/tools/Keil.STM32F7xx_DFP.2.13.0.pack",
+             0x08080000u, 0x40000u, 32768u, 0u, false},
+            // F7：PARAM 512KB 占 0x08040000 起两个 256KB 扇区 → 安全，槽距 256KB
+            {"STM32F746ZG", "/tools/Keil.STM32F7xx_DFP.2.13.0.pack",
+             0x08040000u, 0x80000u, 32768u, 262144u, true},
+            // GD32F4：128KB 扇区双槽合规
+            {"GD32F407ZG", "/tools/GigaDevice.GD32F4xx_DFP.3.5.0.pack",
+             0x08020000u, 0x40000u, 16384u, 131072u, true},
+        };
+        for (const A49Case &c : a49) {
+            const QString cpack = mcupackRepoRoot() + QString::fromLatin1(c.pack);
+            if (!QFileInfo::exists(cpack))
+                continue;
+            QTemporaryDir tmp;
+            QVERIFY(tmp.isValid());
+            App::GenerationRequest req;
+            req.packPath = cpack;
+            req.deviceName = QString::fromLatin1(c.device);
+            req.outputDir = tmp.path();
+            req.kind = App::TemplateKind::Reg;
+            req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+            req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+            req.cmsisIncludeDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/cmsis/Include");
+            req.partitions.partitions = {
+                {QStringLiteral("boot"), Domain::PartitionKind::Boot, 0x08000000u, 0x8000u},
+                {QStringLiteral("app"), Domain::PartitionKind::App,
+                 0x08008000u, c.paramStart - 0x08008000u},
+                {QStringLiteral("param"), Domain::PartitionKind::Param,
+                 c.paramStart, c.paramSize}};
+            req.partitions.activeImage = QStringLiteral("boot");
+            const App::GenerationResult res = App::ProjectGenerator::generate(req);
+            QVERIFY2(res.ok, qPrintable(res.message));
+            const QString h = readFile(tmp.path() + QStringLiteral("/src/partitions.h"));
+            QVERIFY2(h.contains(QStringLiteral("#define MCUPACK_RT_ERASE_UNIT %1u")
+                                .arg(c.unit)), c.device);
+            QVERIFY2(h.contains(QStringLiteral("#define MCUPACK_RT_PARAM_GEOM_OK %1")
+                                .arg(c.safe ? QStringLiteral("1") : QStringLiteral("0"))),
+                     c.device);
+            if (c.safe) {
+                QVERIFY2(h.contains(QStringLiteral("#define MCUPACK_RT_SLOT_SIZE %1u")
+                                    .arg(c.slot)), c.device);
+                QVERIFY2(h.contains(QStringLiteral("所在扇区 %1 字节（最小擦除单元 %2 字节）")
+                                    .arg(c.slot).arg(c.unit)), c.device);
+            } else {
+                QVERIFY2(!h.contains(QStringLiteral("#define MCUPACK_RT_SLOT_SIZE %1u")
+                                     .arg(c.paramSize)), c.device);
+            }
+            bool geomWarn = false;
+            for (const QString &w : res.warnings)
+                if (w.contains(QStringLiteral("擦除单元为"))
+                    && w.contains(QStringLiteral("参数区写入已安全禁用")))
+                    geomWarn = true;
+            QCOMPARE(geomWarn, !c.safe);
+        }
+    }
+
     // A35：零基 32 KB OTA 三目标（SWM201x6）分区表、per-target ld 与 __MCUPACK_ACTIVE_BASE
     // 锚点；同时守 D42+A35 保留符号名在生成期被拦下（不得产出 __STACK_SIZE 二次定义）。
     {

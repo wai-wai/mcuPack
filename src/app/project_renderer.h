@@ -129,8 +129,11 @@ QString halPrescTablesSource(const QString &deviceHeader);
 // 共享）。布局为空时调用方不应生成该文件。
 // A48：eraseUnit 为该家族内置 Flash 驱动的最小擦除单元（0 = 沿用 F1 编译期
 // 1024/2048 自适应宏）；paramGeomSafe=false 时运行期写路径安全拒绝擦写。
+// A49：slotSize 为校验得出的槽距（槽所在扇区大小；0 = 取 eraseUnit）。扇区擦系
+// 后段扇区更大，槽距按真实扇区而非最小单元。
 QString partitionsHeader(const Domain::PartitionLayout &layout,
-                         quint32 eraseUnit = 0u, bool paramGeomSafe = true);
+                         quint32 eraseUnit = 0u, quint32 slotSize = 0u,
+                         bool paramGeomSafe = true);
 
 // M68-②：分区表常量定义（src/partitions.c），used + section(".partition_table")，
 // 链接脚本 KEEP 收进 ROM；boot 的跳转样板按它找 App 分区。

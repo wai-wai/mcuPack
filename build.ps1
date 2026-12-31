@@ -991,7 +991,15 @@ if ($Test) {
                 # A48: H7 128KB sector-aligned PARAM (256KB) — safe dual-slot geometry.
                 @{ tc = 'gcc'; layout = 'bootapp_h7param'; dev = 'STM32H743ZGTx'; pack = $RealPackH7Mt; elfs = 'boot,stm32h743zgtx'; led = 'E5' },
                 @{ tc = 'ac6'; layout = 'bootapp_h7param'; dev = 'STM32H743ZGTx'; pack = $RealPackH7Mt; elfs = 'boot,stm32h743zgtx'; led = 'E5' },
-                @{ tc = 'iar'; layout = 'bootapp_h7param'; dev = 'STM32H743ZGTx'; pack = $RealPackH7Mt; elfs = 'boot,stm32h743zgtx'; led = 'E5' }
+                @{ tc = 'iar'; layout = 'bootapp_h7param'; dev = 'STM32H743ZGTx'; pack = $RealPackH7Mt; elfs = 'boot,stm32h743zgtx'; led = 'E5' },
+                # A49: F4 variable-sector map — PARAM in 128KB-sector region (256KB) safe dual-slot.
+                @{ tc = 'gcc'; layout = 'bootapp_f4param'; dev = 'STM32F407VE'; pack = $RealPackF4Mt; elfs = 'boot,stm32f407ve' },
+                @{ tc = 'ac6'; layout = 'bootapp_f4param'; dev = 'STM32F407VE'; pack = $RealPackF4Mt; elfs = 'boot,stm32f407ve' },
+                @{ tc = 'iar'; layout = 'bootapp_f4param'; dev = 'STM32F407VE'; pack = $RealPackF4Mt; elfs = 'boot,stm32f407ve' },
+                # A49: F7 variable-sector map — PARAM 512KB = 2x256KB (sector-aligned) safe dual-slot.
+                @{ tc = 'gcc'; layout = 'bootapp_f7param'; dev = 'STM32F746ZG'; pack = $RealPackF7Mt; elfs = 'boot,stm32f746zg' },
+                @{ tc = 'ac6'; layout = 'bootapp_f7param'; dev = 'STM32F746ZG'; pack = $RealPackF7Mt; elfs = 'boot,stm32f746zg' },
+                @{ tc = 'iar'; layout = 'bootapp_f7param'; dev = 'STM32F746ZG'; pack = $RealPackF7Mt; elfs = 'boot,stm32f746zg' }
             )
             foreach ($mt in $MtCases) {
                 $mtDev = if ($mt.dev) { $mt.dev } else { 'STM32F103ZET6' }

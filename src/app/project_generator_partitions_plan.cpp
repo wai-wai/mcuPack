@@ -101,18 +101,24 @@ void appendPartitionFlashDriver(RenderCtx &c, QVector<Infra::TextFile> &files,
 
 // A48：参数区双槽几何与 Flash 擦除单元匹配校验。不满足时给出人话告警，
 // 并由 partitions.h 的 MCUPACK_RT_PARAM_GEOM_OK 0 让运行期写路径安全拒绝。
+// A49：改由扇区图模型求槽 0/槽 1 的真实扇区（扇区擦系后段扇区更大），安全时
+// 经 *slotSize 回传实际槽距（槽所在扇区大小），不再用最小擦除单元替代。
 bool paramGeometrySafe(const RenderCtx &c, const Domain::MemoryPartition &param,
-                       quint32 eraseUnit)
+                       quint32 eraseUnit, quint32 *slotSize)
 {
+    *slotSize = 0u;
     if (eraseUnit == 0u)
         return true;
-    if ((param.start % eraseUnit) == 0u && param.size >= 2u * eraseUnit)
+    if (partitionParamSlotGeometry(c.family.key, param.start, param.size, slotSize))
         return true;
+    *slotSize = 0u;
     c.res.warnings << Tr::tr(
         "家族 %1 内置 Flash 擦除单元为 %2 字节，但参数区 %3 起址 0x%4、长度 0x%5 "
-        "不满足「起址按擦除单元对齐且容量 ≥ 2×擦除单元」；参数区写入已安全禁用"
+        "不满足「起址落在扇区起点且容量 ≥ 2×所在扇区大小，双槽各占一个独立扇区」"
+        "（扇区擦系家族后段扇区可能大于最小擦除单元）；参数区写入已安全禁用"
         "（mcupack_rt_save 返回 -1），以免擦除越界破坏相邻 Boot/App 分区或双槽"
-        "同扇区失去断电冗余。请调整分区布局，或改用片外存储/备份寄存器保存运行期镜像表。")
+        "同扇区失去断电冗余。请调整分区布局（按所在扇区大小对齐并留 2 个完整扇区），"
+        "或改用片外存储/备份寄存器保存运行期镜像表。")
         .arg(c.family.key, QString::number(eraseUnit), param.name,
              QString::number(param.start, 16), QString::number(param.size, 16));
     return false;
@@ -170,9 +176,11 @@ void appendPartitionRuntimeFiles(RenderCtx &c, QVector<Infra::TextFile> &files)
                 break;
             }
         }
-        const bool geomSafe = param ? paramGeometrySafe(c, *param, eraseUnit) : true;
+        quint32 slotSize = 0u;
+        const bool geomSafe = param ? paramGeometrySafe(c, *param, eraseUnit, &slotSize) : true;
         files.append({QStringLiteral("src/partitions.h"),
-                      ProjectRenderer::partitionsHeader(req.partitions, eraseUnit, geomSafe)});
+                      ProjectRenderer::partitionsHeader(req.partitions, eraseUnit,
+                                                        slotSize, geomSafe)});
         files.append({QStringLiteral("src/partitions.c"),
                       ProjectRenderer::partitionsTableSource(req.partitions)});
         // M68-③：参数区在 → 运行期表读写；有驱动家族再带 Flash 驱动（与 extraSources 一致）
