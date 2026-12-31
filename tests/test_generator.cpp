@@ -1032,11 +1032,21 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
         const App::GenerationResult res = App::ProjectGenerator::generate(req);
         QVERIFY2(res.ok, qPrintable(res.message));
 
+        // A47：HC32F460 已有内置分区 Flash 驱动，不应再报 A25 弱符号降级告警。
         bool hcSaveWarned = false;
         for (const QString &w : res.warnings)
             if (w.contains(QStringLiteral("暂无内置分区 Flash 驱动")))
                 hcSaveWarned = true;
-        QVERIFY2(hcSaveWarned, "HC32F460 分区工程缺 save 降级告警");
+        QVERIFY2(!hcSaveWarned, "HC32F460 分区工程仍报 A25 弱符号降级告警");
+
+        const QString hcFlash = readFile(tmp.path() + QStringLiteral("/src/partition_flash_hc32f460.c"));
+        QVERIFY(hcFlash.contains(QStringLiteral("RT_FAPRT_KEY1      0xFFFF0123u")));
+        QVERIFY(hcFlash.contains(QStringLiteral("RT_FAPRT_KEY2      0xFFFF3210u")));
+        QVERIFY(hcFlash.contains(QStringLiteral("RT_FWMC_PEMOD_SEC  (0x40u)")));
+        QVERIFY(hcFlash.contains(QStringLiteral("M4_EFM->FWMC")));
+        QVERIFY(!hcFlash.contains(QStringLiteral("FLASH->CR")));
+        const QString hcCmake = readFile(tmp.path() + QStringLiteral("/CMakeLists.txt"));
+        QVERIFY(hcCmake.contains(QStringLiteral("src/partition_flash_hc32f460.c")));
 
         const QString bootMain = readFile(tmp.path() + QStringLiteral("/src/boot/main.c"));
         QVERIFY(bootMain.contains(QStringLiteral("M4_MSTP->FCG1 = 0u;")));

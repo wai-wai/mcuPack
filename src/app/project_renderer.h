@@ -176,6 +176,10 @@ QString partitionFlashM33Source(const QString &deviceHeader, const QString &vari
 // 双 bank 独立 KEYR1/2、CR1/2、SR1/2、CCR1/2；SER + SNB + PSIZE(64bit) + START，
 // 128KB 扇区、256-bit（8x32 位字）编程，按官方 FlashPrg.c 核值。
 QString partitionFlashH7Source(const QString &deviceHeader);
+// A47：HDSC HC32F460 分区 Flash 驱动（src/partition_flash_hc32f460.c）——
+// M4_EFM->FAPRT 解锁 + FWMC.PEMOD(0x20 编程/0x40 扇区擦) + BUSHLDCTL，
+// 零基 8KB 扇区、32 位字编程，按官方 FLM 反汇编与实盘器件头核值。
+QString partitionFlashHc32Source(const QString &deviceHeader);
 // A43：STM32L0 分区 Flash 驱动（src/partition_flash_l0.c）——
 // 128B 页、PECR.ERASE+PROG + 写页首 0 擦、PEKEYR/PRGKEYR 双解锁、32 位字编程。
 QString partitionFlashStm32l0Source(const QString &deviceHeader);

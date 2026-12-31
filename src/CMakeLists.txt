@@ -346,6 +346,7 @@ add_library(mcupack_app STATIC
   app/project_renderer_partitions_flash_swm.cpp
   app/project_renderer_partitions_flash_m33.cpp
   app/project_renderer_partitions_flash_h7.cpp
+  app/project_renderer_partitions_flash_hc32.cpp
   app/project_renderer_cmake.cpp
   app/settings_scratch.h
   app/settings_scratch.cpp

@@ -84,6 +84,10 @@ void appendPartitionFlashDriver(RenderCtx &c, QVector<Infra::TextFile> &files,
         // A46：ST H7 双 bank——独立 CR1/2/SR1/2/CCR1/2，SER + SNB + PSIZE + START。
         files.append({QStringLiteral("src/partition_flash_h7.c"),
                       ProjectRenderer::partitionFlashH7Source(runtimeHeader)});
+    } else if (key == QStringLiteral("hc32f460")) {
+        // A47：HDSC HC32F460——M4_EFM FAPRT 解锁 + FWMC.PEMOD 扇区擦/字编程。
+        files.append({QStringLiteral("src/partition_flash_hc32f460.c"),
+                      ProjectRenderer::partitionFlashHc32Source(runtimeHeader)});
     } else {
         // A25：其余家族 partition_store.c 走弱符号默认返回 -1（load 只读可用，
         // save 静默失败）。生成期如实告知，避免用户运行期才发现参数区写入不生效。
@@ -121,7 +125,7 @@ bool hasPartitionFlashDriverKey(const QString &key)
         || key == QStringLiteral("swm260") || key == QStringLiteral("swm320")
         || key == QStringLiteral("swm341") || key == QStringLiteral("l5")
         || key == QStringLiteral("u5") || key == QStringLiteral("h5")
-        || key == QStringLiteral("h7");
+        || key == QStringLiteral("h7") || key == QStringLiteral("hc32f460");
 }
 
 void appendPartitionRuntimeFiles(RenderCtx &c, QVector<Infra::TextFile> &files)
