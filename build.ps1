@@ -1170,6 +1170,39 @@ if ($Test) {
         if ($LASTEXITCODE -ne 0) { throw "host_sim partition F4 不安全工程生成失败（退出码 $LASTEXITCODE，见 build\sim-gen-partf4bad.log）" }
         & $SimInvoke -Project $SimPartF4Bad -ScriptDir $SimHere -Partition
         if ($LASTEXITCODE -ne 0) { throw "host_sim partition F4 不安全几何失败（退出码 $LASTEXITCODE）" }
+
+        # A51：几何矩阵扩展——扇区擦系 F7（32KB 最小单元 / 256KB 槽扇区）、
+        # 最小粒度 L0（128B 页）、8KB 页 U5（M33），与 F1（2KB）/F4（16KB/128KB）
+        # 凑成五级擦除粒度；仿真按槽所在扇区取整并做窗口外 0xA5 哨兵扫描。
+        $SimPackF7 = Join-Path $SrcDir 'tools\Keil.STM32F7xx_DFP.2.13.0.pack'
+        if (-not (Test-Path -LiteralPath $SimPackF7)) { throw "缺少夹具: $SimPackF7" }
+        $SimPartF7 = Join-Path $env:TEMP 'mcupack-build-sim-partf7'
+        if (Test-Path -LiteralPath $SimPartF7) { Remove-Item -LiteralPath $SimPartF7 -Recurse -Force }
+        Write-Host '[test] host_sim partition_store.c（F7 合规槽距 256KB / 扇区取整）...' -ForegroundColor Cyan
+        & $GenExe $SimPackF7 --device STM32F746ZGTx --out $SimPartF7 --template reg --hse 8000000 --led E5 --led-active-low --active-image BOOT --partition BOOT:boot:0x08000000:0x4000 --partition APP:app:0x08004000:0x3C000 --partition PARAM:param:0x08040000:0x80000 --cmsis $SimCmsis --force *> (Join-Path $BuildDir 'sim-gen-partf7.log')
+        if ($LASTEXITCODE -ne 0) { throw "host_sim partition F7 工程生成失败（退出码 $LASTEXITCODE，见 build\sim-gen-partf7.log）" }
+        & $SimInvoke -Project $SimPartF7 -ScriptDir $SimHere -Partition
+        if ($LASTEXITCODE -ne 0) { throw "host_sim partition F7 失败（退出码 $LASTEXITCODE）" }
+
+        $SimPackL0 = Join-Path $SrcDir 'tools\Keil.STM32L0xx_DFP.2.3.0.pack'
+        if (-not (Test-Path -LiteralPath $SimPackL0)) { throw "缺少夹具: $SimPackL0" }
+        $SimPartL0 = Join-Path $env:TEMP 'mcupack-build-sim-partl0'
+        if (Test-Path -LiteralPath $SimPartL0) { Remove-Item -LiteralPath $SimPartL0 -Recurse -Force }
+        Write-Host '[test] host_sim partition_store.c（L0 128B 页最小粒度）...' -ForegroundColor Cyan
+        & $GenExe $SimPackL0 --device STM32L072CZTx --out $SimPartL0 --template reg --hse 8000000 --led A5 --led-active-low --active-image BOOT --partition BOOT:boot:0x08000000:0x4000 --partition APP:app:0x08004000:0x10000 --partition PARAM:param:0x08014000:0x1000 --cmsis $SimCmsis --force *> (Join-Path $BuildDir 'sim-gen-partl0.log')
+        if ($LASTEXITCODE -ne 0) { throw "host_sim partition L0 工程生成失败（退出码 $LASTEXITCODE，见 build\sim-gen-partl0.log）" }
+        & $SimInvoke -Project $SimPartL0 -ScriptDir $SimHere -Partition
+        if ($LASTEXITCODE -ne 0) { throw "host_sim partition L0 失败（退出码 $LASTEXITCODE）" }
+
+        $SimPackU5 = Join-Path $SrcDir 'tools\Keil.STM32U5xx_DFP.2.2.1.pack'
+        if (-not (Test-Path -LiteralPath $SimPackU5)) { throw "缺少夹具: $SimPackU5" }
+        $SimPartU5 = Join-Path $env:TEMP 'mcupack-build-sim-partu5'
+        if (Test-Path -LiteralPath $SimPartU5) { Remove-Item -LiteralPath $SimPartU5 -Recurse -Force }
+        Write-Host '[test] host_sim partition_store.c（U5 8KB 扇区 M33）...' -ForegroundColor Cyan
+        & $GenExe $SimPackU5 --device STM32U575ZITxQ --out $SimPartU5 --template reg --hse 8000000 --led E5 --led-active-low --active-image BOOT --partition BOOT:boot:0x08000000:0x10000 --partition APP:app:0x08010000:0x40000 --partition PARAM:param:0x08050000:0x4000 --cmsis $SimCmsis --force *> (Join-Path $BuildDir 'sim-gen-partu5.log')
+        if ($LASTEXITCODE -ne 0) { throw "host_sim partition U5 工程生成失败（退出码 $LASTEXITCODE，见 build\sim-gen-partu5.log）" }
+        & $SimInvoke -Project $SimPartU5 -ScriptDir $SimHere -Partition
+        if ($LASTEXITCODE -ne 0) { throw "host_sim partition U5 失败（退出码 $LASTEXITCODE）" }
     }
 }
 

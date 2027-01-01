@@ -128,6 +128,11 @@ QString partitionsHeader(const Domain::PartitionLayout &layout,
         }
         if (eraseUnit > 0u && paramGeomSafe) {
             out << QStringLiteral("#define MCUPACK_RT_SLOT_SIZE %1u").arg(effSlot);
+            // A51：扇区擦系槽所在扇区大于最小擦除单元时另给扇区粒度——真实驱动
+            // 按目标地址所在扇区起点向下取整擦整扇区，离线仿真（tests/host_sim
+            // -Partition）据此建模擦除取整，也向用户标明每槽实际独占的扇区大小。
+            if (slotSize > eraseUnit)
+                out << QStringLiteral("#define MCUPACK_RT_SLOT_SECTOR %1u").arg(slotSize);
         } else {
             out << QStringLiteral("#if defined(STM32F10X_HD) || defined(STM32F10X_XL) || defined(STM32F10X_CL)");
             out << QStringLiteral("#define MCUPACK_RT_SLOT_SIZE 2048u");
