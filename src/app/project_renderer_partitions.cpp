@@ -450,7 +450,14 @@ QString partitionStoreSource()
     out << QStringLiteral(" * 全程 PRIMASK 保存/恢复式关中断——boot 调用时本就关着（重复关无害），");
     out << QStringLiteral(" * App 调用时擦写期间不进中断（代码同 bank 取指 stall 由硬件保证，");
     out << QStringLiteral(" * 中断若放进来，handler 取指同样 stall 拉长写时序窗口）。");
-    out << QStringLiteral(" * 本文件不 include 器件头（家族无关），PRIMASK 走 Cortex-M 通用内联汇编。 */");
+    out << QStringLiteral(" * 本文件不 include 器件头（家族无关），PRIMASK 走 Cortex-M 通用内联汇编。");
+    out << QStringLiteral(" * A50：主机语义仿真（tests/host_sim -Partition）以 /FI sim_partition_defs.h 定义");
+    out << QStringLiteral(" * MCUPACK_HOST_SIM，走单线程空实现；MCU 方言（GCC/AC6/IAR）不定义，原样保留。 */");
+    out << QStringLiteral("#if defined(MCUPACK_HOST_SIM)");
+    out << QStringLiteral("static uint32_t rt_primask_get(void) { return 0u; }");
+    out << QStringLiteral("static void rt_irq_off(void) { }");
+    out << QStringLiteral("static void rt_irq_on(void) { }");
+    out << QStringLiteral("#else");
     out << QStringLiteral("static uint32_t rt_primask_get(void)");
     out << QStringLiteral("{");
     out << QStringLiteral("    uint32_t v;");
@@ -467,6 +474,7 @@ QString partitionStoreSource()
     out << QStringLiteral("{");
     out << QStringLiteral("    __asm volatile (\"cpsie i\" ::: \"memory\");");
     out << QStringLiteral("}");
+    out << QStringLiteral("#endif");
     out << QString();
     out << QStringLiteral("static int rt_write(const char *active_name, uint32_t attempts)");
     out << QStringLiteral("{");
@@ -575,6 +583,7 @@ QString partitionStoreSource()
     out << QStringLiteral("}");
     out << QString();
     out << QStringLiteral("/* 弱钩子：没有家族驱动时 save 不可用（返回 -1），load 纯读不受影响 */");
+    out << QStringLiteral("#ifndef MCUPACK_HOST_SIM   /* A50：主机仿真由 sim_partition.c 提供强符号模拟实现 */");
     out << QStringLiteral("__attribute__((weak)) int mcupack_partition_flash_erase(uint32_t addr, uint32_t size)");
     out << QStringLiteral("{");
     out << QStringLiteral("    (void)addr;");
@@ -590,6 +599,7 @@ QString partitionStoreSource()
     out << QStringLiteral("    (void)len;");
     out << QStringLiteral("    return -1;");
     out << QStringLiteral("}");
+    out << QStringLiteral("#endif");
     return out.join(kCrLf) + kCrLf;
 }
 

@@ -21,6 +21,7 @@ param(
     [Parameter(Mandatory = $true)][string]$Project,
     [switch]$Clock,
     [switch]$Uart,
+    [switch]$Partition,
     [string]$Mode = 'apb2',
     [string]$ScriptDir
 )
@@ -111,6 +112,33 @@ $env:INCLUDE = "$SdkRoot\Include\$SdkVer\ucrt;$SdkRoot\Include\$SdkVer\um;$SdkRo
 $env:LIB     = "$SdkRoot\Lib\$SdkVer\um\x64;$SdkRoot\Lib\$SdkVer\ucrt\x64;" + $env:LIB
 
 function Invoke-SimRun {
+    if ($Partition) {
+        # ---- A50：参数区存储语义（partition_store.c 双槽 / 断电 / 回绕 / 几何保护）----
+        # 生成工程 src/partition_store.c 以 /FI sim_partition_defs.h 定义 MCUPACK_HOST_SIM
+        # 编译（x86 无 ARM 汇编、无 __attribute__((weak))），与 sim_partition.c 的模拟
+        # Flash（VirtualAlloc 固定 0x08000000）和强符号擦写钩子链接成主机可执行。
+        $StoreC = Join-Path $Project 'src\partition_store.c'
+        if (-not (Test-Path -LiteralPath $StoreC)) { throw "找不到 $StoreC（先跑 mcupack_gen 生成带 PARAM 的工程）" }
+        $SrcDir = Join-Path $Project 'src'
+        $Defs = Join-Path $Here 'sim_partition_defs.h'
+
+        $Exe = Join-Path $Work 'sim_partition.exe'
+        # STM32F10X_HD：F1 工程按高密度 2KB 页取 MCUPACK_RT_SLOT_SIZE（与 F103ZE 一致）
+        & cl.exe /nologo /W3 /utf-8 /c "/FI$Defs" '/DSTM32F10X_HD' "/I$SrcDir" "/I$Here" $StoreC "/Fo$Work\obj\store.obj" 2>&1 | Out-File -LiteralPath (Join-Path $Work 'cl-store.log') -Encoding utf8
+        $rc1 = $LASTEXITCODE
+        & cl.exe /nologo /W3 /utf-8 /c "/FI$Defs" '/DSTM32F10X_HD' "/I$SrcDir" "/I$Here" (Join-Path $Here 'sim_partition.c') "/Fo$Work\obj\simpart.obj" 2>&1 | Out-File -LiteralPath (Join-Path $Work 'cl-simpart.log') -Encoding utf8
+        $rc2 = $LASTEXITCODE
+        if ($rc1 -ne 0) { Get-Content -LiteralPath (Join-Path $Work 'cl-store.log') | Write-Host }
+        if ($rc2 -ne 0) { Get-Content -LiteralPath (Join-Path $Work 'cl-simpart.log') | Write-Host }
+        if ($rc1 -ne 0 -or $rc2 -ne 0) { return 4 }
+        & cl.exe /nologo "/Fe$Exe" "/Fo$Work\obj\" "$Work\obj\store.obj" "$Work\obj\simpart.obj" 2>&1 | Out-File -LiteralPath (Join-Path $Work 'cl-link.log') -Encoding utf8
+        if ($LASTEXITCODE -ne 0) { Get-Content -LiteralPath (Join-Path $Work 'cl-link.log') | Write-Host; return 4 }
+
+        $rc = Invoke-SimExe -Exe $Exe -ErrFile (Join-Path $Work 'run-part.err')
+        Get-Content -LiteralPath (Join-Path $Work 'run-part.err') | Write-Host
+        return $rc
+    }
+
     if ($Clock) {
         # ---- 时钟失败分支（M56）：跑生成工程的 system_clock.c ----
         $ClockC = Join-Path $Project 'src\system_clock.c'

@@ -1140,6 +1140,36 @@ if ($Test) {
         if ($LASTEXITCODE -ne 0) { throw "host_sim C++ 工程生成失败（退出码 $LASTEXITCODE，见 build\sim-gen-cpp.log）" }
         & $SimInvoke -Project $SimOutCpp -ScriptDir $SimHere
         if ($LASTEXITCODE -ne 0) { throw "host_sim C++ 变体失败（退出码 $LASTEXITCODE）" }
+
+        # A50：参数区存储语义主机仿真（partition_store.c 双槽/断电/回绕/几何保护）
+        # 安全布局 F1（无家族几何校验）+ F4（A49 合规 PARAM 256KB @0x08020000 → SLOT=128KB）
+        # 不安全布局 F4（PARAM 16KB 落在 128KB 扇区中间 → GEOM_OK 0 写路径必须拒绝）
+        $SimCmsis = Join-Path $SrcDir 'tools\sdk\cmsis\Include'
+        $SimPartF1 = Join-Path $env:TEMP 'mcupack-build-sim-partf1'
+        if (Test-Path -LiteralPath $SimPartF1) { Remove-Item -LiteralPath $SimPartF1 -Recurse -Force }
+        Write-Host '[test] host_sim partition_store.c（F1 双槽/断电/回绕/attempts）...' -ForegroundColor Cyan
+        & $GenExe $SimPack --device STM32F103ZET6 --out $SimPartF1 --template reg --hse 8000000 --led E5 --led-active-low --active-image BOOT --partition BOOT:boot:0x08000000:0x4000 --partition APP:app:0x08004000:0x78000 --partition PARAM:param:0x0807C000:0x4000 --cmsis $SimCmsis --force *> (Join-Path $BuildDir 'sim-gen-partf1.log')
+        if ($LASTEXITCODE -ne 0) { throw "host_sim partition F1 工程生成失败（退出码 $LASTEXITCODE，见 build\sim-gen-partf1.log）" }
+        & $SimInvoke -Project $SimPartF1 -ScriptDir $SimHere -Partition
+        if ($LASTEXITCODE -ne 0) { throw "host_sim partition F1 失败（退出码 $LASTEXITCODE）" }
+
+        $SimPackF4 = Join-Path $SrcDir 'tools\Keil.STM32F4xx_DFP.2.17.1.pack'
+        if (-not (Test-Path -LiteralPath $SimPackF4)) { throw "缺少夹具: $SimPackF4" }
+        $SimPartF4 = Join-Path $env:TEMP 'mcupack-build-sim-partf4'
+        if (Test-Path -LiteralPath $SimPartF4) { Remove-Item -LiteralPath $SimPartF4 -Recurse -Force }
+        Write-Host '[test] host_sim partition_store.c（F4 合规槽距 128KB / 双槽）...' -ForegroundColor Cyan
+        & $GenExe $SimPackF4 --device STM32F407VE --out $SimPartF4 --template reg --hse 8000000 --led E5 --led-active-low --active-image BOOT --partition BOOT:boot:0x08000000:0x10000 --partition APP:app:0x08010000:0x10000 --partition PARAM:param:0x08020000:0x40000 --cmsis $SimCmsis --force *> (Join-Path $BuildDir 'sim-gen-partf4.log')
+        if ($LASTEXITCODE -ne 0) { throw "host_sim partition F4 工程生成失败（退出码 $LASTEXITCODE，见 build\sim-gen-partf4.log）" }
+        & $SimInvoke -Project $SimPartF4 -ScriptDir $SimHere -Partition
+        if ($LASTEXITCODE -ne 0) { throw "host_sim partition F4 失败（退出码 $LASTEXITCODE）" }
+
+        $SimPartF4Bad = Join-Path $env:TEMP 'mcupack-build-sim-partf4bad'
+        if (Test-Path -LiteralPath $SimPartF4Bad) { Remove-Item -LiteralPath $SimPartF4Bad -Recurse -Force }
+        Write-Host '[test] host_sim partition_store.c（F4 不安全几何 GEOM_OK 0 写拒绝）...' -ForegroundColor Cyan
+        & $GenExe $SimPackF4 --device STM32F407VE --out $SimPartF4Bad --template reg --hse 8000000 --led E5 --led-active-low --active-image BOOT --partition BOOT:boot:0x08000000:0x4000 --partition APP:app:0x08004000:0x78000 --partition PARAM:param:0x0807C000:0x4000 --cmsis $SimCmsis --force *> (Join-Path $BuildDir 'sim-gen-partf4bad.log')
+        if ($LASTEXITCODE -ne 0) { throw "host_sim partition F4 不安全工程生成失败（退出码 $LASTEXITCODE，见 build\sim-gen-partf4bad.log）" }
+        & $SimInvoke -Project $SimPartF4Bad -ScriptDir $SimHere -Partition
+        if ($LASTEXITCODE -ne 0) { throw "host_sim partition F4 不安全几何失败（退出码 $LASTEXITCODE）" }
     }
 }
 

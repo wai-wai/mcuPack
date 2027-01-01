@@ -1795,6 +1795,39 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
         }
     }
 
+    // A50：partition_store.c 主机语义仿真守卫——MCUPACK_HOST_SIM 分支只服务
+    // tests/host_sim -Partition（x86 无 Cortex-M 汇编 / 无 __attribute__((weak))）；
+    // MCU 方言（GCC/AC6/IAR）不定义该宏，原内联汇编与弱符号钩子必须原样保留。
+    {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        App::GenerationRequest req;
+        req.packPath = mcupackRepoRoot() + QStringLiteral("/tests/data/packs/mini-f1.pack");
+        req.deviceName = QStringLiteral("STM32F103ZET6");
+        req.outputDir = tmp.path();
+        req.kind = App::TemplateKind::Reg;
+        req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+        req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+        req.cmsisIncludeDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/cmsis/Include");
+        req.partitions.partitions = {
+            {QStringLiteral("BOOT"), Domain::PartitionKind::Boot, 0x08000000u, 0x4000u},
+            {QStringLiteral("APP"), Domain::PartitionKind::App, 0x08004000u, 0x78000u},
+            {QStringLiteral("PARAM"), Domain::PartitionKind::Param, 0x0807C000u, 0x4000u}};
+        req.partitions.activeImage = QStringLiteral("BOOT");
+        const App::GenerationResult res = App::ProjectGenerator::generate(req);
+        QVERIFY2(res.ok, qPrintable(res.message));
+        const QString s = readFile(tmp.path() + QStringLiteral("/src/partition_store.c"));
+        QVERIFY(s.contains(QStringLiteral("#if defined(MCUPACK_HOST_SIM)")));
+        QVERIFY(s.contains(QStringLiteral("#ifndef MCUPACK_HOST_SIM   /* A50")));
+        QVERIFY(s.contains(QStringLiteral("__asm volatile (\"mrs %0, primask\"")));
+        QVERIFY(s.contains(QStringLiteral("__attribute__((weak)) int mcupack_partition_flash_erase")));
+        const int hostAt = s.indexOf(QStringLiteral("static uint32_t rt_primask_get(void) { return 0u; }"));
+        const int armAt = s.indexOf(QStringLiteral("__asm volatile (\"mrs %0, primask\""));
+        QVERIFY2(hostAt > 0 && armAt > hostAt, qPrintable(s.left(4000)));
+        // 守卫后的 ARM 分支与 weak 钩子都必须仍在 #else/#ifndef 的同一 #endif 之前闭合
+        QVERIFY(s.count(QStringLiteral("#endif")) >= 4);
+    }
+
     // A35：零基 32 KB OTA 三目标（SWM201x6）分区表、per-target ld 与 __MCUPACK_ACTIVE_BASE
     // 锚点；同时守 D42+A35 保留符号名在生成期被拦下（不得产出 __STACK_SIZE 二次定义）。
     {
