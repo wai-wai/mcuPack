@@ -803,11 +803,12 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
         QVERIFY(store.contains(QStringLiteral("__attribute__((weak))")));
 
         // F1 家族才有的 Flash 驱动：解锁 KEY + 页擦 + 半字编程（HD 页 2KB）
+        // A52：寄存器访问已改为 RT_* 双路宏（MCU 直访展开 / host 经控制器模型）
         QVERIFY(QFileInfo::exists(tmp.path() + QStringLiteral("/src/partition_flash_f1.c")));
         const QString flash = readFile(tmp.path() + QStringLiteral("/src/partition_flash_f1.c"));
-        QVERIFY(flash.contains(QStringLiteral("FLASH->KEYR = 0x45670123u")));
+        QVERIFY(flash.contains(QStringLiteral("RT_WR(FLASH->KEYR, 0x45670123u);")));
         QVERIFY(flash.contains(QStringLiteral("#define RT_PAGE_SIZE 2048u")));
-        QVERIFY(flash.contains(QStringLiteral("*(volatile uint16_t *)(uintptr_t)(addr + i) = half;")));
+        QVERIFY(flash.contains(QStringLiteral("RT_PROG_H(addr + i, half);")));
 
         const QString cm = readFile(tmp.path() + QStringLiteral("/CMakeLists.txt"));
         QVERIFY(cm.contains(QStringLiteral("src/partition_store.c")));
@@ -1915,6 +1916,53 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
                 QVERIFY(!h.contains(QStringLiteral("MCUPACK_RT_SLOT_SECTOR")));
             }
         }
+    }
+
+    // A52：F1 驱动寄存器访问双路宏——MCU 分支直访外设（展开后与原直接访问同
+    // 语义），host 仿真（MCUPACK_HOST_SIM）经 flash_ctl_* 控制器模型；原直接
+    // 访问表达式必须已被包裹（驱动寄存器序列由 -PartitionDrv 在 PC 上真跑）。
+    {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        App::GenerationRequest req;
+        req.packPath = mcupackRepoRoot() + QStringLiteral("/tests/data/packs/mini-f1.pack");
+        req.deviceName = QStringLiteral("STM32F103ZET6");
+        req.outputDir = tmp.path();
+        req.kind = App::TemplateKind::Reg;
+        req.gccDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/gcc-12.3");
+        req.toolchainFile = mcupackRepoRoot() + QStringLiteral("/cmake/arm-none-eabi.cmake");
+        req.cmsisIncludeDir = mcupackRepoRoot() + QStringLiteral("/tools/sdk/cmsis/Include");
+        req.partitions.partitions = {
+            {QStringLiteral("BOOT"), Domain::PartitionKind::Boot, 0x08000000u, 0x4000u},
+            {QStringLiteral("APP"), Domain::PartitionKind::App, 0x08004000u, 0x78000u},
+            {QStringLiteral("PARAM"), Domain::PartitionKind::Param, 0x0807C000u, 0x4000u}};
+        req.partitions.activeImage = QStringLiteral("BOOT");
+        const App::GenerationResult res = App::ProjectGenerator::generate(req);
+        QVERIFY2(res.ok, qPrintable(res.message));
+        const QString s = readFile(tmp.path() + QStringLiteral("/src/partition_flash_f1.c"));
+        // 双路宏：host 在前（模型路由），MCU 在 #else（直访展开）
+        const int hostAt = s.indexOf(QStringLiteral("#if defined(MCUPACK_HOST_SIM)"));
+        const int elseAt = s.indexOf(QStringLiteral("#else"), hostAt);
+        QVERIFY2(hostAt > 0 && elseAt > hostAt, qPrintable(s.left(4000)));
+        QVERIFY(s.contains(QStringLiteral("int flash_ctl_prog_hword(uint32_t addr, uint16_t v);")));
+        QVERIFY(s.contains(QStringLiteral("#define RT_RD(reg)         (reg)")));
+        QVERIFY(s.contains(QStringLiteral("#define RT_WR(reg, v)      ((reg) = (v))")));
+        QVERIFY(s.contains(QStringLiteral("#define RT_OR(reg, v)      ((reg) |= (v))")));
+        QVERIFY(s.contains(QStringLiteral("#define RT_AND(reg, v)     ((reg) &= (v))")));
+        QVERIFY(s.contains(
+            QStringLiteral("#define RT_PROG_H(addr, v) (*(volatile uint16_t *)(uintptr_t)(addr) = (v))")));
+        // 访问点全部走宏（关键序列在 -PartitionDrv 的控制器模型下真跑）
+        QVERIFY(s.contains(QStringLiteral("RT_WR(FLASH->KEYR, 0x45670123u);")));
+        QVERIFY(s.contains(QStringLiteral("RT_WR(FLASH->KEYR, 0xCDEF89ABu);")));
+        QVERIFY(s.contains(QStringLiteral("RT_WR(FLASH->AR, page);")));
+        QVERIFY(s.contains(QStringLiteral("RT_OR(FLASH->CR, RT_FLASH_CR_STRT);")));
+        QVERIFY(s.contains(QStringLiteral("RT_PROG_H(addr + i, half);")));
+        // 原直接访问表达式不得残留
+        QVERIFY(!s.contains(QStringLiteral("while (FLASH->SR &")));
+        QVERIFY(!s.contains(QStringLiteral("FLASH->AR = page")));
+        QVERIFY(!s.contains(
+            QStringLiteral("*(volatile uint16_t *)(uintptr_t)(addr + i) = half")));
+        QVERIFY(!s.contains(QStringLiteral("FLASH->CR |= RT_FLASH_CR_PER;")));
     }
 
     // A35：零基 32 KB OTA 三目标（SWM201x6）分区表、per-target ld 与 __MCUPACK_ACTIVE_BASE

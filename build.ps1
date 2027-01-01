@@ -1153,6 +1153,12 @@ if ($Test) {
         & $SimInvoke -Project $SimPartF1 -ScriptDir $SimHere -Partition
         if ($LASTEXITCODE -ne 0) { throw "host_sim partition F1 失败（退出码 $LASTEXITCODE）" }
 
+        # A52：F1 生成驱动运行期仿真（寄存器序列经 flash_ctl 控制器模型，D1~D6）
+        # 复用同一 F1 工程的 partition_flash_f1.c + partition_store.c 原样编译。
+        Write-Host '[test] host_sim partition_flash_f1.c（A52 驱动寄存器序列/控制器模型）...' -ForegroundColor Cyan
+        & $SimInvoke -Project $SimPartF1 -ScriptDir $SimHere -PartitionDrv
+        if ($LASTEXITCODE -ne 0) { throw "host_sim partition F1 驱动仿真失败（退出码 $LASTEXITCODE）" }
+
         $SimPackF4 = Join-Path $SrcDir 'tools\Keil.STM32F4xx_DFP.2.17.1.pack'
         if (-not (Test-Path -LiteralPath $SimPackF4)) { throw "缺少夹具: $SimPackF4" }
         $SimPartF4 = Join-Path $env:TEMP 'mcupack-build-sim-partf4'
