@@ -1206,6 +1206,14 @@ if ($Test) {
         & $SimInvoke -Project $SimPartF4 -ScriptDir $SimHere -Partition
         if ($LASTEXITCODE -ne 0) { throw "host_sim partition F4 失败（退出码 $LASTEXITCODE）" }
 
+        # A54：扇区擦系（F2/F4/F7/GD32F4）生成驱动运行期仿真——寄存器角色 ID
+        # 路由（CR=1 SR=2 KEY=3）+ 扇区控制器模型（SN 扇区号擦/PSIZE 字编程/
+        # STRT 完成清/错误位写 1 清/1→0；GD32F4 走 SN 反重映射、F7 记 DSB 事件）。
+        Write-Host '[test] host_sim partition_flash_f4.c（A54 扇区驱动寄存器序列/控制器模型）...' -ForegroundColor Cyan
+        & $SimInvoke -Project $SimPartF4 -ScriptDir $SimHere -PartitionSector -DrvFile 'partition_flash_f4.c' `
+            -SecSeg1 16384 -SecSeg2 65536 -SecSeg3 131072 -SecSnMask 31 -SecSnRemap 0 -SecExpectDsb 0
+        if ($LASTEXITCODE -ne 0) { throw "host_sim partition F4 驱动仿真失败（退出码 $LASTEXITCODE）" }
+
         $SimPartF4Bad = Join-Path $env:TEMP 'mcupack-build-sim-partf4bad'
         if (Test-Path -LiteralPath $SimPartF4Bad) { Remove-Item -LiteralPath $SimPartF4Bad -Recurse -Force }
         Write-Host '[test] host_sim partition_store.c（F4 不安全几何 GEOM_OK 0 写拒绝）...' -ForegroundColor Cyan
@@ -1226,6 +1234,36 @@ if ($Test) {
         if ($LASTEXITCODE -ne 0) { throw "host_sim partition F7 工程生成失败（退出码 $LASTEXITCODE，见 build\sim-gen-partf7.log）" }
         & $SimInvoke -Project $SimPartF7 -ScriptDir $SimHere -Partition
         if ($LASTEXITCODE -ne 0) { throw "host_sim partition F7 失败（退出码 $LASTEXITCODE）" }
+
+        # A54：F7 扇区驱动（SN 4 位掩码 + STRT 后 __DSB() 事件计数）
+        Write-Host '[test] host_sim partition_flash_f7.c（A54 扇区驱动寄存器序列/控制器模型）...' -ForegroundColor Cyan
+        & $SimInvoke -Project $SimPartF7 -ScriptDir $SimHere -PartitionSector -DrvFile 'partition_flash_f7.c' `
+            -SecSeg1 32768 -SecSeg2 131072 -SecSeg3 262144 -SecSnMask 15 -SecSnRemap 0 -SecExpectDsb 1
+        if ($LASTEXITCODE -ne 0) { throw "host_sim partition F7 驱动仿真失败（退出码 $LASTEXITCODE）" }
+
+        # A54：F2 扇区驱动（与 F4 同几何/同 errMask，寄存器 FLASH->CR/SR/KEYR）
+        $SimPackF2 = Join-Path $SrcDir 'tools\Keil.STM32F2xx_DFP.2.9.0.pack'
+        if (-not (Test-Path -LiteralPath $SimPackF2)) { throw "缺少夹具: $SimPackF2" }
+        $SimPartF2 = Join-Path $env:TEMP 'mcupack-build-sim-partf2'
+        if (Test-Path -LiteralPath $SimPartF2) { Remove-Item -LiteralPath $SimPartF2 -Recurse -Force }
+        Write-Host '[test] host_sim partition_flash_f2.c（A54 扇区驱动寄存器序列/控制器模型）...' -ForegroundColor Cyan
+        & $GenExe $SimPackF2 --device STM32F207ZG --out $SimPartF2 --template reg --hse 8000000 --led E5 --led-active-low --active-image BOOT --partition BOOT:boot:0x08000000:0x10000 --partition APP:app:0x08010000:0x10000 --partition PARAM:param:0x08020000:0x40000 --cmsis $SimCmsis --force *> (Join-Path $BuildDir 'sim-gen-partf2.log')
+        if ($LASTEXITCODE -ne 0) { throw "host_sim partition F2 工程生成失败（退出码 $LASTEXITCODE，见 build\sim-gen-partf2.log）" }
+        & $SimInvoke -Project $SimPartF2 -ScriptDir $SimHere -PartitionSector -DrvFile 'partition_flash_f2.c' `
+            -SecSeg1 16384 -SecSeg2 65536 -SecSeg3 131072 -SecSnMask 31 -SecSnRemap 0 -SecExpectDsb 0
+        if ($LASTEXITCODE -ne 0) { throw "host_sim partition F2 驱动仿真失败（退出码 $LASTEXITCODE）" }
+
+        # A54：GD32F4 扇区驱动（FMC_CTL/FMC_STAT/FMC_KEY 宏式 REG32 + bank1 SN 重映射）
+        $SimPackGd32f4 = Join-Path $SrcDir 'tools\GigaDevice.GD32F4xx_DFP.3.5.0.pack'
+        if (-not (Test-Path -LiteralPath $SimPackGd32f4)) { throw "缺少夹具: $SimPackGd32f4" }
+        $SimPartGd32f4 = Join-Path $env:TEMP 'mcupack-build-sim-partgd32f4'
+        if (Test-Path -LiteralPath $SimPartGd32f4) { Remove-Item -LiteralPath $SimPartGd32f4 -Recurse -Force }
+        Write-Host '[test] host_sim partition_flash_gd32f4.c（A54 扇区驱动寄存器序列/控制器模型）...' -ForegroundColor Cyan
+        & $GenExe $SimPackGd32f4 --device GD32F407ZG --out $SimPartGd32f4 --template reg --hse 8000000 --led A5 --led-active-low --active-image BOOT --partition BOOT:boot:0x08000000:0x10000 --partition APP:app:0x08010000:0x10000 --partition PARAM:param:0x08020000:0x40000 --cmsis $SimCmsis --force *> (Join-Path $BuildDir 'sim-gen-partgd32f4.log')
+        if ($LASTEXITCODE -ne 0) { throw "host_sim partition GD32F4 工程生成失败（退出码 $LASTEXITCODE，见 build\sim-gen-partgd32f4.log）" }
+        & $SimInvoke -Project $SimPartGd32f4 -ScriptDir $SimHere -PartitionSector -DrvFile 'partition_flash_gd32f4.c' `
+            -SecSeg1 16384 -SecSeg2 65536 -SecSeg3 131072 -SecSnMask 31 -SecSnRemap 1 -SecExpectDsb 0
+        if ($LASTEXITCODE -ne 0) { throw "host_sim partition GD32F4 驱动仿真失败（退出码 $LASTEXITCODE）" }
 
         $SimPackL0 = Join-Path $SrcDir 'tools\Keil.STM32L0xx_DFP.2.3.0.pack'
         if (-not (Test-Path -LiteralPath $SimPackL0)) { throw "缺少夹具: $SimPackL0" }

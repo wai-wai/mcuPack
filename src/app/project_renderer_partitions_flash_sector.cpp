@@ -78,6 +78,44 @@ const SectorFlashSpec *sectorFlashSpecFor(const QString &variant)
     return nullptr;
 }
 
+// A54：寄存器访问双路宏（寄存器角色 ID 路由，同 A53 F1 体系）——MCU 分支
+// 只展开寄存器表达式（与直接访问同语义，三方言真编译门验证）；host 仿真
+//（MCUPACK_HOST_SIM）只展开角色 ID（RT_REG_CR/SR/KEY）：寄存器表达式不出现在
+// host 展开里，仿真 TU 不依赖厂商器件头——F2/F4/F7（FLASH->CR/SR/KEYR）与
+// GD32F4（FMC_CTL/FMC_STAT/FMC_KEY，REG32 宏式）共用同一控制器模型
+//（tests/host_sim/sim_partition_sector_drv.c）。DSB 也走双路（仅 F7：host 记
+// 协议事件；其余家族不输出，保持 F7 HAL 独有 __DSB() 的生成文本语义）。
+void appendSectorCtlMacros(QStringList &out, bool dsb)
+{
+    out << QStringLiteral("#if defined(MCUPACK_HOST_SIM)");
+    out << QStringLiteral("/* 寄存器角色 ID（与控制器模型一致）：CR=1 SR=2 KEY=3 */");
+    out << QStringLiteral("enum { RT_REG_CR = 1, RT_REG_SR, RT_REG_KEY };");
+    out << QStringLiteral("uint32_t flash_ctl_rd(unsigned reg);");
+    out << QStringLiteral("void flash_ctl_wr(unsigned reg, uint32_t v);");
+    out << QStringLiteral("void flash_ctl_or(unsigned reg, uint32_t v);");
+    out << QStringLiteral("void flash_ctl_and(unsigned reg, uint32_t v);");
+    out << QStringLiteral("int flash_ctl_prog_word(uint32_t addr, uint32_t v);");
+    if (dsb)
+        out << QStringLiteral("void flash_ctl_dsb(void);");
+    out << QStringLiteral("#define RT_RD(reg, id)     flash_ctl_rd(RT_REG_##id)");
+    out << QStringLiteral("#define RT_WR(reg, id, v)  flash_ctl_wr(RT_REG_##id, (uint32_t)(v))");
+    out << QStringLiteral("#define RT_OR(reg, id, v)  flash_ctl_or(RT_REG_##id, (v))");
+    out << QStringLiteral("#define RT_AND(reg, id, v) flash_ctl_and(RT_REG_##id, (v))");
+    out << QStringLiteral("#define RT_PROG_W(addr, v) flash_ctl_prog_word((addr), (v))");
+    if (dsb)
+        out << QStringLiteral("#define RT_DSB()           flash_ctl_dsb()");
+    out << QStringLiteral("#else");
+    out << QStringLiteral("#define RT_RD(reg, id)     (reg)");
+    out << QStringLiteral("#define RT_WR(reg, id, v)  ((reg) = (v))");
+    out << QStringLiteral("#define RT_OR(reg, id, v)  ((reg) |= (v))");
+    out << QStringLiteral("#define RT_AND(reg, id, v) ((reg) &= (v))");
+    out << QStringLiteral("#define RT_PROG_W(addr, v) (*(volatile uint32_t *)(uintptr_t)(addr) = (v))");
+    if (dsb)
+        out << QStringLiteral("#define RT_DSB()           __DSB()");
+    out << QStringLiteral("#endif");
+    out << QString();
+}
+
 // 位定义 + wait/unlock/lock（擦/写共用序列）。拆出本段是为守函数 ≤120 行
 // 护栏（主函数只渲染头注释/include/几何 + 擦/写钩子）。
 void appendSectorFlashPrelude(QStringList &out, const SectorFlashSpec &spec)
@@ -102,10 +140,10 @@ void appendSectorFlashPrelude(QStringList &out, const SectorFlashSpec &spec)
     out << QString();
     out << QStringLiteral("static int rt_wait_done(void)");
     out << QStringLiteral("{");
-    out << QStringLiteral("    while (%1 & RT_SR_BSY)").arg(sr);
+    out << QStringLiteral("    while (RT_RD(%1, SR) & RT_SR_BSY)").arg(sr);
     out << QStringLiteral("        ;");
-    out << QStringLiteral("    const uint32_t stat = %1;").arg(sr);
-    out << QStringLiteral("    %1 = stat & (RT_SR_EOP | RT_SR_ERRORS);   /* 写 1 清标志（HAL/GD 固件库同款） */").arg(sr);
+    out << QStringLiteral("    const uint32_t stat = RT_RD(%1, SR);").arg(sr);
+    out << QStringLiteral("    RT_WR(%1, SR, stat & (RT_SR_EOP | RT_SR_ERRORS));   /* 写 1 清标志（HAL/GD 固件库同款） */").arg(sr);
     out << QStringLiteral("    if (stat & RT_SR_ERRORS)");
     out << QStringLiteral("        return -1;");
     out << QStringLiteral("    return 0;");
@@ -113,17 +151,17 @@ void appendSectorFlashPrelude(QStringList &out, const SectorFlashSpec &spec)
     out << QString();
     out << QStringLiteral("static void rt_unlock(void)");
     out << QStringLiteral("{");
-    out << QStringLiteral("    while (%1 & RT_SR_BSY)").arg(sr);
+    out << QStringLiteral("    while (RT_RD(%1, SR) & RT_SR_BSY)").arg(sr);
     out << QStringLiteral("        ;");
-    out << QStringLiteral("    if (%1 & RT_CR_LOCK) {").arg(cr);
-    out << QStringLiteral("        %1 = 0x45670123u;").arg(QLatin1String(spec.key));
-    out << QStringLiteral("        %1 = 0xCDEF89ABu;").arg(QLatin1String(spec.key));
+    out << QStringLiteral("    if (RT_RD(%1, CR) & RT_CR_LOCK) {").arg(cr);
+    out << QStringLiteral("        RT_WR(%1, KEY, 0x45670123u);").arg(QLatin1String(spec.key));
+    out << QStringLiteral("        RT_WR(%1, KEY, 0xCDEF89ABu);").arg(QLatin1String(spec.key));
     out << QStringLiteral("    }");
     out << QStringLiteral("}");
     out << QString();
     out << QStringLiteral("static void rt_lock(void)");
     out << QStringLiteral("{");
-    out << QStringLiteral("    %1 |= RT_CR_LOCK;").arg(cr);
+    out << QStringLiteral("    RT_OR(%1, CR, RT_CR_LOCK);").arg(cr);
     out << QStringLiteral("}");
     out << QString();
 }
@@ -208,11 +246,15 @@ QString partitionFlashSectorSource(const QString &deviceHeader, const QString &v
     out << QStringLiteral(" * 位掩码自带（与器件头/官方手册核值一致）；真编译不验证运行期扇区语义。");
     out << QStringLiteral(" */");
     out << QStringLiteral("#include <stdint.h>");
+    out << QStringLiteral("#if !defined(MCUPACK_HOST_SIM)");
     out << QStringLiteral("#include \"%1\"").arg(deviceHeader);
+    out << QStringLiteral("#endif");
     // IAR --require_prototypes：强符号覆盖的擦/写钩子必须在同一 TU 有原型
     //（同 partition_flash_f1.c，partitions.h 是这两个原型的唯一声明来源）。
     out << QStringLiteral("#include \"partitions.h\"");
     out << QString();
+    // A54：寄存器角色 ID 双路宏（host 仿真路由控制器模型；MCU 分支直访展开）
+    appendSectorCtlMacros(out, spec->dsb);
     // 扇区几何（RM0033/RM0090/RM0385/GD32F4xx 手册）：4×seg1 + 1×seg2 + 余 seg3。
     appendSectorFlashPrelude(out, *spec);
     appendSectorFlashGeometry(out, *spec);
@@ -230,13 +272,13 @@ QString partitionFlashSectorSource(const QString &deviceHeader, const QString &v
     out << QStringLiteral("            rt_lock();");
     out << QStringLiteral("            return -1;   /* flash 基址以下无扇区 */");
     out << QStringLiteral("        }");
-    out << QStringLiteral("        %1 = (%1 & ~(RT_SN_MASK | RT_PSIZE_MASK))").arg(cr);
-    out << QStringLiteral("            | RT_CR_SER | (rt_sector_sn(start) << 3) | RT_PSIZE_WORD;");
-    out << QStringLiteral("        %1 |= RT_CR_STRT;").arg(cr);
+    out << QStringLiteral("        RT_WR(%1, CR, (RT_RD(%1, CR) & ~(RT_SN_MASK | RT_PSIZE_MASK))").arg(cr);
+    out << QStringLiteral("            | RT_CR_SER | (rt_sector_sn(start) << 3) | RT_PSIZE_WORD);");
+    out << QStringLiteral("        RT_OR(%1, CR, RT_CR_STRT);").arg(cr);
     if (spec->dsb)
-        out << QStringLiteral("        __DSB();   /* F7 HAL：STRT 写后补 Data Synchronization Barrier */");
+        out << QStringLiteral("        RT_DSB();   /* F7 HAL：STRT 写后补 Data Synchronization Barrier */");
     out << QStringLiteral("        const int rc = rt_wait_done();");
-    out << QStringLiteral("        %1 &= ~(RT_CR_SER | RT_SN_MASK);").arg(cr);
+    out << QStringLiteral("        RT_AND(%1, CR, ~(RT_CR_SER | RT_SN_MASK));").arg(cr);
     out << QStringLiteral("        if (rc != 0) {");
     out << QStringLiteral("            rt_lock();");
     out << QStringLiteral("            return rc;   /* 擦除失败不再假装成功 */");
@@ -254,8 +296,8 @@ QString partitionFlashSectorSource(const QString &deviceHeader, const QString &v
     out << QStringLiteral("    if (addr & 3u)");
     out << QStringLiteral("        return -1;   /* 扇区擦系只能 32 位字编程 */");
     out << QStringLiteral("    rt_unlock();");
-    out << QStringLiteral("    %1 = (%1 & ~RT_PSIZE_MASK) | RT_PSIZE_WORD;").arg(cr);
-    out << QStringLiteral("    %1 |= RT_CR_PG;").arg(cr);
+    out << QStringLiteral("    RT_WR(%1, CR, (RT_RD(%1, CR) & ~RT_PSIZE_MASK) | RT_PSIZE_WORD);").arg(cr);
+    out << QStringLiteral("    RT_OR(%1, CR, RT_CR_PG);").arg(cr);
     out << QStringLiteral("    for (uint32_t i = 0u; i < len; i += 4u) {");
     out << QStringLiteral("        /* 尾部落单：高位补 0xFF——对已擦区域写 1 是无操作，安全 */");
     out << QStringLiteral("        uint32_t v = 0xFFFFFFFFu;");
@@ -265,15 +307,15 @@ QString partitionFlashSectorSource(const QString &deviceHeader, const QString &v
     out << QStringLiteral("                v |= (uint32_t)data[i + b] << (8u * b);");
     out << QStringLiteral("            }");
     out << QStringLiteral("        }");
-    out << QStringLiteral("        *(volatile uint32_t *)(uintptr_t)(addr + i) = v;");
+    out << QStringLiteral("        RT_PROG_W(addr + i, v);");
     out << QStringLiteral("        const int rc = rt_wait_done();");
     out << QStringLiteral("        if (rc != 0) {");
-    out << QStringLiteral("            %1 &= ~RT_CR_PG;").arg(cr);
+    out << QStringLiteral("            RT_AND(%1, CR, ~RT_CR_PG);").arg(cr);
     out << QStringLiteral("            rt_lock();");
     out << QStringLiteral("            return rc;   /* 写保护/校验错不再假装成功 */");
     out << QStringLiteral("        }");
     out << QStringLiteral("    }");
-    out << QStringLiteral("    %1 &= ~RT_CR_PG;").arg(cr);
+    out << QStringLiteral("    RT_AND(%1, CR, ~RT_CR_PG);").arg(cr);
     out << QStringLiteral("    rt_lock();");
     out << QStringLiteral("    return 0;");
     out << QStringLiteral("}");

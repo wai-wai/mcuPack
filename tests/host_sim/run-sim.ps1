@@ -23,6 +23,7 @@ param(
     [switch]$Uart,
     [switch]$Partition,
     [switch]$PartitionDrv,
+    [switch]$PartitionSector,
     [string]$Mode = 'apb2',
     # A53：-PartitionDrv 的驱动变体参数——被测驱动文件名（生成工程 src 下）、
     # 擦除页大小与编程单元（须与生成驱动 RT_PAGE_SIZE/编程单元一致）、额外
@@ -31,6 +32,14 @@ param(
     [int]$DrvPage = 2048,
     [int]$DrvProgUnit = 2,
     [string]$DrvDefs = '',
+    # A54：-PartitionSector 的扇区擦系参数——扇区几何（4×SEG1+SEG2+余 SEG3）、
+    # SN 位域掩码（F2/F4/GD32F4=31，F7=15）、GD32F4 bank1 SN 重映射、F7 DSB 期望。
+    [int]$SecSeg1 = 16384,
+    [int]$SecSeg2 = 65536,
+    [int]$SecSeg3 = 131072,
+    [int]$SecSnMask = 31,
+    [int]$SecSnRemap = 0,
+    [int]$SecExpectDsb = 0,
     [string]$ScriptDir
 )
 $ErrorActionPreference = 'Stop'
@@ -180,6 +189,41 @@ function Invoke-SimRun {
 
         $rc = Invoke-SimExe -Exe $Exe -ErrFile (Join-Path $Work 'run-partdrv.err')
         Get-Content -LiteralPath (Join-Path $Work 'run-partdrv.err') | Write-Host
+        return $rc
+    }
+
+    if ($PartitionSector) {
+        # ---- A54：扇区擦系（F2/F4/F7/GD32F4）生成驱动运行期（寄存器角色 ID 路由）----
+        # 生成工程原样编译 src/partition_store.c + src/partition_flash_<家族>.c：
+        # 扇区驱动的 RT_* 宏（含 RT_DSB）在 MCUPACK_HOST_SIM 下只展开角色 ID
+        # （CR=1 SR=2 KEY=3），路由到 sim_partition_sector_drv.c 的 flash_ctl_*
+        # 控制器模型（解锁序列 / SN 扇区擦 / STRT 完成清 STRT / PSIZE 字宽 /
+        # EOP+错误位写 1 清 / 1→0 / DSB 计数）；GD32F4 走 SN 反重映射。
+        $StoreC = Join-Path $Project 'src\partition_store.c'
+        $DrvC = Join-Path $Project ('src\' + $DrvFile)
+        if (-not (Test-Path -LiteralPath $StoreC)) { throw "找不到 $StoreC（先跑 mcupack_gen 生成带 PARAM 的工程）" }
+        if (-not (Test-Path -LiteralPath $DrvC)) { throw "找不到 $DrvC（A54 需要扇区擦系内置分区 Flash 驱动工程）" }
+        $SrcDir = Join-Path $Project 'src'
+        $Defs = Join-Path $Here 'sim_partition_defs.h'
+
+        $Exe = Join-Path $Work 'sim_partition_sec_drv.exe'
+        & cl.exe /nologo /W3 /utf-8 /c "/FI$Defs" "/I$SrcDir" "/I$Here" $StoreC "/Fo$Work\obj\secstore.obj" 2>&1 | Out-File -LiteralPath (Join-Path $Work 'cl-secstore.log') -Encoding utf8
+        $rc1 = $LASTEXITCODE
+        & cl.exe /nologo /W3 /utf-8 /c "/FI$Defs" "/I$SrcDir" "/I$Here" $DrvC "/Fo$Work\obj\secflash.obj" 2>&1 | Out-File -LiteralPath (Join-Path $Work 'cl-secflash.log') -Encoding utf8
+        $rc2 = $LASTEXITCODE
+        & cl.exe /nologo /W3 /utf-8 /c "/FI$Defs" "/DSIM_SEG1=$SecSeg1" "/DSIM_SEG2=$SecSeg2" "/DSIM_SEG3=$SecSeg3" `
+            "/DSIM_SN_MASK=$SecSnMask" "/DSIM_SN_REMAP=$SecSnRemap" "/DSIM_EXPECT_DSB=$SecExpectDsb" `
+            "/I$SrcDir" "/I$Here" (Join-Path $Here 'sim_partition_sector_drv.c') "/Fo$Work\obj\secmain.obj" 2>&1 | Out-File -LiteralPath (Join-Path $Work 'cl-secmain.log') -Encoding utf8
+        $rc3 = $LASTEXITCODE
+        foreach ($pair in @(@($rc1, 'cl-secstore.log'), @($rc2, 'cl-secflash.log'), @($rc3, 'cl-secmain.log'))) {
+            if ($pair[0] -ne 0) { Get-Content -LiteralPath (Join-Path $Work $pair[1]) | Write-Host }
+        }
+        if ($rc1 -ne 0 -or $rc2 -ne 0 -or $rc3 -ne 0) { return 4 }
+        & cl.exe /nologo "/Fe$Exe" "/Fo$Work\obj\" "$Work\obj\secstore.obj" "$Work\obj\secflash.obj" "$Work\obj\secmain.obj" 2>&1 | Out-File -LiteralPath (Join-Path $Work 'cl-link.log') -Encoding utf8
+        if ($LASTEXITCODE -ne 0) { Get-Content -LiteralPath (Join-Path $Work 'cl-link.log') | Write-Host; return 4 }
+
+        $rc = Invoke-SimExe -Exe $Exe -ErrFile (Join-Path $Work 'run-partsec.err')
+        Get-Content -LiteralPath (Join-Path $Work 'run-partsec.err') | Write-Host
         return $rc
     }
 

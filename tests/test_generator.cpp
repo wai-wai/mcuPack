@@ -1424,21 +1424,27 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
     // A44：扇区擦系（ST F2/F4/F7 + GD32F4）分区 Flash 驱动——SN+SER+STRT 扇区擦、
     // PSIZE 字宽 + PG 32 位字编程；F7 STRT 后 __DSB()；GD32F4 bank1 SN 重映射
     //（CTL_SECTOR_NUMBER_* 常量）且寄存器走 FMC 宏式 REG32。
+    // A54：扇区驱动寄存器访问走角色 ID 双路宏（RT_RD/WR/OR/AND/PROG_W/DSB）；
+    // MCU 分支展开同语义，host 分支只传角色 ID（RT_REG_CR/SR/KEY）→ 四家族共用
+    // 控制器模型（tests/host_sim/sim_partition_sector_drv.c）。
     {
         const struct {
             const char *device;
             const char *pack;
             const char *file;
             const char *must;
+            const char *cr;
+            const char *sr;
+            const char *key;
         } a44[] = {
             {"STM32F207ZG", "/tools/Keil.STM32F2xx_DFP.2.9.0.pack",
-             "partition_flash_f2.c", "FLASH->CR"},
+             "partition_flash_f2.c", "FLASH->CR", "FLASH->CR", "FLASH->SR", "FLASH->KEYR"},
             {"STM32F407VG", "/tools/Keil.STM32F4xx_DFP.2.17.1.pack",
-             "partition_flash_f4.c", "FLASH->CR"},
+             "partition_flash_f4.c", "FLASH->CR", "FLASH->CR", "FLASH->SR", "FLASH->KEYR"},
             {"STM32F746ZG", "/tools/Keil.STM32F7xx_DFP.2.13.0.pack",
-             "partition_flash_f7.c", "__DSB()"},
+             "partition_flash_f7.c", "__DSB()", "FLASH->CR", "FLASH->SR", "FLASH->KEYR"},
             {"GD32F407ZG", "/tools/GigaDevice.GD32F4xx_DFP.3.5.0.pack",
-             "partition_flash_gd32f4.c", "扇区 24..27 → SN 12..15"},
+             "partition_flash_gd32f4.c", "扇区 24..27 → SN 12..15", "FMC_CTL", "FMC_STAT", "FMC_KEY"},
         };
         for (const auto &c : a44) {
             const QString cpack = mcupackRepoRoot() + QString::fromLatin1(c.pack);
@@ -1468,6 +1474,26 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
             QVERIFY2(fl.contains(QStringLiteral("rt_sector_sn")), c.device);
             QVERIFY2(fl.contains(QStringLiteral("int mcupack_partition_flash_erase(uint32_t addr, uint32_t size)")), c.device);
             QVERIFY2(fl.contains(QStringLiteral("int mcupack_partition_flash_program(uint32_t addr,")), c.device);
+            // A54：双路宏与关键访问点（include 守卫 + 解锁/擦/写/清锁走角色 ID）
+            const QString cr = QLatin1String(c.cr);
+            const QString sr = QLatin1String(c.sr);
+            QVERIFY2(fl.contains(QStringLiteral("#if !defined(MCUPACK_HOST_SIM)")), c.device);
+            QVERIFY2(fl.contains(QStringLiteral("#define RT_RD(reg, id)     (reg)")), c.device);
+            QVERIFY2(fl.contains(QStringLiteral("#define RT_WR(reg, id, v)  ((reg) = (v))")), c.device);
+            QVERIFY2(fl.contains(QStringLiteral("#define RT_PROG_W(addr, v) (*(volatile uint32_t *)(uintptr_t)(addr) = (v))")), c.device);
+            QVERIFY2(fl.contains(QStringLiteral("RT_WR(%1, KEY, 0x45670123u);").arg(QLatin1String(c.key))), c.device);
+            QVERIFY2(fl.contains(QStringLiteral("RT_WR(%1, KEY, 0xCDEF89ABu);").arg(QLatin1String(c.key))), c.device);
+            QVERIFY2(fl.contains(QStringLiteral("RT_WR(%1, CR, (RT_RD(%1, CR) & ~(RT_SN_MASK | RT_PSIZE_MASK))").arg(cr)), c.device);
+            QVERIFY2(fl.contains(QStringLiteral("RT_OR(%1, CR, RT_CR_STRT);").arg(cr)), c.device);
+            QVERIFY2(fl.contains(QStringLiteral("RT_WR(%1, CR, (RT_RD(%1, CR) & ~RT_PSIZE_MASK) | RT_PSIZE_WORD);").arg(cr)), c.device);
+            QVERIFY2(fl.contains(QStringLiteral("RT_OR(%1, CR, RT_CR_PG);").arg(cr)), c.device);
+            QVERIFY2(fl.contains(QStringLiteral("RT_AND(%1, CR, ~RT_CR_PG);").arg(cr)), c.device);
+            QVERIFY2(fl.contains(QStringLiteral("RT_WR(%1, SR, stat & (RT_SR_EOP | RT_SR_ERRORS));").arg(sr)), c.device);
+            QVERIFY2(fl.contains(QStringLiteral("RT_PROG_W(addr + i, v);")), c.device);
+            // 原直接访问表达式不得残留（SR 清标志/置 SER/编程写内存）
+            QVERIFY2(!fl.contains(QStringLiteral("%1 = stat & (RT_SR_EOP | RT_SR_ERRORS);").arg(sr)), c.device);
+            QVERIFY2(!fl.contains(QStringLiteral("%1 |= RT_CR_SER;").arg(cr)), c.device);
+            QVERIFY2(!fl.contains(QStringLiteral("*(volatile uint32_t *)(uintptr_t)(addr + i) = v;")), c.device);
             bool hasFlashWarn = false;
             for (const QString &w : res.warnings) {
                 if (w.contains(QStringLiteral("暂无内置分区 Flash 驱动")))
@@ -1500,6 +1526,7 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
             const bool isF7 = QString::fromLatin1(c.device).startsWith(QLatin1String("STM32F7"));
             const bool isGd = QString::fromLatin1(c.device).startsWith(QLatin1String("GD32F4"));
             QCOMPARE(fl.contains(QStringLiteral("__DSB()")), isF7);
+            QCOMPARE(fl.contains(QStringLiteral("RT_DSB();")), isF7);
             QCOMPARE(fl.contains(QStringLiteral("FLASH->CR")), !isGd);
             QCOMPARE(fl.contains(QStringLiteral("FMC_CTL")), isGd);
         }
