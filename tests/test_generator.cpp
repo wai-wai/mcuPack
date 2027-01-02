@@ -806,7 +806,7 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
         // A52：寄存器访问已改为 RT_* 双路宏（MCU 直访展开 / host 经控制器模型）
         QVERIFY(QFileInfo::exists(tmp.path() + QStringLiteral("/src/partition_flash_f1.c")));
         const QString flash = readFile(tmp.path() + QStringLiteral("/src/partition_flash_f1.c"));
-        QVERIFY(flash.contains(QStringLiteral("RT_WR(FLASH->KEYR, 0x45670123u);")));
+        QVERIFY(flash.contains(QStringLiteral("RT_WR(FLASH->KEYR, KEY, 0x45670123u);")));
         QVERIFY(flash.contains(QStringLiteral("#define RT_PAGE_SIZE 2048u")));
         QVERIFY(flash.contains(QStringLiteral("RT_PROG_H(addr + i, half);")));
 
@@ -1184,13 +1184,16 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
         }
         QCOMPARE(hasVtorWarn, c.vtorWarn);
         // A43：F0（F1 同构 1KB/2KB 页）与 L0（PECR 双解锁 + 128B 页）驱动。
+        // A53：f0 行加角色 ID 宏断言（L0 独立模型不在 F1 宏体系）。
         const struct {
             const char *dev;
             const char *file;
             const char *reg;
+            const char *ar;
+            const char *key;
         } a43f0l0[] = {
-            {"STM32F030R8Tx", "partition_flash_f0.c", "FLASH->AR"},
-            {"STM32L072CZTx", "partition_flash_l0.c", "FLASH->PECR"},
+            {"STM32F030R8Tx", "partition_flash_f0.c", "FLASH->AR",  "FLASH->AR",   "FLASH->KEYR"},
+            {"STM32L072CZTx", "partition_flash_l0.c", "FLASH->PECR", nullptr,      nullptr},
         };
         for (const auto &d : a43f0l0) {
             if (QString::fromLatin1(c.device) != QLatin1String(d.dev))
@@ -1202,12 +1205,24 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
             QVERIFY2(fl.contains(QStringLiteral("int mcupack_partition_flash_erase(uint32_t addr, uint32_t size)")), d.dev);
             QVERIFY2(fl.contains(QStringLiteral("int mcupack_partition_flash_program(uint32_t addr,")), d.dev);
             QVERIFY2(cm.contains(QStringLiteral("src/") + QString::fromLatin1(d.file)), d.dev);
+            if (d.key == nullptr)
+                continue;
+            QVERIFY2(fl.contains(QStringLiteral("RT_WR(%1, KEY, 0x45670123u);").arg(QLatin1String(d.key))), d.dev);
+            QVERIFY2(fl.contains(QStringLiteral("RT_WR(%1, AR, page);").arg(QLatin1String(d.ar))), d.dev);
+            QVERIFY2(fl.contains(QStringLiteral("RT_OR(FLASH->CR, CR, RT_FLASH_CR_PER);")), d.dev);
+            QVERIFY2(fl.contains(QStringLiteral("RT_PROG_H(addr + i, v);")), d.dev);
+            QVERIFY2(fl.contains(QStringLiteral("#if !defined(MCUPACK_HOST_SIM)")), d.dev);
         }
         // A42：GD32E23x 宏式 FMC 驱动（smallLayout 含 Param）。
         if (QString::fromLatin1(c.device) == QLatin1String("GD32E230C8T6")) {
             const QString fl = readFile(tmp.path() + QStringLiteral("/src/partition_flash_gd32e23.c"));
             const QString cm = readFile(tmp.path() + QStringLiteral("/CMakeLists.txt"));
             QVERIFY2(fl.contains(QStringLiteral("FMC_CTL")), c.device);
+            QVERIFY2(fl.contains(QStringLiteral("RT_WR(FMC_KEY, KEY, 0x45670123u);")), c.device);
+            QVERIFY2(fl.contains(QStringLiteral("RT_WR(FMC_ADDR, AR, page);")), c.device);
+            QVERIFY2(fl.contains(QStringLiteral("RT_OR(FMC_CTL, CR, RT_FLASH_CR_PER);")), c.device);
+            QVERIFY2(fl.contains(QStringLiteral("RT_PROG_H(addr + i, v);")), c.device);
+            QVERIFY2(fl.contains(QStringLiteral("#if !defined(MCUPACK_HOST_SIM)")), c.device);
             QVERIFY2(fl.contains(QStringLiteral("int mcupack_partition_flash_erase(uint32_t addr, uint32_t size)")), c.device);
             QVERIFY2(cm.contains(QStringLiteral("src/partition_flash_gd32e23.c")), c.device);
         }
@@ -1373,15 +1388,18 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
         QVERIFY2(bootMain.contains(QString::fromLatin1(c.must)), c.device);
         QVERIFY2(!bootMain.contains(QString::fromLatin1(c.mustNot)), c.device);
         // A42：GD32F10x/F1x0、APM32E1 克隆驱动 + AIR001 F0 风格驱动（smallLayout 含 Param）。
+        // A53：克隆行加角色 ID 宏断言（key 列空 = PY32 体系独立模型，跳过）。
         const struct {
             const char *dev;
             const char *file;
             const char *reg;
+            const char *ar;
+            const char *key;
         } a42[] = {
-            {"GD32F103ZG",  "partition_flash_gd32f10x.c", "FMC_CTL0"},
-            {"GD32F130C8",  "partition_flash_gd32f1x0.c", "FMC_CTL"},
-            {"APM32E103VE", "partition_flash_apm32e1.c",  "FMC->CTRL2"},
-            {"AIR001Dev",   "partition_flash_air001.c",   "FLASH->CR"},
+            {"GD32F103ZG",  "partition_flash_gd32f10x.c", "FMC_CTL0",   "FMC_ADDR0", "FMC_KEY0"},
+            {"GD32F130C8",  "partition_flash_gd32f1x0.c", "FMC_CTL",    "FMC_ADDR",  "FMC_KEY"},
+            {"APM32E103VE", "partition_flash_apm32e1.c",  "FMC->CTRL2", "FMC->ADDR", "FMC->KEY"},
+            {"AIR001Dev",   "partition_flash_air001.c",   "FLASH->CR",  nullptr,     nullptr},
         };
         for (const auto &d : a42) {
             if (QString::fromLatin1(c.device) != QLatin1String(d.dev))
@@ -1393,6 +1411,13 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
             QVERIFY2(fl.contains(QStringLiteral("int mcupack_partition_flash_erase(uint32_t addr, uint32_t size)")), d.dev);
             QVERIFY2(fl.contains(QStringLiteral("int mcupack_partition_flash_program(uint32_t addr,")), d.dev);
             QVERIFY2(cm.contains(QStringLiteral("src/") + QString::fromLatin1(d.file)), d.dev);
+            if (d.key == nullptr)
+                continue;
+            QVERIFY2(fl.contains(QStringLiteral("RT_WR(%1, KEY, 0x45670123u);").arg(QLatin1String(d.key))), d.dev);
+            QVERIFY2(fl.contains(QStringLiteral("RT_WR(%1, AR, page);").arg(QLatin1String(d.ar))), d.dev);
+            QVERIFY2(fl.contains(QStringLiteral("RT_OR(%1, CR, RT_FLASH_CR_PER);").arg(QLatin1String(d.reg))), d.dev);
+            QVERIFY2(fl.contains(QStringLiteral("RT_PROG_H(addr + i, v);")), d.dev);
+            QVERIFY2(fl.contains(QStringLiteral("#if !defined(MCUPACK_HOST_SIM)")), d.dev);
         }
     }
 
@@ -1940,22 +1965,32 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
         const App::GenerationResult res = App::ProjectGenerator::generate(req);
         QVERIFY2(res.ok, qPrintable(res.message));
         const QString s = readFile(tmp.path() + QStringLiteral("/src/partition_flash_f1.c"));
-        // 双路宏：host 在前（模型路由），MCU 在 #else（直访展开）
+        // 器件头 include 随 MCU 分支条件化：host 仿真 TU 不依赖厂商器件头
+        const int incGuard = s.indexOf(QStringLiteral("#if !defined(MCUPACK_HOST_SIM)"));
+        QVERIFY2(incGuard > 0, qPrintable(s.left(2000)));
+        QVERIFY2(s.indexOf(QStringLiteral("#include \"stm32f10x.h\""), incGuard) > incGuard,
+                 qPrintable(s.left(2000)));
+        // 双路宏：host 在前（模型路由，只展开寄存器角色 ID），MCU 在 #else（直访展开）
         const int hostAt = s.indexOf(QStringLiteral("#if defined(MCUPACK_HOST_SIM)"));
         const int elseAt = s.indexOf(QStringLiteral("#else"), hostAt);
         QVERIFY2(hostAt > 0 && elseAt > hostAt, qPrintable(s.left(4000)));
+        QVERIFY(s.contains(QStringLiteral("enum { RT_REG_CR = 1, RT_REG_SR, RT_REG_AR, RT_REG_KEY };")));
+        QVERIFY(s.contains(QStringLiteral("uint32_t flash_ctl_rd(unsigned reg);")));
         QVERIFY(s.contains(QStringLiteral("int flash_ctl_prog_hword(uint32_t addr, uint16_t v);")));
-        QVERIFY(s.contains(QStringLiteral("#define RT_RD(reg)         (reg)")));
-        QVERIFY(s.contains(QStringLiteral("#define RT_WR(reg, v)      ((reg) = (v))")));
-        QVERIFY(s.contains(QStringLiteral("#define RT_OR(reg, v)      ((reg) |= (v))")));
-        QVERIFY(s.contains(QStringLiteral("#define RT_AND(reg, v)     ((reg) &= (v))")));
+        QVERIFY(s.contains(QStringLiteral("int flash_ctl_prog_word(uint32_t addr, uint32_t v);")));
+        QVERIFY(s.contains(QStringLiteral("#define RT_RD(reg, id)     (reg)")));
+        QVERIFY(s.contains(QStringLiteral("#define RT_WR(reg, id, v)  ((reg) = (v))")));
+        QVERIFY(s.contains(QStringLiteral("#define RT_OR(reg, id, v)  ((reg) |= (v))")));
+        QVERIFY(s.contains(QStringLiteral("#define RT_AND(reg, id, v) ((reg) &= (v))")));
         QVERIFY(s.contains(
             QStringLiteral("#define RT_PROG_H(addr, v) (*(volatile uint16_t *)(uintptr_t)(addr) = (v))")));
+        QVERIFY(s.contains(
+            QStringLiteral("#define RT_PROG_W(addr, v) (*(volatile uint32_t *)(uintptr_t)(addr) = (v))")));
         // 访问点全部走宏（关键序列在 -PartitionDrv 的控制器模型下真跑）
-        QVERIFY(s.contains(QStringLiteral("RT_WR(FLASH->KEYR, 0x45670123u);")));
-        QVERIFY(s.contains(QStringLiteral("RT_WR(FLASH->KEYR, 0xCDEF89ABu);")));
-        QVERIFY(s.contains(QStringLiteral("RT_WR(FLASH->AR, page);")));
-        QVERIFY(s.contains(QStringLiteral("RT_OR(FLASH->CR, RT_FLASH_CR_STRT);")));
+        QVERIFY(s.contains(QStringLiteral("RT_WR(FLASH->KEYR, KEY, 0x45670123u);")));
+        QVERIFY(s.contains(QStringLiteral("RT_WR(FLASH->KEYR, KEY, 0xCDEF89ABu);")));
+        QVERIFY(s.contains(QStringLiteral("RT_WR(FLASH->AR, AR, page);")));
+        QVERIFY(s.contains(QStringLiteral("RT_OR(FLASH->CR, CR, RT_FLASH_CR_STRT);")));
         QVERIFY(s.contains(QStringLiteral("RT_PROG_H(addr + i, half);")));
         // 原直接访问表达式不得残留
         QVERIFY(!s.contains(QStringLiteral("while (FLASH->SR &")));
@@ -2087,24 +2122,30 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
             if (QString::fromLatin1(c.device) == QStringLiteral("-AT32F403CCT6"))
                 QVERIFY(bootMain.contains(QStringLiteral("#include \"at32f403_crm.h\"")));
             // A39/A40：F1 克隆与 PY32 家族生成内置分区 Flash 驱动（强符号覆盖 save 弱钩子）。
+            // A53：key/word 列——寄存器访问已统一为角色 ID 双路宏（RT_WR(<key>, KEY, …)），
+            // 编程访存走 RT_PROG_H（半字）/ RT_PROG_W（N32G430 32 位字）；PY32 独立模型
+            //（SER + 写 0xFF 扇区擦）不在 F1 宏体系内，key 列置空跳过宏断言。
             const struct {
                 const char *dev;
                 const char *file;
-                const char *reg;
+                const char *reg;   // CR 表达式
+                const char *ar;    // 擦除地址寄存器表达式
+                const char *key;
+                bool wordProg;
             } a39[] = {
-                {"AIR32F103VE", "partition_flash_air32f103.c", "FLASH->CR"},
-                {"MM32F103CBT", "partition_flash_mm32f103.c", "FLASH->CR"},
-                {"CH32F103C8",  "partition_flash_ch32f103.c", "FLASH->CTLR"},
-                {"CH32F203C8",  "partition_flash_ch32f203.c", "FLASH->CTLR"},
+                {"AIR32F103VE", "partition_flash_air32f103.c", "FLASH->CR",   "FLASH->AR",   "FLASH->KEYR",   false},
+                {"MM32F103CBT", "partition_flash_mm32f103.c", "FLASH->CR",   "FLASH->AR",   "FLASH->KEYR",   false},
+                {"CH32F103C8",  "partition_flash_ch32f103.c", "FLASH->CTLR", "FLASH->ADDR", "FLASH->KEYR",   false},
+                {"CH32F203C8",  "partition_flash_ch32f203.c", "FLASH->CTLR", "FLASH->ADDR", "FLASH->KEYR",   false},
                 // A40：克隆家族第二批（APM32 成员改名/GD32 宏式/AT32 小写）+ PY32。
-                {"APM32F103RC",   "partition_flash_apm32f1.c",   "FMC->CTRL2"},
-                {"GD32F303CB",    "partition_flash_gd32f30x.c",  "FMC_CTL0"},
-                {"-AT32F403CCT6", "partition_flash_at32f403.c",  "FLASH->ctrl"},
-                {"PY32F030x8",    "partition_flash_py32.c",      "FLASH->CR"},
-                {"PY32F040Cx8",   "partition_flash_py32.c",      "FLASH->CR"},
+                {"APM32F103RC",   "partition_flash_apm32f1.c",   "FMC->CTRL2",  "FMC->ADDR",   "FMC->KEY",      false},
+                {"GD32F303CB",    "partition_flash_gd32f30x.c",  "FMC_CTL0",    "FMC_ADDR0",   "FMC_KEY0",      false},
+                {"-AT32F403CCT6", "partition_flash_at32f403.c",  "FLASH->ctrl", "FLASH->addr", "FLASH->unlock", false},
+                {"PY32F030x8",    "partition_flash_py32.c",      "FLASH->CR",   nullptr,       nullptr,         false},
+                {"PY32F040Cx8",   "partition_flash_py32.c",      "FLASH->CR",   nullptr,       nullptr,         false},
                 // A41：HK32/N32 克隆家族 + CW32 独立 Flash 模型。
-                {"HK32F103RCT6",  "partition_flash_hk32f103a.c", "FLASH->CR"},
-                {"N32G430C8L7",   "partition_flash_n32g430.c",   "FLASH->CTRL"},
+                {"HK32F103RCT6",  "partition_flash_hk32f103a.c", "FLASH->CR",   "FLASH->AR",   "FLASH->KEYR",   false},
+                {"N32G430C8L7",   "partition_flash_n32g430.c",   "FLASH->CTRL", "FLASH->ADD",  "FLASH->KEY",    true},
                 // CW32F030C8 在 A36Case 用 zeroLayout（无 Param），其驱动断言见 A36bCase（dualBoot0_64 含 Param）。
             };
             for (const auto &d : a39) {
@@ -2117,6 +2158,19 @@ void GeneratorTests::runtimePartitionTableStoreF1Flash()
                 QVERIFY2(fl.contains(QStringLiteral("int mcupack_partition_flash_erase(uint32_t addr, uint32_t size)")), d.dev);
                 QVERIFY2(fl.contains(QStringLiteral("int mcupack_partition_flash_program(uint32_t addr,")), d.dev);
                 QVERIFY2(a39Cm.contains(QStringLiteral("src/") + QString::fromLatin1(d.file)), d.dev);
+                if (d.key == nullptr)
+                    continue;   // PY32 独立模型：无 F1 角色 ID 宏体系
+                // A53：解锁/擦除走角色 ID 宏（MCU 分支展开寄存器表达式，同语义）
+                QVERIFY2(fl.contains(QStringLiteral("RT_WR(%1, KEY, 0x45670123u);").arg(QLatin1String(d.key))), d.dev);
+                QVERIFY2(fl.contains(QStringLiteral("RT_WR(%1, AR, page);").arg(QLatin1String(d.ar))), d.dev);
+                QVERIFY2(fl.contains(QStringLiteral("RT_OR(%1, CR, RT_FLASH_CR_PER);").arg(QLatin1String(d.reg))), d.dev);
+                QVERIFY2(fl.contains(QStringLiteral("RT_OR(%1, CR, RT_FLASH_CR_PG);").arg(QLatin1String(d.reg))), d.dev);
+                QVERIFY2(fl.contains(QString::fromLatin1(d.wordProg
+                                                             ? "RT_PROG_W(addr + i, v);"
+                                                             : "RT_PROG_H(addr + i, v);")), d.dev);
+                // host 仿真分支存在且寄存器表达式不直接参与宏外访问
+                QVERIFY2(fl.contains(QStringLiteral("#if !defined(MCUPACK_HOST_SIM)")), d.dev);
+                QVERIFY2(!fl.contains(QStringLiteral("%1 |= RT_FLASH_CR_PER;").arg(QLatin1String(d.reg))), d.dev);
             }
         }
 

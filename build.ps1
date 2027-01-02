@@ -1153,11 +1153,48 @@ if ($Test) {
         & $SimInvoke -Project $SimPartF1 -ScriptDir $SimHere -Partition
         if ($LASTEXITCODE -ne 0) { throw "host_sim partition F1 失败（退出码 $LASTEXITCODE）" }
 
-        # A52：F1 生成驱动运行期仿真（寄存器序列经 flash_ctl 控制器模型，D1~D6）
-        # 复用同一 F1 工程的 partition_flash_f1.c + partition_store.c 原样编译。
+        # A52/A53：F1 与克隆家族生成驱动运行期仿真（寄存器角色 ID → flash_ctl 控制器模型）
+        # F1：高密度 2KB 页，STM32F10X_HD 让驱动 RT_PAGE_SIZE 与 partitions.h 槽距同源。
         Write-Host '[test] host_sim partition_flash_f1.c（A52 驱动寄存器序列/控制器模型）...' -ForegroundColor Cyan
-        & $SimInvoke -Project $SimPartF1 -ScriptDir $SimHere -PartitionDrv
+        & $SimInvoke -Project $SimPartF1 -ScriptDir $SimHere -PartitionDrv -DrvDefs 'STM32F10X_HD'
         if ($LASTEXITCODE -ne 0) { throw "host_sim partition F1 驱动仿真失败（退出码 $LASTEXITCODE）" }
+
+        # A53：F1 位布局克隆家族驱动寄存器序列仿真——13 变体共用同一控制器模型
+        #（host 分支只传寄存器角色 ID，不展开寄存器表达式，仿真 TU 不依赖厂商头）。
+        # 覆盖半字/32 位字（N32G430）两种编程单元与 128B~2KB 五档页大小，并按器件
+        # 代码区容量分三档布局（512KB 用 F1 大布局，256/128/64KB 各自收紧）；
+        # ch32f203 与 ch32f103 生成同文本驱动（同 variant/页/半字），不重复跑。
+        $SimDrvLayout512 = @('--partition', 'BOOT:boot:0x08000000:0x4000', '--partition', 'APP:app:0x08004000:0x78000', '--partition', 'PARAM:param:0x0807C000:0x4000')
+        $SimDrvLayout256 = @('--partition', 'BOOT:boot:0x08000000:0x4000', '--partition', 'APP:app:0x08004000:0x18000', '--partition', 'PARAM:param:0x0801C000:0x4000')
+        $SimDrvLayout128 = @('--partition', 'BOOT:boot:0x08000000:0x4000', '--partition', 'APP:app:0x08004000:0x10000', '--partition', 'PARAM:param:0x08014000:0x4000')
+        $SimDrvLayout64  = @('--partition', 'BOOT:boot:0x08000000:0x2000', '--partition', 'APP:app:0x08002000:0x6000', '--partition', 'PARAM:param:0x08008000:0x2000')
+        $SimDrvCases = @(
+            @{ v = 'air32f103'; f = 'partition_flash_air32f103.c'; dev = 'AIR32F103VE';   pack = 'Keil.AIR32F103_DFP.1.1.6.pack';          page = 2048; unit = 2; led = 'E5';  L = $SimDrvLayout512 },
+            @{ v = 'mm32f103';  f = 'partition_flash_mm32f103.c';  dev = 'MM32F103CBT';   pack = 'MindMotion.MM32F103x8xB_DFP.1.4.8.pack'; page = 1024; unit = 2; led = 'E5';  L = $SimDrvLayout128 },
+            @{ v = 'ch32f1';    f = 'partition_flash_ch32f103.c';  dev = 'CH32F103C8';    pack = 'Keil.WCH32F1xx_DFP.1.0.2.pack';          page = 128;  unit = 2; led = 'A5';  L = $SimDrvLayout64 },
+            @{ v = 'apm32f1';   f = 'partition_flash_apm32f1.c';   dev = 'APM32F103RC';   pack = 'Geehy.APM32F1xx_DFP.1.2.0.pack';         page = 2048; unit = 2; led = 'E5';  L = $SimDrvLayout256 },
+            @{ v = 'gd32f30x';  f = 'partition_flash_gd32f30x.c';  dev = 'GD32F303CB';    pack = 'GigaDevice.GD32F30x_DFP.2.2.1.pack';     page = 2048; unit = 2; led = 'E5';  L = $SimDrvLayout128 },
+            @{ v = 'at32f403';  f = 'partition_flash_at32f403.c';  dev = '-AT32F403CCT6'; pack = 'ArteryTek.AT32F403_DFP.2.1.6.pack';      page = 2048; unit = 2; led = 'E5';  L = $SimDrvLayout256 },
+            @{ v = 'hk32f103a'; f = 'partition_flash_hk32f103a.c'; dev = 'HK32F103RCT6';  pack = 'HKMicroChip.HK32F103xxxxA_DFP.1.0.1.pack'; page = 2048; unit = 2; led = 'E5'; L = $SimDrvLayout256 },
+            @{ v = 'n32g430';   f = 'partition_flash_n32g430.c';   dev = 'N32G430C8L7';   pack = 'NSING.N32G430_DFP.1.1.1.pack';           page = 2048; unit = 4; led = 'A5';  L = $SimDrvLayout64 },
+            @{ v = 'gd32f10x';  f = 'partition_flash_gd32f10x.c';  dev = 'GD32F103ZG';    pack = 'GigaDevice.GD32F10x_DFP.2.0.3.pack';     page = 1024; unit = 2; led = 'E5';  L = $SimDrvLayout512 },
+            @{ v = 'gd32f1x0';  f = 'partition_flash_gd32f1x0.c';  dev = 'GD32F130C8';    pack = 'GigaDevice.GD32F1x0_DFP.3.7.0.pack';     page = 1024; unit = 2; led = 'A5';  L = $SimDrvLayout64 },
+            @{ v = 'gd32e23';   f = 'partition_flash_gd32e23.c';   dev = 'GD32E230C8T6';  pack = 'GigaDevice.GD32E23x_DFP.2.6.0.pack';     page = 1024; unit = 2; led = 'C13'; L = $SimDrvLayout64 },
+            @{ v = 'apm32e1';   f = 'partition_flash_apm32e1.c';   dev = 'APM32E103VE';   pack = 'Geehy.APM32E1xx_DFP.1.0.4.pack';         page = 1024; unit = 2; led = 'E5';  L = $SimDrvLayout512 },
+            @{ v = 'f0';        f = 'partition_flash_f0.c';        dev = 'STM32F030R8Tx'; pack = 'Keil.STM32F0xx_DFP.2.1.1.pack';          page = 1024; unit = 2; led = 'A5';  L = $SimDrvLayout64 }
+        )
+        foreach ($drvCase in $SimDrvCases) {
+            $SimPartDrv = Join-Path $env:TEMP ('mcupack-build-sim-partdrv-' + $drvCase.v)
+            if (Test-Path -LiteralPath $SimPartDrv) { Remove-Item -LiteralPath $SimPartDrv -Recurse -Force }
+            $DrvPackPath = Join-Path $SrcDir ('tools\' + $drvCase.pack)
+            if (-not (Test-Path -LiteralPath $DrvPackPath)) { throw "缺少夹具: $DrvPackPath" }
+            Write-Host ('[test] host_sim ' + $drvCase.f + '（A53 驱动寄存器序列/控制器模型）...') -ForegroundColor Cyan
+            & $GenExe $DrvPackPath --device $drvCase.dev --out $SimPartDrv --template reg --hse 8000000 --led $drvCase.led --led-active-low --active-image BOOT @($drvCase.L) --cmsis $SimCmsis --force *> (Join-Path $BuildDir ('sim-gen-partdrv-' + $drvCase.v + '.log'))
+            if ($LASTEXITCODE -ne 0) { throw ('host_sim ' + $drvCase.v + ' 工程生成失败（退出码 ' + $LASTEXITCODE + '，见 build\sim-gen-partdrv-' + $drvCase.v + '.log）') }
+            & $SimInvoke -Project $SimPartDrv -ScriptDir $SimHere -PartitionDrv `
+                -DrvFile $drvCase.f -DrvPage $drvCase.page -DrvProgUnit $drvCase.unit
+            if ($LASTEXITCODE -ne 0) { throw ('host_sim ' + $drvCase.v + ' 驱动仿真失败（退出码 ' + $LASTEXITCODE + '）') }
+        }
 
         $SimPackF4 = Join-Path $SrcDir 'tools\Keil.STM32F4xx_DFP.2.17.1.pack'
         if (-not (Test-Path -LiteralPath $SimPackF4)) { throw "缺少夹具: $SimPackF4" }

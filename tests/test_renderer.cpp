@@ -923,7 +923,7 @@ void TestRenderer::flashDriverReportsErrors()
     QVERIFY(drv.contains(QStringLiteral("#define RT_FLASH_SR_WRPRTERR")));
     QVERIFY(drv.contains(QStringLiteral("static int rt_wait_done(void)")));
     QVERIFY(drv.contains(QStringLiteral(
-        "RT_WR(FLASH->SR, sr & (RT_FLASH_SR_PGERR | RT_FLASH_SR_WRPRTERR));")));
+        "RT_WR(FLASH->SR, SR, sr & (RT_FLASH_SR_PGERR | RT_FLASH_SR_WRPRTERR));")));
     // 擦/写两条路径都把失败向上返回，不再无条件 return 0
     QVERIFY(drv.contains(QStringLiteral("擦除失败不再假装成功")));
     QVERIFY(drv.contains(QStringLiteral("写保护/校验错不再假装成功")));

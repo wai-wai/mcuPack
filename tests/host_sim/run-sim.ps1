@@ -24,6 +24,13 @@ param(
     [switch]$Partition,
     [switch]$PartitionDrv,
     [string]$Mode = 'apb2',
+    # A53：-PartitionDrv 的驱动变体参数——被测驱动文件名（生成工程 src 下）、
+    # 擦除页大小与编程单元（须与生成驱动 RT_PAGE_SIZE/编程单元一致）、额外
+    # 编译宏（F1 需 STM32F10X_HD 让 RT_PAGE_SIZE 与 partitions.h 槽距同源）。
+    [string]$DrvFile = 'partition_flash_f1.c',
+    [int]$DrvPage = 2048,
+    [int]$DrvProgUnit = 2,
+    [string]$DrvDefs = '',
     [string]$ScriptDir
 )
 $ErrorActionPreference = 'Stop'
@@ -141,24 +148,28 @@ function Invoke-SimRun {
     }
 
     if ($PartitionDrv) {
-        # ---- A52：F1 生成驱动运行期（寄存器序列经 flash_ctl 控制器模型）----
-        # 生成工程原样编译 src/partition_store.c + src/partition_flash_f1.c：
-        # 驱动的 RT_* 宏在 MCUPACK_HOST_SIM 下路由到 sim_partition_driver.c 的
-        # flash_ctl_* 控制器模型（解锁序列/页擦/BSY 自旋/PGERR/WRPRTERR/1→0），
-        # store 直读记录仍走 VirtualAlloc 固定 0x08000000 的模拟 Flash。
+        # ---- A52/A53：F1 与克隆家族生成驱动运行期（寄存器序列经 flash_ctl 控制器模型）----
+        # 生成工程原样编译 src/partition_store.c + src/partition_flash_<家族>.c：
+        # 驱动的 RT_* 宏在 MCUPACK_HOST_SIM 下只展开寄存器角色 ID，路由到
+        # sim_partition_driver.c 的 flash_ctl_* 控制器模型（解锁序列/页擦/BSY 自旋/
+        # PGERR/WRPRTERR/1→0），store 直读记录仍走 VirtualAlloc 固定 0x08000000 的
+        # 模拟 Flash。克隆家族寄存器名各异（CTLR/FMC_CTL0/FMC->CTRL2/ctrl…），
+        # 角色路由让 13 变体共用同一模型；host TU 不 include 厂商器件头。
         $StoreC = Join-Path $Project 'src\partition_store.c'
-        $DrvC = Join-Path $Project 'src\partition_flash_f1.c'
+        $DrvC = Join-Path $Project ('src\' + $DrvFile)
         if (-not (Test-Path -LiteralPath $StoreC)) { throw "找不到 $StoreC（先跑 mcupack_gen 生成带 PARAM 的工程）" }
-        if (-not (Test-Path -LiteralPath $DrvC)) { throw "找不到 $DrvC（A52 需要 F1 家族内置分区 Flash 驱动工程）" }
+        if (-not (Test-Path -LiteralPath $DrvC)) { throw "找不到 $DrvC（A53 需要带内置分区 Flash 驱动的工程）" }
         $SrcDir = Join-Path $Project 'src'
         $Defs = Join-Path $Here 'sim_partition_defs.h'
 
         $Exe = Join-Path $Work 'sim_partition_drv.exe'
-        & cl.exe /nologo /W3 /utf-8 /c "/FI$Defs" '/DSTM32F10X_HD' "/I$SrcDir" "/I$Here" $StoreC "/Fo$Work\obj\drvstore.obj" 2>&1 | Out-File -LiteralPath (Join-Path $Work 'cl-drvstore.log') -Encoding utf8
+        $DrvDefArgs = @()
+        if (-not [string]::IsNullOrEmpty($DrvDefs)) { $DrvDefArgs = @("/D$DrvDefs") }
+        & cl.exe /nologo /W3 /utf-8 /c "/FI$Defs" @DrvDefArgs "/I$SrcDir" "/I$Here" $StoreC "/Fo$Work\obj\drvstore.obj" 2>&1 | Out-File -LiteralPath (Join-Path $Work 'cl-drvstore.log') -Encoding utf8
         $rc1 = $LASTEXITCODE
-        & cl.exe /nologo /W3 /utf-8 /c "/FI$Defs" '/DSTM32F10X_HD' "/I$SrcDir" "/I$Here" $DrvC "/Fo$Work\obj\drvflash.obj" 2>&1 | Out-File -LiteralPath (Join-Path $Work 'cl-drvflash.log') -Encoding utf8
+        & cl.exe /nologo /W3 /utf-8 /c "/FI$Defs" @DrvDefArgs "/I$SrcDir" "/I$Here" $DrvC "/Fo$Work\obj\drvflash.obj" 2>&1 | Out-File -LiteralPath (Join-Path $Work 'cl-drvflash.log') -Encoding utf8
         $rc2 = $LASTEXITCODE
-        & cl.exe /nologo /W3 /utf-8 /c "/FI$Defs" '/DSTM32F10X_HD' "/I$SrcDir" "/I$Here" (Join-Path $Here 'sim_partition_driver.c') "/Fo$Work\obj\drvmain.obj" 2>&1 | Out-File -LiteralPath (Join-Path $Work 'cl-drvmain.log') -Encoding utf8
+        & cl.exe /nologo /W3 /utf-8 /c "/FI$Defs" @DrvDefArgs "/DSIM_PAGE=$DrvPage" "/DSIM_PROG_UNIT=$DrvProgUnit" "/I$SrcDir" "/I$Here" (Join-Path $Here 'sim_partition_driver.c') "/Fo$Work\obj\drvmain.obj" 2>&1 | Out-File -LiteralPath (Join-Path $Work 'cl-drvmain.log') -Encoding utf8
         $rc3 = $LASTEXITCODE
         foreach ($pair in @(@($rc1, 'cl-drvstore.log'), @($rc2, 'cl-drvflash.log'), @($rc3, 'cl-drvmain.log'))) {
             if ($pair[0] -ne 0) { Get-Content -LiteralPath (Join-Path $Work $pair[1]) | Write-Host }
